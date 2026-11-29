@@ -204,13 +204,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             BufferDescriptor sun = new BufferDescriptor(1, 16, GraphicsBuffer.Target.Structured);
 
             m_View.BeginFrame();
-            m_View.Resolve(keyA, sky, aerial, sun, out _, out _, out _, out bool firstHit);
+            m_View.Resolve(keyA, sky, aerial, aerial, sun, out _, out _, out _, out _, out bool firstHit);
             Assert.IsFalse(firstHit);
             m_View.MarkProduced();
             m_View.CommitFrame();
 
             m_View.BeginFrame();
-            m_View.Resolve(keyB, sky, aerial, sun, out _, out _, out _, out bool hit);
+            m_View.Resolve(keyB, sky, aerial, aerial, sun, out _, out _, out _, out _, out bool hit);
             Assert.IsTrue(hit);
             m_View.CommitFrame();
 
@@ -218,7 +218,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             AtmosphereViewKey turned = AtmosphereViewKey.Create(parameter, Vector3.up, Vector3.one, new Vector3(1.2f, 2.4f, 3.6f),
                 Matrix4x4.Rotate(Quaternion.Euler(0, 90, 0)), Matrix4x4.identity);
             m_View.BeginFrame();
-            m_View.Resolve(turned, sky, aerial, sun, out _, out _, out _, out bool turnedHit);
+            m_View.Resolve(turned, sky, aerial, aerial, sun, out _, out _, out _, out _, out bool turnedHit);
             Assert.IsFalse(turnedHit);
         }
 
@@ -234,14 +234,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             BufferDescriptor sunBuffer = new BufferDescriptor(1, 16, GraphicsBuffer.Target.Structured);
 
             m_View.BeginFrame();
-            m_View.Resolve(key, sky, aerial, sunBuffer, out _, out _, out _, out _);
+            m_View.Resolve(key, sky, aerial, aerial, sunBuffer, out _, out _, out _, out _, out _);
             m_View.MarkProduced();
             m_View.CommitFrame();
 
             parameter.atmosphereHeight = 80000.0f;
             AtmosphereViewKey thicknessKey = AtmosphereViewKey.Create(parameter, sun, Vector3.one, camera, Matrix4x4.identity, Matrix4x4.identity);
             m_View.BeginFrame();
-            m_View.Resolve(thicknessKey, sky, aerial, sunBuffer, out _, out _, out _, out bool thicknessHit);
+            m_View.Resolve(thicknessKey, sky, aerial, aerial, sunBuffer, out _, out _, out _, out _, out bool thicknessHit);
             Assert.IsFalse(thicknessHit);
             m_View.MarkProduced();
             m_View.CommitFrame();
@@ -249,7 +249,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             parameter.rayleighScattering = new Color(0.01f, 0.02f, 0.04f, 1.0f);
             AtmosphereViewKey rayleighKey = AtmosphereViewKey.Create(parameter, sun, Vector3.one, camera, Matrix4x4.identity, Matrix4x4.identity);
             m_View.BeginFrame();
-            m_View.Resolve(rayleighKey, sky, aerial, sunBuffer, out _, out _, out _, out bool rayleighHit);
+            m_View.Resolve(rayleighKey, sky, aerial, aerial, sunBuffer, out _, out _, out _, out _, out bool rayleighHit);
             Assert.IsFalse(rayleighHit);
         }
 

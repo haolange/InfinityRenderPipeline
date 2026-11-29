@@ -96,13 +96,15 @@ namespace InfinityTech.Rendering.Pipeline
         static readonly int s_LumaInstabilityWrite = Shader.PropertyToID("rw_luma_instability");
         static readonly int s_InternalColorRead = Shader.PropertyToID("r_internal_upscaled_color");
         static readonly int s_InternalColorWrite = Shader.PropertyToID("rw_internal_upscaled_color");
+        static readonly int s_LockRead = Shader.PropertyToID("r_lock_status");
+        static readonly int s_LockWrite = Shader.PropertyToID("rw_lock_status");
         static readonly int s_RcasInput = Shader.PropertyToID("r_rcas_input");
         static readonly int s_Output = Shader.PropertyToID(OutputProperty);
         static readonly int s_FrameInfoHistory = Shader.PropertyToID("FsrFrameInfo");
         static readonly int s_LumaHistory = Shader.PropertyToID("FsrTemporalLuma");
         static readonly int s_Luma = Shader.PropertyToID("FsrLuma");
         static readonly int s_Accumulation = Shader.PropertyToID("FsrAccumulation");
-        static readonly int s_InternalColor = Shader.PropertyToID("FsrInternalColor");
+        static readonly int s_Lock = Shader.PropertyToID("FsrLock");
 
         static readonly Dictionary<int, string> s_ExternalTexturePropertyNames = new Dictionary<int, string>
         {
@@ -111,7 +113,6 @@ namespace InfinityTech.Rendering.Pipeline
             { s_InputMotion, InputMotionProperty },
             { s_InputReactiveMask, InputReactiveMaskProperty },
             { s_Output, OutputProperty },
-            { TemporalShaderIDs.UAV_TemporalHistoryTexture, nameof(TemporalShaderIDs.UAV_TemporalHistoryTexture) },
         };
 
         static readonly ProfilingSampler s_ClearSampler = new ProfilingSampler("ComputeTemporalFSR.Clear");
@@ -180,15 +181,15 @@ namespace InfinityTech.Rendering.Pipeline
             bool reset = executionContext.resetHistory;
             bool frameValid = ReadHistory(view.historyCache, graph, s_FrameInfoHistory, "FsrFrameInfo", new int2(1, 1),
                 GraphicsFormat.R32G32B32A32_SFloat, reset, out RGTextureHandle previousFrameInfoHandle, out RGTextureHandle frameInfoHandle);
-            bool colorValid = ReadHistory(view.historyCache, graph, s_InternalColor, "FsrInternalColor", displaySize,
-                GraphicsFormat.R16G16B16A16_SFloat, reset, out RGTextureHandle previousColorHandle, out RGTextureHandle internalColorHandle);
+            bool lockValid = ReadHistory(view.historyCache, graph, s_Lock, "FsrLock", displaySize,
+                GraphicsFormat.R16_SFloat, reset, out RGTextureHandle previousLockHandle, out RGTextureHandle lockHandle);
             bool accumulationValid = ReadHistory(view.historyCache, graph, s_Accumulation, "FsrAccumulation", renderSize,
                 GraphicsFormat.R8_UNorm, reset, out RGTextureHandle previousAccumulationHandle, out RGTextureHandle accumulationHandle);
             bool lumaHistoryValid = ReadHistory(view.historyCache, graph, s_LumaHistory, "FsrTemporalLuma", renderSize,
                 GraphicsFormat.R16G16B16A16_SFloat, reset, out RGTextureHandle previousLumaHistoryHandle, out RGTextureHandle lumaHistoryHandle);
             bool lumaValid = ReadHistory(view.historyCache, graph, s_Luma, "FsrLuma", renderSize,
                 GraphicsFormat.R16_SFloat, reset, out RGTextureHandle previousLumaHandle, out RGTextureHandle currentLumaHandle);
-            reset |= !frameValid || !colorValid || !accumulationValid || !lumaHistoryValid || !lumaValid;
+            reset |= !frameValid || !lockValid || !accumulationValid || !lumaHistoryValid || !lumaValid;
 
             TemporalFsrParameters constants = BuildParameters(in view, reset, mipCount, pyramidGroups);
             RGTextureHandle dilatedDepthHandle = Scratch(graph, "FsrDilatedDepth", renderSize, GraphicsFormat.R32_SFloat);
@@ -285,30 +286,28 @@ namespace InfinityTech.Rendering.Pipeline
                     new TextureBinding(s_LumaHistoryWrite, lumaHistoryHandle, true),
                     new TextureBinding(s_LumaInstabilityWrite, instabilityHandle, true),
                 });
-            // RCAS owns the final binding when sharpening is active.
-            Span<TextureBinding> accumulationBindings = stackalloc TextureBinding[]
-            {
-                new TextureBinding(s_ReactivityRead, reactiveHandle),
-                new TextureBinding(s_MotionRead, dilatedMotionHandle),
-                new TextureBinding(s_InternalColorRead, previousColorHandle),
-                new TextureBinding(s_FarthestMipRead, farthestMipHandle),
-                new TextureBinding(s_CurrentLumaRead, currentLumaHandle),
-                new TextureBinding(s_LumaInstabilityRead, instabilityHandle),
-                new TextureBinding(s_InputColor, executionContext.sceneColorHandle),
-                new TextureBinding(s_LocksWrite, locksHandle, true, preserve: true),
-                new TextureBinding(s_InternalColorWrite, internalColorHandle, true),
-                new TextureBinding(TemporalShaderIDs.UAV_TemporalHistoryTexture, executionContext.historyColorWriteHandle, true),
-                new TextureBinding(s_Output, executionContext.outputHandle, true),
-            };
+            // The public history is the unsharpened color. Lock is the former alpha. RCAS reads that color when sharpening.
             RecordPass(graph, kernels.fsrAccumulate, s_AccumulateSampler, in constants, outputGroups,
-                sharpen ? accumulationBindings.Slice(0, accumulationBindings.Length - 1) : accumulationBindings,
-                sharpenKeyword: kernels.fsrSharpen, sharpen: sharpen);
+                stackalloc TextureBinding[]
+                {
+                    new TextureBinding(s_ReactivityRead, reactiveHandle),
+                    new TextureBinding(s_MotionRead, dilatedMotionHandle),
+                    new TextureBinding(s_InternalColorRead, executionContext.historyColorReadHandle),
+                    new TextureBinding(s_LockRead, previousLockHandle),
+                    new TextureBinding(s_FarthestMipRead, farthestMipHandle),
+                    new TextureBinding(s_CurrentLumaRead, currentLumaHandle),
+                    new TextureBinding(s_LumaInstabilityRead, instabilityHandle),
+                    new TextureBinding(s_InputColor, executionContext.sceneColorHandle),
+                    new TextureBinding(s_LocksWrite, locksHandle, true, preserve: true),
+                    new TextureBinding(s_InternalColorWrite, executionContext.historyColorWriteHandle, true),
+                    new TextureBinding(s_LockWrite, lockHandle, true),
+                });
             if (sharpen)
             {
                 RecordPass(graph, kernels.fsrRcas, s_RcasSampler, in constants, (displaySize + 15) >> 4,
                     stackalloc TextureBinding[]
                     {
-                        new TextureBinding(s_RcasInput, internalColorHandle),
+                        new TextureBinding(s_RcasInput, executionContext.historyColorWriteHandle),
                         new TextureBinding(s_Output, executionContext.outputHandle, true),
                     });
             }

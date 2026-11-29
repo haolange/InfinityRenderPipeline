@@ -36,8 +36,6 @@ namespace InfinityTech.Rendering.Pipeline
         ComputeScreenSpaceReflection,
         ComputeScreenSpaceIndirect,
         ComputeTemporalColorPyramid,
-        CopyHistorySSR,
-        CopyHistorySSGI,
         RasterDeferredShading,
         RasterEmissive,
         RasterForward,
@@ -47,8 +45,6 @@ namespace InfinityTech.Rendering.Pipeline
         ComputeAtmosphericSkyAndFog,
         ComputeVolumetricFog,
         ComputeVolumetricCloud,
-        CopyHistoryVolumetricFog,
-        CopyHistoryVolumetricCloud,
         ComputeFogComposite,
         RasterTranslucentDepth,
         RasterTranslucentT0,
@@ -116,6 +112,11 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly RGResourceKey ContactShadowMaskBuffer = new RGResourceKey("_ContactShadowMaskTexture");
         public static readonly RGResourceKey LightTileMaskBuffer = new RGResourceKey("_LightTileMaskBuffer");
         public static readonly RGResourceKey SSRBuffer = new RGResourceKey("_SSRTexture");
+        public static readonly RGResourceKey SSRConfidenceBuffer = new RGResourceKey("_SSRConfidenceTexture");
+        public static readonly RGResourceKey SSRResolvedConfidenceBuffer = new RGResourceKey("_SSRResolvedConfidence");
+        public static readonly RGResourceKey SSRTemporalConfidenceBuffer = new RGResourceKey("_SSRTemporalConfidence");
+        public static readonly RGResourceKey SSRFilteredConfidenceBuffer = new RGResourceKey("_SSRFilteredConfidence");
+        public static readonly RGResourceKey HistorySSRConfidenceBuffer = new RGResourceKey("_HistorySSRConfidence");
         public static readonly RGResourceKey SSRRayHitBuffer = new RGResourceKey("_SSRRayHitTexture");
         public static readonly RGResourceKey SSRResolvedBuffer = new RGResourceKey("_SSRResolvedTexture");
         public static readonly RGResourceKey SSRHitDistanceBuffer = new RGResourceKey("_SSRHitDistanceTexture");
@@ -123,7 +124,6 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly RGResourceKey SSRTemporalBuffer = new RGResourceKey("_SSRTemporalTexture");
         public static readonly RGResourceKey SSRMetaBuffer = new RGResourceKey("_SSRMetaTexture");
         public static readonly RGResourceKey SSRDebugBuffer = new RGResourceKey("_SSRDebugTexture");
-        public static readonly RGResourceKey SSRHitStatisticsBuffer = new RGResourceKey("_SSRHitStatisticsTexture");
         public static readonly RGResourceKey SSRVarianceBuffer = new RGResourceKey("_SSRVarianceTexture");
         public static readonly RGResourceKey HistorySSRRadianceBuffer = new RGResourceKey("_HistorySSRRadianceTexture");
         public static readonly RGResourceKey HistorySSRMetaBuffer = new RGResourceKey("_HistorySSRMetaTexture");
@@ -133,6 +133,13 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly RGResourceKey SSGIConfidenceBuffer = new RGResourceKey("_SSGIConfidenceTexture");
         public static readonly RGResourceKey SSGIRayHitBuffer = new RGResourceKey("_SSGIRayHitTexture");
         public static readonly RGResourceKey SSGITraceRadianceBuffer = new RGResourceKey("_SSGITraceRadianceTexture");
+        public static readonly RGResourceKey SSGITraceConfidenceBuffer = new RGResourceKey("_SSGITraceConfidence");
+        public static readonly RGResourceKey SSGITemporalConfidenceBuffer = new RGResourceKey("_SSGITemporalConfidence");
+        public static readonly RGResourceKey SSGIFilteredConfidenceBuffer = new RGResourceKey("_SSGIFilteredConfidence");
+        public static readonly RGResourceKey SSGINarrowConfidenceBuffer = new RGResourceKey("_SSGINarrowConfidence");
+        public static readonly RGResourceKey HistorySSGIConfidenceBuffer = new RGResourceKey("_HistorySSGIConfidence");
+        public static readonly RGResourceKey HistorySSGINarrowConfidenceBuffer = new RGResourceKey("_HistorySSGINarrowConfidence");
+        public static readonly RGResourceKey TemporalColorMipConfidenceBuffer = new RGResourceKey("_TemporalColorMipConfidence");
         public static readonly RGResourceKey SSGIHitDistanceBuffer = new RGResourceKey("_SSGIHitDistanceTexture");
         public static readonly RGResourceKey SSGIFilteredBuffer = new RGResourceKey("_SSGIFilteredTexture");
         public static readonly RGResourceKey SSGICombinerNarrowBuffer = new RGResourceKey("_SSGICombinerNarrowTexture");
@@ -146,10 +153,15 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly RGResourceKey FoggedSceneColorBuffer = new RGResourceKey("_FoggedSceneColorTexture");
         public static readonly RGResourceKey ReactiveMaskBuffer = new RGResourceKey("_ReactiveMaskTexture");
         public static readonly RGResourceKey HistoryVolumetricFogBuffer = new RGResourceKey("_HistoryVolumetricFogTexture");
+        public static readonly RGResourceKey HistoryVolumetricFogTransmittanceBuffer = new RGResourceKey("_HistoryVolumetricFogTransmittance");
         public static readonly RGResourceKey HistoryVolumetricCloudBuffer = new RGResourceKey("_HistoryVolumetricCloudTexture");
+        public static readonly RGResourceKey HistoryVolumetricCloudTransmittanceBuffer = new RGResourceKey("_HistoryVolumetricCloudTransmittance");
+        public static readonly RGResourceKey AtmosphereAerialTransmittance = new RGResourceKey("_AtmosphereAerialTransmittance");
         public static readonly RGResourceKey SubsurfaceIrradianceBuffer = new RGResourceKey("_SubsurfaceIrradianceTexture");
         public static readonly RGResourceKey VolumetricFogBuffer = new RGResourceKey("_VolumetricFogTexture");
+        public static readonly RGResourceKey VolumetricFogTransmittanceBuffer = new RGResourceKey("_VolumetricFogTransmittance");
         public static readonly RGResourceKey VolumetricCloudBuffer = new RGResourceKey("_VolumetricCloudTexture");
+        public static readonly RGResourceKey VolumetricCloudTransmittanceBuffer = new RGResourceKey("_VolumetricCloudTransmittance");
         public static readonly RGResourceKey TranslucentDepthBuffer = new RGResourceKey("_TranslucentDepthTexture");
         public static readonly RGResourceKey ColorPyramidBuffer = new RGResourceKey("_ColorPyramidTexture");
         public static readonly RGResourceKey TemporalOutputBuffer = new RGResourceKey("_TemporalOutputTexture");

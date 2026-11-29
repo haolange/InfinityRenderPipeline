@@ -28,11 +28,15 @@ Shader "InfinityPipeline/DeferredShading"
             #pragma multi_compile _ DEFERRED_AO
             #pragma multi_compile _ DEFERRED_SSGI
             #pragma multi_compile _ DEFERRED_SSR
-            #pragma multi_compile _ DEFERRED_CONTACT_SHADOW
+            #pragma multi_compile _ DEFERRED_CONTACT_SUN
+            #pragma multi_compile _ DEFERRED_CONTACT_MASK
             #pragma multi_compile _ DEFERRED_RASTER_REFLECTION
             #pragma multi_compile _ DEFERRED_ANALYTIC_SHADOW
             #pragma multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS
+            #pragma multi_compile _ INFINITY_LOCAL_SHADOW_MAP
             #pragma multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS
+            #pragma multi_compile _ INFINITY_CASCADE_MOMENTS_RG
+            #pragma multi_compile _ INFINITY_LOCAL_MOMENTS_RG
             #pragma multi_compile _ INFINITY_LIGHT_COOKIES
             #pragma multi_compile _ INFINITY_REFLECTION_PROBES
 
@@ -74,7 +78,8 @@ Shader "InfinityPipeline/DeferredShading"
 #endif
 #if defined(DEFERRED_SSR)
             #include "../../Library/ScreenSpaceRadiance.hlsl"
-            Texture2DArray<float2> SRV_SSRTexture;
+            Texture2D<float4> SRV_SSRTexture;
+            Texture2D<float> SRV_SSRConfidence;
 #endif
 #if defined(DEFERRED_RASTER_REFLECTION)
             Texture2D<float4> SRV_RasterReflection;
@@ -142,7 +147,7 @@ Shader "InfinityPipeline/DeferredShading"
                 float3 environment = ComposeSpecularEnvironment(rasterReflection, worldPos, reflectionWS, microfaceCtx.RoughnessClamp, pixelCoord, viewDepth, sky)
                     * environmentBRDF * occlusion;
 #if defined(DEFERRED_SSR)
-                environment = ReplaceEnvironmentSpecular(environment, environmentBRDF, LoadScreenSpaceRadiance(SRV_SSRTexture, pixelCoord, 0));
+                environment = ReplaceEnvironmentSpecular(environment, environmentBRDF, LoadScreenSpaceRadiance(SRV_SSRTexture, SRV_SSRConfidence, pixelCoord, 0));
 #endif
                 float3 rgb = max(0, direct + environment + microfaceCtx.AlbedoColor * ssgi.rgb);
                 return float4(rgb, alpha);

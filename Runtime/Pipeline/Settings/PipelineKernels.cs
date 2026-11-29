@@ -107,10 +107,17 @@ namespace InfinityTech.Rendering.Pipeline
         // Local keywords select kernel variants; a shader that is not assigned leaves its keywords default.
         internal readonly LocalKeyword taaReactiveMask;
         internal readonly LocalKeyword taaUpscaling;
+        internal readonly LocalKeyword taaSharpen;
         internal readonly LocalKeyword stpReactiveMask;
         internal readonly LocalKeyword fsrReactiveMask;
         internal readonly LocalKeyword fsrSharpen;
         internal readonly LocalKeyword sgsrReactiveMask;
+        internal readonly LocalKeyword shadowMomentRg;
+        internal readonly LocalKeyword contactSun;
+        internal readonly LocalKeyword contactMask;
+        internal readonly LocalKeyword ssrDirectResolve;
+        internal readonly LocalKeyword ssrCaptureHit;
+        internal readonly LocalKeyword ssgiCaptureDistance;
         internal readonly LocalKeyword ssgiOcclusion;
         internal readonly LocalKeyword fogCompositeFog;
         internal readonly LocalKeyword fogCompositeCloud;
@@ -244,10 +251,17 @@ namespace InfinityTech.Rendering.Pipeline
 
             taaReactiveMask = Keyword(shaders.taaShader, "TAA_REACTIVE_MASK");
             taaUpscaling = Keyword(shaders.taaShader, "TAA_UPSCALING");
+            taaSharpen = Keyword(shaders.taaShader, "TAA_SHARPEN");
             stpReactiveMask = Keyword(shaders.temporalStpShader, "STP_REACTIVE_MASK");
             fsrReactiveMask = Keyword(shaders.temporalFsrShader, "FSR_REACTIVE_MASK");
             fsrSharpen = Keyword(shaders.temporalFsrShader, "FSR_SHARPEN");
             sgsrReactiveMask = Keyword(shaders.temporalSgsrShader, "SGSR_REACTIVE_MASK");
+            shadowMomentRg = Keyword(shaders.shadowMomentShader, "MOMENT_RG");
+            contactSun = Keyword(shaders.contactShadowShader, "CONTACT_SUN");
+            contactMask = Keyword(shaders.contactShadowShader, "CONTACT_MASK");
+            ssrDirectResolve = Keyword(shaders.ssrShader, "SSR_DIRECT_RESOLVE");
+            ssrCaptureHit = Keyword(shaders.ssrShader, "SSR_CAPTURE_HIT");
+            ssgiCaptureDistance = Keyword(shaders.ssgiShader, "SSGI_CAPTURE_DISTANCE");
             ssgiOcclusion = Keyword(shaders.ssgiShader, "SSGI_AMBIENT_OCCLUSION");
             fogCompositeFog = Keyword(shaders.fogCompositeShader, "FOG_COMPOSITE_FOG");
             fogCompositeCloud = Keyword(shaders.fogCompositeShader, "FOG_COMPOSITE_CLOUD");

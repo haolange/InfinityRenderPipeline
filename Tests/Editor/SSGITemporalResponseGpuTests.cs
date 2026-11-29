@@ -311,7 +311,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         return Color.clear;
                     }
                     Bind("SRV_MotionTexture", Texture(Motion));
-                    Texture2DArray Current(int phase) => Track(ScreenSpaceRadianceTestUtility.Source(Width, Height, (x, y) =>
+                    Texture2D Current(int phase) => Track(ScreenSpaceRadianceTestUtility.Source(Width, Height, (x, y) =>
                     {
                         if ((edgeDepth || edgeNormal) && !Center(x, y)) return new Color(5, 3, 2, .5f);
                         if (Spatial(signal))

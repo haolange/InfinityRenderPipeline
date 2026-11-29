@@ -12,11 +12,15 @@
 #include "AnalyticShadow.hlsl"
 #endif
 Texture2D<float> SRV_CascadeShadowMap;
+#if defined(INFINITY_LOCAL_SHADOW_MAP)
 Texture2D<float> SRV_LocalShadowMap;
+#endif
 // Screen-space traced shadows (ContactShadowPass): sun visibility and the local-light contact mask. Deferred binds them
 // only in enabled variants so Metal never validates an unbound integer texture in the off path.
-#if defined(DEFERRED_CONTACT_SHADOW) || defined(INFINITY_FORWARD_CONTACT_SHADOW)
+#if defined(DEFERRED_CONTACT_SUN) || defined(INFINITY_FORWARD_CONTACT_SUN)
 Texture2D<float> SRV_ContactShadowSun;
+#endif
+#if defined(DEFERRED_CONTACT_MASK) || defined(INFINITY_FORWARD_CONTACT_MASK)
 Texture2D<uint> SRV_ContactShadowMask;
 #endif
 // Specular microfacet term (height-correlated Smith, Schlick); unclamped so HDR highlights keep their energy. The
@@ -80,7 +84,11 @@ float3 EvaluateLocal(LightRecord light, float3 worldPos, float3 normal, float3 v
             diffuse *= cookie * planarDiffuse;
             specular *= cookie * planarSpecular;
         }
+#if defined(INFINITY_LOCAL_SHADOW_MAP)
         float shadow = MixBakedAndRealtimeShadow(light, SampleLocalShadow(SRV_LocalShadowMap, light, worldPos, normal), bakedVisibility, viewDepth);
+#else
+        float shadow = MixBakedAndRealtimeShadow(light, 1, bakedVisibility, viewDepth);
+#endif
         shadow *= ContactShadowFromMask(light, contactMask);
 #if defined(DEFERRED_ANALYTIC_SHADOW) || defined(INFINITY_FORWARD_ANALYTIC_SHADOW)
         float3 toLocalLight = light.positionRange.xyz - worldPos;
@@ -102,8 +110,10 @@ float3 EvaluateSurfaceLights(float3 position, float3 normal, float3 view, Microf
     float3 direct = 0;
     float contactSun = 1;
     uint contactMask = 0;
-#if defined(INFINITY_FORWARD_CONTACT_SHADOW) || defined(DEFERRED_CONTACT_SHADOW)
+#if defined(INFINITY_FORWARD_CONTACT_SUN) || defined(DEFERRED_CONTACT_SUN)
     contactSun = SRV_ContactShadowSun.Load(int3(positionSS, 0));
+#endif
+#if defined(INFINITY_FORWARD_CONTACT_MASK) || defined(DEFERRED_CONTACT_MASK)
     contactMask = SRV_ContactShadowMask.Load(int3(positionSS, 0));
 #endif
     for (int i = 0; i < g_DirectionalLightCount; i++)

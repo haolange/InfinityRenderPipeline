@@ -26,10 +26,11 @@ namespace InfinityTech.Rendering.Pipeline
         ETemporalBackend ITemporalExecutionBackend.Backend => ETemporalBackend.SGSR;
 
         static readonly int s_Constants = Shader.PropertyToID("CBV_TemporalSgsrParameters");
-        static readonly int s_ColorLumaRead = Shader.PropertyToID("SRV_SgsrColorLuma");
-        static readonly int s_ColorLumaWrite = Shader.PropertyToID("UAV_SgsrColorLuma");
-        static readonly int s_MotionDepthLumaRead = Shader.PropertyToID("SRV_SgsrMotionDepthLuma");
-        static readonly int s_MotionDepthLumaWrite = Shader.PropertyToID("UAV_SgsrMotionDepthLuma");
+        static readonly int s_MotionRead = Shader.PropertyToID("SRV_SgsrMotion");
+        static readonly int s_MotionWrite = Shader.PropertyToID("UAV_SgsrMotion");
+        static readonly int s_ClosestDepthRead = Shader.PropertyToID("SRV_SgsrClosestDepth");
+        static readonly int s_ClosestDepthWrite = Shader.PropertyToID("UAV_SgsrClosestDepth");
+        static readonly int s_PreviousColor = Shader.PropertyToID("SRV_SgsrPreviousColor");
         static readonly int s_DepthClipRead = Shader.PropertyToID("SRV_SgsrDepthClip");
         static readonly int s_DepthClipWrite = Shader.PropertyToID("UAV_SgsrDepthClip");
         static readonly int s_PreviousHistory = Shader.PropertyToID("SRV_SgsrPreviousHistory");
@@ -47,7 +48,7 @@ namespace InfinityTech.Rendering.Pipeline
             public ComputeKernel kernel;
             public int2 size;
             public RGConstantsHandle constantsHandle;
-            public RGTextureHandle colorHandle, depthHandle, motionHandle, colorLumaHandle, motionDepthLumaHandle;
+            public RGTextureHandle depthHandle, motionHandle, motionWriteHandle, closestDepthHandle;
         }
 
         struct ActivateData
@@ -55,7 +56,7 @@ namespace InfinityTech.Rendering.Pipeline
             public ComputeKernel kernel;
             public int2 size;
             public RGConstantsHandle constantsHandle;
-            public RGTextureHandle motionDepthLumaHandle, depthClipHandle;
+            public RGTextureHandle motionHandle, closestDepthHandle, depthClipHandle;
         }
 
         struct UpscaleData
@@ -65,8 +66,8 @@ namespace InfinityTech.Rendering.Pipeline
             public bool hasReactiveMask;
             public int2 size;
             public RGConstantsHandle constantsHandle;
-            public RGTextureHandle colorLumaHandle, motionDepthLumaHandle, depthClipHandle, reactiveMaskHandle;
-            public RGTextureHandle previousHistoryHandle, historyHandle, historyColorHandle;
+            public RGTextureHandle sceneColorHandle, motionHandle, depthClipHandle, reactiveMaskHandle;
+            public RGTextureHandle previousHistoryHandle, previousColorHandle, historyHandle, historyColorHandle;
         }
 
         struct SharpenData
@@ -93,7 +94,7 @@ namespace InfinityTech.Rendering.Pipeline
             int2 renderSize = requirements.renderSize;
             int2 displaySize = requirements.displaySize;
             TextureDescriptor historyDesc = TemporalReconstructionUtility.CreateScratchDescriptor(
-                displaySize.x, displaySize.y, "SgsrHistory", GraphicsFormat.R16G16B16A16_SFloat, FilterMode.Bilinear, ETextureSizingDomain.Display);
+                displaySize.x, displaySize.y, "SgsrHistory", GraphicsFormat.R16_SFloat, FilterMode.Bilinear, ETextureSizingDomain.Display);
             TemporalReconstructionUtility.ReadPingPongHistory(
                 view.historyCache, graph, s_HistoryID, in historyDesc, executionContext.resetHistory,
                 out RGTextureHandle previousHistoryHandle, out RGTextureHandle historyHandle, out bool historyValid);
@@ -101,12 +102,12 @@ namespace InfinityTech.Rendering.Pipeline
             TemporalSgsrParameters constants = BuildParameters(renderSize, displaySize,
                 view.cameraUniform.currentJitterUV, view.cameraUniform.matrix_FlipYProj,
                 view.camera.orthographic, SystemInfo.usesReversedZBuffer, !historyValid, requirements.sharpness);
-            RGTextureHandle colorLumaHandle = graph.CreateTexture(TemporalReconstructionUtility.CreateScratchDescriptor(
-                renderSize.x, renderSize.y, "SgsrColorLuma", GraphicsFormat.R16G16B16A16_SFloat, FilterMode.Point, ETextureSizingDomain.Internal));
-            RGTextureHandle motionDepthLumaHandle = graph.CreateTexture(TemporalReconstructionUtility.CreateScratchDescriptor(
-                renderSize.x, renderSize.y, "SgsrMotionDepthLuma", GraphicsFormat.R16G16B16A16_SFloat, FilterMode.Bilinear, ETextureSizingDomain.Internal));
+            RGTextureHandle motionHandle = graph.CreateTexture(TemporalReconstructionUtility.CreateScratchDescriptor(
+                renderSize.x, renderSize.y, "SgsrMotion", GraphicsFormat.R16G16_SFloat, FilterMode.Bilinear, ETextureSizingDomain.Internal));
+            RGTextureHandle closestDepthHandle = graph.CreateTexture(TemporalReconstructionUtility.CreateScratchDescriptor(
+                renderSize.x, renderSize.y, "SgsrClosestDepth", GraphicsFormat.R16_SFloat, FilterMode.Point, ETextureSizingDomain.Internal));
             RGTextureHandle depthClipHandle = graph.CreateTexture(TemporalReconstructionUtility.CreateScratchDescriptor(
-                renderSize.x, renderSize.y, "SgsrDepthClip", GraphicsFormat.R16_SFloat, FilterMode.Bilinear, ETextureSizingDomain.Internal));
+                renderSize.x, renderSize.y, "SgsrDepthClip", GraphicsFormat.R8_UNorm, FilterMode.Bilinear, ETextureSizingDomain.Internal));
 
             {
                 RGComputePassHandle<ConvertData> passHandle = graph.AddComputePass<ConvertData>(s_ConvertSampler);
@@ -114,20 +115,18 @@ namespace InfinityTech.Rendering.Pipeline
                 data.kernel = convert;
                 data.size = renderSize;
                 data.constantsHandle = passHandle.WriteConstants(in constants);
-                data.colorHandle = passHandle.ReadTexture(executionContext.sceneColorHandle);
                 data.depthHandle = passHandle.ReadTexture(executionContext.depthHandle);
                 data.motionHandle = passHandle.ReadTexture(executionContext.motionHandle);
-                data.colorLumaHandle = passHandle.WriteTexture(colorLumaHandle);
-                data.motionDepthLumaHandle = passHandle.WriteTexture(motionDepthLumaHandle);
+                data.motionWriteHandle = passHandle.WriteTexture(motionHandle);
+                data.closestDepthHandle = passHandle.WriteTexture(closestDepthHandle);
                 passHandle.SetExecuteFunc((in ConvertData parameters, in RGComputeEncoder encoder) =>
                 {
                     ComputeKernel kernel = parameters.kernel;
                     encoder.SetComputeConstantBufferParam(kernel.shader, s_Constants, parameters.constantsHandle);
-                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, PassShaderIDs.SRV_SceneColorTexture, parameters.colorHandle);
                     encoder.SetComputeTextureParam(kernel.shader, kernel.index, PassShaderIDs.SRV_DepthTexture, parameters.depthHandle);
                     encoder.SetComputeTextureParam(kernel.shader, kernel.index, PassShaderIDs.SRV_MotionTexture, parameters.motionHandle);
-                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_ColorLumaWrite, parameters.colorLumaHandle);
-                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_MotionDepthLumaWrite, parameters.motionDepthLumaHandle);
+                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_MotionWrite, parameters.motionWriteHandle);
+                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_ClosestDepthWrite, parameters.closestDepthHandle);
                     encoder.DispatchCompute(kernel.shader, kernel.index, kernel.GroupsX(parameters.size.x), kernel.GroupsY(parameters.size.y), 1);
                 });
             }
@@ -138,13 +137,15 @@ namespace InfinityTech.Rendering.Pipeline
                 data.kernel = activate;
                 data.size = renderSize;
                 data.constantsHandle = passHandle.WriteConstants(in constants);
-                data.motionDepthLumaHandle = passHandle.ReadTexture(motionDepthLumaHandle);
+                data.motionHandle = passHandle.ReadTexture(motionHandle);
+                data.closestDepthHandle = passHandle.ReadTexture(closestDepthHandle);
                 data.depthClipHandle = passHandle.WriteTexture(depthClipHandle);
                 passHandle.SetExecuteFunc((in ActivateData parameters, in RGComputeEncoder encoder) =>
                 {
                     ComputeKernel kernel = parameters.kernel;
                     encoder.SetComputeConstantBufferParam(kernel.shader, s_Constants, parameters.constantsHandle);
-                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_MotionDepthLumaRead, parameters.motionDepthLumaHandle);
+                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_MotionRead, parameters.motionHandle);
+                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_ClosestDepthRead, parameters.closestDepthHandle);
                     encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_DepthClipWrite, parameters.depthClipHandle);
                     encoder.DispatchCompute(kernel.shader, kernel.index, kernel.GroupsX(parameters.size.x), kernel.GroupsY(parameters.size.y), 1);
                 });
@@ -158,11 +159,12 @@ namespace InfinityTech.Rendering.Pipeline
                 data.constantsHandle = passHandle.WriteConstants(in constants);
                 data.reactiveKeyword = resources.kernels.sgsrReactiveMask;
                 data.hasReactiveMask = executionContext.hasReactiveMask;
-                data.colorLumaHandle = passHandle.ReadTexture(colorLumaHandle);
-                data.motionDepthLumaHandle = passHandle.ReadTexture(motionDepthLumaHandle);
+                data.sceneColorHandle = passHandle.ReadTexture(executionContext.sceneColorHandle);
+                data.motionHandle = passHandle.ReadTexture(motionHandle);
                 data.depthClipHandle = passHandle.ReadTexture(depthClipHandle);
                 data.reactiveMaskHandle = executionContext.hasReactiveMask ? passHandle.ReadTexture(executionContext.reactiveMaskHandle) : default;
                 data.previousHistoryHandle = passHandle.ReadTexture(previousHistoryHandle);
+                data.previousColorHandle = passHandle.ReadTexture(executionContext.historyColorReadHandle);
                 data.historyHandle = passHandle.WriteTexture(historyHandle);
                 data.historyColorHandle = passHandle.WriteTexture(executionContext.historyColorWriteHandle);
                 passHandle.SetExecuteFunc((in UpscaleData parameters, in RGComputeEncoder encoder) =>
@@ -170,27 +172,29 @@ namespace InfinityTech.Rendering.Pipeline
                     ComputeKernel kernel = parameters.kernel;
                     encoder.SetKeyword(kernel.shader, parameters.reactiveKeyword, parameters.hasReactiveMask);
                     encoder.SetComputeConstantBufferParam(kernel.shader, s_Constants, parameters.constantsHandle);
-                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_ColorLumaRead, parameters.colorLumaHandle);
-                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_MotionDepthLumaRead, parameters.motionDepthLumaHandle);
+                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, PassShaderIDs.SRV_SceneColorTexture, parameters.sceneColorHandle);
+                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_MotionRead, parameters.motionHandle);
                     encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_DepthClipRead, parameters.depthClipHandle);
                     if (parameters.hasReactiveMask)
                     {
                         encoder.SetComputeTextureParam(kernel.shader, kernel.index, TemporalShaderIDs.SRV_ReactiveMaskTexture, parameters.reactiveMaskHandle);
                     }
                     encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_PreviousHistory, parameters.previousHistoryHandle);
+                    encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_PreviousColor, parameters.previousColorHandle);
                     encoder.SetComputeTextureParam(kernel.shader, kernel.index, s_History, parameters.historyHandle);
                     encoder.SetComputeTextureParam(kernel.shader, kernel.index, TemporalShaderIDs.UAV_TemporalHistoryTexture, parameters.historyColorHandle);
                     encoder.DispatchCompute(kernel.shader, kernel.index, kernel.GroupsX(parameters.size.x), kernel.GroupsY(parameters.size.y), 1);
                 });
             }
 
+            if (executionContext.sharpenDisplay)
             {
                 RGComputePassHandle<SharpenData> passHandle = graph.AddComputePass<SharpenData>(s_SharpenSampler);
                 ref SharpenData data = ref passHandle.GetPassData();
                 data.kernel = sharpen;
                 data.size = displaySize;
                 data.constantsHandle = passHandle.WriteConstants(in constants);
-                data.historyHandle = passHandle.ReadTexture(historyHandle);
+                data.historyHandle = passHandle.ReadTexture(executionContext.historyColorWriteHandle);
                 data.outputHandle = passHandle.WriteTexture(executionContext.outputHandle);
                 passHandle.SetExecuteFunc((in SharpenData parameters, in RGComputeEncoder encoder) =>
                 {

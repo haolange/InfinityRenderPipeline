@@ -22,9 +22,14 @@ namespace InfinityTech.Rendering.Pipeline
         internal bool acceptedSSR;
         internal bool acceptedSSGI;
         internal bool acceptedGTAO;
+        internal bool acceptedGTAOTemporal;
+        internal bool temporalHistoryThisFrame;
         internal int acceptedSSGIFrameIndex;
 
-        public void BeginFrame() { }
+        public void BeginFrame()
+        {
+            temporalHistoryThisFrame = false;
+        }
 
         public void CommitFrame(FrameFeatureSet features, int frameCount)
         {
@@ -36,6 +41,8 @@ namespace InfinityTech.Rendering.Pipeline
             acceptedSSR = features != null && features.IsProduced(EFrameFeature.SSR);
             acceptedSSGI = features != null && features.IsProduced(EFrameFeature.SSGI);
             acceptedGTAO = features != null && features.IsProduced(EFrameFeature.GTAO);
+            acceptedGTAOTemporal = acceptedGTAO && temporalHistoryThisFrame;
+            temporalHistoryThisFrame = false;
         }
 
         public void RollbackFrame() { }

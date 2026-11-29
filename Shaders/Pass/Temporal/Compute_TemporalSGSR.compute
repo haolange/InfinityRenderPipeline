@@ -116,15 +116,8 @@ bool IsUvInside(float2 fUv)
 #if defined(SGSR_STAGE_CONVERT)
 Texture2D<float2> SRV_MotionTexture;
 Texture2D<float> SRV_DepthTexture;
-Texture2D<float4> SRV_SceneColorTexture;
-RWTexture2D<half4> UAV_SgsrColorLuma;
-RWTexture2D<half4> UAV_SgsrMotionDepthLuma;
-
-half ComputeLuma(half3 fRgb)
-{
-    half luma = dot(Tonemap(fRgb), half3(0.2126, 0.7152, 0.0722));
-    return pow(abs(luma), half(1.0 / 18.0));
-}
+RWTexture2D<float2> UAV_SgsrMotion;
+RWTexture2D<float> UAV_SgsrClosestDepth;
 
 
 
@@ -197,13 +190,8 @@ void Convert(int2 DisThreadID)
     int2 motionPixel = clamp(fNearestDepthCoord, 0, (int2)InputInfo_ViewportSize - 1);
     // InfinityRP already stores jitter-free current minus previous in sampled UV.
     float2 motion = -SRV_MotionTexture[motionPixel];
-    half3 ColorPostAlpha = (half3)SRV_SceneColorTexture[DisThreadID].xyz;
-
-    half3 ycocg = RGBToYCoCg(ColorPostAlpha);
-    UAV_SgsrColorLuma[DisThreadID] = half4(ycocg, 0.0);
-    half3 fPreparedRgb = max(half3(0, 0, 0), ColorPostAlpha);
-    half fLuma = ComputeLuma(fPreparedRgb);
-    UAV_SgsrMotionDepthLuma[DisThreadID] = half4(motion, NearestZ, fLuma);
+    UAV_SgsrMotion[DisThreadID] = motion;
+    UAV_SgsrClosestDepth[DisThreadID] = NearestZ;
 }
 
 #define TILE_SIZE_X 16
@@ -224,7 +212,8 @@ void SGSR_Convert(uint2 dispatchThreadID : SV_DispatchThreadID)
 #endif
 
 #if defined(SGSR_STAGE_ACTIVATE)
-Texture2D<float4> SRV_SgsrMotionDepthLuma;
+Texture2D<float2> SRV_SgsrMotion;
+Texture2D<float> SRV_SgsrClosestDepth;
 RWTexture2D<float> UAV_SgsrDepthClip;
 
 float GetViewSpaceDepth(float fDeviceDepth)
@@ -251,9 +240,9 @@ float3 GetViewSpacePosition(float2 iViewportPos, int2 iViewportSize, float fDevi
 
 float EvaluateSurface(int2 iPxPos, float2 fMotionVector)
 {
-    float d0 = GetViewSpaceDepth((SRV_SgsrMotionDepthLuma[ClampLoad(iPxPos, int2(0, -1), (int2)InputInfo_ViewportSize)].z));
-    float d1 = GetViewSpaceDepth((SRV_SgsrMotionDepthLuma[iPxPos + int2(0,  0)].z));
-    float d2 = GetViewSpaceDepth((SRV_SgsrMotionDepthLuma[ClampLoad(iPxPos, int2(0, 1), (int2)InputInfo_ViewportSize)].z));
+    float d0 = GetViewSpaceDepth(SRV_SgsrClosestDepth[ClampLoad(iPxPos, int2(0, -1), (int2)InputInfo_ViewportSize)]);
+    float d1 = GetViewSpaceDepth(SRV_SgsrClosestDepth[iPxPos + int2(0,  0)]);
+    float d2 = GetViewSpaceDepth(SRV_SgsrClosestDepth[ClampLoad(iPxPos, int2(0, 1), (int2)InputInfo_ViewportSize)]);
 
     return 1.0 - float(((d0 - d1) > (d1 * 0.01)) && ((d1 - d2) > (d2 * 0.01)));
 }
@@ -288,7 +277,7 @@ float ComputeDepthClip(float2 fUvSample, float fCurrentDepthSample)
             const float fWeight = fWeights[iSampleIndex];
             if (fWeight > 0.01)
             {
-                const float fPrevDepthSample           = SRV_SgsrMotionDepthLuma[iSamplePos].z;
+                const float fPrevDepthSample           = SRV_SgsrClosestDepth[iSamplePos];
                 const float fPrevNearestDepthViewSpace = GetViewSpaceDepth(fPrevDepthSample);
                 const float fDepthDiff                 = fCurrentDepthViewSpace - fPrevNearestDepthViewSpace;
 
@@ -324,9 +313,8 @@ void Activate(int2 DisThreadID)
 {
     float2 ViewportUV = (float2(DisThreadID) + 0.5f) * InputInfo_ViewportSizeInverse;
 
-    float3 motionDepth = SRV_SgsrMotionDepthLuma[DisThreadID].xyz;
-    float2 motion = motionDepth.xy;
-    float depth = motionDepth.z;
+    float2 motion = SRV_SgsrMotion[DisThreadID];
+    float depth = SRV_SgsrClosestDepth[DisThreadID];
 
     float2 motionClamped = motion * float(length(motion * HistoryInfo_ViewportSize) > 0.01f);
     float2 PrevUV;
@@ -367,14 +355,15 @@ void SGSR_Activate(uint2 dispatchThreadID : SV_DispatchThreadID)
 #endif
 
 #if defined(SGSR_STAGE_UPSCALE)
-Texture2D<half4> SRV_SgsrColorLuma;
-Texture2D<half4> SRV_SgsrMotionDepthLuma;
-Texture2D<half4> SRV_SgsrPreviousHistory;
+Texture2D<float4> SRV_SceneColorTexture;
+Texture2D<float2> SRV_SgsrMotion;
+Texture2D<float> SRV_SgsrPreviousHistory;
+Texture2D<float4> SRV_SgsrPreviousColor;
 Texture2D<half> SRV_SgsrDepthClip;
 #if defined(SGSR_REACTIVE_MASK)
 Texture2D<float> SRV_ReactiveMaskTexture;
 #endif
-RWTexture2D<float4> UAV_SgsrHistory;
+RWTexture2D<float> UAV_SgsrHistory;
 RWTexture2D<float4> UAV_TemporalHistoryTexture;
 
 half3 ComputeBaseAccumulationWeight(
@@ -430,7 +419,7 @@ void Update(int2 DisThreadID)
     Jitteruv.y = saturate(Hruv.y + InputJitter.y * InputInfo_ViewportSizeInverse.y);
     int2 InputPos = min(int2(Jitteruv * InputInfo_ViewportSize), (int2)InputInfo_ViewportSize - 1);
 
-    float2 Motion       = InfinitySampleLevel(SRV_SgsrMotionDepthLuma, s_linear_clamp_sampler, Jitteruv, 0).xy;
+    float2 Motion       = InfinitySampleLevel(SRV_SgsrMotion, s_linear_clamp_sampler, Jitteruv, 0).xy;
     half   fDepthFactor = (half)InfinitySampleLevel(SRV_SgsrDepthClip, s_linear_clamp_sampler, Jitteruv, 0).x;
     float2 PrevUV = float2(Motion.x + Hruv.x, Motion.y + Hruv.y);
 
@@ -438,17 +427,18 @@ void Update(int2 DisThreadID)
 
     half fTemporalReactiveFactor = 0.0;
     half bInMotionLastFrame      = 0.0;
-    float2 motionUV = InfinityTextureUV(Jitteruv, SRV_SgsrMotionDepthLuma_InfinityView, 0);
-    float4 motionTaps = SRV_SgsrMotionDepthLuma.GatherRed(s_point_clamp_sampler, motionUV);
+    float2 motionUV = InfinityTextureUV(Jitteruv, SRV_SgsrMotion_InfinityView, 0);
+    float4 motionTaps = SRV_SgsrMotion.GatherRed(s_point_clamp_sampler, motionUV);
     bool bIsExistingSample       = IsUvInside(PrevUV) && all(abs(motionTaps) <= 1.0);
     bool bIsResetFrame           = (ValidReset > FLT_EPSILON);
     bool bIsNewSample            = (!bIsExistingSample || bIsResetFrame);
 
     if (bIsExistingSample && !bIsResetFrame)
     {
-        History = (half4)InfinitySampleLevel(SRV_SgsrPreviousHistory, s_linear_clamp_sampler, PrevUV, 0);
-        fTemporalReactiveFactor = saturate(abs(History.w));
-        bInMotionLastFrame      = (History.w < 0.0);
+        float reactive = InfinitySampleLevel(SRV_SgsrPreviousHistory, s_linear_clamp_sampler, PrevUV, 0);
+        History.xyz = (half3)InfinitySampleLevel(SRV_SgsrPreviousColor, s_linear_clamp_sampler, PrevUV, 0).xyz;
+        fTemporalReactiveFactor = saturate(abs(reactive));
+        bInMotionLastFrame      = (reactive < 0.0);
     }
     half fThisFrameReactiveFactor = fTemporalReactiveFactor;
 #if defined(SGSR_REACTIVE_MASK)
@@ -506,7 +496,7 @@ void Update(int2 DisThreadID)
     {
         int2 offset = sampleOffset[i];
 
-        half3 samplecolor = (half3)SRV_SgsrColorLuma[ClampLoad(InputPos, offset, (int2)InputInfo_ViewportSize)].xyz;
+        half3 samplecolor = RGBToYCoCg((half3)SRV_SceneColorTexture[ClampLoad(InputPos, offset, (int2)InputInfo_ViewportSize)].xyz);
 
         half2 baseoffset     = (srcpos_srcOutputPos + half2(offset)) * fKernelBias;
         half  baseoffset_dot = dot(baseoffset, baseoffset);
@@ -593,7 +583,7 @@ void Update(int2 DisThreadID)
     fTemporalReactiveFactor = ComputeTemporalReactiveFactor(
         fThisFrameReactiveFactor, fDepthFactor, fHrVelocity, bIsNewSample);
 
-    UAV_SgsrHistory[DisThreadID] = float4((float3)HistoryColor, (float)fTemporalReactiveFactor);
+    UAV_SgsrHistory[DisThreadID] = (float)fTemporalReactiveFactor;
 
     UAV_TemporalHistoryTexture[DisThreadID] = float4(ClampPackedHDRColor(HistoryColor), 1.0);
 }

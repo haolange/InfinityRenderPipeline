@@ -1,7 +1,10 @@
 #include "Packages/com.infinity.render-pipeline/Shaders/Library/TextureView.hlsl"
 #pragma kernel VolumetricCloudCS
 #pragma multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS
+#pragma multi_compile _ INFINITY_LOCAL_SHADOW_MAP
 #pragma multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS
+#pragma multi_compile _ INFINITY_CASCADE_MOMENTS_RG
+#pragma multi_compile _ INFINITY_LOCAL_MOMENTS_RG
 #pragma multi_compile _ INFINITY_LIGHT_COOKIES
 
 #include "../../Library/Common.hlsl"
@@ -39,9 +42,13 @@ cbuffer CBV_VolumetricCloudParameters
 Texture2D<float> SRV_DepthTexture;
 Texture2D<float4> SRV_TransmittanceLUT;
 Texture2D<float> SRV_CascadeShadowMap;
+#if defined(INFINITY_LOCAL_SHADOW_MAP)
 Texture2D<float> SRV_LocalShadowMap;
+#endif
 Texture2D<float4> SRV_HistoryVolumetricCloud;
+Texture2D<float> SRV_HistoryVolumetricCloudTransmittance;
 RWTexture2D<float4> UAV_VolumetricCloudTexture;
+RWTexture2D<float> UAV_VolumetricCloudTransmittance;
 
 float GetCloudLayerBottom()
 {
@@ -177,7 +184,9 @@ float3 EvaluateCloudLight(LightRecord light, float3 samplePos, float3 rayDir, fl
                 LightPlanarCookie(light, 0.5, 1.0, planarDiffuse, planarSpecular);
                 planarCookie = planarDiffuse;
             }
+#if defined(INFINITY_LOCAL_SHADOW_MAP)
             shadow = SampleLocalShadowVolumetric(SRV_LocalShadowMap, light, samplePos);
+#endif
         }
     }
 
@@ -226,7 +235,8 @@ void VolumetricCloudCS(uint3 id : SV_DispatchThreadID)
     float totalLength = (segments.y - segments.x) + (segments.w - segments.z);
     if (totalLength <= 0)
     {
-        UAV_VolumetricCloudTexture[id.xy] = float4(0, 0, 0, 1);
+        UAV_VolumetricCloudTexture[id.xy] = 0;
+        UAV_VolumetricCloudTransmittance[id.xy] = 1;
         return;
     }
 
@@ -274,8 +284,9 @@ void VolumetricCloudCS(uint3 id : SV_DispatchThreadID)
         transmittance *= sampleTransmittance;
     }
 
-    float4 current = float4(accumulatedLight, transmittance);
-    float4 history = InfinitySampleLevel(SRV_HistoryVolumetricCloud,Global_bilinear_clamp_sampler,screenUV,0);
     float weight = saturate(VolCloud_TemporalWeight);
-    UAV_VolumetricCloudTexture[id.xy] = lerp(current, history, weight);
+    float3 historyScatter = InfinitySampleLevel(SRV_HistoryVolumetricCloud,Global_bilinear_clamp_sampler,screenUV,0).rgb;
+    float historyTransmittance = InfinitySampleLevel(SRV_HistoryVolumetricCloudTransmittance,Global_bilinear_clamp_sampler,screenUV,0);
+    UAV_VolumetricCloudTexture[id.xy] = float4(lerp(accumulatedLight, historyScatter, weight), 1);
+    UAV_VolumetricCloudTransmittance[id.xy] = lerp(transmittance, historyTransmittance, weight);
 }

@@ -88,6 +88,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle halfResNormalTextureHandle;
             public RGTextureHandle fullResDepthTextureHandle;
             public RGTextureHandle fullResNormalTextureHandle;
+            public bool useTemporal;
             public RGTextureHandle motionTextureHandle, pendingOcclusionTextureHandle;
             public RGTextureHandle historyOcclusionTextureHandle;
             public RGTextureHandle occlusionHalfTextureHandle;
@@ -125,18 +126,28 @@ namespace InfinityTech.Rendering.Pipeline
             }
             RGTextureHandle occlusionTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.OcclusionBuffer, occlusionTextureDsc);
 
-            TextureDescriptor occlusionHalfDsc = CreateGTAOHalfDescriptor(halfWidth, halfHeight, GTAOPassUtilityData.OcclusionHalfTextureName, GraphicsFormat.R16_SFloat);
+            TextureDescriptor occlusionHalfDsc = CreateGTAOHalfDescriptor(halfWidth, halfHeight, GTAOPassUtilityData.OcclusionHalfTextureName, GraphicsFormat.R8_UNorm);
             RGTextureHandle occlusionHalfTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.OcclusionHalfBuffer, occlusionHalfDsc);
 
-            TextureDescriptor spatialTempDsc = CreateGTAOHalfDescriptor(halfWidth, halfHeight, GTAOPassUtilityData.SpatialTempTextureName, GraphicsFormat.R16_SFloat);
+            TextureDescriptor spatialTempDsc = CreateGTAOHalfDescriptor(halfWidth, halfHeight, GTAOPassUtilityData.SpatialTempTextureName, GraphicsFormat.R8_UNorm);
             RGTextureHandle spatialTempTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SpatialTempBuffer, spatialTempDsc);
 
-            TextureDescriptor historyAODsc = CreateGTAOHalfDescriptor(halfWidth, halfHeight, GTAOPassUtilityData.HistoryOcclusionTextureName, GraphicsFormat.R16G16B16A16_SFloat);
-            HistoryRead occlusionRead = context.historyCache.Read(InfinityShaderIDs.HistoryOcclusionBuffer, historyAODsc, context.resetsHistory);
-            RGTextureHandle historyOcclusionTextureHandle = m_RGBuilder.ImportTexture(occlusionRead.textureHandle);
-            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistoryOcclusionBuffer, historyOcclusionTextureHandle);
-            var pendingOcclusion = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistoryOcclusionBuffer, historyAODsc));
-            context.historyCache.MarkProduced(InfinityShaderIDs.HistoryOcclusionBuffer);
+            bool useTemporal = ssao.temporalWeight > 0f;
+            RGTextureHandle historyOcclusionTextureHandle = default;
+            RGTextureHandle pendingOcclusionHandle = default;
+            int historyValid = 0;
+            if (useTemporal)
+            {
+                TextureDescriptor historyAODsc = CreateGTAOHalfDescriptor(halfWidth, halfHeight, GTAOPassUtilityData.HistoryOcclusionTextureName, GraphicsFormat.R8_UNorm);
+                historyAODsc.filterMode = FilterMode.Point;
+                HistoryRead occlusionRead = context.historyCache.Read(InfinityShaderIDs.HistoryOcclusionBuffer, historyAODsc, context.resetsHistory);
+                historyOcclusionTextureHandle = m_RGBuilder.ImportTexture(occlusionRead.textureHandle);
+                m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistoryOcclusionBuffer, historyOcclusionTextureHandle);
+                pendingOcclusionHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistoryOcclusionBuffer, historyAODsc));
+                context.historyCache.MarkProduced(InfinityShaderIDs.HistoryOcclusionBuffer);
+                context.state.GetScreenSpaceState().temporalHistoryThisFrame = true;
+                historyValid = context.state.GetScreenSpaceState().acceptedGTAOTemporal && occlusionRead.valid ? 1 : 0;
+            }
 
             RGTextureHandle halfResDepthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.HalfResDepthBuffer);
             RGTextureHandle halfResNormalTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.HalfResNormalBuffer);
@@ -169,7 +180,7 @@ namespace InfinityTech.Rendering.Pipeline
                     temporalDirection = GTAOPassUtilityData.TemporalDirections[temporalIndex],
                     temporalScale = ssao.temporalScale,
                     temporalWeight = ssao.temporalWeight,
-                    historyValid = context.state.GetScreenSpaceState().acceptedGTAO && occlusionRead.valid ? 1 : 0,
+                    historyValid = historyValid,
                     resolution = new Vector4(halfWidth, halfHeight, 1.0f / halfWidth, 1.0f / halfHeight),
                     upsampleSize = new Vector4(fullWidth, fullHeight, 1.0f / fullWidth, 1.0f / fullHeight)
                 });
@@ -179,10 +190,10 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.halfResNormalTextureHandle = passHandle.ReadTexture(halfResNormalTextureHandle);
                 passData.fullResDepthTextureHandle = passHandle.ReadTexture(fullResDepthTextureHandle);
                 passData.fullResNormalTextureHandle = passHandle.ReadTexture(fullResNormalTextureHandle);
+                passData.useTemporal = useTemporal;
                 passData.motionTextureHandle = passHandle.ReadTexture(motionTextureHandle);
-                passData.pendingOcclusionTextureHandle = passHandle.WriteTexture(pendingOcclusion);
-
-                passData.historyOcclusionTextureHandle = passHandle.ReadTexture(historyOcclusionTextureHandle);
+                passData.pendingOcclusionTextureHandle = useTemporal ? passHandle.WriteTexture(pendingOcclusionHandle) : default;
+                passData.historyOcclusionTextureHandle = useTemporal ? passHandle.ReadTexture(historyOcclusionTextureHandle) : default;
                 passData.occlusionHalfTextureHandle = passHandle.WriteTexture(occlusionHalfTextureHandle);
                 passData.spatialTempTextureHandle = passHandle.WriteTexture(spatialTempTextureHandle);
                 passData.occlusionTextureHandle = passHandle.WriteTexture(occlusionTextureHandle);
@@ -191,7 +202,9 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.traceSnapshot = m_RenderCapturePass.PrepareStageSnapshot(passHandle, ECaptureBuffer.AOTrace, occlusionHalfTextureHandle);
                 passData.spatialXSnapshot = m_RenderCapturePass.PrepareStageSnapshot(passHandle, ECaptureBuffer.AOSpatialX, spatialTempTextureHandle);
                 passData.spatialYSnapshot = m_RenderCapturePass.PrepareStageSnapshot(passHandle, ECaptureBuffer.AOSpatialY, occlusionHalfTextureHandle);
-                passData.temporalSnapshot = m_RenderCapturePass.PrepareStageSnapshot(passHandle, ECaptureBuffer.AOTemporal, spatialTempTextureHandle);
+                passData.temporalSnapshot = useTemporal
+                    ? m_RenderCapturePass.PrepareStageSnapshot(passHandle, ECaptureBuffer.AOTemporal, pendingOcclusionHandle)
+                    : default;
 #endif
                 passHandle.EnablePassCulling(false);
                 passHandle.EnableAsyncCompute(true);
@@ -238,20 +251,24 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.spatialYSnapshot.Record(cmdEncoder, passData.occlusionHalfTextureHandle);
 #endif
 
-                    int temporal = passData.temporalKernel;
-                    cmdEncoder.BeginSample(GTAOPassUtilityData.GTAOTemporalSampler);
-                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_DepthTexture, passData.halfResDepthTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_NormalTexture, passData.halfResNormalTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_OcclusionTexture, passData.occlusionHalfTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporal, GTAOPassUtilityData.SRV_HistoryTextureID, passData.historyOcclusionTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporal, GTAOPassUtilityData.UAV_AccumulationTextureID, passData.spatialTempTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporal, GTAOPassUtilityData.PendingHistoryID, passData.pendingOcclusionTextureHandle);
-                    cmdEncoder.DispatchCompute(shader, temporal, halfGroupsX, halfGroupsY, 1);
-                    cmdEncoder.EndSample(GTAOPassUtilityData.GTAOTemporalSampler);
+                    RGTextureHandle upsampleSourceHandle = passData.occlusionHalfTextureHandle;
+                    if (passData.useTemporal)
+                    {
+                        int temporal = passData.temporalKernel;
+                        cmdEncoder.BeginSample(GTAOPassUtilityData.GTAOTemporalSampler);
+                        cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_DepthTexture, passData.halfResDepthTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_NormalTexture, passData.halfResNormalTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_OcclusionTexture, passData.occlusionHalfTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporal, GTAOPassUtilityData.SRV_HistoryTextureID, passData.historyOcclusionTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporal, GTAOPassUtilityData.PendingHistoryID, passData.pendingOcclusionTextureHandle);
+                        cmdEncoder.DispatchCompute(shader, temporal, halfGroupsX, halfGroupsY, 1);
+                        cmdEncoder.EndSample(GTAOPassUtilityData.GTAOTemporalSampler);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                    passData.temporalSnapshot.Record(cmdEncoder, passData.spatialTempTextureHandle);
+                        passData.temporalSnapshot.Record(cmdEncoder, passData.pendingOcclusionTextureHandle);
 #endif
+                        upsampleSourceHandle = passData.pendingOcclusionTextureHandle;
+                    }
 
                     int upsample = passData.upsampleKernel;
                     cmdEncoder.BeginSample(GTAOPassUtilityData.GTAOUpsampleSampler);
@@ -259,7 +276,7 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeTextureParam(shader, upsample, GTAOPassUtilityData.SRV_HalfResNormalTextureID, passData.halfResNormalTextureHandle);
                     cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_DepthTexture, passData.fullResDepthTextureHandle);
                     cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_NormalTexture, passData.fullResNormalTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_OcclusionTexture, passData.spatialTempTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_OcclusionTexture, upsampleSourceHandle);
                     cmdEncoder.SetComputeTextureParam(shader, upsample, GTAOPassUtilityData.UAV_UpsampleTextureID, passData.occlusionTextureHandle);
                     cmdEncoder.DispatchCompute(shader, upsample, fullGroupsX, fullGroupsY, 1);
                     cmdEncoder.EndSample(GTAOPassUtilityData.GTAOUpsampleSampler);

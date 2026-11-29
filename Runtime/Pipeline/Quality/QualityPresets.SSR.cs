@@ -33,6 +33,7 @@ namespace InfinityTech.Rendering.Pipeline
         public bool traceToward;
         public float maxRoughness;
         public float edgeFade;
+        public bool adaptiveSamples;
     }
 
     public static partial class QualityPresets

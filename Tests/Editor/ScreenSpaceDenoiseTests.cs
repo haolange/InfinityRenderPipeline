@@ -76,11 +76,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             StringAssert.Contains("bool hasOcclusion = context.features.ShouldRecord(EFrameFeature.GTAO) || context.features.ShouldRecord(EFrameFeature.RTAO);", source);
             StringAssert.Contains("bool hasIndirectDiffuse = context.features.ShouldRecord(EFrameFeature.SSGI);", source);
             StringAssert.Contains("bool hasReflection = context.features.ShouldRecord(EFrameFeature.SSR);", source);
-            StringAssert.Contains("bool hasContactShadow = context.features.ShouldRecord(EFrameFeature.ContactShadow);", source);
+            StringAssert.Contains("bool hasContactSun = contact && context.lights.SunHasContactShadow;", source);
+            StringAssert.Contains("bool hasContactMask = contact && context.lights.ContactLightCount > 0;", source);
             AssertGatedRead(source, "hasOcclusion", "occlusionTextureHandle", "OcclusionBuffer");
             AssertGatedRead(source, "hasIndirectDiffuse", "ssgiTextureHandle", "SSGIBuffer");
             AssertGatedRead(source, "hasReflection", "ssrTextureHandle", "SSRBuffer");
-            AssertGatedRead(source, "hasContactShadow", "contactShadowTextureHandle", "ContactShadowBuffer");
+            AssertGatedRead(source, "hasContactSun", "contactShadowTextureHandle", "ContactShadowBuffer");
+            AssertGatedRead(source, "hasContactMask", "contactShadowMaskHandle", "ContactShadowMaskBuffer");
             StringAssert.DoesNotContain("TryQueryTexture(", source);
         }
 

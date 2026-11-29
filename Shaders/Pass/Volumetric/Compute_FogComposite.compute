@@ -19,9 +19,11 @@ Texture2D<float> SRV_DepthTexture;
 Texture2D<float4> SRV_SceneColorTexture;
 #if defined(FOG_COMPOSITE_FOG)
 Texture3D<float4> SRV_VolumetricFogTexture;
+Texture3D<float> SRV_VolumetricFogTransmittance;
 #endif
 #if defined(FOG_COMPOSITE_CLOUD)
 Texture2D<float4> SRV_VolumetricCloudTexture;
+Texture2D<float> SRV_VolumetricCloudTransmittance;
 #endif
 RWTexture2D<float4> UAV_FoggedSceneColorTexture;
 
@@ -42,13 +44,15 @@ void FogComposite(uint3 id : SV_DispatchThreadID)
 
 #if defined(FOG_COMPOSITE_FOG)
     float fogSlice = saturate(sqrt(linearDepth / max(FogComposite_MaxDistance, 1.0)));
-    float4 fogData = InfinitySampleLevelTrilinear(SRV_VolumetricFogTexture,Global_trilinear_clamp_sampler,float3(screenUV, fogSlice),0);
-    sceneColor = sceneColor * fogData.a + fogData.rgb;
+    float3 fogScatter = InfinitySampleLevelTrilinear(SRV_VolumetricFogTexture,Global_trilinear_clamp_sampler,float3(screenUV, fogSlice),0).rgb;
+    float fogTransmittance = InfinitySampleLevelTrilinear(SRV_VolumetricFogTransmittance,Global_trilinear_clamp_sampler,float3(screenUV, fogSlice),0);
+    sceneColor = sceneColor * fogTransmittance + fogScatter;
 #endif
 
 #if defined(FOG_COMPOSITE_CLOUD)
-    float4 cloudData = InfinitySampleLevel(SRV_VolumetricCloudTexture,Global_bilinear_clamp_sampler,screenUV,0);
-    sceneColor = sceneColor * cloudData.a + cloudData.rgb;
+    float3 cloudScatter = InfinitySampleLevel(SRV_VolumetricCloudTexture,Global_bilinear_clamp_sampler,screenUV,0).rgb;
+    float cloudTransmittance = InfinitySampleLevel(SRV_VolumetricCloudTransmittance,Global_bilinear_clamp_sampler,screenUV,0);
+    sceneColor = sceneColor * cloudTransmittance + cloudScatter;
 #endif
 
     UAV_FoggedSceneColorTexture[id.xy] = float4(max(0, sceneColor), 1);

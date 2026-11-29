@@ -22,7 +22,9 @@ namespace InfinityTech.Rendering.Pipeline
     {
         internal static readonly int CBV_FogCompositeParametersID = Shader.PropertyToID("CBV_FogCompositeParameters");
         internal static readonly int SRV_VolumetricFogTextureID = Shader.PropertyToID("SRV_VolumetricFogTexture");
+        internal static readonly int SRV_VolumetricFogTransmittanceID = Shader.PropertyToID("SRV_VolumetricFogTransmittance");
         internal static readonly int SRV_VolumetricCloudTextureID = Shader.PropertyToID("SRV_VolumetricCloudTexture");
+        internal static readonly int SRV_VolumetricCloudTransmittanceID = Shader.PropertyToID("SRV_VolumetricCloudTransmittance");
         internal static readonly int UAV_FoggedSceneColorTextureID = Shader.PropertyToID("UAV_FoggedSceneColorTexture");
     }
 
@@ -53,7 +55,9 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle foggedSceneColorTextureHandle;
             public RGTextureHandle depthTextureHandle;
             public RGTextureHandle volumetricFogTextureHandle;
+            public RGTextureHandle volumetricFogTransmittanceHandle;
             public RGTextureHandle volumetricCloudTextureHandle;
+            public RGTextureHandle volumetricCloudTransmittanceHandle;
         }
 
         internal void ComputeFogComposite(in ViewContext context)
@@ -61,7 +65,9 @@ namespace InfinityTech.Rendering.Pipeline
             bool hasFog = context.features.ShouldRecord(EFrameFeature.VolumetricFog);
             bool hasCloud = context.features.ShouldRecord(EFrameFeature.VolumetricCloud);
             RGTextureHandle volumetricFogTextureHandle = hasFog ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.VolumetricFogBuffer) : default;
+            RGTextureHandle volumetricFogTransmittanceHandle = hasFog ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.VolumetricFogTransmittanceBuffer) : default;
             RGTextureHandle volumetricCloudTextureHandle = hasCloud ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.VolumetricCloudBuffer) : default;
+            RGTextureHandle volumetricCloudTransmittanceHandle = hasCloud ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.VolumetricCloudTransmittanceBuffer) : default;
             // Without fog or clouds the opaque scene color is the fogged one (SceneColorKeys.fogged).
             if (!hasFog && !hasCloud)
             {
@@ -104,10 +110,12 @@ namespace InfinityTech.Rendering.Pipeline
                 if (hasFog)
                 {
                     passData.volumetricFogTextureHandle = passHandle.ReadTexture(volumetricFogTextureHandle);
+                    passData.volumetricFogTransmittanceHandle = passHandle.ReadTexture(volumetricFogTransmittanceHandle);
                 }
                 if (hasCloud)
                 {
                     passData.volumetricCloudTextureHandle = passHandle.ReadTexture(volumetricCloudTextureHandle);
+                    passData.volumetricCloudTransmittanceHandle = passHandle.ReadTexture(volumetricCloudTransmittanceHandle);
                 }
 
                 passHandle.EnablePassCulling(false);
@@ -122,10 +130,12 @@ namespace InfinityTech.Rendering.Pipeline
                     if (passData.hasFog != 0)
                     {
                         cmdEncoder.SetComputeTextureParam(shader, passData.kernel.index, FogCompositePassUtilityData.SRV_VolumetricFogTextureID, passData.volumetricFogTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, passData.kernel.index, FogCompositePassUtilityData.SRV_VolumetricFogTransmittanceID, passData.volumetricFogTransmittanceHandle);
                     }
                     if (passData.hasCloud != 0)
                     {
                         cmdEncoder.SetComputeTextureParam(shader, passData.kernel.index, FogCompositePassUtilityData.SRV_VolumetricCloudTextureID, passData.volumetricCloudTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, passData.kernel.index, FogCompositePassUtilityData.SRV_VolumetricCloudTransmittanceID, passData.volumetricCloudTransmittanceHandle);
                     }
                     cmdEncoder.SetComputeTextureParam(shader, passData.kernel.index, FogCompositePassUtilityData.UAV_FoggedSceneColorTextureID, passData.foggedSceneColorTextureHandle);
                     cmdEncoder.DispatchCompute(shader, passData.kernel.index, passData.kernel.GroupsX(passData.resolution.x), passData.kernel.GroupsY(passData.resolution.y), 1);

@@ -100,6 +100,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly RGTextureHandle outputHandle;
         internal readonly bool hasReactiveMask;
         internal readonly bool resetHistory;
+        internal readonly bool sharpenDisplay;
 
         internal TemporalExecutionContext(
             in ViewContext view,
@@ -111,7 +112,8 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle historyColorWriteHandle,
             RGTextureHandle outputHandle,
             bool hasReactiveMask,
-            bool resetHistory)
+            bool resetHistory,
+            bool sharpenDisplay)
         {
             this.view = view;
             this.sceneColorHandle = sceneColorHandle;
@@ -123,6 +125,7 @@ namespace InfinityTech.Rendering.Pipeline
             this.outputHandle = outputHandle;
             this.hasReactiveMask = hasReactiveMask;
             this.resetHistory = resetHistory;
+            this.sharpenDisplay = sharpenDisplay;
         }
     }
 
@@ -196,14 +199,6 @@ namespace InfinityTech.Rendering.Pipeline
                 bool hasReactiveMask = requirements.requiresReactiveMask
                     && m_RGBuilder.scoper.TryQueryTexture(InfinityShaderIDs.ReactiveMaskBuffer, out reactiveMaskHandle);
 
-                TextureDescriptor outputDesc = TemporalReconstructionUtility.TemporalColorDescriptor(
-                    requirements.displaySize.x,
-                    requirements.displaySize.y,
-                    "TemporalOutput",
-                    enableRandomWrite: true,
-                    ETextureSizingDomain.Display);
-                RGTextureHandle outputHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.TemporalOutputBuffer, outputDesc);
-
                 TextureDescriptor historyDesc = TemporalReconstructionUtility.TemporalColorDescriptor(
                     requirements.displaySize.x,
                     requirements.displaySize.y,
@@ -220,6 +215,24 @@ namespace InfinityTech.Rendering.Pipeline
                     context.historyCache.GetWriteTexture(TemporalReconstructionUtility.HistoryColorTextureID, historyDesc));
                 context.historyCache.MarkProduced(TemporalReconstructionUtility.HistoryColorTextureID);
 
+                bool sharpenDisplay = requirements.sharpness > 0f;
+                RGTextureHandle outputHandle;
+                if (sharpenDisplay)
+                {
+                    TextureDescriptor outputDesc = TemporalReconstructionUtility.TemporalColorDescriptor(
+                        requirements.displaySize.x,
+                        requirements.displaySize.y,
+                        "TemporalOutput",
+                        enableRandomWrite: true,
+                        ETextureSizingDomain.Display);
+                    outputHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.TemporalOutputBuffer, outputDesc);
+                }
+                else
+                {
+                    outputHandle = historyWriteHandle;
+                    m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.TemporalOutputBuffer, outputHandle);
+                }
+
                 bool resetHistory = resetRequested || !historyRead.valid;
                 var executionContext = new TemporalExecutionContext(
                     in context,
@@ -231,7 +244,8 @@ namespace InfinityTech.Rendering.Pipeline
                     historyWriteHandle,
                     outputHandle,
                     hasReactiveMask,
-                    resetHistory);
+                    resetHistory,
+                    sharpenDisplay);
 
                 backend.Record(m_RGBuilder, m_Resources, in executionContext);
                 context.features.MarkProduced(EFrameFeature.TemporalReconstruction);

@@ -139,6 +139,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle motionTextureHandle;
             public RGTextureHandle sceneColorTextureHandle;
             public RGTextureHandle optionalTextureHandle;
+            public RGTextureHandle ssrConfidenceHandle;
             public RGTextureHandle debugViewTextureHandle;
         }
 
@@ -243,10 +244,13 @@ namespace InfinityTech.Rendering.Pipeline
                         passData.sceneColorTextureHandle = passHandle.ReadTexture(sceneColorTextureHandle);
                         break;
                     case EDebugViewKernel.Optional:
-                    case EDebugViewKernel.ScreenSpaceRadiance:
                     case EDebugViewKernel.Shadow:
                     case EDebugViewKernel.ProbeAtlas:
                         passData.optionalTextureHandle = passHandle.ReadTexture(optionalTextureHandle);
+                        break;
+                    case EDebugViewKernel.ScreenSpaceRadiance:
+                        passData.optionalTextureHandle = passHandle.ReadTexture(optionalTextureHandle);
+                        passData.ssrConfidenceHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.SSRConfidenceBuffer));
                         break;
                     case EDebugViewKernel.LightLoop:
                         LightLoopInputs lightLoop = LightTileMaskPass.QueryLightLoop(m_RGBuilder, context);
@@ -287,6 +291,7 @@ namespace InfinityTech.Rendering.Pipeline
                             break;
                         case EDebugViewKernel.ScreenSpaceRadiance:
                             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_SSRTexture, passData.optionalTextureHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_SSRConfidence, passData.ssrConfidenceHandle);
                             break;
                         case EDebugViewKernel.Shadow:
                             cmdEncoder.SetComputeTextureParam(shader, kernel, DebugViewPassUtilityData.SRV_ShadowAtlasTextureID, passData.optionalTextureHandle);

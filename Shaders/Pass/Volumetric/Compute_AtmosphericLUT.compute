@@ -50,12 +50,14 @@ Texture2D<float4> SRV_TransmittanceLUT;
 Texture2D<float4> SRV_MultiScatteringLUT;
 Texture2D<float4> SRV_SkyViewLUT;
 Texture3D<float4> SRV_AerialPerspectiveLUT;
+Texture3D<float> SRV_AerialTransmittance;
 Texture2D<float> SRV_DepthTexture;
 StructuredBuffer<float4> SRV_SunBuffer;
 RWTexture2D<float4> UAV_TransmittanceLUT;
 RWTexture2D<float4> UAV_MultiScatteringLUT;
 RWTexture2D<float4> UAV_SkyViewLUT;
 RWTexture3D<float4> UAV_AerialPerspectiveLUT;
+RWTexture3D<float> UAV_AerialTransmittance;
 RWTexture2DArray<float4> UAV_AtmosphereCubemap;
 Texture2DArray<float4> SRV_AtmosphereCubemap;
 RWStructuredBuffer<float4> UAV_SunBuffer;
@@ -574,7 +576,8 @@ void AerialPerspectiveLUT(uint3 id : SV_DispatchThreadID)
 
     float3 luminance, transmittance;
     IntegrateAtmosphereRay(altitude, viewDir, tMax, false, luminance, transmittance);
-    UAV_AerialPerspectiveLUT[id] = float4(luminance, (transmittance.x + transmittance.y + transmittance.z) * (1.0 / 3.0));
+    UAV_AerialPerspectiveLUT[id] = float4(luminance, 1);
+    UAV_AerialTransmittance[id] = (transmittance.x + transmittance.y + transmittance.z) * (1.0 / 3.0);
 }
 
 //--------------------------------------------------------------
@@ -664,9 +667,10 @@ void AtmosphereComposite(uint3 id : SV_DispatchThreadID)
 
     float linearDepth = length(world.xyz - ViewPositionWS());
     float sliceT = saturate(sqrt(linearDepth / max(Atmo_AerialPerspectiveDistance, 1.0)));
-    float4 aerial = InfinitySampleLevelTrilinear(SRV_AerialPerspectiveLUT,Global_trilinear_clamp_sampler,float3(uv, sliceT),0);
+    float3 aerial = InfinitySampleLevelTrilinear(SRV_AerialPerspectiveLUT,Global_trilinear_clamp_sampler,float3(uv, sliceT),0).rgb;
+    float aerialTransmittance = InfinitySampleLevelTrilinear(SRV_AerialTransmittance,Global_trilinear_clamp_sampler,float3(uv, sliceT),0);
     float3 scene = UAV_LightingTexture[id.xy].rgb;
-    UAV_LightingTexture[id.xy] = float4(scene * aerial.a + aerial.rgb, 1);
+    UAV_LightingTexture[id.xy] = float4(scene * aerialTransmittance + aerial, 1);
 }
 
 //--------------------------------------------------------------

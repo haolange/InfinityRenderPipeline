@@ -144,8 +144,10 @@ void KMain(uint2 groupId : SV_GroupID, uint2 groupThreadId : SV_GroupThreadID, u
 
 #pragma kernel TemporalColorMip
 #include "../../Library/ScreenSpaceRadiance.hlsl"
-Texture2DArray<float2> SRV_TemporalColorMipInput;
-RWTexture2DArray<float2> UAV_TemporalColorMipOutput;
+Texture2D<float4> SRV_TemporalColorMipInput;
+Texture2D<float> SRV_TemporalColorMipInputConfidence;
+RWTexture2D<float4> UAV_TemporalColorMipOutput;
+RWTexture2D<float> UAV_TemporalColorMipOutputConfidence;
 // The TemporalColorMipParameters record ComputeTemporalColorPyramid writes, bound as one constant buffer.
 cbuffer CBV_TemporalColorMipParameters
 {
@@ -185,7 +187,7 @@ void TemporalColorMip(uint3 id : SV_DispatchThreadID)
         {
             float4 value = _TemporalSourceMip < 0
                 ? _Source.Load(int3(x,y,0))
-                : LoadScreenSpaceRadiance(SRV_TemporalColorMipInput, int2(x,y), _TemporalSourceMip);
+                : LoadScreenSpaceRadiance(SRV_TemporalColorMipInput, SRV_TemporalColorMipInputConfidence, int2(x,y), _TemporalSourceMip);
             float valid = saturate(value.a);
             if (_TemporalSourceMip < 0)
             {
@@ -207,5 +209,5 @@ void TemporalColorMip(uint3 id : SV_DispatchThreadID)
     {
         result = float4(sum / samples, coverage / samples);
     }
-    StoreScreenSpaceRadiance(UAV_TemporalColorMipOutput, id.xy, result);
+    StoreScreenSpaceRadiance(UAV_TemporalColorMipOutput, UAV_TemporalColorMipOutputConfidence, id.xy, result);
 }

@@ -35,7 +35,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly GlobalKeyword OcclusionKeyword = GlobalKeyword.Create("DEFERRED_AO");
         internal static readonly GlobalKeyword IndirectDiffuseKeyword = GlobalKeyword.Create("DEFERRED_SSGI");
         internal static readonly GlobalKeyword ReflectionKeyword = GlobalKeyword.Create("DEFERRED_SSR");
-        internal static readonly GlobalKeyword ContactShadowKeyword = GlobalKeyword.Create("DEFERRED_CONTACT_SHADOW");
+        internal static readonly GlobalKeyword ContactSunKeyword = GlobalKeyword.Create("DEFERRED_CONTACT_SUN");
+        internal static readonly GlobalKeyword ContactMaskKeyword = GlobalKeyword.Create("DEFERRED_CONTACT_MASK");
         internal static readonly GlobalKeyword RasterReflectionKeyword = GlobalKeyword.Create("DEFERRED_RASTER_REFLECTION");
         internal static readonly GlobalKeyword AnalyticShadowKeyword = GlobalKeyword.Create("DEFERRED_ANALYTIC_SHADOW");
 
@@ -69,7 +70,8 @@ namespace InfinityTech.Rendering.Pipeline
             public bool hasOcclusion;
             public bool hasIndirectDiffuse;
             public bool hasReflection;
-            public bool hasContactShadow;
+            public bool hasContactSun;
+            public bool hasContactMask;
             public bool hasRasterReflection;
             public bool hasAnalyticShadow;
             public RGTextureHandle lightingTextureHandle;
@@ -81,6 +83,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle ssgiTextureHandle;
             public RGTextureHandle ssgiConfidenceHandle;
             public RGTextureHandle ssrTextureHandle;
+            public RGTextureHandle ssrConfidenceHandle;
             public RGTextureHandle contactShadowTextureHandle;
             public RGTextureHandle contactShadowMaskHandle;
             public RGTextureHandle rasterReflectionHandle;
@@ -105,7 +108,9 @@ namespace InfinityTech.Rendering.Pipeline
             bool hasOcclusion = context.features.ShouldRecord(EFrameFeature.GTAO) || context.features.ShouldRecord(EFrameFeature.RTAO);
             bool hasIndirectDiffuse = context.features.ShouldRecord(EFrameFeature.SSGI);
             bool hasReflection = context.features.ShouldRecord(EFrameFeature.SSR);
-            bool hasContactShadow = context.features.ShouldRecord(EFrameFeature.ContactShadow);
+            bool contact = context.features.ShouldRecord(EFrameFeature.ContactShadow);
+            bool hasContactSun = contact && context.lights.SunHasContactShadow;
+            bool hasContactMask = contact && context.lights.ContactLightCount > 0;
             bool hasRasterReflection = context.reflections.RasterReflectionCount > 0 && context.features.ShouldRecord(EFrameFeature.ReflectionProbes);
 
             RGRasterPassHandle<DeferredShadingPassData> passHandle = m_RGBuilder.AddRasterPass<DeferredShadingPassData>(ProfilingSampler.Get(CustomSamplerId.RasterDeferredShading));
@@ -147,11 +152,16 @@ namespace InfinityTech.Rendering.Pipeline
             if (hasReflection)
             {
                 passData.ssrTextureHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.SSRBuffer));
+                passData.ssrConfidenceHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.SSRConfidenceBuffer));
             }
-            passData.hasContactShadow = hasContactShadow;
-            if (hasContactShadow)
+            passData.hasContactSun = hasContactSun;
+            passData.hasContactMask = hasContactMask;
+            if (hasContactSun)
             {
                 passData.contactShadowTextureHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.ContactShadowBuffer));
+            }
+            if (hasContactMask)
+            {
                 passData.contactShadowMaskHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.ContactShadowMaskBuffer));
             }
             passData.hasRasterReflection = hasRasterReflection;
@@ -182,7 +192,8 @@ namespace InfinityTech.Rendering.Pipeline
                 cmdEncoder.SetKeyword(OcclusionKeyword, passData.hasOcclusion);
                 cmdEncoder.SetKeyword(IndirectDiffuseKeyword, passData.hasIndirectDiffuse);
                 cmdEncoder.SetKeyword(ReflectionKeyword, passData.hasReflection);
-                cmdEncoder.SetKeyword(ContactShadowKeyword, passData.hasContactShadow);
+                cmdEncoder.SetKeyword(ContactSunKeyword, passData.hasContactSun);
+                cmdEncoder.SetKeyword(ContactMaskKeyword, passData.hasContactMask);
                 cmdEncoder.SetKeyword(RasterReflectionKeyword, passData.hasRasterReflection);
                 cmdEncoder.SetKeyword(AnalyticShadowKeyword, passData.hasAnalyticShadow);
                 cmdEncoder.SetGlobalConstantBuffer(DeferredShadingPassUtilityData.CBV_DeferredShadingParametersID, passData.parametersHandle);
@@ -205,10 +216,14 @@ namespace InfinityTech.Rendering.Pipeline
                 if (passData.hasReflection)
                 {
                     cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_SSRTexture, passData.ssrTextureHandle);
+                    cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_SSRConfidence, passData.ssrConfidenceHandle);
                 }
-                if (passData.hasContactShadow)
+                if (passData.hasContactSun)
                 {
                     cmdEncoder.SetGlobalTexture(ContactShadowPassUtilityData.SRV_ContactShadowSunID, passData.contactShadowTextureHandle);
+                }
+                if (passData.hasContactMask)
+                {
                     cmdEncoder.SetGlobalTexture(ContactShadowPassUtilityData.SRV_ContactShadowMaskID, passData.contactShadowMaskHandle);
                 }
                 if (passData.hasRasterReflection)

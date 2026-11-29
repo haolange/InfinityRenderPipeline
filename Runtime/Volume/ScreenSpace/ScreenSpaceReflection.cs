@@ -50,6 +50,8 @@ namespace InfinityTech.Rendering.Volume
         public ClampedFloatParameter TemporalScale = new ClampedFloatParameter(1.25f, 0.0f, 8.0f);
         [Tooltip("A-trous spatial passes after the temporal filter.")]
         public ClampedIntParameter SpatialPasses = new ClampedIntParameter(1, 0, 1);
+        [Tooltip("Allocate rays from a frame budget. Off uses the fixed Samples count.")]
+        public BoolParameter AdaptiveSamples = new BoolParameter(false);
 
         public bool IsActive() => active && enable.value;
 
@@ -77,6 +79,7 @@ namespace InfinityTech.Rendering.Volume
             settings.traceToward = TowardRay.value;
             settings.maxRoughness = MaxRoughness.value;
             settings.edgeFade = fade.value;
+            settings.adaptiveSamples = AdaptiveSamples.value;
             return settings;
         }
     }

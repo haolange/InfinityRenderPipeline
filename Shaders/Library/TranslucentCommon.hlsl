@@ -6,9 +6,11 @@
 #include "AtmosphereCommon.hlsl"
 
 Texture3D<float4> _VolumetricFogTexture;
+Texture3D<float> _VolumetricFogTransmittance;
 Texture2D<float4> _ColorPyramidTexture;
 Texture2D<float> _TranslucentDepthTexture;
 Texture3D<float4> _AtmosphereAerialPerspectiveLUT;
+Texture3D<float> _AtmosphereAerialTransmittance;
 
 float VolFog_MaxDistance;
 float VolFog_AerialDistance;
@@ -17,7 +19,9 @@ float4 SampleVolumetricFog(float2 screenUV, float linearDepth)
 {
 #if defined(_VOLUMETRIC_FOG)
     float slice = saturate(sqrt(linearDepth / max(VolFog_MaxDistance, 1.0)));
-    return InfinitySampleLevelTrilinear(_VolumetricFogTexture,Global_trilinear_clamp_sampler,float3(screenUV, slice),0);
+    float3 scatter = InfinitySampleLevelTrilinear(_VolumetricFogTexture,Global_trilinear_clamp_sampler,float3(screenUV, slice),0).rgb;
+    float transmittance = InfinitySampleLevelTrilinear(_VolumetricFogTransmittance,Global_trilinear_clamp_sampler,float3(screenUV, slice),0);
+    return float4(scatter, transmittance);
 #else
     return float4(0, 0, 0, 1);
 #endif
@@ -26,8 +30,10 @@ float4 SampleVolumetricFog(float2 screenUV, float linearDepth)
 float3 ApplyAerialToSurface(float3 color, float2 screenUV, float linearDepth)
 {
 #if defined(_AERIAL_PERSPECTIVE)
-    float4 aerial = SampleAtmosphereAerialLUT(_AtmosphereAerialPerspectiveLUT, screenUV, linearDepth, VolFog_AerialDistance);
-    return color * aerial.a + aerial.rgb;
+    float3 aerial = SampleAtmosphereAerialLUT(_AtmosphereAerialPerspectiveLUT, screenUV, linearDepth, VolFog_AerialDistance).rgb;
+    float sliceT = saturate(sqrt(linearDepth / max(VolFog_AerialDistance, 1.0)));
+    float transmittance = InfinitySampleLevelTrilinear(_AtmosphereAerialTransmittance, Global_trilinear_clamp_sampler, float3(screenUV, sliceT), 0);
+    return color * transmittance + aerial;
 #else
     return color;
 #endif

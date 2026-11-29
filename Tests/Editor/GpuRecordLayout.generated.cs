@@ -180,7 +180,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void SSRParameters_MatchesHlslByteSize()
         {
             // CBV_SSRParameters in Shaders/Pass/ScreenSpace/Compute_ScreenSpaceReflection.compute
-            Assert.AreEqual(112, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.SSRParameters>());
+            Assert.AreEqual(128, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.SSRParameters>());
         }
 
         [Test]

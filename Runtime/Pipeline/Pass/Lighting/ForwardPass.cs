@@ -12,7 +12,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int SRV_ForwardOcclusionID = Shader.PropertyToID("SRV_ForwardOcclusion");
         internal static readonly GlobalKeyword IndirectDiffuseKeyword = GlobalKeyword.Create("INFINITY_FORWARD_SSGI");
         internal static readonly GlobalKeyword ReflectionKeyword = GlobalKeyword.Create("INFINITY_FORWARD_SSR");
-        internal static readonly GlobalKeyword ContactShadowKeyword = GlobalKeyword.Create("INFINITY_FORWARD_CONTACT_SHADOW");
+        internal static readonly GlobalKeyword ContactSunKeyword = GlobalKeyword.Create("INFINITY_FORWARD_CONTACT_SUN");
+        internal static readonly GlobalKeyword ContactMaskKeyword = GlobalKeyword.Create("INFINITY_FORWARD_CONTACT_MASK");
         internal static readonly GlobalKeyword OcclusionKeyword = GlobalKeyword.Create("INFINITY_FORWARD_AO");
     }
 
@@ -40,13 +41,15 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle ssgiTextureHandle;
             public RGTextureHandle ssgiConfidenceHandle;
             public RGTextureHandle ssrTextureHandle;
+            public RGTextureHandle ssrConfidenceHandle;
             public RGMeshDrawListHandle meshDrawListHandle;
             public RGRendererListHandle rendererListHandle;
             public RGTextureHandle atmosphereGGXHandle;
             public RGTextureHandle occlusionHandle;
             public bool hasOcclusion;
             public ShadowInputs shadows;
-            public bool hasContactShadow;
+            public bool hasContactSun;
+            public bool hasContactMask;
             public RGTextureHandle contactShadowSunHandle, contactShadowMaskHandle;
             public int hasProbes;
             public bool directionalLightmap;
@@ -76,6 +79,7 @@ namespace InfinityTech.Rendering.Pipeline
                 if (hasReflection)
                 {
                     commands.SetGlobalTexture(PassShaderIDs.SRV_SSRTexture, ssrTextureHandle);
+                    commands.SetGlobalTexture(PassShaderIDs.SRV_SSRConfidence, ssrConfidenceHandle);
                 }
                 commands.SetKeyword(ForwardPassUtilityData.OcclusionKeyword, hasOcclusion);
                 if (hasOcclusion)
@@ -86,10 +90,14 @@ namespace InfinityTech.Rendering.Pipeline
                 commands.SetKeyword(GBufferPassUtilityData.ShadowmaskKeyword, shadowmask);
                 commands.SetGlobalVector(GBufferPassUtilityData.MixedLightChannelsID, mixedLightChannels);
                 shadows.BindGlobal(commands);
-                commands.SetKeyword(ForwardPassUtilityData.ContactShadowKeyword, hasContactShadow);
-                if (hasContactShadow)
+                commands.SetKeyword(ForwardPassUtilityData.ContactSunKeyword, hasContactSun);
+                commands.SetKeyword(ForwardPassUtilityData.ContactMaskKeyword, hasContactMask);
+                if (hasContactSun)
                 {
                     commands.SetGlobalTexture(ContactShadowPassUtilityData.SRV_ContactShadowSunID, contactShadowSunHandle);
+                }
+                if (hasContactMask)
+                {
                     commands.SetGlobalTexture(ContactShadowPassUtilityData.SRV_ContactShadowMaskID, contactShadowMaskHandle);
                 }
                 commands.SetKeyword(AnalyticShadowPassUtilityData.ForwardAnalyticShadowKeyword, hasAnalyticShadow);
@@ -153,6 +161,7 @@ namespace InfinityTech.Rendering.Pipeline
                     if (hasReflection)
                     {
                         passData.ssrTextureHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.SSRBuffer));
+                        passData.ssrConfidenceHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.SSRConfidenceBuffer));
                     }
                     passData.directionalLightmap = LightmapSettings.lightmapsMode == LightmapsMode.CombinedDirectional;
                     passData.shadowmask = context.lights.HasMixedLights;
@@ -160,10 +169,15 @@ namespace InfinityTech.Rendering.Pipeline
                     ShadowInputs shadows = ShadowInputs.Query(m_RGBuilder, context);
                     shadows.Read(passHandle);
                     passData.shadows = shadows;
-                    passData.hasContactShadow = context.features.ShouldRecord(EFrameFeature.ContactShadow);
-                    if (passData.hasContactShadow)
+                    bool contact = context.features.ShouldRecord(EFrameFeature.ContactShadow);
+                    passData.hasContactSun = contact && context.lights.SunHasContactShadow;
+                    passData.hasContactMask = contact && context.lights.ContactLightCount > 0;
+                    if (passData.hasContactSun)
                     {
                         passData.contactShadowSunHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.ContactShadowBuffer));
+                    }
+                    if (passData.hasContactMask)
+                    {
                         passData.contactShadowMaskHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.ContactShadowMaskBuffer));
                     }
                     passData.hasProbes = LightmapSettings.lightProbes != null && LightmapSettings.lightProbes.count > 0 ? 1 : 0;

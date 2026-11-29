@@ -400,15 +400,16 @@ FfxFloat32x2 LoadInputMotionVector(FfxUInt32x2 iPxDilatedMotionVectorPos)
 
 #if defined(FSR3UPSCALER_BIND_SRV_INTERNAL_UPSCALED)
 Texture2D<FfxFloat32x4> r_internal_upscaled_color FFX_DECLARE_SRV(FSR3UPSCALER_BIND_SRV_INTERNAL_UPSCALED);
+Texture2D<FfxFloat32> r_lock_status FFX_DECLARE_SRV(FSR3UPSCALER_BIND_SRV_LOCK_STATUS);
 
 FfxFloat32x4 LoadHistory(FfxUInt32x2 iPxHistory)
 {
-    return r_internal_upscaled_color[iPxHistory];
+    return FfxFloat32x4(r_internal_upscaled_color[iPxHistory].rgb, r_lock_status[iPxHistory]);
 }
 
 FfxFloat32x4 SampleHistory(FfxFloat32x2 fUV)
 {
-    return r_internal_upscaled_color.SampleLevel(s_LinearClamp, fUV, 0);
+    return FfxFloat32x4(r_internal_upscaled_color.SampleLevel(s_LinearClamp, fUV, 0).rgb, r_lock_status.SampleLevel(s_LinearClamp, fUV, 0));
 }
 #endif
 
@@ -451,17 +452,18 @@ FfxFloat32x3 SampleRCAS_Input(FfxFloat32x2 fUV)
 
 #if defined(FSR3UPSCALER_BIND_UAV_INTERNAL_UPSCALED)
 RWTexture2D<FfxFloat32x4> rw_internal_upscaled_color FFX_DECLARE_UAV(FSR3UPSCALER_BIND_UAV_INTERNAL_UPSCALED);
-RWTexture2D<float4> UAV_TemporalHistoryTexture;
+RWTexture2D<FfxFloat32> rw_lock_status FFX_DECLARE_UAV(FSR3UPSCALER_BIND_UAV_LOCK_STATUS);
 
 void StoreReprojectedHistory(FfxUInt32x2 iPxHistory, FfxFloat32x4 fHistory)
 {
-    rw_internal_upscaled_color[iPxHistory] = fHistory;
+    rw_internal_upscaled_color[iPxHistory] = FfxFloat32x4(ClampPackedHDRColor(fHistory.rgb), 1.0);
+    rw_lock_status[iPxHistory] = fHistory.w;
 }
 
 void StoreInternalColorAndWeight(FfxUInt32x2 iPxPos, FfxFloat32x4 fColorAndWeight)
 {
-    rw_internal_upscaled_color[iPxPos] = fColorAndWeight;
-    UAV_TemporalHistoryTexture[iPxPos] = float4(ClampPackedHDRColor(fColorAndWeight.rgb), 1.0);
+    rw_internal_upscaled_color[iPxPos] = FfxFloat32x4(ClampPackedHDRColor(fColorAndWeight.rgb), 1.0);
+    rw_lock_status[iPxPos] = fColorAndWeight.w;
 }
 #endif
 

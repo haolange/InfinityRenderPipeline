@@ -65,8 +65,10 @@ namespace InfinityTech.Rendering.Pipeline
             public int kernelIndex;
             public LocalKeyword reactiveKeyword;
             public LocalKeyword upscalingKeyword;
+            public LocalKeyword sharpenKeyword;
             public bool hasReactiveMask;
             public bool isUpscaling;
+            public bool sharpenDisplay;
             public int2 groups;
             public RGConstantsHandle parametersHandle;
             public RGTextureHandle colorHandle;
@@ -127,8 +129,10 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.kernelIndex = kernel.index;
                 passData.reactiveKeyword = resources.kernels.taaReactiveMask;
                 passData.upscalingKeyword = resources.kernels.taaUpscaling;
+                passData.sharpenKeyword = resources.kernels.taaSharpen;
                 passData.hasReactiveMask = executionContext.hasReactiveMask;
                 passData.isUpscaling = isUpscaling;
+                passData.sharpenDisplay = executionContext.sharpenDisplay;
                 passData.groups = new int2(kernel.GroupsX(displaySize.x), kernel.GroupsY(displaySize.y));
                 passData.parametersHandle = passHandle.WriteConstants(new TemporalAntiAliasingParameters
                 {
@@ -146,7 +150,9 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.motionHandle = passHandle.ReadTexture(executionContext.motionHandle);
                 passData.reactiveMaskHandle = executionContext.hasReactiveMask ? passHandle.ReadTexture(executionContext.reactiveMaskHandle) : default;
                 passData.historyWriteHandle = passHandle.WriteTexture(executionContext.historyColorWriteHandle);
-                passData.outputHandle = passHandle.WriteTexture(executionContext.outputHandle);
+                passData.outputHandle = executionContext.sharpenDisplay
+                    ? passHandle.WriteTexture(executionContext.outputHandle)
+                    : default;
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 passData.writeDiagnostics = writeDiagnostics;
@@ -180,6 +186,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
                     cmdEncoder.SetKeyword(data.shader, data.reactiveKeyword, data.hasReactiveMask);
                     cmdEncoder.SetKeyword(data.shader, data.upscalingKeyword, data.isUpscaling);
+                    cmdEncoder.SetKeyword(data.shader, data.sharpenKeyword, data.sharpenDisplay);
                     cmdEncoder.SetComputeConstantBufferParam(data.shader, NativeShaderIDs.CBV_TAA, data.parametersHandle);
                     cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, NativeShaderIDs.SRV_AliasingColorTexture, data.colorHandle);
                     cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, PassShaderIDs.SRV_DepthTexture, data.depthHandle);
@@ -192,7 +199,10 @@ namespace InfinityTech.Rendering.Pipeline
                         cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, TemporalShaderIDs.SRV_ReactiveMaskTexture, data.reactiveMaskHandle);
                     }
                     cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, NativeShaderIDs.UAV_AccumulateColorTexture, data.historyWriteHandle);
-                    cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, NativeShaderIDs.UAV_SharpenedColorTexture, data.outputHandle);
+                    if (data.sharpenDisplay)
+                    {
+                        cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, NativeShaderIDs.UAV_SharpenedColorTexture, data.outputHandle);
+                    }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                     if (data.writeDiagnostics)
                     {

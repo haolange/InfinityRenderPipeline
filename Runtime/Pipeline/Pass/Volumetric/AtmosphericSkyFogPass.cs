@@ -34,6 +34,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle depthTextureHandle;
             public RGTextureHandle skyViewLUTHandle;
             public RGTextureHandle aerialPerspectiveLUTHandle;
+            public RGTextureHandle aerialTransmittanceHandle;
             public RGBufferHandle sunBufferHandle;
         }
 
@@ -43,6 +44,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
             RGTextureHandle skyViewLUTHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereSkyViewLUT);
             RGTextureHandle aerialPerspectiveLUTHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereAerialPerspectiveLUT);
+            RGTextureHandle aerialTransmittanceHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereAerialTransmittance);
             RGBufferHandle sunBufferHandle = m_RGBuilder.scoper.QueryBuffer(InfinityShaderIDs.AtmosphereSunBuffer);
 
             AtmosphereParameter parameter = context.atmosphere;
@@ -60,6 +62,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
                 passData.skyViewLUTHandle = passHandle.ReadTexture(skyViewLUTHandle);
                 passData.aerialPerspectiveLUTHandle = passHandle.ReadTexture(aerialPerspectiveLUTHandle);
+                passData.aerialTransmittanceHandle = passHandle.ReadTexture(aerialTransmittanceHandle);
                 passData.sunBufferHandle = passHandle.ReadBuffer(sunBufferHandle);
 
                 passHandle.EnablePassCulling(false);
@@ -68,6 +71,7 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeConstantBufferParam(passData.atmosphericLUTShader, AtmosphericLUTPassUtilityData.CBV_AtmosphereParametersID, passData.parametersHandle);
                     cmdEncoder.SetComputeTextureParam(passData.atmosphericLUTShader, passData.compositeKernel.index, PassShaderIDs.SRV_SkyViewLUT, passData.skyViewLUTHandle);
                     cmdEncoder.SetComputeTextureParam(passData.atmosphericLUTShader, passData.compositeKernel.index, PassShaderIDs.SRV_AerialPerspectiveLUT, passData.aerialPerspectiveLUTHandle);
+                    cmdEncoder.SetComputeTextureParam(passData.atmosphericLUTShader, passData.compositeKernel.index, PassShaderIDs.SRV_AerialTransmittance, passData.aerialTransmittanceHandle);
                     cmdEncoder.SetComputeTextureParam(passData.atmosphericLUTShader, passData.compositeKernel.index, PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
                     cmdEncoder.SetComputeBufferParam(passData.atmosphericLUTShader, passData.compositeKernel.index, AtmosphericSkyFogPassUtilityData.SRV_SunBufferID, passData.sunBufferHandle);
                     cmdEncoder.SetComputeTextureParam(passData.atmosphericLUTShader, passData.compositeKernel.index, PassShaderIDs.UAV_LightingTexture, passData.lightingTextureHandle);

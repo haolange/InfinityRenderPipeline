@@ -42,7 +42,9 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly string TextureName = "VolumetricCloudTexture";
         internal static readonly string HistoryTextureName = "HistoryVolumetricCloud";
         internal static readonly int SRV_HistoryVolumetricCloudID = Shader.PropertyToID("SRV_HistoryVolumetricCloud");
+        internal static readonly int SRV_HistoryVolumetricCloudTransmittanceID = Shader.PropertyToID("SRV_HistoryVolumetricCloudTransmittance");
         internal static readonly int UAV_VolumetricCloudTextureID = Shader.PropertyToID("UAV_VolumetricCloudTexture");
+        internal static readonly int UAV_VolumetricCloudTransmittanceID = Shader.PropertyToID("UAV_VolumetricCloudTransmittance");
     }
 
     internal sealed class VolumetricCloudPass
@@ -68,13 +70,15 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle depthTextureHandle;
             public RGTextureHandle transmittanceLUTHandle;
             public RGTextureHandle historyTextureHandle;
+            public RGTextureHandle historyTransmittanceHandle;
             public RGTextureHandle volumetricCloudTextureHandle;
+            public RGTextureHandle volumetricCloudTransmittanceHandle;
         }
 
-        static TextureDescriptor CreateVolumetricCloudDescriptor(int width, int height, string name, bool randomWrite)
+        static TextureDescriptor CreateVolumetricCloudDescriptor(int width, int height, string name, GraphicsFormat format)
         {
-            TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, GraphicsFormat.R16G16B16A16_SFloat, ETextureSizingDomain.Internal, 2);
-            descriptor.enableRandomWrite = randomWrite;
+            TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, format, ETextureSizingDomain.Internal, 2);
+            descriptor.enableRandomWrite = true;
             return descriptor;
         }
 
@@ -97,13 +101,19 @@ namespace InfinityTech.Rendering.Pipeline
             int cloudWidth = Mathf.Max(1, width >> 1);
             int cloudHeight = Mathf.Max(1, height >> 1);
 
-            TextureDescriptor volumetricCloudDsc = CreateVolumetricCloudDescriptor(cloudWidth, cloudHeight, VolumetricCloudPassUtilityData.TextureName, true);
-            RGTextureHandle volumetricCloudTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.VolumetricCloudBuffer, volumetricCloudDsc);
-
-            TextureDescriptor historyDsc = CreateVolumetricCloudDescriptor(cloudWidth, cloudHeight, VolumetricCloudPassUtilityData.HistoryTextureName, false);
-            HistoryRead historyRead = context.historyCache.Read(InfinityShaderIDs.HistoryVolumetricCloudBuffer, historyDsc, context.resetsHistory);
+            TextureDescriptor volumetricCloudDsc = CreateVolumetricCloudDescriptor(cloudWidth, cloudHeight, VolumetricCloudPassUtilityData.TextureName, EffectivePipelineConfiguration.SceneColorFormat);
+            TextureDescriptor transmittanceDsc = CreateVolumetricCloudDescriptor(cloudWidth, cloudHeight, "VolumetricCloudTransmittance", GraphicsFormat.R16_SFloat);
+            HistoryRead historyRead = context.historyCache.Read(InfinityShaderIDs.HistoryVolumetricCloudBuffer, volumetricCloudDsc, context.resetsHistory);
+            HistoryRead historyTransmittanceRead = context.historyCache.Read(InfinityShaderIDs.HistoryVolumetricCloudTransmittanceBuffer, transmittanceDsc, context.resetsHistory);
             RGTextureHandle historyTextureHandle = m_RGBuilder.ImportTexture(historyRead.textureHandle);
-            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistoryVolumetricCloudBuffer, historyTextureHandle);
+            RGTextureHandle historyTransmittanceHandle = m_RGBuilder.ImportTexture(historyTransmittanceRead.textureHandle);
+            RGTextureHandle volumetricCloudTextureHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistoryVolumetricCloudBuffer, volumetricCloudDsc));
+            RGTextureHandle volumetricCloudTransmittanceHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistoryVolumetricCloudTransmittanceBuffer, transmittanceDsc));
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.VolumetricCloudBuffer, volumetricCloudTextureHandle);
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.VolumetricCloudTransmittanceBuffer, volumetricCloudTransmittanceHandle);
+            context.historyCache.MarkProduced(InfinityShaderIDs.HistoryVolumetricCloudBuffer);
+            context.historyCache.MarkProduced(InfinityShaderIDs.HistoryVolumetricCloudTransmittanceBuffer);
+            bool historyValid = historyRead.valid && historyTransmittanceRead.valid;
 
             RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
             RGTextureHandle transmittanceLUTHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereTransmittanceLUT);
@@ -127,7 +137,7 @@ namespace InfinityTech.Rendering.Pipeline
                     ambientIntensity = cloud.ambientIntensity,
                     numPrimarySteps = cloud.numPrimarySteps,
                     numLightSteps = cloud.numLightSteps,
-                    temporalWeight = historyRead.valid ? cloud.temporalWeight : 0.0f,
+                    temporalWeight = historyValid ? cloud.temporalWeight : 0.0f,
                     frameIndex = context.frame,
                     planetRadius = atmosphereParameter.planetRadius,
                     atmosphereHeight = atmosphereParameter.atmosphereHeight
@@ -144,7 +154,9 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
                 passData.transmittanceLUTHandle = passHandle.ReadTexture(transmittanceLUTHandle);
                 passData.historyTextureHandle = passHandle.ReadTexture(historyTextureHandle);
+                passData.historyTransmittanceHandle = passHandle.ReadTexture(historyTransmittanceHandle);
                 passData.volumetricCloudTextureHandle = passHandle.WriteTexture(volumetricCloudTextureHandle);
+                passData.volumetricCloudTransmittanceHandle = passHandle.WriteTexture(volumetricCloudTransmittanceHandle);
 
                 passHandle.EnablePassCulling(false);
                 passHandle.SetExecuteFunc((in VolumetricCloudPassData passData, in RGComputeEncoder cmdEncoder) =>
@@ -158,7 +170,9 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeTextureParam(shader, passData.cloudKernel.index, PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
                     cmdEncoder.SetComputeTextureParam(shader, passData.cloudKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
                     cmdEncoder.SetComputeTextureParam(shader, passData.cloudKernel.index, VolumetricCloudPassUtilityData.SRV_HistoryVolumetricCloudID, passData.historyTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, passData.cloudKernel.index, VolumetricCloudPassUtilityData.SRV_HistoryVolumetricCloudTransmittanceID, passData.historyTransmittanceHandle);
                     cmdEncoder.SetComputeTextureParam(shader, passData.cloudKernel.index, VolumetricCloudPassUtilityData.UAV_VolumetricCloudTextureID, passData.volumetricCloudTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, passData.cloudKernel.index, VolumetricCloudPassUtilityData.UAV_VolumetricCloudTransmittanceID, passData.volumetricCloudTransmittanceHandle);
                     cmdEncoder.BeginSample(VolumetricCloudPassUtilityData.VolCloudTraceSampler);
                     cmdEncoder.DispatchCompute(shader, passData.cloudKernel.index, passData.cloudKernel.GroupsX(passData.resolution.x), passData.cloudKernel.GroupsY(passData.resolution.y), 1);
                     cmdEncoder.EndSample(VolumetricCloudPassUtilityData.VolCloudTraceSampler);
@@ -166,40 +180,6 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             context.features.MarkProduced(EFrameFeature.VolumetricCloud);
-        }
-
-        struct CopyHistoryVolumetricCloudPassData
-        {
-            public RGTextureHandle sourceHandle;
-            public RGTextureHandle historyHandle;
-        }
-
-        internal void CopyHistoryVolumetricCloud(in ViewContext context)
-        {
-            if (!context.features.ShouldRecord(EFrameFeature.VolumetricCloud))
-            {
-                return;
-            }
-            RGTextureHandle sourceHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.VolumetricCloudBuffer);
-
-            int cloudWidth = Mathf.Max(1, context.dimensions.internalSize.x >> 1);
-            int cloudHeight = Mathf.Max(1, context.dimensions.internalSize.y >> 1);
-            TextureDescriptor historyDsc = CreateVolumetricCloudDescriptor(cloudWidth, cloudHeight, VolumetricCloudPassUtilityData.HistoryTextureName, false);
-            RGTextureHandle historyHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistoryVolumetricCloudBuffer, historyDsc));
-            context.historyCache.MarkProduced(InfinityShaderIDs.HistoryVolumetricCloudBuffer);
-
-            {
-                RGTransferPassHandle<CopyHistoryVolumetricCloudPassData> passHandle = m_RGBuilder.AddTransferPass<CopyHistoryVolumetricCloudPassData>(ProfilingSampler.Get(CustomSamplerId.CopyHistoryVolumetricCloud));
-                passHandle.ReadTexture(sourceHandle);
-                passHandle.WriteTexture(historyHandle);
-                ref CopyHistoryVolumetricCloudPassData passData = ref passHandle.GetPassData();
-                passData.sourceHandle = sourceHandle;
-                passData.historyHandle = historyHandle;
-                passHandle.SetExecuteFunc((in CopyHistoryVolumetricCloudPassData passData, in RGTransferEncoder cmdEncoder) =>
-                {
-                    cmdEncoder.CopyTexture(passData.sourceHandle, passData.historyHandle);
-                });
-            }
         }
     }
 }

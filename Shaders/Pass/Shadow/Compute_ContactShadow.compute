@@ -6,6 +6,8 @@
 //        position -> UAV_ContactShadowMask (R32_UInt: bits 0..23 = occluded lights, bits 24..31 = strength).
 // Hits compare linear view depths against a constant surface thickness; ray starts are jittered per pixel and frame.
 #pragma kernel ContactShadowCS
+#pragma multi_compile_local _ CONTACT_SUN
+#pragma multi_compile_local _ CONTACT_MASK
 
 #include "../../Library/Common.hlsl"
 #include "../../Library/Lighting.hlsl"
@@ -32,8 +34,12 @@ cbuffer CBV_ContactShadowParameters
 #include "../../Library/ViewUniform.hlsl"
 
 Texture2D<float> SRV_DepthTexture;
+#if defined(CONTACT_SUN)
 RWTexture2D<float> UAV_ContactShadowSun;
+#endif
+#if defined(CONTACT_MASK)
 RWTexture2D<uint> UAV_ContactShadowMask;
+#endif
 
 float ContactLinearDepth(float rawDepth)
 {
@@ -84,8 +90,12 @@ void ContactShadowCS(uint3 id : SV_DispatchThreadID)
 
     float2 screenUV = (id.xy + 0.5) * ContactShadow_Resolution.zw;
     float rawDepth = InfinitySampleLevel(SRV_DepthTexture,Global_point_clamp_sampler,screenUV,0);
+#if defined(CONTACT_SUN)
     float sun = 1.0;
+#endif
+#if defined(CONTACT_MASK)
     uint mask = 0u;
+#endif
 
     float viewDepth = ContactLinearDepth(rawDepth);
     float3 worldPos = GetWorldSpacePos(GetNDCPos(screenUV, rawDepth), Matrix_InvViewFlipYJitterProj);
@@ -97,6 +107,7 @@ void ContactShadowCS(uint3 id : SV_DispatchThreadID)
     {
         float jitter = InterleavedGradientNoise(id.xy, ContactShadow_FrameIndex);
 
+#if defined(CONTACT_SUN)
         if (g_SunRecordIndex >= 0 && g_SunRecordIndex < g_DirectionalLightCount)
         {
             LightRecord sunLight = g_LightRecordBuffer[g_SunRecordIndex];
@@ -106,7 +117,9 @@ void ContactShadowCS(uint3 id : SV_DispatchThreadID)
                 sun = 1.0 - strength;
             }
         }
+#endif
 
+#if defined(CONTACT_MASK)
         LightLoopState lightLoop;
         BeginLightLoop(id.xy, viewDepth, lightLoop);
         uint recordIndex;
@@ -142,8 +155,13 @@ void ContactShadowCS(uint3 id : SV_DispatchThreadID)
         {
             mask |= (uint)round(saturate(strength) * 255.0) << 24;
         }
+#endif
     }
 
+#if defined(CONTACT_SUN)
     UAV_ContactShadowSun[id.xy] = sun;
+#endif
+#if defined(CONTACT_MASK)
     UAV_ContactShadowMask[id.xy] = mask;
+#endif
 }

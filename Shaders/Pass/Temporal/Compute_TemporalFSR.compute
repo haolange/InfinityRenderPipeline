@@ -224,8 +224,9 @@ void FSR_LumaInstability(uint2 pixel : SV_DispatchThreadID)
 #define FSR3UPSCALER_BIND_SRV_CURRENT_LUMA                          6
 #define FSR3UPSCALER_BIND_SRV_LUMA_INSTABILITY                      7
 #define FSR3UPSCALER_BIND_SRV_INPUT_COLOR                           8
+#define FSR3UPSCALER_BIND_SRV_LOCK_STATUS                           9
 #define FSR3UPSCALER_BIND_UAV_INTERNAL_UPSCALED                     0
-#define FSR3UPSCALER_BIND_UAV_UPSCALED_OUTPUT                       1
+#define FSR3UPSCALER_BIND_UAV_LOCK_STATUS                           1
 #define FSR3UPSCALER_BIND_UAV_NEW_LOCKS                             2
 #define FSR3UPSCALER_BIND_CB_FSR3UPSCALER                           0
 #include "FidelityFX/ffx_fsr3upscaler_callbacks_hlsl.h"

@@ -196,9 +196,11 @@ namespace InfinityTech.Rendering.Pipeline
             in AtmosphereViewKey key,
             in TextureDescriptor skyViewDescriptor,
             in TextureDescriptor aerialDescriptor,
+            in TextureDescriptor aerialTransmittanceDescriptor,
             in BufferDescriptor sunDescriptor,
             out TextureHandle skyViewHandle,
             out TextureHandle aerialHandle,
+            out TextureHandle aerialTransmittanceHandle,
             out BufferHandle sunBufferHandle,
             out bool hit)
         {
@@ -210,12 +212,14 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 skyViewHandle = m_History.GetTexture(InfinityShaderIDs.AtmosphereSkyViewLUT, skyViewDescriptor);
                 aerialHandle = m_History.GetTexture(InfinityShaderIDs.AtmosphereAerialPerspectiveLUT, aerialDescriptor);
+                aerialTransmittanceHandle = m_History.GetTexture(InfinityShaderIDs.AtmosphereAerialTransmittance, aerialTransmittanceDescriptor);
                 sunBufferHandle = m_History.GetBuffer(InfinityShaderIDs.AtmosphereSunBuffer, sunDescriptor);
                 return;
             }
 
             skyViewHandle = m_History.GetWriteTexture(InfinityShaderIDs.AtmosphereSkyViewLUT, skyViewDescriptor);
             aerialHandle = m_History.GetWriteTexture(InfinityShaderIDs.AtmosphereAerialPerspectiveLUT, aerialDescriptor);
+            aerialTransmittanceHandle = m_History.GetWriteTexture(InfinityShaderIDs.AtmosphereAerialTransmittance, aerialTransmittanceDescriptor);
             sunBufferHandle = m_History.GetWriteBuffer(InfinityShaderIDs.AtmosphereSunBuffer, sunDescriptor);
             if (!pendingHit)
             {
@@ -227,6 +231,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             m_History.MarkProduced(InfinityShaderIDs.AtmosphereSkyViewLUT);
             m_History.MarkProduced(InfinityShaderIDs.AtmosphereAerialPerspectiveLUT);
+            m_History.MarkProduced(InfinityShaderIDs.AtmosphereAerialTransmittance);
             m_History.MarkProduced(InfinityShaderIDs.AtmosphereSunBuffer);
             m_ProducedThisFrame = true;
         }

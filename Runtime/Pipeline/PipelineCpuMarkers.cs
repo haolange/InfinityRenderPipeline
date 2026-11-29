@@ -55,16 +55,12 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly ProfilerMarker s_RecordRasterEmissive = Define("Record.RasterEmissive");
         internal static readonly ProfilerMarker s_RecordRecordDeferredLightingCapture = Define("Record.RecordDeferredLightingCapture");
         internal static readonly ProfilerMarker s_RecordRasterForward = Define("Record.RasterForward");
-        internal static readonly ProfilerMarker s_RecordCopyHistorySSR = Define("Record.CopyHistorySSR");
-        internal static readonly ProfilerMarker s_RecordCopyHistorySSGI = Define("Record.CopyHistorySSGI");
         internal static readonly ProfilerMarker s_RecordRasterSubsurfaceScattering = Define("Record.RasterSubsurfaceScattering");
         internal static readonly ProfilerMarker s_RecordComputeAtmosphericSkyAndFog = Define("Record.ComputeAtmosphericSkyAndFog");
         internal static readonly ProfilerMarker s_RecordRecordLightingCapture = Define("Record.RecordLightingCapture");
         internal static readonly ProfilerMarker s_RecordRasterTranslucentDepth = Define("Record.RasterTranslucentDepth");
         internal static readonly ProfilerMarker s_RecordComputeVolumetricCloud = Define("Record.ComputeVolumetricCloud");
-        internal static readonly ProfilerMarker s_RecordCopyHistoryVolumetricCloud = Define("Record.CopyHistoryVolumetricCloud");
         internal static readonly ProfilerMarker s_RecordComputeVolumetricFog = Define("Record.ComputeVolumetricFog");
-        internal static readonly ProfilerMarker s_RecordCopyHistoryVolumetricFog = Define("Record.CopyHistoryVolumetricFog");
         internal static readonly ProfilerMarker s_RecordComputeFogComposite = Define("Record.ComputeFogComposite");
         internal static readonly ProfilerMarker s_RecordRasterTranslucentT0 = Define("Record.RasterTranslucentT0");
         internal static readonly ProfilerMarker s_RecordComputeColorPyramid = Define("Record.ComputeColorPyramid");

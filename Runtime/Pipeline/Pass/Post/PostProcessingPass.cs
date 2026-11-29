@@ -191,7 +191,7 @@ namespace InfinityTech.Rendering.Pipeline
             TextureDescriptor postProcessDsc = new TextureDescriptor(width, height, ETextureSizingDomain.Display);
             postProcessDsc.name = PostProcessingPassUtilityData.TextureName;
             postProcessDsc.dimension = TextureDimension.Tex2D;
-            postProcessDsc.colorFormat = GraphicsFormat.R16G16B16A16_SFloat;
+            postProcessDsc.colorFormat = EffectivePipelineConfiguration.SceneColorFormat;
             postProcessDsc.enableRandomWrite = false;
             postProcessDsc.filterMode = FilterMode.Bilinear;
             postProcessDsc.wrapMode = TextureWrapMode.Clamp;
@@ -206,7 +206,7 @@ namespace InfinityTech.Rendering.Pipeline
                 TextureDescriptor bloomDsc = new TextureDescriptor(bloomWidth, bloomHeight, ETextureSizingDomain.Display, 2);
                 bloomDsc.name = PostProcessingPassUtilityData.BloomTextureName;
                 bloomDsc.dimension = TextureDimension.Tex2D;
-                bloomDsc.colorFormat = GraphicsFormat.R16G16B16A16_SFloat;
+                bloomDsc.colorFormat = EffectivePipelineConfiguration.SceneColorFormat;
                 bloomDsc.enableRandomWrite = true;
                 bloomDsc.useMipMap = true;
                 bloomDsc.autoGenerateMips = false;

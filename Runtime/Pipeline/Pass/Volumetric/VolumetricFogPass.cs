@@ -42,7 +42,9 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly string TextureName = "VolumetricFogTexture";
         internal static readonly string HistoryTextureName = "HistoryVolumetricFog";
         internal static readonly int SRV_HistoryVolumetricFogID = Shader.PropertyToID("SRV_HistoryVolumetricFog");
+        internal static readonly int SRV_HistoryVolumetricFogTransmittanceID = Shader.PropertyToID("SRV_HistoryVolumetricFogTransmittance");
         internal static readonly int UAV_VolumetricFogTextureID = Shader.PropertyToID("UAV_VolumetricFogTexture");
+        internal static readonly int UAV_VolumetricFogTransmittanceID = Shader.PropertyToID("UAV_VolumetricFogTransmittance");
     }
 
     internal sealed class VolumetricFogPass
@@ -69,17 +71,19 @@ namespace InfinityTech.Rendering.Pipeline
             public ComputeKernel temporalKernel;
             public RGTextureHandle depthTextureHandle;
             public RGTextureHandle volumetricFogTextureHandle;
+            public RGTextureHandle volumetricFogTransmittanceHandle;
             public RGTextureHandle historyTextureHandle;
+            public RGTextureHandle historyTransmittanceHandle;
             public RGTextureHandle skyViewLUTHandle;
             public RGTextureHandle aerialPerspectiveLUTHandle;
         }
 
-        static TextureDescriptor CreateVolumetricFogDescriptor(int width, int height, int depthSlices, string name, bool randomWrite)
+        static TextureDescriptor CreateVolumetricFogDescriptor(int width, int height, int depthSlices, string name, GraphicsFormat format)
         {
-            TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, GraphicsFormat.R16G16B16A16_SFloat, ETextureSizingDomain.Internal, 8);
+            TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, format, ETextureSizingDomain.Internal, 8);
             descriptor.dimension = TextureDimension.Tex3D;
             descriptor.slices = depthSlices;
-            descriptor.enableRandomWrite = randomWrite;
+            descriptor.enableRandomWrite = true;
             descriptor.filterMode = FilterMode.Trilinear;
             return descriptor;
         }
@@ -104,13 +108,19 @@ namespace InfinityTech.Rendering.Pipeline
             int froxelWidth = Mathf.CeilToInt(width / 8.0f);
             int froxelHeight = Mathf.CeilToInt(height / 8.0f);
 
-            TextureDescriptor volumetricFogDsc = CreateVolumetricFogDescriptor(froxelWidth, froxelHeight, depthSlices, VolumetricFogPassUtilityData.TextureName, true);
-            RGTextureHandle volumetricFogTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.VolumetricFogBuffer, volumetricFogDsc);
-
-            TextureDescriptor historyDsc = CreateVolumetricFogDescriptor(froxelWidth, froxelHeight, depthSlices, VolumetricFogPassUtilityData.HistoryTextureName, false);
-            HistoryRead historyRead = context.historyCache.Read(InfinityShaderIDs.HistoryVolumetricFogBuffer, historyDsc, context.resetsHistory);
+            TextureDescriptor volumetricFogDsc = CreateVolumetricFogDescriptor(froxelWidth, froxelHeight, depthSlices, VolumetricFogPassUtilityData.TextureName, EffectivePipelineConfiguration.SceneColorFormat);
+            TextureDescriptor transmittanceDsc = CreateVolumetricFogDescriptor(froxelWidth, froxelHeight, depthSlices, "VolumetricFogTransmittance", GraphicsFormat.R16_SFloat);
+            HistoryRead historyRead = context.historyCache.Read(InfinityShaderIDs.HistoryVolumetricFogBuffer, volumetricFogDsc, context.resetsHistory);
+            HistoryRead historyTransmittanceRead = context.historyCache.Read(InfinityShaderIDs.HistoryVolumetricFogTransmittanceBuffer, transmittanceDsc, context.resetsHistory);
             RGTextureHandle historyTextureHandle = m_RGBuilder.ImportTexture(historyRead.textureHandle);
-            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistoryVolumetricFogBuffer, historyTextureHandle);
+            RGTextureHandle historyTransmittanceHandle = m_RGBuilder.ImportTexture(historyTransmittanceRead.textureHandle);
+            RGTextureHandle volumetricFogTextureHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistoryVolumetricFogBuffer, volumetricFogDsc));
+            RGTextureHandle volumetricFogTransmittanceHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistoryVolumetricFogTransmittanceBuffer, transmittanceDsc));
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.VolumetricFogBuffer, volumetricFogTextureHandle);
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.VolumetricFogTransmittanceBuffer, volumetricFogTransmittanceHandle);
+            context.historyCache.MarkProduced(InfinityShaderIDs.HistoryVolumetricFogBuffer);
+            context.historyCache.MarkProduced(InfinityShaderIDs.HistoryVolumetricFogTransmittanceBuffer);
+            bool historyValid = historyRead.valid && historyTransmittanceRead.valid;
 
             RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
             RGTextureHandle skyViewLUTHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereSkyViewLUT);
@@ -132,7 +142,7 @@ namespace InfinityTech.Rendering.Pipeline
                     ambientIntensity = fog.ambientIntensity,
                     depthSlices = depthSlices,
                     maxDistance = fog.maxDistance,
-                    temporalWeight = historyRead.valid ? fog.temporalWeight : 0.0f,
+                    temporalWeight = historyValid ? fog.temporalWeight : 0.0f,
                     frameIndex = context.frame,
                     aerialDistance = aerialDistance
                 });
@@ -150,7 +160,9 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.temporalKernel = m_Resources.kernels.fogTemporal;
                 passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
                 passData.historyTextureHandle = passHandle.ReadTexture(historyTextureHandle);
+                passData.historyTransmittanceHandle = passHandle.ReadTexture(historyTransmittanceHandle);
                 passData.volumetricFogTextureHandle = passHandle.WriteTexture(volumetricFogTextureHandle);
+                passData.volumetricFogTransmittanceHandle = passHandle.WriteTexture(volumetricFogTransmittanceHandle);
                 passData.skyViewLUTHandle = passHandle.ReadTexture(skyViewLUTHandle);
                 passData.aerialPerspectiveLUTHandle = passHandle.ReadTexture(aerialPerspectiveLUTHandle);
 
@@ -168,59 +180,28 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeTextureParam(shader, passData.scatterDensityKernel.index, PassShaderIDs.SRV_SkyViewLUT, passData.skyViewLUTHandle);
                     cmdEncoder.SetComputeTextureParam(shader, passData.scatterDensityKernel.index, PassShaderIDs.SRV_AerialPerspectiveLUT, passData.aerialPerspectiveLUTHandle);
                     cmdEncoder.SetComputeTextureParam(shader, passData.scatterDensityKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTextureID, passData.volumetricFogTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, passData.scatterDensityKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTransmittanceID, passData.volumetricFogTransmittanceHandle);
                     cmdEncoder.BeginSample(VolumetricFogPassUtilityData.VolFogScatterSampler);
                     cmdEncoder.DispatchCompute(shader, passData.scatterDensityKernel.index, passData.scatterDensityKernel.GroupsX(passData.froxelResolution.x), passData.scatterDensityKernel.GroupsY(passData.froxelResolution.y), 1);
                     cmdEncoder.EndSample(VolumetricFogPassUtilityData.VolFogScatterSampler);
 
                     cmdEncoder.BeginSample(VolumetricFogPassUtilityData.VolFogIntegrateSampler);
                     cmdEncoder.SetComputeTextureParam(shader, passData.integrateKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTextureID, passData.volumetricFogTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, passData.integrateKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTransmittanceID, passData.volumetricFogTransmittanceHandle);
                     cmdEncoder.DispatchCompute(shader, passData.integrateKernel.index, passData.integrateKernel.GroupsX(passData.froxelResolution.x), passData.integrateKernel.GroupsY(passData.froxelResolution.y), 1);
                     cmdEncoder.EndSample(VolumetricFogPassUtilityData.VolFogIntegrateSampler);
 
                     cmdEncoder.BeginSample(VolumetricFogPassUtilityData.VolFogTemporalSampler);
                     cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.SRV_HistoryVolumetricFogID, passData.historyTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.SRV_HistoryVolumetricFogTransmittanceID, passData.historyTransmittanceHandle);
                     cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTextureID, passData.volumetricFogTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTransmittanceID, passData.volumetricFogTransmittanceHandle);
                     cmdEncoder.DispatchCompute(shader, passData.temporalKernel.index, passData.temporalKernel.GroupsX(passData.froxelResolution.x), passData.temporalKernel.GroupsY(passData.froxelResolution.y), 1);
                     cmdEncoder.EndSample(VolumetricFogPassUtilityData.VolFogTemporalSampler);
                 });
             }
 
             context.features.MarkProduced(EFrameFeature.VolumetricFog);
-        }
-
-        struct CopyHistoryVolumetricFogPassData
-        {
-            public RGTextureHandle sourceHandle;
-            public RGTextureHandle historyHandle;
-        }
-
-        internal void CopyHistoryVolumetricFog(in ViewContext context)
-        {
-            if (!context.features.ShouldRecord(EFrameFeature.VolumetricFog))
-            {
-                return;
-            }
-            RGTextureHandle sourceHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.VolumetricFogBuffer);
-
-            var volFog = context.volumes.volumetricFog;
-            int froxelWidth = Mathf.CeilToInt(context.dimensions.internalSize.x / 8.0f);
-            int froxelHeight = Mathf.CeilToInt(context.dimensions.internalSize.y / 8.0f);
-            TextureDescriptor historyDsc = CreateVolumetricFogDescriptor(froxelWidth, froxelHeight, volFog.Resolve().depthSlices, VolumetricFogPassUtilityData.HistoryTextureName, false);
-            RGTextureHandle historyHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistoryVolumetricFogBuffer, historyDsc));
-            context.historyCache.MarkProduced(InfinityShaderIDs.HistoryVolumetricFogBuffer);
-
-            {
-                RGTransferPassHandle<CopyHistoryVolumetricFogPassData> passHandle = m_RGBuilder.AddTransferPass<CopyHistoryVolumetricFogPassData>(ProfilingSampler.Get(CustomSamplerId.CopyHistoryVolumetricFog));
-                passHandle.ReadTexture(sourceHandle);
-                passHandle.WriteTexture(historyHandle);
-                ref CopyHistoryVolumetricFogPassData passData = ref passHandle.GetPassData();
-                passData.sourceHandle = sourceHandle;
-                passData.historyHandle = historyHandle;
-                passHandle.SetExecuteFunc((in CopyHistoryVolumetricFogPassData passData, in RGTransferEncoder cmdEncoder) =>
-                {
-                    cmdEncoder.CopyTexture(passData.sourceHandle, passData.historyHandle);
-                });
-            }
         }
     }
 }

@@ -1,6 +1,9 @@
 #pragma kernel SlopedPlane
 #pragma multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS
+#pragma multi_compile _ INFINITY_LOCAL_SHADOW_MAP
 #pragma multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS
+#pragma multi_compile _ INFINITY_CASCADE_MOMENTS_RG
+#pragma multi_compile _ INFINITY_LOCAL_MOMENTS_RG
 #include "../../../Shaders/Library/ShadowSampling.hlsl"
 Texture2D<float> TestDepth;
 RWStructuredBuffer<float4> Results;

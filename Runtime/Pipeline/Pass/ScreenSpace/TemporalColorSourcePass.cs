@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using UnityEngine;
 using Unity.Mathematics;
 using UnityEngine.Rendering;
+using UnityEngine.Experimental.Rendering;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Core;
@@ -10,7 +11,7 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal struct TemporalColorView
     {
-        internal RGTextureHandle colorHandle, mipsHandle;
+        internal RGTextureHandle colorHandle, mipsHandle, mipConfidenceHandle;
         // Written by the reading pass for its own execution; bound by BindTemporalColorView.
         internal RGConstantsHandle parametersHandle;
         internal Vector4 resolution;
@@ -66,7 +67,10 @@ namespace InfinityTech.Rendering.Pipeline
                 CBV_TemporalColorMipParameters = Shader.PropertyToID("CBV_TemporalColorMipParameters"),
                 SourceMip = Shader.PropertyToID("_TemporalSourceMip"),
                 MipInput = Shader.PropertyToID("SRV_TemporalColorMipInput"),
-                MipOutput = Shader.PropertyToID("UAV_TemporalColorMipOutput");
+                MipInputConfidence = Shader.PropertyToID("SRV_TemporalColorMipInputConfidence"),
+                MipOutput = Shader.PropertyToID("UAV_TemporalColorMipOutput"),
+                MipOutputConfidence = Shader.PropertyToID("UAV_TemporalColorMipOutputConfidence"),
+                MipConfidence = Shader.PropertyToID("SRV_TemporalColorMipConfidence");
         }
         internal void ComputeTemporalColorPyramid(in ViewContext context)
         {
@@ -81,18 +85,23 @@ namespace InfinityTech.Rendering.Pipeline
                 TemporalReconstructionUtility.HistoryColorTextureName, true, domain);
             HistoryRead colorRead = context.historyCache.Read(TemporalReconstructionUtility.HistoryColorTextureID, historyDescriptor, context.resetsHistory);
             int2 baseSize = math.max(1, size / 2);
-            var descriptor = ScreenSpaceRadiance.Configure(
-                TemporalReconstructionUtility.TemporalColorDescriptor(baseSize.x, baseSize.y, "TemporalColorMips", true, domain));
-            descriptor.viewDivisor = 2;
+            TextureDescriptor descriptor = TextureDescriptor.Create2D("TemporalColorMips", baseSize.x, baseSize.y,
+                EffectivePipelineConfiguration.SceneColorFormat, domain, 2);
             descriptor.useMipMap = true;
             descriptor.autoGenerateMips = false;
             descriptor.filterMode = FilterMode.Bilinear;
+            TextureDescriptor confidenceDescriptor = TextureDescriptor.Create2D("TemporalColorMipConfidence", baseSize.x, baseSize.y,
+                GraphicsFormat.R16_SFloat, domain, 2);
+            confidenceDescriptor.useMipMap = true;
+            confidenceDescriptor.autoGenerateMips = false;
+            confidenceDescriptor.filterMode = FilterMode.Bilinear;
             var mips = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.TemporalColorMipBuffer, descriptor);
+            var mipConfidence = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.TemporalColorMipConfidenceBuffer, confidenceDescriptor);
             TemporalCameraState temporalState = state.GetTemporalState();
             bool sameDimensions = math.all(temporalState.committedDisplaySize == size);
             var source = new TemporalColorView
             {
-                colorHandle = m_RGBuilder.ImportTexture(colorRead.textureHandle), mipsHandle = mips,
+                colorHandle = m_RGBuilder.ImportTexture(colorRead.textureHandle), mipsHandle = mips, mipConfidenceHandle = mipConfidence,
                 resolution = new Vector4(size.x, size.y, 1f / size.x, 1f / size.y),
                 mipCount = PyramidMipBatch.MipCount(size.x, size.y),
                 valid = temporalState.acceptedTemporalColor && sameDimensions && colorRead.valid
@@ -117,6 +126,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.size = size;
                 passData.mipCount = PyramidMipBatch.MipCount(baseSize.x, baseSize.y);
                 passHandle.WriteTexture(mips);
+                passHandle.WriteTexture(mipConfidence);
                 passHandle.SetExecuteFunc((in TemporalColorMipData passData, in RGComputeEncoder commands) =>
                 {
                     ComputeKernel computeKernel = passData.kernel;
@@ -125,6 +135,7 @@ namespace InfinityTech.Rendering.Pipeline
                     commands.SetComputeConstantBufferParam(shader, TemporalColorBindings.CBV_TemporalColorMipParameters, passData.parametersHandle);
                     commands.SetComputeTextureParam(shader, kernel, ColorPyramidPassUtilityData.SRV_ColorTextureID, passData.source.colorHandle);
                     commands.SetComputeTextureParam(shader, kernel, TemporalColorBindings.MipInput, passData.source.mipsHandle);
+                    commands.SetComputeTextureParam(shader, kernel, TemporalColorBindings.MipInputConfidence, passData.source.mipConfidenceHandle);
                     int2 inputSize = passData.size;
                     for (int mip = 0; mip < passData.mipCount; ++mip)
                     {
@@ -133,6 +144,7 @@ namespace InfinityTech.Rendering.Pipeline
                         commands.SetComputeVectorParam(shader, ColorPyramidPassUtilityData.ColorPyramid_SizeID, new Vector4(inputSize.x,inputSize.y,0,0));
                         commands.SetComputeVectorParam(shader, ColorPyramidPassUtilityData.ColorPyramid_DstSizeID, new Vector4(outputSize.x,outputSize.y,0,0));
                         commands.SetComputeTextureParam(shader, kernel, TemporalColorBindings.MipOutput, passData.source.mipsHandle, mip);
+                        commands.SetComputeTextureParam(shader, kernel, TemporalColorBindings.MipOutputConfidence, passData.source.mipConfidenceHandle, mip);
                         commands.DispatchCompute(shader,kernel,computeKernel.GroupsX(outputSize.x),computeKernel.GroupsY(outputSize.y),1);
                         inputSize = outputSize;
                     }
@@ -144,6 +156,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             source.colorHandle = passHandle.ReadTexture(source.colorHandle);
             source.mipsHandle = passHandle.ReadTexture(source.mipsHandle);
+            source.mipConfidenceHandle = passHandle.ReadTexture(source.mipConfidenceHandle);
             source.parametersHandle = passHandle.WriteConstants(new TemporalColorParameters
             {
                 resolution = source.resolution,
@@ -157,6 +170,7 @@ namespace InfinityTech.Rendering.Pipeline
             commands.SetComputeConstantBufferParam(shader, TemporalColorBindings.CBV_TemporalColorParameters, source.parametersHandle);
             commands.SetComputeTextureParam(shader,kernel,TemporalColorBindings.Color,source.colorHandle);
             commands.SetComputeTextureParam(shader,kernel,TemporalColorBindings.Mips,source.mipsHandle);
+            commands.SetComputeTextureParam(shader,kernel,TemporalColorBindings.MipConfidence,source.mipConfidenceHandle);
         }
     }
 }

@@ -30,6 +30,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var color = new Texture2D(sw,sh,TextureFormat.RGBAFloat,false,true);
             var seed = ScreenSpaceRadianceTestUtility.Source(pw, ph, mips: true, halfPrecision: halfPrecision);
             var output = ScreenSpaceRadianceTestUtility.Target(pw, ph, mips: true, halfPrecision: halfPrecision);
+            var confidenceSeed = new Texture2D(pw, ph, halfPrecision ? TextureFormat.RHalf : TextureFormat.RFloat, true, true);
+            var confidence = new RenderTexture(new RenderTextureDescriptor(pw, ph)
+            {
+                graphicsFormat = halfPrecision ? GraphicsFormat.R16_SFloat : GraphicsFormat.R32_SFloat,
+                dimension = TextureDimension.Tex2D,
+                enableRandomWrite = true,
+                useMipMap = true,
+                autoGenerateMips = false,
+                msaaSamples = 1
+            }) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            Assert.IsTrue(confidence.Create());
             using var commands = new CommandBuffer();
             int parameterSize = Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf<TemporalColorMipParameters>();
             using var parameters = new GraphicsBuffer(GraphicsBuffer.Target.Constant, 1, parameterSize);
@@ -51,12 +62,31 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Array.Fill(poison,new Color(77,77,77,77));ScreenSpaceRadianceTestUtility.Write(seed, poison, mip);
                 }
                 seed.Apply(false,false);Graphics.CopyTexture(seed,output);
+                for (int mip = 0; mip < confidenceSeed.mipmapCount; ++mip)
+                {
+                    int poisonCount = Math.Max(1, pw >> mip) * Math.Max(1, ph >> mip);
+                    if (halfPrecision)
+                    {
+                        var poison = new half[poisonCount];
+                        Array.Fill(poison, (half)77);
+                        confidenceSeed.SetPixelData(poison, mip);
+                    }
+                    else
+                    {
+                        var poison = new float[poisonCount];
+                        Array.Fill(poison, 77f);
+                        confidenceSeed.SetPixelData(poison, mip);
+                    }
+                }
+                confidenceSeed.Apply(false, false);
+                Graphics.CopyTexture(confidenceSeed, confidence);
                 int kernel=shader.FindKernel("TemporalColorMip");
                 parameters.SetData(new[] { new TemporalColorMipParameters { sourceValid = valid ? 1 : 0 } });
                 commands.SetComputeConstantBufferParam(shader, Shader.PropertyToID("CBV_TemporalColorMipParameters"), parameters, 0, parameterSize);
                 int count=PyramidMipBatch.MipCount(bw,bh);
                 commands.SetComputeTextureParam(shader, kernel, "_Source", color);
                 commands.SetComputeTextureParam(shader, kernel, "SRV_TemporalColorMipInput", output);
+                commands.SetComputeTextureParam(shader, kernel, "SRV_TemporalColorMipInputConfidence", confidence);
                 int iw=width,ih=height;
                 for(int mip=0;mip<count;++mip)
                 {
@@ -65,6 +95,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     commands.SetComputeVectorParam(shader,"_Size",new Vector4(iw,ih,0,0));
                     commands.SetComputeVectorParam(shader,"_DstSize",new Vector4(ow,oh,0,0));
                     commands.SetComputeTextureParam(shader, kernel, "UAV_TemporalColorMipOutput", output, mip);
+                    commands.SetComputeTextureParam(shader, kernel, "UAV_TemporalColorMipOutputConfidence", confidence, mip);
                     commands.DispatchCompute(shader,kernel,(ow+7)/8,(oh+7)/8,1);
                     iw=ow;ih=oh;
                 }
@@ -75,6 +106,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     int ow=Math.Max(1,bw>>mip),oh=Math.Max(1,bh>>mip);
                     expected=Reduce(expected,iw,ih,ow,oh,valid,halfPrecision);iw=ow;ih=oh;
                     var actual = ScreenSpaceRadianceTestUtility.Read(output, mip);
+                    var confidenceRead = AsyncGPUReadback.Request(confidence, mip);
+                    confidenceRead.WaitForCompletion();
+                    Assert.IsFalse(confidenceRead.hasError);
+                    if (halfPrecision)
+                    {
+                        var weights = confidenceRead.GetData<half>();
+                        for (int i = 0; i < weights.Length; ++i) actual[i * 4 + 3] = (float)weights[i];
+                    }
+                    else
+                    {
+                        var weights = confidenceRead.GetData<float>();
+                        for (int i = 0; i < weights.Length; ++i) actual[i * 4 + 3] = weights[i];
+                    }
                     int physicalWidth=Math.Max(1,pw>>mip),physicalHeight=Math.Max(1,ph>>mip);
                     for(int y=0;y<physicalHeight;++y) for(int x=0;x<physicalWidth;++x)
                     {
@@ -93,7 +137,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally
             {
-                output.Release();Object.DestroyImmediate(output);Object.DestroyImmediate(seed);
+                output.Release(); confidence.Release();
+                Object.DestroyImmediate(output); Object.DestroyImmediate(confidence); Object.DestroyImmediate(seed); Object.DestroyImmediate(confidenceSeed);
                 Object.DestroyImmediate(color);Object.DestroyImmediate(shader);
             }
         }

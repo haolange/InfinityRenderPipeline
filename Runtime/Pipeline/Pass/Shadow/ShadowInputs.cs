@@ -15,6 +15,9 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int SRV_LocalShadowMoments = Shader.PropertyToID("SRV_LocalShadowMoments");
         internal static readonly GlobalKeyword CascadeMoments = GlobalKeyword.Create("INFINITY_CASCADE_SHADOW_MOMENTS");
         internal static readonly GlobalKeyword LocalMoments = GlobalKeyword.Create("INFINITY_LOCAL_SHADOW_MOMENTS");
+        internal static readonly GlobalKeyword LocalMap = GlobalKeyword.Create("INFINITY_LOCAL_SHADOW_MAP");
+        internal static readonly GlobalKeyword CascadeMomentsRg = GlobalKeyword.Create("INFINITY_CASCADE_MOMENTS_RG");
+        internal static readonly GlobalKeyword LocalMomentsRg = GlobalKeyword.Create("INFINITY_LOCAL_MOMENTS_RG");
     }
 
     // The camera's shadow constants as Shaders/Library/ShadowSampling.hlsl reads them, uploaded once per camera before
@@ -49,13 +52,19 @@ namespace InfinityTech.Rendering.Pipeline
         public RGTextureHandle localMomentsHandle;
         public bool hasCascadeMoments;
         public bool hasLocalMoments;
+        public bool hasLocalMap;
+        public bool cascadeMomentsRg;
+        public bool localMomentsRg;
         public RGBufferHandle localMatricesHandle;
         public RGBufferHandle localSlicesHandle;
 
         public void Read<THandle>(THandle passHandle) where THandle : struct, IPassHandle
         {
             passHandle.ReadTexture(cascadeMapHandle);
-            passHandle.ReadTexture(localMapHandle);
+            if (hasLocalMap)
+            {
+                passHandle.ReadTexture(localMapHandle);
+            }
             if (hasCascadeMoments)
             {
                 passHandle.ReadTexture(cascadeMomentsHandle);
@@ -72,8 +81,14 @@ namespace InfinityTech.Rendering.Pipeline
         {
             commands.SetKeyword(ShadowShaderIDs.CascadeMoments, hasCascadeMoments);
             commands.SetKeyword(ShadowShaderIDs.LocalMoments, hasLocalMoments);
+            commands.SetKeyword(ShadowShaderIDs.LocalMap, hasLocalMap);
+            commands.SetKeyword(ShadowShaderIDs.CascadeMomentsRg, cascadeMomentsRg);
+            commands.SetKeyword(ShadowShaderIDs.LocalMomentsRg, localMomentsRg);
             commands.SetComputeTextureParam(shader, kernel, ShadowShaderIDs.SRV_CascadeShadowMap, cascadeMapHandle);
-            commands.SetComputeTextureParam(shader, kernel, ShadowShaderIDs.SRV_LocalShadowMap, localMapHandle);
+            if (hasLocalMap)
+            {
+                commands.SetComputeTextureParam(shader, kernel, ShadowShaderIDs.SRV_LocalShadowMap, localMapHandle);
+            }
             if (hasCascadeMoments)
                 commands.SetComputeTextureParam(shader, kernel, ShadowShaderIDs.SRV_CascadeShadowMoments, cascadeMomentsHandle);
             if (hasLocalMoments)
@@ -86,8 +101,14 @@ namespace InfinityTech.Rendering.Pipeline
         {
             commands.SetKeyword(ShadowShaderIDs.CascadeMoments, hasCascadeMoments);
             commands.SetKeyword(ShadowShaderIDs.LocalMoments, hasLocalMoments);
+            commands.SetKeyword(ShadowShaderIDs.LocalMap, hasLocalMap);
+            commands.SetKeyword(ShadowShaderIDs.CascadeMomentsRg, cascadeMomentsRg);
+            commands.SetKeyword(ShadowShaderIDs.LocalMomentsRg, localMomentsRg);
             commands.SetGlobalTexture(ShadowShaderIDs.SRV_CascadeShadowMap, cascadeMapHandle);
-            commands.SetGlobalTexture(ShadowShaderIDs.SRV_LocalShadowMap, localMapHandle);
+            if (hasLocalMap)
+            {
+                commands.SetGlobalTexture(ShadowShaderIDs.SRV_LocalShadowMap, localMapHandle);
+            }
             if (hasCascadeMoments)
                 commands.SetGlobalTexture(ShadowShaderIDs.SRV_CascadeShadowMoments, cascadeMomentsHandle);
             if (hasLocalMoments)
@@ -129,17 +150,36 @@ namespace InfinityTech.Rendering.Pipeline
             var inputs = new ShadowInputs
             {
                 cascadeMapHandle = graph.scoper.QueryTexture(InfinityShaderIDs.CascadeShadowMap),
-                localMapHandle = graph.scoper.QueryTexture(InfinityShaderIDs.LocalShadowMap),
                 localMatricesHandle = graph.scoper.QueryBuffer(LightShaderIDs.LocalShadowMatrixBuffer),
                 localSlicesHandle = graph.scoper.QueryBuffer(LightShaderIDs.LocalShadowRectBuffer),
+                hasLocalMap = allocator.LocalSliceCount > 0,
             };
+            if (inputs.hasLocalMap)
+            {
+                inputs.localMapHandle = graph.scoper.QueryTexture(InfinityShaderIDs.LocalShadowMap);
+            }
             // ComputeShadowMoments builds each atlas exactly when the feature records and the allocator uses moments there.
             bool moments = context.features.ShouldRecord(EFrameFeature.ShadowMoments);
             inputs.hasCascadeMoments = moments && allocator.CascadeUsesMoments;
             inputs.hasLocalMoments = moments && allocator.LocalMomentSliceCount > 0;
             inputs.cascadeMomentsHandle = inputs.hasCascadeMoments ? graph.scoper.QueryTexture(InfinityShaderIDs.CascadeShadowMoments) : default;
             inputs.localMomentsHandle = inputs.hasLocalMoments ? graph.scoper.QueryTexture(InfinityShaderIDs.LocalShadowMoments) : default;
+            inputs.cascadeMomentsRg = inputs.hasCascadeMoments && allocator.CascadeShadowFilter != (int)EShadowFilter.EVSM;
+            inputs.localMomentsRg = inputs.hasLocalMoments && LocalMomentsAreTwoChannel(allocator);
             return inputs;
+        }
+
+        static bool LocalMomentsAreTwoChannel(ShadowAllocator allocator)
+        {
+            for (int i = 0; i < allocator.LocalSliceCount; ++i)
+            {
+                LocalShadowSlice slice = allocator.LocalSlices[i];
+                if (slice.valid && ShadowAllocator.UsesMoments(slice.shadowFilter) && slice.shadowFilter == (int)EShadowFilter.EVSM)
+                {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 }

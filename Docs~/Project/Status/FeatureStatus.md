@@ -2,6 +2,14 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Pipeline memory layout — 2026-11-30
+
+Unity `6000.6.11f1`, Direct3D 12, Editor pid 88304. `static_check` reported 0 errors. Reflection history is the temporal write, and each SSGI filter writes its own pending history. Full resolution with one reuse sample accumulates in the trace loop. `SSRRayHit` and `SSGIHitDistance` exist only for an Editor or Development capture, and the ray-hit debug view. Tests: `TemporalBackendsGpuTests` 21/21, including SGSR sharpness 0 and 1; `TemporalColorMipGpuTests` 7/7; `StochasticSSRNumericTests` 14/14; `StochasticSSGINumericTests` 17/17; `GtaoTemporalGpuTests` 13/13; `HistoryCacheCommitTests` 6/6; `LocalShadowCacheTests` 22/22; `ShadowMomentProductionGpuTests` 13/13; `ShadowMomentGpuTests` 1/1. Play-mode captures of `MainCamera` in `Scene_Spazon` at 3840×2160, `B10G11R11`, `nonFinite` 0: the settled frame mean 0.060 max 0.578, a three-meter camera jump mean 0.126 max 0.570, adaptive SSR mean 0.061 max 0.578, and fog density 0 with contact shadows enabled mean 0.058 max 0.578. The live scene had no local light casting shadows. The center crops show the stained-glass sphere and stone arches. Vulkan and Metal were not run.
+
+### Scene Color format gate — 2026-11-29
+
+Unity `6000.6.11f1`, NVIDIA GeForce RTX 5090, Direct3D 12 feature level 12.2, Editor pid 57232. The Runtime assembly was recompiled and `RenderPipelineManager.currentPipeline` is `InfinityRenderPipeline`. After that reload the console had no Scene Color `NotSupportedException`. `PipelineConfigurationResolverTests` passed 15/15. Play mode on `Scene_Spazon` camera `MainCamera` transferred `DisplayColor` at 2098×1870, `R16G16B16A16_SFloat`, `nonFinite` 0, mean 0.273, maximum 1. The Editor window showed the stone arch, sky and spear. `static_check` still reports `GpuRecordLayout.generated.cs` stale: its working copy is CRLF and the checker compares LF bytes, while `git diff` for that file is empty. Metal was not run again. Vulkan remains `TODO(UNVERIFIED)`.
+
 ### Native terrain and emissive stencil follow-up — 2026-11-27
 
 Unity `6000.6.0f1`, Apple M3 Max, Metal, with independent APFS project libraries. The Example snapshot is `c66ee7d`. The compute baseline uses the package at `46139510`, the matching global settings asset, and the three instanced materials from before `5b65a36`. Evidence paths are relative to the task run roots at collection time.
@@ -141,7 +149,7 @@ The first candidate capture showed a cyan emission control. Two repeat captures,
 
 #### Convergence follow-up — static gate only
 
-After `e073562`: `DeferredLightLoopGpuTests` and `SubsurfaceGpuTests` await their readbacks through `GpuReadbackTestUtility.Await` instead of `WaitForCompletion`, keeping their targets alive when a request does not finish; the B10G11R11 Scene Color Sample exemption is limited to Metal; the Hi-Z interval sentence moved to the shared trace description in ARCHITECTURE §11. `static_check.py` 0 errors, 0 warnings; `test_static_check.py` 52/52. Editor compile and the two converted fixtures: TODO(UNVERIFIED). 22 other test files still call `WaitForCompletion`; none blocked in the two full runs above.
+After `e073562`: `DeferredLightLoopGpuTests` and `SubsurfaceGpuTests` await their readbacks through `GpuReadbackTestUtility.Await` instead of `WaitForCompletion`, keeping their targets alive when a request does not finish; the Hi-Z interval sentence moved to the shared trace description in ARCHITECTURE §11. `static_check.py` 0 errors, 0 warnings; `test_static_check.py` 52/52. Editor compile and the two converted fixtures: TODO(UNVERIFIED). 22 other test files still call `WaitForCompletion`; none blocked in the two full runs above.
 
 ### Phase P2: Camera State Extensions, Unified TRC, 64-bit MotionMetadata & Inspector/Debugger UI — 2026-11-26 (macOS Metal, Unity 6000.6.0f1, APFS mirror)
 

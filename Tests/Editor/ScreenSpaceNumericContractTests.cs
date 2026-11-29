@@ -145,7 +145,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Texture2D spatialY = Dispatch(shader, "OcclusionSpatialY", width, height, true,
                     new[] { "UAV_SpatialTexture" }, ("SRV_DepthTexture", depth), ("SRV_OcclusionTexture", spatialX))[0];
                 Texture2D temporal = Dispatch(shader, "OcclusionTemporal", width, height, true,
-                    new[] { "UAV_AccumulationTexture", "UAV_OcclusionHistoryTexture" }, ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", spatialY),
+                    new[] { "UAV_OcclusionHistoryTexture" }, ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", spatialY),
                     ("SRV_MotionTexture", m_Motion), ("SRV_HistoryTexture", spatialY))[0];
                 Texture2D result = Dispatch(shader, "OcclusionUpsample", m_Width, m_Height, true,
                     new[] { "UAV_UpsampleTexture" }, ("SRV_HalfResDepthTexture", depth), ("SRV_HalfResNormalTexture", normal), ("SRV_DepthTexture", m_Depth),
@@ -176,7 +176,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
                     for (int i = 0; i < outputs.Length; ++i)
                     {
-                        outputScalars[i] = scalar && outputs[i] != "UAV_OcclusionHistoryTexture";
+                        outputScalars[i] = scalar;
                         var target = new RenderTexture(paddedWidth, paddedHeight, 0, outputScalars[i] ? GraphicsFormat.R32_SFloat : GraphicsFormat.R32G32B32A32_SFloat)
                         {
                             enableRandomWrite = true,

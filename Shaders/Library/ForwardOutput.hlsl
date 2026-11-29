@@ -30,7 +30,8 @@ Texture2D<float> SRV_SSGIConfidenceTexture;
 #if defined(INFINITY_FORWARD_SSR)
 // Premultiplied reflected radiance, alpha = edge fade.
 #include "ScreenSpaceRadiance.hlsl"
-Texture2DArray<float2> SRV_SSRTexture;
+Texture2D<float4> SRV_SSRTexture;
+Texture2D<float> SRV_SSRConfidence;
 #endif
 
 // Indirect occlusion of a forward pixel: screen-space occlusion times analytic indirect occlusion. It scales indirect diffuse
@@ -64,7 +65,7 @@ float3 ForwardEnvironmentSpecular(uint2 positionSS, float3 environment, float3 e
 {
     float3 environmentSpecular = environment * environmentBRDF * occlusion;
 #if defined(INFINITY_FORWARD_SSR)
-    environmentSpecular = ReplaceEnvironmentSpecular(environmentSpecular, environmentBRDF, LoadScreenSpaceRadiance(SRV_SSRTexture, positionSS, 0));
+    environmentSpecular = ReplaceEnvironmentSpecular(environmentSpecular, environmentBRDF, LoadScreenSpaceRadiance(SRV_SSRTexture, SRV_SSRConfidence, positionSS, 0));
 #endif
     return environmentSpecular;
 }

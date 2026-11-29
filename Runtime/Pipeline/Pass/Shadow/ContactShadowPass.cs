@@ -67,6 +67,10 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle depthTextureHandle;
             public RGTextureHandle sunTextureHandle;
             public RGTextureHandle maskTextureHandle;
+            public bool writeSun;
+            public bool writeMask;
+            public LocalKeyword sunKeyword;
+            public LocalKeyword maskKeyword;
         }
 
         // Requested in the content phase: the Volume is active and the sun or a local light has Contact Shadows on.
@@ -90,11 +94,17 @@ namespace InfinityTech.Rendering.Pipeline
                 depthStencilFormat = GraphicsFormat.None,
                 enableRandomWrite = true
             };
-            RGTextureHandle sunTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.ContactShadowBuffer, sunDsc);
+            bool writeSun = context.lights.SunHasContactShadow;
+            bool writeMask = context.lights.ContactLightCount > 0;
+            RGTextureHandle sunTextureHandle = writeSun
+                ? m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.ContactShadowBuffer, sunDsc)
+                : default;
             TextureDescriptor maskDsc = sunDsc;
             maskDsc.name = ContactShadowPassUtilityData.MaskTextureName;
             maskDsc.colorFormat = GraphicsFormat.R32_UInt;
-            RGTextureHandle maskTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.ContactShadowMaskBuffer, maskDsc);
+            RGTextureHandle maskTextureHandle = writeMask
+                ? m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.ContactShadowMaskBuffer, maskDsc)
+                : default;
 
             {
                 RGComputePassHandle<ContactShadowPassData> passHandle = m_RGBuilder.AddComputePass<ContactShadowPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeContactShadow));
@@ -118,8 +128,12 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.lightRecordBufferHandle = passHandle.ReadBuffer(m_RGBuilder.scoper.QueryBuffer(LightShaderIDs.LightRecordBuffer));
                 passData.kernel = m_Resources.kernels.contactShadow;
                 passData.depthTextureHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer));
-                passData.sunTextureHandle = passHandle.WriteTexture(sunTextureHandle);
-                passData.maskTextureHandle = passHandle.WriteTexture(maskTextureHandle);
+                passData.writeSun = writeSun;
+                passData.writeMask = writeMask;
+                passData.sunKeyword = m_Resources.kernels.contactSun;
+                passData.maskKeyword = m_Resources.kernels.contactMask;
+                passData.sunTextureHandle = writeSun ? passHandle.WriteTexture(sunTextureHandle) : default;
+                passData.maskTextureHandle = writeMask ? passHandle.WriteTexture(maskTextureHandle) : default;
 
                 passHandle.EnablePassCulling(false);
                 passHandle.EnableAsyncCompute(true);
@@ -131,8 +145,16 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.lightLoop.Bind(cmdEncoder, shader, kernel.index);
                     cmdEncoder.SetComputeBufferParam(shader, kernel.index, LightShaderIDs.LightRecordBuffer, passData.lightRecordBufferHandle);
                     cmdEncoder.SetComputeTextureParam(shader, kernel.index, PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, kernel.index, ContactShadowPassUtilityData.UAV_ContactShadowSunID, passData.sunTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, kernel.index, ContactShadowPassUtilityData.UAV_ContactShadowMaskID, passData.maskTextureHandle);
+                    cmdEncoder.SetKeyword(shader, passData.sunKeyword, passData.writeSun);
+                    cmdEncoder.SetKeyword(shader, passData.maskKeyword, passData.writeMask);
+                    if (passData.writeSun)
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, kernel.index, ContactShadowPassUtilityData.UAV_ContactShadowSunID, passData.sunTextureHandle);
+                    }
+                    if (passData.writeMask)
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, kernel.index, ContactShadowPassUtilityData.UAV_ContactShadowMaskID, passData.maskTextureHandle);
+                    }
                     cmdEncoder.DispatchCompute(shader, kernel.index, kernel.GroupsX(passData.resolution.x), kernel.GroupsY(passData.resolution.y), 1);
                 });
             }

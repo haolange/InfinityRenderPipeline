@@ -22,8 +22,11 @@
 #pragma kernel SSRTemporal
 #pragma kernel SSRBilateral
 #pragma kernel SSRDebug
+#pragma multi_compile_local _ SSR_DIRECT_RESOLVE
+#pragma multi_compile_local _ SSR_CAPTURE_HIT
 
 #include "../../Library/Common.hlsl"
+#include "../../Library/ColorUtility.hlsl"
 #include "../../Library/ScreenSpaceRadiance.hlsl"
 #include "../../Library/ScreenSpaceDepth.hlsl"
 #include "../../Library/ScreenSpaceReprojection.hlsl"
@@ -65,9 +68,73 @@ cbuffer CBV_SSRParameters
     float SSR_TemporalClampScale;
     float SSR_HistoryValid;
     int SSR_DebugMode;
-    int SSRPadding0;
-    int SSRPadding1;
+    uint SSR_SampleStride;
+    uint SSR_Adaptive;
+    uint SSR_RayBudget;
+    uint SSR_Padding0;
+    uint SSR_Padding1;
+    uint SSR_Padding2;
 };
+
+uint PackFloat11(float value)
+{
+    uint bits = asuint(max(value, 0));
+    uint exponent = (bits >> 23) & 0xFF;
+    uint mantissa = bits & 0x7FFFFF;
+    if (exponent <= 112) return 0;
+    if (exponent >= 143) return 0x7C0;
+    return ((exponent - 112) << 6) | (mantissa >> 17);
+}
+
+uint PackFloat10(float value)
+{
+    uint bits = asuint(max(value, 0));
+    uint exponent = (bits >> 23) & 0xFF;
+    uint mantissa = bits & 0x7FFFFF;
+    if (exponent <= 112) return 0;
+    if (exponent >= 143) return 0x3E0;
+    return ((exponent - 112) << 5) | (mantissa >> 18);
+}
+
+float UnpackFloat11(uint packed)
+{
+    if (packed == 0) return 0;
+    uint exponent = (packed >> 6) & 0x1F;
+    uint mantissa = packed & 0x3F;
+    return asfloat(((exponent + 112) << 23) | (mantissa << 17));
+}
+
+float UnpackFloat10(uint packed)
+{
+    if (packed == 0) return 0;
+    uint exponent = (packed >> 5) & 0x1F;
+    uint mantissa = packed & 0x1F;
+    return asfloat(((exponent + 112) << 23) | (mantissa << 18));
+}
+
+uint PackReflectionRgb(float3 rgb)
+{
+    rgb = ClampPackedHDRColor(rgb);
+    return PackFloat11(rgb.r) | (PackFloat11(rgb.g) << 11) | (PackFloat10(rgb.b) << 22);
+}
+
+float3 UnpackReflectionRgb(uint packed)
+{
+    return float3(UnpackFloat11(packed & 0x7FF), UnpackFloat11((packed >> 11) & 0x7FF), UnpackFloat10((packed >> 22) & 0x3FF));
+}
+
+uint PackReflectionDirection(float3 direction)
+{
+    float2 encoded = EncodeOctahedralNormal(direction);
+    uint x = (uint)round(saturate(encoded.x) * 65535.0);
+    uint y = (uint)round(saturate(encoded.y) * 65535.0);
+    return x | (y << 16);
+}
+
+float3 UnpackReflectionDirection(uint packed)
+{
+    return DecodeOctahedralNormal(float2(packed & 0xFFFF, packed >> 16) / 65535.0);
+}
 // xyz = world position, w = 1 for orthographic cameras.
 #include "../../Library/ViewUniform.hlsl"
 
@@ -77,12 +144,17 @@ Texture2D<float> SRV_HiZFurthestTexture;
 Texture2D SRV_GBufferA;
 Texture2D SRV_GBufferB;
 Texture2D SRV_MotionTexture;
-Texture2DArray<float2> SRV_HistoryRadiance;
+Texture2D<float4> SRV_HistoryRadiance;
+Texture2D<float> SRV_HistoryRadianceConfidence;
 Texture2D<uint> SRV_HistoryMeta;
+#if defined(SSR_CAPTURE_HIT)
 Texture2D<float4> SRV_RayHit;
-Texture2DArray<float2> SRV_Resolved;
+#endif
+Texture2D<float4> SRV_Resolved;
+Texture2D<float> SRV_ResolvedConfidence;
 Texture2D<float> SRV_HitDistance;
-Texture2DArray<float2> SRV_Temporal;
+Texture2D<float4> SRV_Temporal;
+Texture2D<float> SRV_TemporalConfidence;
 Texture2DArray<float2> SRV_HitStatistics;
 Texture2D<float> SRV_HistoryVariance;
 Texture2D<float> SRV_Variance;
@@ -93,21 +165,34 @@ StructuredBuffer<uint> SRV_TileList;
 RWStructuredBuffer<uint> UAV_TileArgs;
 RWStructuredBuffer<uint> UAV_TileList;
 RWTexture2D<uint> UAV_TileClass;
+#if defined(SSR_CAPTURE_HIT)
 RWTexture2D<float4> UAV_RayHit;
+#endif
+// 16 bytes. Direction is the source ray. Distance is meaningful only for a hit.
 struct ReflectionSample
 {
-    float4 radiance; // rgb = unweighted Li, a = hit confidence
-    float4 dirT;     // xyz = Dir * HitT from this sample's origin, w = signed inverse pdf
+    uint packedRgb;
+    uint packedDirection;
+    float hitDistance;
+    uint packedTail;
 };
+static const uint SSRRayInvalid = 0;
+static const uint SSRRayMiss = 1;
+static const uint SSRRayHit = 2;
+static const uint SSRRayMirror = 3;
+#if !defined(SSR_DIRECT_RESOLVE)
 RWStructuredBuffer<ReflectionSample> UAV_Samples;
+#endif
 StructuredBuffer<ReflectionSample> SRV_Samples;
-RWTexture2DArray<float2> UAV_Resolved;
-RWTexture2DArray<float2> UAV_HitStatistics;
+RWTexture2D<float4> UAV_Resolved;
+RWTexture2D<float> UAV_ResolvedConfidence;
 RWTexture2D<float> UAV_HitDistance;
 RWTexture2D<float> UAV_Variance;
-RWTexture2DArray<float2> UAV_Temporal;
+RWTexture2D<float4> UAV_Temporal;
+RWTexture2D<float> UAV_TemporalConfidence;
 RWTexture2D<uint> UAV_Meta;
-RWTexture2DArray<float2> UAV_Output;
+RWTexture2D<float4> UAV_Output;
+RWTexture2D<float> UAV_OutputConfidence;
 RWTexture2D<float4> UAV_Debug;
 
 struct SSRSurface
@@ -168,24 +253,70 @@ uint2 FullToTracePixel(uint2 pixel)
 // ---------------------------------------------------------------------------------------------------------------------
 // Classification
 
-uint ReflectionSampleIndex(uint2 pixel, uint sampleIndex)
+StructuredBuffer<uint> SRV_RayOffset;
+StructuredBuffer<uint> SRV_RayCount;
+RWStructuredBuffer<uint> UAV_RayOffset;
+RWStructuredBuffer<uint> UAV_RayCount;
+
+uint ReflectionLinearPixel(uint2 pixel)
 {
-    return (pixel.y * (uint)SSR_TraceResolution.x + pixel.x) * 4u + sampleIndex;
+    return pixel.y * (uint)SSR_TraceResolution.x + pixel.x;
 }
 
-void WriteReflectionSample(uint2 pixel, uint sampleIndex, float4 radiance, float4 dirT)
+uint ReflectionSampleIndex(uint2 pixel, uint sampleIndex)
+{
+    uint pixelIndex = ReflectionLinearPixel(pixel);
+    if (SSR_Adaptive != 0)
+    {
+        return SRV_RayOffset[pixelIndex] + sampleIndex;
+    }
+    return pixelIndex * SSR_SampleStride + sampleIndex;
+}
+
+uint ReflectionSourceCount(uint2 pixel)
+{
+    return SSR_Adaptive != 0 ? SRV_RayCount[ReflectionLinearPixel(pixel)] : SSR_SampleStride;
+}
+
+uint PackReflectionTail(float pdf, float confidence, uint flags)
+{
+    uint packedPdf = f32tof16(log2(max(pdf, 1e-8)));
+    uint packedConfidence = (uint)round(saturate(confidence) * 255.0);
+    return packedPdf | (packedConfidence << 16) | ((flags & 0xFF) << 24);
+}
+
+void UnpackReflectionTail(uint packed, out float pdf, out float confidence, out uint flags)
+{
+    pdf = exp2(f16tof32(packed & 0xFFFF));
+    confidence = ((packed >> 16) & 0xFF) / 255.0;
+    flags = packed >> 24;
+}
+
+#if !defined(SSR_DIRECT_RESOLVE)
+void WriteReflectionSample(uint2 pixel, uint sampleIndex, float3 radiance, float confidence, float3 direction, float hitDistance, float pdf, uint flags)
 {
     ReflectionSample record;
-    record.radiance = radiance;
-    record.dirT = dirT;
+    record.packedRgb = PackReflectionRgb(radiance);
+    record.packedDirection = PackReflectionDirection(direction);
+    record.hitDistance = flags == SSRRayHit || flags == SSRRayMirror ? hitDistance : 0;
+    record.packedTail = PackReflectionTail(pdf, confidence, flags);
     UAV_Samples[ReflectionSampleIndex(pixel, sampleIndex)] = record;
 }
+#endif
 
 void ClearReflectionPixel(uint2 pixel)
 {
+#if defined(SSR_CAPTURE_HIT)
     UAV_RayHit[pixel] = 0;
-    [unroll] for (uint sampleIndex = 0; sampleIndex < 4; ++sampleIndex)
-        WriteReflectionSample(pixel, sampleIndex, 0, 0);
+#endif
+#if defined(SSR_DIRECT_RESOLVE)
+    StoreScreenSpaceRadiance(UAV_Resolved, UAV_ResolvedConfidence, pixel, 0);
+    UAV_HitDistance[pixel] = 0;
+#else
+    uint count = ReflectionSourceCount(pixel);
+    for (uint sampleIndex = 0; sampleIndex < count; ++sampleIndex)
+        WriteReflectionSample(pixel, sampleIndex, 0, 0, float3(0, 0, 1), 0, 1, SSRRayInvalid);
+#endif
 }
 
 [numthreads(1, 1, 1)]
@@ -199,6 +330,8 @@ void SSRClearArgs(uint3 id : SV_DispatchThreadID)
 groupshared uint gs_ReflectiveCount;
 groupshared uint gs_MinRoughness;
 groupshared uint gs_TileClass;
+groupshared uint gs_RayCount[SSR_TILE_SIZE * SSR_TILE_SIZE];
+groupshared uint gs_RayScan[SSR_TILE_SIZE * SSR_TILE_SIZE];
 
 [numthreads(SSR_TILE_SIZE, SSR_TILE_SIZE, 1)]
 void SSRClassify(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID, uint groupIndex : SV_GroupIndex)
@@ -238,9 +371,50 @@ void SSRClassify(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThrea
         UAV_TileClass[groupId.xy] = tileClass;
     }
     GroupMemoryBarrierWithGroupSync();
-    if (inside && gs_TileClass == SSR_CLASS_SKIP)
+    float rawDepth = 0;
+    float roughness = 1;
+    bool reflective = inside && gs_TileClass != SSR_CLASS_SKIP && IsReflectiveSurface(TraceToFullPixel(tracePixel), rawDepth, roughness);
+    uint requested = 0;
+    if (reflective)
     {
-        ClearReflectionPixel(tracePixel);
+        requested = SSR_Adaptive != 0 ? 1u : SSR_SampleStride;
+        if (SSR_Adaptive != 0 && SSR_HistoryValid != 0)
+        {
+            float variance = SRV_HistoryVariance.Load(int3(TraceToFullPixel(tracePixel), 0));
+            uint extra = (uint)floor(saturate(roughness) * saturate(variance) * 3.0);
+            requested = min(1u + extra, 4u);
+        }
+    }
+    gs_RayCount[groupIndex] = requested;
+    GroupMemoryBarrierWithGroupSync();
+    uint exclusive = 0;
+    [unroll]
+    for (uint lane = 0; lane < groupIndex; ++lane)
+    {
+        exclusive += gs_RayCount[lane];
+    }
+    uint tileCountX = (uint)ceil(SSR_TraceResolution.x / SSR_TILE_SIZE);
+    uint tileCountY = (uint)ceil(SSR_TraceResolution.y / SSR_TILE_SIZE);
+    uint tileCount = max(tileCountX * tileCountY, 1u);
+    uint tileIndex = groupId.y * tileCountX + groupId.x;
+    uint tileBegin = SSR_Adaptive != 0 ? (tileIndex * SSR_RayBudget) / tileCount : 0u;
+    uint tileEnd = SSR_Adaptive != 0 ? ((tileIndex + 1u) * SSR_RayBudget) / tileCount : 0u;
+    uint allowed = requested;
+    if (SSR_Adaptive != 0)
+    {
+        allowed = exclusive >= (tileEnd - tileBegin) ? 0u : min(requested, tileEnd - tileBegin - exclusive);
+    }
+    if (inside)
+    {
+        uint pixelIndex = ReflectionLinearPixel(tracePixel);
+        UAV_RayCount[pixelIndex] = allowed;
+        UAV_RayOffset[pixelIndex] = SSR_Adaptive != 0 ? tileBegin + exclusive : pixelIndex * SSR_SampleStride;
+#if defined(SSR_CAPTURE_HIT)
+        if (gs_TileClass == SSR_CLASS_SKIP)
+        {
+            UAV_RayHit[tracePixel] = 0;
+        }
+#endif
     }
 }
 
@@ -292,6 +466,9 @@ int ShadeReflectionHit(SSRSurface surface, float3 L, float pdf, ScreenSpaceHit h
     return reason;
 }
 
+void AccumulateReflectionRecord(ReflectionSample record, uint2 tracePixel, SSRSurface surface, float3 N, float3 V, uint sourceCount,
+    inout float3 weightedRadiance, inout float weightedConfidence, inout float weightSum, inout float distanceSum, inout float distanceWeight);
+
 [numthreads(SSR_TILE_SIZE, SSR_TILE_SIZE, 1)]
 void SSRTrace(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID)
 {
@@ -301,6 +478,13 @@ void SSRTrace(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID
     {
         return;
     }
+#if defined(SSR_DIRECT_RESOLVE)
+    if (SRV_TileClass[tile] == SSR_CLASS_SKIP)
+    {
+        ClearReflectionPixel(tracePixel);
+        return;
+    }
+#endif
     bool linearMarch = SRV_TileClass[tile] == SSR_CLASS_LINEAR;
     SSRSurface surface;
     if (!LoadSurface(TraceToFullPixel(tracePixel), surface))
@@ -311,16 +495,18 @@ void SSRTrace(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID
 
     float3 V = -surface.viewRayWS;
     float3 N = surface.normalWS;
+#if defined(SSR_DIRECT_RESOLVE)
+    float weightSum = 0;
+    float3 weightedRadiance = 0;
+    float weightedConfidence = 0;
+    float distanceSum = 0;
+    float distanceWeight = 0;
+#endif
     bool mirror = surface.roughness < SSR_MirrorRoughness;
-    uint spp = mirror ? 1u : clamp(SSR_Samples, 1u, 4u);
+    uint spp = mirror ? 1u : ReflectionSourceCount(tracePixel);
     [loop]
-    for (uint rayIndex = 0; rayIndex < 4; ++rayIndex)
+    for (uint rayIndex = 0; rayIndex < spp; ++rayIndex)
     {
-        if (rayIndex >= spp)
-        {
-            WriteReflectionSample(tracePixel, rayIndex, 0, 0);
-            continue;
-        }
         float3 L = 0;
         float pdf = 1;
         bool sampled = true;
@@ -350,43 +536,52 @@ void SSRTrace(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID
                 ? TraceScreenSpaceLinear(surface.positionVS, directionVS, SSR_LinearSteps, SSR_BinarySteps, jitter, SSR_TraceFlags, Matrix_FlipYJitterProj, SRV_DepthTexture, SRV_DepthTexture_InfinityView, SRV_HiZClosestTexture, SRV_HiZClosestTexture_InfinityView, SRV_HiZFurthestTexture, hit)
                 : TraceScreenSpaceHiZ(surface.positionVS, directionVS, SSR_HiZSteps, jitter, SSR_TraceFlags, Matrix_FlipYJitterProj, SRV_DepthTexture, SRV_DepthTexture_InfinityView, SRV_HiZClosestTexture, SRV_HiZClosestTexture_InfinityView, SRV_HiZFurthestTexture, hit);
         }
-        float invPdf = rcp(max(pdf, 1e-5));
-        float4 radiance = 0;
-        float4 dirT = 0;
+        float3 radiance = 0;
+        float confidence = 0;
+        float hitDistance = 0;
+        uint flags = SSRRayInvalid;
         if (!sampled)
         {
-            // The sampled direction points into the receiver. w stays 0 so resolve ignores it.
-            dirT = float4(4, 4, 4, 0);
+            flags = SSRRayInvalid;
         }
         else if (!found)
         {
-            // A miss keeps the unit direction. Negative inverse pdf still enters the estimator.
-            dirT = float4(L, -invPdf);
+            flags = SSRRayMiss;
         }
         else
         {
-            float hitDistance;
-            int reason = ShadeReflectionHit(surface, L, pdf, hit, mirror, radiance, hitDistance);
+            float4 shaded;
+            int reason = ShadeReflectionHit(surface, L, pdf, hit, mirror, shaded, hitDistance);
             if (reason == 0)
             {
-                float3 hitWS = GetWorldSpacePos(GetNDCPos(hit.uv, hit.rawDepth), Matrix_InvViewFlipYJitterProj);
-                dirT = float4(hitWS - surface.positionWS, invPdf);
-            }
-            else
-            {
-                dirT = float4(reason, reason, reason, 0);
-                radiance = 0;
+                radiance = shaded.rgb;
+                confidence = shaded.a;
+                flags = mirror ? SSRRayMirror : SSRRayHit;
             }
         }
-        WriteReflectionSample(tracePixel, rayIndex, radiance, dirT);
+#if defined(SSR_DIRECT_RESOLVE)
+        ReflectionSample record;
+        record.packedRgb = PackReflectionRgb(radiance);
+        record.packedDirection = PackReflectionDirection(L);
+        record.hitDistance = flags == SSRRayHit || flags == SSRRayMirror ? hitDistance : 0;
+        record.packedTail = PackReflectionTail(pdf, confidence, flags);
+        AccumulateReflectionRecord(record, tracePixel, surface, N, V, spp, weightedRadiance, weightedConfidence, weightSum, distanceSum, distanceWeight);
+#else
+        WriteReflectionSample(tracePixel, rayIndex, radiance, confidence, L, hitDistance, pdf, flags);
+#endif
+#if defined(SSR_CAPTURE_HIT)
         if (rayIndex == 0)
         {
-            // The sample record keeps the unit miss direction. The debug ray stores the octahedron and why the march stopped.
-            UAV_RayHit[tracePixel] = sampled && !found
-                ? float4(UnitVectorToOctahedron(L), hit.exitReason, -invPdf)
-                : dirT;
+            float2 encodedDirection = UnitVectorToOctahedron(L);
+            UAV_RayHit[tracePixel] = float4(encodedDirection.x, encodedDirection.y, flags, hitDistance);
         }
+#endif
     }
+#if defined(SSR_DIRECT_RESOLVE)
+    float inverseWeight = weightSum > 0 ? rcp(weightSum) : 0;
+    StoreScreenSpaceRadiance(UAV_Resolved, UAV_ResolvedConfidence, tracePixel, float4(weightedRadiance * inverseWeight, saturate(weightedConfidence * inverseWeight)));
+    UAV_HitDistance[tracePixel] = distanceWeight > 0 ? distanceSum / distanceWeight : 0;
+#endif
 }
 
 float3 TracePixelOrigin(uint2 tracePixel)
@@ -397,37 +592,74 @@ float3 TracePixelOrigin(uint2 tracePixel)
     return GetWorldSpacePos(GetNDCPos(uv, rawDepth), Matrix_InvViewFlipYJitterProj);
 }
 
-void AccumulateReflectionRecord(ReflectionSample record, uint2 tracePixel, SSRSurface surface, float3 N,
-    inout float3 radianceSum, inout float confidenceSum, inout float weightSum, inout float distanceSum, inout float distanceWeight,
-    inout float3 rawColorSum, inout float3 rawColorSquareSum)
+float ReceiverReflectionWeight(float3 N, float3 V, float3 L, float roughness, float sourcePdf)
 {
-    float signedInvPdf = record.dirT.w;
-    // A miss keeps alpha at 0 so the environment term stays. It does not dilute a hit.
-    if (signedInvPdf <= 0)
+    float ndotl = saturate(dot(N, L));
+    if (ndotl <= 0 || sourcePdf <= 1e-8)
+    {
+        return 0;
+    }
+    float3 H = normalize(V + L);
+    float ndoth = saturate(dot(N, H));
+    float vdoth = max(saturate(dot(V, H)), 1e-5);
+    float roughness2 = max(roughness * roughness, 1e-4);
+    float distribution = D_GGX(ndoth, roughness2 * roughness2);
+    float lobe = distribution * ndoth / (4.0 * vdoth);
+    return lobe * ndotl / sourcePdf;
+}
+
+void AccumulateReflectionRecord(ReflectionSample record, uint2 tracePixel, SSRSurface surface, float3 N, float3 V, uint sourceCount,
+    inout float3 weightedRadiance, inout float weightedConfidence, inout float weightSum, inout float distanceSum, inout float distanceWeight)
+{
+    float pdf, confidence;
+    uint flags;
+    UnpackReflectionTail(record.packedTail, pdf, confidence, flags);
+    if (flags == SSRRayInvalid || sourceCount == 0)
     {
         return;
     }
-    float3 hitWS = TracePixelOrigin(tracePixel) + record.dirT.xyz;
-    float3 delta = hitWS - surface.positionWS;
-    float hitDistance = length(delta);
-    if (hitDistance <= 1e-4)
+    float3 direction = UnpackReflectionDirection(record.packedDirection);
+    float3 L = direction;
+    float hitDistance = 0;
+    if (flags == SSRRayHit || flags == SSRRayMirror)
+    {
+        float3 hitWS = TracePixelOrigin(tracePixel) + direction * max(record.hitDistance, 0);
+        float3 delta = hitWS - surface.positionWS;
+        hitDistance = length(delta);
+        if (hitDistance <= 1e-4)
+        {
+            return;
+        }
+        L = delta / hitDistance;
+    }
+    if (dot(N, L) <= 0 && flags != SSRRayMiss)
     {
         return;
     }
-    float3 L = delta / hitDistance;
-    if (dot(N, L) <= 0)
+    float spatial = 1;
+    float3 sourceNormal = DecodeGBufferNormal(SRV_GBufferB[TraceToFullPixel(tracePixel)]);
+    if (dot(N, sourceNormal) < 0.9)
+    {
+        spatial = 0;
+    }
+    float weight = ReceiverReflectionWeight(N, V, L, surface.roughness, pdf) * spatial / sourceCount;
+    if (flags == SSRRayMirror)
+    {
+        weight = spatial / sourceCount;
+    }
+    if (weight <= 0)
     {
         return;
     }
-    float3 radiance = record.radiance.rgb;
-    float edgeFade = saturate(record.radiance.a);
-    radianceSum += radiance;
-    confidenceSum += edgeFade;
-    weightSum += 1;
-    rawColorSum += radiance;
-    rawColorSquareSum += radiance * radiance;
-    distanceSum += hitDistance;
-    distanceWeight += 1;
+    float sampleConfidence = flags == SSRRayMiss ? 0 : confidence;
+    weightedRadiance += weight * sampleConfidence * UnpackReflectionRgb(record.packedRgb);
+    weightedConfidence += weight * sampleConfidence;
+    weightSum += weight;
+    if (sampleConfidence > 0)
+    {
+        distanceSum += weight * hitDistance;
+        distanceWeight += weight;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -444,11 +676,8 @@ void SSRResolve(uint3 id : SV_DispatchThreadID)
     SSRSurface surface;
     if (!LoadSurface(pixel, surface))
     {
-        StoreScreenSpaceRadiance(UAV_Resolved, pixel, 0);
+        StoreScreenSpaceRadiance(UAV_Resolved, UAV_ResolvedConfidence, pixel, 0);
         UAV_HitDistance[pixel] = 0;
-        UAV_HitStatistics[uint3(pixel, 0)] = 0;
-        UAV_HitStatistics[uint3(pixel, 1)] = 0;
-        UAV_HitStatistics[uint3(pixel, 2)] = 0;
         return;
     }
 
@@ -461,31 +690,62 @@ void SSRResolve(uint3 id : SV_DispatchThreadID)
     float rotation = InterleavedGradientNoise(float2(pixel) + 0.5, (float)(SSR_FrameIndex & 7u)) * 6.2831853;
 
     float weightSum = 0;
-    float3 radianceSum = 0;
-    float confidenceSum = 0;
+    float3 weightedRadiance = 0;
+    float weightedConfidence = 0;
     float distanceSum = 0;
     float distanceWeight = 0;
-    float3 rawColorSum = 0;
-    float3 rawColorSquareSum = 0;
+    float3 V = -surface.viewRayWS;
     [loop]
-    for (uint own = 0; own < spp; ++own)
-        AccumulateReflectionRecord(SRV_Samples[ReflectionSampleIndex(traceCenter, own)], traceCenter, surface, N, radianceSum, confidenceSum, weightSum, distanceSum, distanceWeight, rawColorSum, rawColorSquareSum);
+    for (uint own = 0; own < ReflectionSourceCount(traceCenter); ++own)
+    {
+        AccumulateReflectionRecord(SRV_Samples[ReflectionSampleIndex(traceCenter, own)], traceCenter, surface, N, V, ReflectionSourceCount(traceCenter),
+            weightedRadiance, weightedConfidence, weightSum, distanceSum, distanceWeight);
+    }
     [loop]
     for (uint i = 1; i < reuseCount; ++i)
     {
         int2 samplePixel = clamp(int2(traceCenter) + RayReuseOffset(i, reuseCount, SSR_ResolveRadius, rotation), 0, int2(SSR_TraceResolution.xy) - 1);
-        AccumulateReflectionRecord(SRV_Samples[ReflectionSampleIndex((uint2)samplePixel, 0)], (uint2)samplePixel, surface, N, radianceSum, confidenceSum, weightSum, distanceSum, distanceWeight, rawColorSum, rawColorSquareSum);
+        uint2 sourcePixel = (uint2)samplePixel;
+        if (all(sourcePixel == traceCenter))
+        {
+            continue;
+        }
+        uint sourceCount = ReflectionSourceCount(sourcePixel);
+        [loop]
+        for (uint sampleIndex = 0; sampleIndex < sourceCount; ++sampleIndex)
+        {
+            AccumulateReflectionRecord(SRV_Samples[ReflectionSampleIndex(sourcePixel, sampleIndex)], sourcePixel, surface, N, V, sourceCount,
+                weightedRadiance, weightedConfidence, weightSum, distanceSum, distanceWeight);
+        }
     }
 
     float inverseWeight = weightSum > 0 ? rcp(weightSum) : 0;
-    float edgeFade = saturate(confidenceSum * inverseWeight);
-    StoreScreenSpaceRadiance(UAV_Resolved, pixel, float4(radianceSum * inverseWeight * edgeFade, edgeFade));
+    float confidence = saturate(weightedConfidence * inverseWeight);
+    StoreScreenSpaceRadiance(UAV_Resolved, UAV_ResolvedConfidence, pixel, float4(weightedRadiance * inverseWeight, confidence));
     UAV_HitDistance[pixel] = distanceWeight > 0 ? distanceSum / distanceWeight : 0;
-    float3 colorMean = rawColorSum * inverseWeight;
-    float3 colorDev = sqrt(max(rawColorSquareSum * inverseWeight - colorMean * colorMean, 0));
-    UAV_HitStatistics[uint3(pixel, 0)] = min(float2(colorMean.r, colorDev.r), 65504.0);
-    UAV_HitStatistics[uint3(pixel, 1)] = min(float2(colorMean.g, colorDev.g), 65504.0);
-    UAV_HitStatistics[uint3(pixel, 2)] = min(float2(colorMean.b, colorDev.b), 65504.0);
+}
+
+void ResolvedNeighborhood(uint2 pixel, out float3 mean, out float3 deviation, out float variance)
+{
+    float3 sum = 0;
+    float3 sumSq = 0;
+    int2 maxPixel = (int2)SSR_Resolution.xy - 1;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            float4 sampleValue = LoadScreenSpaceRadiance(SRV_Resolved, SRV_ResolvedConfidence, clamp(int2(pixel) + int2(x, y), 0, maxPixel), 0);
+            float3 color = sampleValue.a > 1e-5 ? sampleValue.rgb / sampleValue.a : 0;
+            sum += color;
+            sumSq += color * color;
+        }
+    }
+    mean = sum / 9.0;
+    float3 moment = max(sumSq / 9.0 - mean * mean, 0);
+    deviation = sqrt(moment);
+    variance = dot(moment, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0));
 }
 
 float ReflectionLuma(float3 rgb)
@@ -507,19 +767,17 @@ void SSRTemporal(uint3 id : SV_DispatchThreadID)
     SSRSurface surface;
     if (!LoadSurface(pixel, surface))
     {
-        StoreScreenSpaceRadiance(UAV_Temporal, pixel, 0);
+        StoreScreenSpaceRadiance(UAV_Temporal, UAV_TemporalConfidence, pixel, 0);
         // No surface: the cleared word has no valid bit.
         UAV_Meta[pixel] = 0;
         return;
     }
 
-    float4 current = LoadScreenSpaceRadiance(SRV_Resolved, pixel, 0);
-    float2 red = SRV_HitStatistics.Load(int4(pixel, 0, 0));
-    float2 green = SRV_HitStatistics.Load(int4(pixel, 1, 0));
-    float2 blue = SRV_HitStatistics.Load(int4(pixel, 2, 0));
-    float3 colorMean = float3(red.x, green.x, blue.x);
-    float3 colorDev = max(float3(red.y, green.y, blue.y), 1e-5);
-    float currentVariance = dot(colorDev * colorDev, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0));
+    float4 current = LoadScreenSpaceRadiance(SRV_Resolved, SRV_ResolvedConfidence, pixel, 0);
+    float3 colorMean, colorDev;
+    float currentVariance;
+    ResolvedNeighborhood(pixel, colorMean, colorDev, currentVariance);
+    colorDev = max(colorDev, 1e-5);
     float3 resolvedColor = current.a > 1e-5 ? current.rgb / current.a : 0;
 
     float2 uv = (pixel + 0.5) * SSR_Resolution.zw;
@@ -544,12 +802,12 @@ void SSRTemporal(uint3 id : SV_DispatchThreadID)
     float3 filtered = resolvedColor;
     if (historyValid > 0)
     {
-        float4 surfaceHistory = SampleScreenSpaceRadiance(SRV_HistoryRadiance, Global_bilinear_clamp_sampler,
+        float4 surfaceHistory = SampleScreenSpaceRadiance(SRV_HistoryRadiance, SRV_HistoryRadianceConfidence, Global_bilinear_clamp_sampler,
             InfinityTextureUV(surfaceUV, SRV_HistoryRadiance_InfinityView, 0), 0);
         float hitDistance = SRV_HitDistance[pixel];
         float2 hitUV = hitDistance > 0 ? ReprojectVirtualPoint(surface.positionWS, surface.viewRayWS, hitDistance, Matrix_LastViewFlipYJitterProj) : -1;
         bool hitValid = all(hitUV >= 0) && all(hitUV <= 1);
-        float4 hitHistory = hitValid ? SampleScreenSpaceRadiance(SRV_HistoryRadiance, Global_bilinear_clamp_sampler,
+        float4 hitHistory = hitValid ? SampleScreenSpaceRadiance(SRV_HistoryRadiance, SRV_HistoryRadianceConfidence, Global_bilinear_clamp_sampler,
             InfinityTextureUV(hitUV, SRV_HistoryRadiance_InfinityView, 0), 0) : surfaceHistory;
         // A near-zero history alpha unpremultiplies to black and, at a ~0.97 history weight, covers this frame's hit.
         float historyConfidence = max(surfaceHistory.a, hitValid ? hitHistory.a : 0);
@@ -580,7 +838,7 @@ void SSRTemporal(uint3 id : SV_DispatchThreadID)
     }
 
     filtered = max(filtered, resolvedColor);
-    StoreScreenSpaceRadiance(UAV_Temporal, pixel, float4(max(0, filtered) * current.a, current.a));
+    StoreScreenSpaceRadiance(UAV_Temporal, UAV_TemporalConfidence, pixel, float4(max(0, filtered) * current.a, current.a));
     UAV_Meta[pixel] = EncodeSurfaceMetadata(surface.normalWS, (uint)NextHistoryAge(historyAge), true);
     // Hysteresis 0.5 on the reconstruction variance. The slide does not name a reprojection for this scalar.
     UAV_Variance[pixel] = lerp(currentVariance, historyVariance, historyValid > 0 ? 0.5 : 0);
@@ -598,17 +856,17 @@ void SSRBilateral(uint3 id : SV_DispatchThreadID)
         return;
     }
     uint2 pixel = id.xy;
-    float4 center = LoadScreenSpaceRadiance(SRV_Temporal, pixel, 0);
+    float4 center = LoadScreenSpaceRadiance(SRV_Temporal, SRV_TemporalConfidence, pixel, 0);
     float variance = SRV_Variance[pixel];
     if (variance < 1e-4)
     {
-        StoreScreenSpaceRadiance(UAV_Output, pixel, center);
+        StoreScreenSpaceRadiance(UAV_Output, UAV_OutputConfidence, pixel, center);
         return;
     }
     float centerDepth, centerRoughness;
     if (!IsReflectiveSurface(pixel, centerDepth, centerRoughness))
     {
-        StoreScreenSpaceRadiance(UAV_Output, pixel, center);
+        StoreScreenSpaceRadiance(UAV_Output, UAV_OutputConfidence, pixel, center);
         return;
     }
     float response = saturate(variance / (variance + 0.05));
@@ -637,10 +895,10 @@ void SSRBilateral(uint3 id : SV_DispatchThreadID)
         float3 sampleNormal = DecodeGBufferNormal(SRV_GBufferB[samplePixel]);
         float weight = AtrousDepthWeight(centerEye, ScreenSpaceLinearEyeDepth(sampleDepth), 0.05)
             * saturate(dot(centerNormal, sampleNormal));
-        sum += LoadScreenSpaceRadiance(SRV_Temporal, samplePixel, 0).rgb * weight;
+        sum += LoadScreenSpaceRadiance(SRV_Temporal, SRV_TemporalConfidence, samplePixel, 0).rgb * weight;
         weightSum += weight;
     }
-    StoreScreenSpaceRadiance(UAV_Output, pixel, float4(weightSum > 0 ? sum / weightSum : center.rgb, center.a));
+    StoreScreenSpaceRadiance(UAV_Output, UAV_OutputConfidence, pixel, float4(weightSum > 0 ? sum / weightSum : center.rgb, center.a));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -663,6 +921,7 @@ void SSRDebug(uint3 id : SV_DispatchThreadID)
     }
     else if (SSR_DebugMode == DEBUGVIEW_SSRRAYHIT)
     {
+#if defined(SSR_CAPTURE_HIT)
         float4 ray = SRV_RayHit[tracePixel];
         if (ray.w > 0)
         {
@@ -692,10 +951,13 @@ void SSRDebug(uint3 id : SV_DispatchThreadID)
         {
             color = 0;
         }
+#else
+        color = 0;
+#endif
     }
     else if (SSR_DebugMode == DEBUGVIEW_SSRCONFIDENCE)
     {
-        color = LoadScreenSpaceRadiance(SRV_Resolved, pixel, 0).aaa;
+        color = LoadScreenSpaceRadiance(SRV_Resolved, SRV_ResolvedConfidence, pixel, 0).aaa;
     }
     else if (SSR_DebugMode == DEBUGVIEW_SSRHISTORYAGE)
     {

@@ -75,7 +75,7 @@ namespace InfinityTech.Rendering.Pipeline
             TextureDescriptor occlusionDsc = new TextureDescriptor(context.dimensions.internalSize.x, context.dimensions.internalSize.y, ETextureSizingDomain.Internal);
             occlusionDsc.name = RTAOPassUtilityData.OcclusionTextureName;
             occlusionDsc.dimension = TextureDimension.Tex2D;
-            occlusionDsc.colorFormat = GraphicsFormat.R16_SFloat;
+            occlusionDsc.colorFormat = GraphicsFormat.R8_UNorm;
             occlusionDsc.enableRandomWrite = true;
             occlusionDsc.filterMode = FilterMode.Bilinear;
             occlusionDsc.wrapMode = TextureWrapMode.Clamp;

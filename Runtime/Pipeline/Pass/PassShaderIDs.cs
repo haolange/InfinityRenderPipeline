@@ -12,6 +12,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int InfinityHasProbes = Shader.PropertyToID("_InfinityHasProbes");
         internal static readonly int InfinitySourceDepth = Shader.PropertyToID("_InfinitySourceDepth");
         internal static readonly int SRV_AerialPerspectiveLUT = Shader.PropertyToID("SRV_AerialPerspectiveLUT");
+        internal static readonly int SRV_AerialTransmittance = Shader.PropertyToID("SRV_AerialTransmittance");
         internal static readonly int SRV_DepthTexture = Shader.PropertyToID("SRV_DepthTexture");
         internal static readonly int SRV_GBufferB = Shader.PropertyToID("SRV_GBufferB");
         internal static readonly int SRV_GBufferTextureA = Shader.PropertyToID("SRV_GBufferTextureA");
@@ -29,6 +30,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int SRV_SSGITexture = Shader.PropertyToID("SRV_SSGITexture");
         internal static readonly int SRV_SSGIConfidenceTexture = Shader.PropertyToID("SRV_SSGIConfidenceTexture");
         internal static readonly int SRV_SSRTexture = Shader.PropertyToID("SRV_SSRTexture");
+        internal static readonly int SRV_SSRConfidence = Shader.PropertyToID("SRV_SSRConfidence");
         internal static readonly int SRV_Sideband = Shader.PropertyToID("SRV_Sideband");
         internal static readonly int SRV_SkyViewLUT = Shader.PropertyToID("SRV_SkyViewLUT");
         internal static readonly int SRV_StencilTexture = Shader.PropertyToID("SRV_StencilTexture");

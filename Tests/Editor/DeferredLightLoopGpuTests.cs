@@ -464,7 +464,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_SIDEBAND"), sideband);
                         cmd.SetKeyword(new GlobalKeyword("DEFERRED_AO"), ao);
                         cmd.SetKeyword(new GlobalKeyword("DEFERRED_SSGI"), ssgi);
-                        cmd.SetKeyword(new GlobalKeyword("DEFERRED_CONTACT_SHADOW"), contact);
+                        cmd.SetKeyword(new GlobalKeyword("DEFERRED_CONTACT_SUN"), contact);
+                        cmd.SetKeyword(new GlobalKeyword("DEFERRED_CONTACT_MASK"), contact);
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_LIGHT_COOKIES"), true);
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_REFLECTION_PROBES"), true);
                         cmd.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, 3);
@@ -504,7 +505,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Shader.DisableKeyword("INFINITY_SIDEBAND");
                 Shader.DisableKeyword("DEFERRED_AO");
                 Shader.DisableKeyword("DEFERRED_SSGI");
-                Shader.DisableKeyword("DEFERRED_CONTACT_SHADOW");
+                Shader.DisableKeyword("DEFERRED_CONTACT_SUN");
+                Shader.DisableKeyword("DEFERRED_CONTACT_MASK");
                 Shader.DisableKeyword("INFINITY_LIGHT_COOKIES");
                 Shader.DisableKeyword("INFINITY_REFLECTION_PROBES");
                 RenderTexture.active = previous;

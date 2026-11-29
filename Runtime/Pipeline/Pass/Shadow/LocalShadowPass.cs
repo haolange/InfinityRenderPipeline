@@ -91,10 +91,30 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal void RasterLocalShadow(in ViewContext context)
         {
-            int shadowMapResolution = ShadowAllocator.ResolveLocalAtlasResolution(m_Settings.localShadowMapResolution);
             ShadowAllocator allocator = context.lights.ShadowAllocator;
             int sliceCount = allocator.LocalSliceCount;
-            int matrixCount = math.max(1, sliceCount);
+            if (sliceCount == 0)
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                InfinityDebugDisplaySettingsLighting lightingDebug = InfinityDebugDisplaySettings.current.lighting;
+                lightingDebug.lastCachedShadowTiles = 0;
+                lightingDebug.lastCachedShadowRenders = 0;
+                lightingDebug.lastCachedShadowEvictions = m_LocalShadowCache.EvictedThisFrame;
+                lightingDebug.lastCachedShadowRelocations = m_LocalShadowCache.RelocatedThisFrame;
+                lightingDebug.lastLocalShadowOccupancy = allocator.LocalAtlasOccupancy;
+                lightingDebug.lastLocalShadowTiles = 0;
+                lightingDebug.lastLocalShadowDowngradedLights = allocator.LocalDowngradedLightCount;
+                lightingDebug.lastLocalShadowDroppedLights = allocator.LocalDroppedLightCount;
+                lightingDebug.lastLocalShadowTier1024 = allocator.LocalTileCount1024;
+                lightingDebug.lastLocalShadowTier512 = allocator.LocalTileCount512;
+                lightingDebug.lastLocalShadowTier256 = allocator.LocalTileCount256;
+                lightingDebug.lastLocalShadowTier128OrSmaller = allocator.LocalTileCount128OrSmaller;
+#endif
+                return;
+            }
+
+            int shadowMapResolution = ShadowAllocator.ResolveLocalAtlasResolution(m_Settings.localShadowMapResolution);
+            int matrixCount = sliceCount;
 
             TextureDescriptor shadowMapDsc = new TextureDescriptor(shadowMapResolution, shadowMapResolution);
             {

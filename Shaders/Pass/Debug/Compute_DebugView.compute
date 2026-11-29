@@ -51,7 +51,8 @@ Texture2D SRV_OptionalTexture;
 
 #if defined(DV_KERNEL_SCREEN_SPACE_RADIANCE)
 #include "../../Library/ScreenSpaceRadiance.hlsl"
-Texture2DArray<float2> SRV_SSRTexture;
+Texture2D<float4> SRV_SSRTexture;
+Texture2D<float> SRV_SSRConfidence;
 #endif
 
 #if defined(DV_KERNEL_SHADOW)
@@ -243,10 +244,10 @@ void DebugViewScreenSpaceRadiance(uint3 id : SV_DispatchThreadID)
     if (any(id.xy >= (uint2)DV_Resolution.xy))
         return;
 
-    uint width, height, layers;
-    InfinityGetVolumeDimensions(SRV_SSRTexture, width, height, layers);
+    uint width, height;
+    InfinityGetDimensions(SRV_SSRTexture, width, height);
     uint2 inputPixel = min((uint2)(((id.xy + 0.5) * DV_Resolution.zw) * uint2(width, height)), uint2(width, height) - 1);
-    UAV_PostProcessTexture[id.xy] = float4(LoadScreenSpaceRadiance(SRV_SSRTexture, inputPixel, 0).rgb, 1.0);
+    UAV_PostProcessTexture[id.xy] = float4(LoadScreenSpaceRadiance(SRV_SSRTexture, SRV_SSRConfidence, inputPixel, 0).rgb, 1.0);
 }
 #endif
 

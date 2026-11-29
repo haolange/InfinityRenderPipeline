@@ -29,6 +29,18 @@ namespace InfinityTech.Rendering.Pipeline
             new Vector4(settings.evsmExponent, settings.lightBleedingReduction, MinMomentDeviation, 0);
 
         internal static int Mode(int shadowFilter) => shadowFilter == (int)EShadowFilter.EVSM ? 1 : 0;
+
+        internal static bool TwoChannel(Vector4[] momentParams, int sliceCount)
+        {
+            for (int i = 0; i < sliceCount; ++i)
+            {
+                if (momentParams[i].x > 0.5f)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     internal sealed class ShadowMomentPass
@@ -55,6 +67,8 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle depthHandle;
             public RGTextureHandle momentsHandle;
             public RGTextureHandle blurTempHandle;
+            public bool twoMoments;
+            public LocalKeyword twoMomentKeyword;
         }
 
         // Builds the VSM / EVSM moment atlases for the slices whose light needs them. Each atlas has half the resolution
@@ -131,7 +145,7 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 name = name,
                 dimension = TextureDimension.Tex2D,
-                colorFormat = GraphicsFormat.R16G16B16A16_SFloat,
+                colorFormat = ShadowMomentPassUtilityData.TwoChannel(momentParams, sliceCount) ? GraphicsFormat.R16G16_SFloat : GraphicsFormat.R16G16B16A16_SFloat,
                 depthStencilFormat = GraphicsFormat.None,
                 enableRandomWrite = true,
                 filterMode = FilterMode.Bilinear,
@@ -153,6 +167,8 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.momentsHandle = passHandle.WriteTexture(momentsHandle);
                 descriptor.name = blurName;
                 passData.blurTempHandle = passHandle.CreatePassLocalTexture(descriptor);
+                passData.twoMoments = descriptor.colorFormat == GraphicsFormat.R16G16_SFloat;
+                passData.twoMomentKeyword = m_Resources.kernels.shadowMomentRg;
 
                 passHandle.EnablePassCulling(false);
                 passHandle.SetExecuteFunc((in ShadowMomentPassData passData, in RGComputeEncoder cmdEncoder) =>
@@ -161,6 +177,7 @@ namespace InfinityTech.Rendering.Pipeline
                     ComputeKernel blurH = passData.blurH;
                     ComputeKernel blurV = passData.blurV;
                     ComputeShader shader = fromDepth.shader;
+                    cmdEncoder.SetKeyword(shader, passData.twoMomentKeyword, passData.twoMoments);
                     for (int i = 0; i < passData.sliceCount; ++i)
                     {
                         Vector4 rect = passData.rects[i];

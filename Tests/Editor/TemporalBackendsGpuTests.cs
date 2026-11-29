@@ -465,12 +465,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Texture2D depth = CreateTex(width, height, (_, _) => new Color(0.5f, 0, 0, 0), owned);
                 Texture2D motion = CreateTex(width, height, (_, _) => Color.clear, owned);
                 GraphicsFormat hdr = GraphicsFormat.R16G16B16A16_SFloat;
-                RenderTexture colorLuma = CreateRt(width, height, hdr, FilterMode.Point, owned);
-                RenderTexture motionDepth = CreateRt(width, height, hdr, FilterMode.Bilinear, owned);
-                RenderTexture depthClip = CreateRt(width, height, GraphicsFormat.R16_SFloat, FilterMode.Bilinear, owned);
-                RenderTexture historyA = CreateRt(displaySize.x, displaySize.y, hdr, FilterMode.Bilinear, owned);
-                RenderTexture historyB = CreateRt(displaySize.x, displaySize.y, hdr, FilterMode.Bilinear, owned);
-                RenderTexture publicHistory = CreateRt(displaySize.x, displaySize.y, hdr, FilterMode.Bilinear, owned);
+                RenderTexture motionVectors = CreateRt(width, height, GraphicsFormat.R16G16_SFloat, FilterMode.Point, owned);
+                RenderTexture closestDepth = CreateRt(width, height, GraphicsFormat.R16_SFloat, FilterMode.Point, owned);
+                RenderTexture depthClip = CreateRt(width, height, GraphicsFormat.R8_UNorm, FilterMode.Point, owned);
+                RenderTexture reactiveA = CreateRt(displaySize.x, displaySize.y, GraphicsFormat.R16_SFloat, FilterMode.Bilinear, owned);
+                RenderTexture reactiveB = CreateRt(displaySize.x, displaySize.y, GraphicsFormat.R16_SFloat, FilterMode.Bilinear, owned);
+                RenderTexture publicA = CreateRt(displaySize.x, displaySize.y, hdr, FilterMode.Bilinear, owned);
+                RenderTexture publicB = CreateRt(displaySize.x, displaySize.y, hdr, FilterMode.Bilinear, owned);
                 RenderTexture output = CreateRt(displaySize.x, displaySize.y, hdr, FilterMode.Bilinear, owned);
 
                 int convert = shader.FindKernel("SGSR_Convert");
@@ -481,14 +482,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 shader.SetTexture(convert, "SRV_SceneColorTexture", color);
                 shader.SetTexture(convert, "SRV_DepthTexture", depth);
                 shader.SetTexture(convert, "SRV_MotionTexture", motion);
-                shader.SetTexture(convert, "UAV_SgsrColorLuma", colorLuma);
-                shader.SetTexture(convert, "UAV_SgsrMotionDepthLuma", motionDepth);
-                shader.SetTexture(activate, "SRV_SgsrMotionDepthLuma", motionDepth);
+                shader.SetVector("SRV_DepthTexture_InfinityView", new Vector4(width, height, width, height));
+                shader.SetTexture(convert, "UAV_SgsrMotion", motionVectors);
+                shader.SetTexture(convert, "UAV_SgsrClosestDepth", closestDepth);
+                shader.SetTexture(activate, "SRV_SgsrMotion", motionVectors);
+                shader.SetTexture(activate, "SRV_SgsrClosestDepth", closestDepth);
                 shader.SetTexture(activate, "UAV_SgsrDepthClip", depthClip);
-                shader.SetTexture(upscale, "SRV_SgsrColorLuma", colorLuma);
-                shader.SetTexture(upscale, "SRV_SgsrMotionDepthLuma", motionDepth);
+                shader.SetTexture(upscale, "SRV_SceneColorTexture", color);
+                shader.SetTexture(upscale, "SRV_SgsrMotion", motionVectors);
+                shader.SetVector("SRV_SgsrMotion_InfinityView", new Vector4(width, height, width, height));
                 shader.SetTexture(upscale, "SRV_SgsrDepthClip", depthClip);
-                shader.SetTexture(upscale, "UAV_TemporalHistoryTexture", publicHistory);
                 shader.SetTexture(sharpen, "UAV_TemporalOutputTexture", output);
 
                 Vector2[] jitterPixels = { Vector2.zero, new Vector2(-0.4f, 0.3f), new Vector2(0.25f, -0.4f), new Vector2(0.4f, 0.4f) };
@@ -498,16 +501,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     TemporalSgsrParameters parameters = SgsrTemporalBackend.BuildParameters(renderSize, displaySize,
                         jitter, projection, false, reversedDepth, frame == 0, sharpness);
                     parametersBuffer.SetData(new[] { parameters });
-                    shader.SetTexture(upscale, "SRV_SgsrPreviousHistory", historyA);
-                    shader.SetTexture(upscale, "UAV_SgsrHistory", historyB);
-                    shader.SetTexture(sharpen, "SRV_SgsrDisplayInput", historyB);
+                    shader.SetTexture(upscale, "SRV_SgsrPreviousHistory", reactiveA);
+                    shader.SetTexture(upscale, "SRV_SgsrPreviousColor", publicA);
+                    shader.SetTexture(upscale, "UAV_SgsrHistory", reactiveB);
+                    shader.SetTexture(upscale, "UAV_TemporalHistoryTexture", publicB);
+                    shader.SetTexture(sharpen, "SRV_SgsrDisplayInput", publicB);
                     shader.Dispatch(convert, (width + 15) / 16, (height + 7) / 8, 1);
                     shader.Dispatch(activate, (width + 15) / 16, (height + 7) / 8, 1);
                     shader.Dispatch(upscale, (displaySize.x + 15) / 16, (displaySize.y + 7) / 8, 1);
-                    Color[] accumulation = ReadRt(publicHistory);
+                    Color[] accumulation = ReadRt(publicB);
                     shader.Dispatch(sharpen, (displaySize.x + 15) / 16, (displaySize.y + 7) / 8, 1);
                     Color[] display = ReadRt(output);
-                    Assert.AreEqual(accumulation, ReadRt(publicHistory), "Display filter wrote into shared history.");
+                    Assert.AreEqual(accumulation, ReadRt(publicB), "Display filter wrote into shared history.");
                     foreach (int index in new[] { 0, displaySize.x * displaySize.y / 2, display.Length - 1 })
                     {
                         Assert.That(accumulation[index].r, Is.EqualTo(expected.r).Within(0.045f), $"history frame {frame}, pixel {index}");
@@ -516,7 +521,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         Assert.That(display[index].b, Is.EqualTo(expected.b).Within(0.025f));
                         Assert.AreEqual(1f, accumulation[index].a);
                     }
-                    (historyA, historyB) = (historyB, historyA);
+                    (reactiveA, reactiveB) = (reactiveB, reactiveA);
+                    (publicA, publicB) = (publicB, publicA);
                 }
             }
             finally { CleanupOwned(owned); }

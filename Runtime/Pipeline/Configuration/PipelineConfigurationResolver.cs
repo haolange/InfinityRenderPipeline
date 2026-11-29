@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline
             // 1. Opaque color path.
             ConfigFieldState colorPathState = ConfigFieldState.Supported;
             string colorPathFailure = !caps.supportsR8G8B8A8SRGB ? "R8G8B8A8_SRGB render target (GBuffer A) is not supported on this device."
-                : !caps.supportsR11G11B10FLoadStore ? "B10G11R11_UFloatPack32 with load/store (Scene Color) is not supported on this device."
+                : !caps.supportsR11G11B10FLoadStore ? "B10G11R11_UFloatPack32 render target with load/store (Scene Color) is not supported on this device."
                 : !caps.supportsR8G8B8A8LoadStore ? "R8G8B8A8_UNorm with load/store (sideband) is not supported on this device."
                 : !caps.supportsRG16F ? "R16G16_SFloat must support render targets, sampling and compute writes for motion and screen-space history."
                 : null;

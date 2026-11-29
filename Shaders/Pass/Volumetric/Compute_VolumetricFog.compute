@@ -2,7 +2,10 @@
 #pragma kernel Integrate
 #pragma kernel Temporal
 #pragma multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS
+#pragma multi_compile _ INFINITY_LOCAL_SHADOW_MAP
 #pragma multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS
+#pragma multi_compile _ INFINITY_CASCADE_MOMENTS_RG
+#pragma multi_compile _ INFINITY_LOCAL_MOMENTS_RG
 #pragma multi_compile _ INFINITY_LIGHT_COOKIES
 
 #include "../../Library/Common.hlsl"
@@ -36,11 +39,15 @@ cbuffer CBV_VolumetricFogParameters
 
 Texture2D<float> SRV_DepthTexture;
 Texture2D<float> SRV_CascadeShadowMap;
+#if defined(INFINITY_LOCAL_SHADOW_MAP)
 Texture2D<float> SRV_LocalShadowMap;
+#endif
 Texture2D<float4> SRV_SkyViewLUT;
 Texture3D<float4> SRV_AerialPerspectiveLUT;
 Texture3D<float4> SRV_HistoryVolumetricFog;
+Texture3D<float> SRV_HistoryVolumetricFogTransmittance;
 RWTexture3D<float4> UAV_VolumetricFogTexture;
+RWTexture3D<float> UAV_VolumetricFogTransmittance;
 
 float SliceToDepth(float slice, float maxDistance, int numSlices)
 {
@@ -101,7 +108,9 @@ float3 EvaluateVolumeLight(LightRecord light, float3 worldPos, float3 viewDir, f
                 LightPlanarCookie(light, 0.5, 1.0, planarDiffuse, planarSpecular);
                 planarCookie = planarDiffuse;
             }
+#if defined(INFINITY_LOCAL_SHADOW_MAP)
             shadow = SampleLocalShadowVolumetric(localShadowMap, light, worldPos);
+#endif
         }
     }
 
@@ -148,6 +157,7 @@ void ScatterDensity(uint3 id : SV_DispatchThreadID)
         if (density < 1e-6)
         {
             UAV_VolumetricFogTexture[uint3(id.xy, z)] = 0;
+            UAV_VolumetricFogTransmittance[uint3(id.xy, z)] = 0;
             continue;
         }
 
@@ -162,10 +172,18 @@ void ScatterDensity(uint3 id : SV_DispatchThreadID)
         [loop]
         for (int d = 0; d < g_DirectionalLightCount; ++d)
         {
+#if defined(INFINITY_LOCAL_SHADOW_MAP)
             inScatter += EvaluateVolumeLight(g_LightRecordBuffer[d], worldPos, viewDir, scattering, viewDepth, SRV_CascadeShadowMap, SRV_LocalShadowMap);
+#else
+            inScatter += EvaluateVolumeLight(g_LightRecordBuffer[d], worldPos, viewDir, scattering, viewDepth, SRV_CascadeShadowMap, SRV_CascadeShadowMap);
+#endif
         }
 
+#if defined(INFINITY_LOCAL_SHADOW_MAP)
         AccumulateLocalLights(worldPos, viewDir, scattering, viewDepth, screenUV, inScatter, SRV_CascadeShadowMap, SRV_LocalShadowMap);
+#else
+        AccumulateLocalLights(worldPos, viewDir, scattering, viewDepth, screenUV, inScatter, SRV_CascadeShadowMap, SRV_CascadeShadowMap);
+#endif
 
         // The atmosphere lookup tables always exist: the pipeline cannot run without its atmosphere profile.
         inScatter += scattering * SampleAtmosphereSkyViewLUT(SRV_SkyViewLUT, viewDir) * VolFog_AmbientIntensity;
@@ -173,7 +191,8 @@ void ScatterDensity(uint3 id : SV_DispatchThreadID)
         float4 aerial = SampleAtmosphereAerialLUT(SRV_AerialPerspectiveLUT, screenUV, linearDepth, VolFog_AerialDistance);
         inScatter += aerial.rgb * density;
 
-        UAV_VolumetricFogTexture[uint3(id.xy, z)] = float4(inScatter, extinction.x);
+        UAV_VolumetricFogTexture[uint3(id.xy, z)] = float4(inScatter, 1);
+        UAV_VolumetricFogTransmittance[uint3(id.xy, z)] = extinction.x;
     }
 }
 
@@ -189,9 +208,8 @@ void Integrate(uint3 id : SV_DispatchThreadID)
     [loop]
     for (uint z = 0; z < (uint)VolFog_DepthSlices; ++z)
     {
-        float4 voxelData = UAV_VolumetricFogTexture[uint3(id.xy, z)];
-        float3 inScatter = voxelData.rgb;
-        float extinction = voxelData.a;
+        float3 inScatter = UAV_VolumetricFogTexture[uint3(id.xy, z)].rgb;
+        float extinction = UAV_VolumetricFogTransmittance[uint3(id.xy, z)];
         float sliceNear = SliceToDepth((float)z, VolFog_MaxDistance, VolFog_DepthSlices);
         float sliceFar = SliceToDepth((float)(z + 1), VolFog_MaxDistance, VolFog_DepthSlices);
         float sliceThickness = sliceFar - sliceNear;
@@ -199,7 +217,8 @@ void Integrate(uint3 id : SV_DispatchThreadID)
         float3 sliceScatter = extinction > 0 ? inScatter * (1.0 - sliceTransmittance) / extinction : inScatter * sliceThickness;
         accumulatedScatterTransmittance.rgb += accumulatedScatterTransmittance.a * sliceScatter;
         accumulatedScatterTransmittance.a *= sliceTransmittance;
-        UAV_VolumetricFogTexture[uint3(id.xy, z)] = accumulatedScatterTransmittance;
+        UAV_VolumetricFogTexture[uint3(id.xy, z)] = float4(accumulatedScatterTransmittance.rgb, 1);
+        UAV_VolumetricFogTransmittance[uint3(id.xy, z)] = accumulatedScatterTransmittance.a;
     }
 }
 
@@ -214,8 +233,11 @@ void Temporal(uint3 id : SV_DispatchThreadID)
     [loop]
     for (uint z = 0; z < (uint)VolFog_DepthSlices; ++z)
     {
-        float4 current = UAV_VolumetricFogTexture[uint3(id.xy, z)];
-        float4 history = SRV_HistoryVolumetricFog[uint3(id.xy, z)];
-        UAV_VolumetricFogTexture[uint3(id.xy, z)] = lerp(current, history, weight);
+        float3 current = UAV_VolumetricFogTexture[uint3(id.xy, z)].rgb;
+        float currentTransmittance = UAV_VolumetricFogTransmittance[uint3(id.xy, z)];
+        float3 history = SRV_HistoryVolumetricFog[uint3(id.xy, z)].rgb;
+        float historyTransmittance = SRV_HistoryVolumetricFogTransmittance[uint3(id.xy, z)];
+        UAV_VolumetricFogTexture[uint3(id.xy, z)] = float4(lerp(current, history, weight), 1);
+        UAV_VolumetricFogTransmittance[uint3(id.xy, z)] = lerp(currentTransmittance, historyTransmittance, weight);
     }
 }

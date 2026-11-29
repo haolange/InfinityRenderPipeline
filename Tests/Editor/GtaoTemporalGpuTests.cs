@@ -11,22 +11,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class GtaoTemporalGpuTests
     {
-        // Modes: 0 accepted history, 1 history flag off over a poisoned history, 2 stored normal mismatch, 3 non-finite
-        // motion, 4 reprojection off screen, 5 surface without a normal, 6 far depth, 7 history of age 0, 8 previous
-        // projection behind the camera, 9 history at the age limit, 10 history outside the neighborhood guard.
+        // Modes: 0 history clamped to the current neighborhood, 1 history flag off, 3 non-finite motion,
+        // 4 reprojection off screen, 5 surface without a normal, 6 far depth, 8 previous projection behind the camera.
         [TestCase(0, false)]
         [TestCase(0, true)]
         [TestCase(1, true)]
-        [TestCase(2, true)]
         [TestCase(3, true)]
         [TestCase(4, true)]
         [TestCase(5, true)]
         [TestCase(6, true)]
-        [TestCase(7, true)]
         [TestCase(8, true)]
-        [TestCase(9, true)]
-        [TestCase(10, true)]
-        public void VisibilityHistory_UsesSurfaceValidityNormalAgeAndWeakScalarProtection(int mode, bool padded)
+        public void VisibilityHistory_ClampsReprojectedVisibilityToTheCurrentNeighborhood(int mode, bool padded)
         {
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback)
             {
@@ -94,15 +89,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Input("SRV_DepthTexture", width, height, new Color(raw, 0, 0, 0));
                 Input("SRV_NormalTexture", width, height, mode == 5 ? new Color(.5f, .5f, .5f, 0) : new Color(.5f, .5f, 1, 0));
                 Input("SRV_OcclusionTexture", width, height, new Color(.2f, 0, 0, 0));
-                // History: visibility, age, packed normal (0, 0 is +Z; 1, 1 is -Z).
                 Color previous = mode == 1
                     ? new Color(float.NaN, float.NaN, float.NaN, float.NaN)
-                    : new Color(mode == 10 ? 1 : .8f, mode == 7 ? 0 : mode == 9 ? 63 : 3, mode == 2 ? 1 : 0, mode == 2 ? 1 : 0);
+                    : new Color(.8f, 0, 0, 0);
                 Input("SRV_HistoryTexture", width, height, previous);
                 Color motion = mode == 3 ? new Color(float.NaN, float.NaN, 0, 0) : new Color(mode == 4 ? 2 : 0, 0, 0, 0);
                 Input("SRV_MotionTexture", width * 2, height * 2, motion);
-                RenderTexture accumulation = Output("UAV_AccumulationTexture", GraphicsFormat.R32_SFloat);
-                RenderTexture history = Output("UAV_OcclusionHistoryTexture", GraphicsFormat.R16G16B16A16_SFloat);
+                RenderTexture history = Output("UAV_OcclusionHistoryTexture", GraphicsFormat.R32_SFloat);
                 shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
                 shader.SetVector("UpsampleSize", new Vector4(width * 2, height * 2, 1f / (width * 2), 1f / (height * 2)));
                 Matrix4x4 projection = Matrix4x4.identity;
@@ -126,42 +119,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 shader.SetFloat("Power", 2.5f);
                 shader.SetFloat("Intensity", .6f);
                 shader.Dispatch(kernel, (width + 15) / 16, (height + 15) / 16, 1);
-                Color[] visibility = Read(accumulation);
                 Color[] packed = Read(history);
 
-                // Expected
-
-                float expected = .2f;
-                float age = 1;
-                if (mode == 0)
-                {
-                    expected = .8f * .75f + .2f * .25f;
-                    age = 4;
-                }
-                if (mode == 9)
-                {
-                    expected = .8f * .93f + .2f * .07f;
-                    age = 64;
-                }
-                if (mode == 10)
-                {
-                    expected = .825f * .75f + .2f * .25f;
-                    age = 4;
-                }
-                if (mode == 5 || mode == 6)
-                {
-                    expected = 1;
-                    age = 0;
-                }
+                float expected = mode == 5 || mode == 6 ? 1f : .2f;
                 for (int y = 0; y < physicalHeight; ++y)
                 {
                     for (int x = 0; x < physicalWidth; ++x)
                     {
                         int index = y * physicalWidth + x;
                         bool active = x < width && y < height;
-                        Assert.That(visibility[index].r, Is.EqualTo(active ? expected : -77).Within(2e-5), $"visibility {mode} {x},{y}");
-                        Assert.That(packed[index].r, Is.EqualTo(active ? expected : -77).Within(8e-4));
-                        Assert.AreEqual(active ? age : -77, packed[index].g);
+                        Assert.That(packed[index].r, Is.EqualTo(active ? expected : -77).Within(2e-4), $"visibility {mode} {x},{y}");
                     }
                 }
             }

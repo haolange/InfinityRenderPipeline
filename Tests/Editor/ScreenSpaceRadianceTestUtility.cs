@@ -13,10 +13,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             var descriptor = new RenderTextureDescriptor(width, height)
             {
-                graphicsFormat = halfPrecision ? GraphicsFormat.R16G16_SFloat : GraphicsFormat.R32G32_SFloat,
+                graphicsFormat = halfPrecision ? GraphicsFormat.R16G16B16A16_SFloat : GraphicsFormat.R32G32B32A32_SFloat,
                 depthBufferBits = 0,
-                dimension = TextureDimension.Tex2DArray,
-                volumeDepth = 2,
+                dimension = TextureDimension.Tex2D,
                 enableRandomWrite = true,
                 useMipMap = mips,
                 autoGenerateMips = false
@@ -27,18 +26,43 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return texture;
         }
 
-        internal static Texture2DArray Source(int width, int height, bool mips = false, bool halfPrecision = false)
+        internal static RenderTexture Confidence(int width, int height, bool mips = false)
         {
-            return new Texture2DArray(width, height, 2, halfPrecision ? TextureFormat.RGHalf : TextureFormat.RGFloat, mips, true)
+            var descriptor = new RenderTextureDescriptor(width, height)
+            {
+                graphicsFormat = GraphicsFormat.R32_SFloat,
+                depthBufferBits = 0,
+                dimension = TextureDimension.Tex2D,
+                enableRandomWrite = true,
+                useMipMap = mips,
+                autoGenerateMips = false
+            };
+            var texture = new RenderTexture(descriptor) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            Assert.IsTrue(texture.Create());
+            return texture;
+        }
+
+        internal static Texture2D Source(int width, int height, bool mips = false, bool halfPrecision = false)
+        {
+            return new Texture2D(width, height, halfPrecision ? TextureFormat.RGBAHalf : TextureFormat.RGBAFloat, mips, true)
             {
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp
             };
         }
 
-        internal static Texture2DArray Source(int width, int height, Func<int, int, Color> color)
+        internal static Texture2D ConfidenceSource(int width, int height, bool mips = false)
         {
-            Texture2DArray texture = Source(width, height);
+            return new Texture2D(width, height, TextureFormat.RFloat, mips, true)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+        }
+
+        internal static Texture2D Source(int width, int height, Func<int, int, Color> color)
+        {
+            Texture2D texture = Source(width, height);
             var values = new Color[width * height];
             for (int y = 0; y < height; ++y)
             for (int x = 0; x < width; ++x)
@@ -48,18 +72,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return texture;
         }
 
-        internal static void Write(Texture2DArray texture, Color[] values, int mip)
+        internal static void Write(Texture2D texture, Color[] values, int mip)
         {
-            for (int layer = 0; layer < 2; ++layer)
-            {
-                var plane = new Vector2[values.Length];
-                for (int i = 0; i < values.Length; ++i)
-                    plane[i] = layer == 0 ? new Vector2(values[i].r, values[i].g) : new Vector2(values[i].b, values[i].a);
-                if (texture.graphicsFormat == GraphicsFormat.R16G16_SFloat)
-                    texture.SetPixelData(Array.ConvertAll(plane, c => new half2((half)c.x, (half)c.y)), mip, layer);
-                else
-                    texture.SetPixelData(plane, mip, layer);
-            }
+            if (texture.graphicsFormat == GraphicsFormat.R16G16B16A16_SFloat)
+                texture.SetPixelData(Array.ConvertAll(values, c => new half4((half)c.r, (half)c.g, (half)c.b, (half)c.a)), mip);
+            else
+                texture.SetPixelData(values, mip);
+        }
+
+        internal static void WriteConfidence(Texture2D texture, float[] values, int mip)
+        {
+            texture.SetPixelData(values, mip);
         }
 
         internal static float[] Read(RenderTexture texture, int mip = 0)
@@ -67,32 +90,44 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var request = AsyncGPUReadback.Request(texture, mip);
             request.WaitForCompletion();
             Assert.IsFalse(request.hasError);
-            return Unpack(request, texture.graphicsFormat == GraphicsFormat.R16G16_SFloat);
+            return Unpack(request, texture.graphicsFormat == GraphicsFormat.R16G16B16A16_SFloat);
+        }
+
+        internal static float[] Read(RenderTexture color, RenderTexture confidence, int mip = 0)
+        {
+            float[] values = Read(color, mip);
+            var request = AsyncGPUReadback.Request(confidence, mip);
+            request.WaitForCompletion();
+            Assert.IsFalse(request.hasError);
+            var weights = request.GetData<float>();
+            for (int i = 0; i < weights.Length; ++i)
+                values[i * 4 + 3] = weights[i];
+            return values;
         }
 
         internal static float[] Unpack(AsyncGPUReadbackRequest request, bool halfPrecision = false)
         {
             var values = new float[request.width * request.height * 4];
-            for (int layer = 0; layer < 2; ++layer)
+            if (halfPrecision)
             {
-                int channelOffset = layer * 2;
-                if (halfPrecision)
+                var plane = request.GetData<half4>();
+                for (int i = 0; i < plane.Length; ++i)
                 {
-                    var plane = request.GetData<half2>(layer);
-                    for (int i = 0; i < plane.Length; ++i)
-                    {
-                        values[i * 4 + channelOffset] = (float)plane[i].x;
-                        values[i * 4 + channelOffset + 1] = (float)plane[i].y;
-                    }
+                    values[i * 4] = (float)plane[i].x;
+                    values[i * 4 + 1] = (float)plane[i].y;
+                    values[i * 4 + 2] = (float)plane[i].z;
+                    values[i * 4 + 3] = (float)plane[i].w;
                 }
-                else
+            }
+            else
+            {
+                var plane = request.GetData<Color>();
+                for (int i = 0; i < plane.Length; ++i)
                 {
-                    var plane = request.GetData<Vector2>(layer);
-                    for (int i = 0; i < plane.Length; ++i)
-                    {
-                        values[i * 4 + channelOffset] = plane[i].x;
-                        values[i * 4 + channelOffset + 1] = plane[i].y;
-                    }
+                    values[i * 4] = plane[i].r;
+                    values[i * 4 + 1] = plane[i].g;
+                    values[i * 4 + 2] = plane[i].b;
+                    values[i * 4 + 3] = plane[i].a;
                 }
             }
             return values;

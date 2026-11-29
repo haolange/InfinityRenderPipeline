@@ -307,10 +307,14 @@ Shader "InfinityPipeline/InfinitySkin"
 			#pragma multi_compile _ INFINITY_FORWARD_AO
 			#pragma multi_compile _ INFINITY_FORWARD_SSGI
 			#pragma multi_compile _ INFINITY_FORWARD_SSR
-			#pragma multi_compile _ INFINITY_FORWARD_CONTACT_SHADOW
+			#pragma multi_compile _ INFINITY_FORWARD_CONTACT_SUN
+			#pragma multi_compile _ INFINITY_FORWARD_CONTACT_MASK
 			#pragma multi_compile _ INFINITY_FORWARD_ANALYTIC_SHADOW
 			#pragma multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS
+			#pragma multi_compile _ INFINITY_LOCAL_SHADOW_MAP
 			#pragma multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS
+			#pragma multi_compile _ INFINITY_CASCADE_MOMENTS_RG
+			#pragma multi_compile _ INFINITY_LOCAL_MOMENTS_RG
 			#pragma multi_compile _ INFINITY_LIGHT_COOKIES
 			#pragma multi_compile _ INFINITY_REFLECTION_PROBES
 			#pragma multi_compile _ LIGHTMAP_ON

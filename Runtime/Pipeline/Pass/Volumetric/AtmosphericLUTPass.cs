@@ -75,6 +75,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int UAV_MultiScatteringLUTID = Shader.PropertyToID("UAV_MultiScatteringLUT");
         internal static readonly int UAV_SkyViewLUTID = Shader.PropertyToID("UAV_SkyViewLUT");
         internal static readonly int UAV_AerialPerspectiveLUTID = Shader.PropertyToID("UAV_AerialPerspectiveLUT");
+        internal static readonly int UAV_AerialTransmittanceID = Shader.PropertyToID("UAV_AerialTransmittance");
         internal static readonly int UAV_AtmosphereCubemapID = Shader.PropertyToID("UAV_AtmosphereCubemap");
         internal static readonly int UAV_SunBufferID = Shader.PropertyToID("UAV_SunBuffer");
         internal static readonly int UAV_SHPartialID = Shader.PropertyToID("UAV_SHPartial");
@@ -131,6 +132,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle multiScatteringLUTHandle;
             public RGTextureHandle skyViewLUTHandle;
             public RGTextureHandle aerialPerspectiveLUTHandle;
+            public RGTextureHandle aerialTransmittanceHandle;
             public RGTextureHandle atmosphereCubemapHandle;
             public RGTextureHandle ggxPrefilterHandle;
             public RGBufferHandle sunBufferHandle;
@@ -139,11 +141,11 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         static TextureDescriptor CreateAtmosphereLUTDescriptor(int width, int height, string name)
-            => TextureDescriptor.Create2D(name, width, height, GraphicsFormat.R16G16B16A16_SFloat, ETextureSizingDomain.Exact);
+            => TextureDescriptor.Create2D(name, width, height, EffectivePipelineConfiguration.SceneColorFormat, ETextureSizingDomain.Exact);
 
         static TextureDescriptor CreateAtmosphereCubemapDescriptor(int size, string name, bool useMips)
         {
-            TextureDescriptor descriptor = TextureDescriptor.Create2D(name, size, size, GraphicsFormat.R16G16B16A16_SFloat, ETextureSizingDomain.Exact);
+            TextureDescriptor descriptor = TextureDescriptor.Create2D(name, size, size, EffectivePipelineConfiguration.SceneColorFormat, ETextureSizingDomain.Exact);
             descriptor.dimension = TextureDimension.Tex2DArray;
             descriptor.slices = 6;
             descriptor.useMipMap = useMips;
@@ -221,10 +223,13 @@ namespace InfinityTech.Rendering.Pipeline
             TextureDescriptor aerialDsc = new TextureDescriptor(parameter.aerialPerspectiveSize, parameter.aerialPerspectiveSize, parameter.aerialPerspectiveSize);
             aerialDsc.name = AtmosphericLUTPassUtilityData.AerialPerspectiveName;
             aerialDsc.dimension = TextureDimension.Tex3D;
-            aerialDsc.colorFormat = GraphicsFormat.R16G16B16A16_SFloat;
+            aerialDsc.colorFormat = EffectivePipelineConfiguration.SceneColorFormat;
             aerialDsc.enableRandomWrite = true;
             aerialDsc.filterMode = FilterMode.Trilinear;
             aerialDsc.wrapMode = TextureWrapMode.Clamp;
+            TextureDescriptor aerialTransmittanceDsc = aerialDsc;
+            aerialTransmittanceDsc.name = "AtmosphereAerialTransmittance";
+            aerialTransmittanceDsc.colorFormat = GraphicsFormat.R16_SFloat;
             TextureDescriptor cubemapDsc = CreateAtmosphereCubemapDescriptor(parameter.cubemapSize, AtmosphericLUTPassUtilityData.CubemapName, false);
             TextureDescriptor prefilterDsc = CreateAtmosphereCubemapDescriptor(parameter.cubemapSize, AtmosphericLUTPassUtilityData.GGXPrefilterName, true);
             BufferDescriptor sunDsc = new BufferDescriptor(1, sizeof(float) * 4, GraphicsBuffer.Target.Structured);
@@ -234,13 +239,14 @@ namespace InfinityTech.Rendering.Pipeline
 
             AtmosphereCameraState atmosphereState = context.state.GetAtmosphereState();
             m_AtmosphereSharedCache.ResolveShared(parameter, transmittanceDsc, multiScatterDsc, out TextureHandle transmittanceHandle, out TextureHandle multiScatterHandle, out bool sharedHit);
-            atmosphereState.atmosphereViewCache.Resolve(viewKey, skyViewDsc, aerialDsc, sunDsc, out TextureHandle skyViewHandle, out TextureHandle aerialHandle, out BufferHandle sunHandle, out bool viewHit);
+            atmosphereState.atmosphereViewCache.Resolve(viewKey, skyViewDsc, aerialDsc, aerialTransmittanceDsc, sunDsc, out TextureHandle skyViewHandle, out TextureHandle aerialHandle, out TextureHandle aerialTransmittanceHandle, out BufferHandle sunHandle, out bool viewHit);
             m_AtmosphereSharedCache.ResolveIBL(iblKey, cubemapDsc, prefilterDsc, shDsc, out TextureHandle cubemapHandle, out TextureHandle prefilterHandle, out BufferHandle shHandle, out bool iblHit);
 
             RGTextureHandle transmittanceLUTHandle = m_RGBuilder.ImportTexture(transmittanceHandle);
             RGTextureHandle multiScatteringLUTHandle = m_RGBuilder.ImportTexture(multiScatterHandle);
             RGTextureHandle skyViewLUTHandle = m_RGBuilder.ImportTexture(skyViewHandle);
             RGTextureHandle aerialPerspectiveLUTHandle = m_RGBuilder.ImportTexture(aerialHandle);
+            RGTextureHandle aerialTransmittanceLUTHandle = m_RGBuilder.ImportTexture(aerialTransmittanceHandle);
             RGTextureHandle atmosphereCubemapHandle = m_RGBuilder.ImportTexture(cubemapHandle);
             RGTextureHandle ggxPrefilterHandle = m_RGBuilder.ImportTexture(prefilterHandle);
             RGBufferHandle sunBufferHandle = m_RGBuilder.ImportBuffer(sunHandle);
@@ -250,6 +256,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.AtmosphereMultiScatteringLUT, multiScatteringLUTHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.AtmosphereSkyViewLUT, skyViewLUTHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.AtmosphereAerialPerspectiveLUT, aerialPerspectiveLUTHandle);
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.AtmosphereAerialTransmittance, aerialTransmittanceLUTHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.AtmosphereCubemap, atmosphereCubemapHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.AtmosphereGGXPrefilter, ggxPrefilterHandle);
             m_RGBuilder.scoper.RegisterBuffer(InfinityShaderIDs.AtmosphereSunBuffer, sunBufferHandle);
@@ -318,6 +325,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     passData.skyViewLUTHandle = passHandle.WriteTexture(skyViewLUTHandle);
                     passData.aerialPerspectiveLUTHandle = passHandle.WriteTexture(aerialPerspectiveLUTHandle);
+                    passData.aerialTransmittanceHandle = passHandle.WriteTexture(aerialTransmittanceLUTHandle);
                     passData.sunBufferHandle = passHandle.WriteBuffer(sunBufferHandle);
                 }
 
@@ -363,6 +371,7 @@ namespace InfinityTech.Rendering.Pipeline
                         cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
                         cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, AtmosphericLUTPassUtilityData.SRV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
                         cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, AtmosphericLUTPassUtilityData.UAV_AerialPerspectiveLUTID, passData.aerialPerspectiveLUTHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, AtmosphericLUTPassUtilityData.UAV_AerialTransmittanceID, passData.aerialTransmittanceHandle);
                         cmdEncoder.DispatchCompute(shader, passData.aerialPerspectiveKernel.index, passData.aerialPerspectiveKernel.GroupsX(passData.parameter.aerialPerspectiveSize), passData.aerialPerspectiveKernel.GroupsY(passData.parameter.aerialPerspectiveSize), passData.aerialPerspectiveKernel.GroupsZ(passData.parameter.aerialPerspectiveSize));
                         cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoAerialSampler);
 

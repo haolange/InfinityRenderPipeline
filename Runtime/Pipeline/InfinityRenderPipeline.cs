@@ -48,7 +48,6 @@ namespace InfinityTech.Rendering.Pipeline
         readonly DeferredShadingPass m_DeferredShadingPass;
         readonly EmissivePass m_EmissivePass;
         readonly ForwardPass m_ForwardPass;
-        readonly ScreenSpaceHistoryPass m_ScreenSpaceHistoryPass;
         readonly SubsurfacePass m_SubsurfacePass;
         readonly AtmosphericSkyFogPass m_AtmosphericSkyFogPass;
         readonly TranslucentPass m_TranslucentPass;
@@ -103,7 +102,6 @@ namespace InfinityTech.Rendering.Pipeline
                 m_DeferredShadingPass = new DeferredShadingPass(graph, resources, settings);
                 m_EmissivePass = new EmissivePass(graph, settings, InfinityMeshPasses.Emissive);
                 m_ForwardPass = new ForwardPass(graph, settings, InfinityMeshPasses.Forward);
-                m_ScreenSpaceHistoryPass = new ScreenSpaceHistoryPass(graph);
                 m_SubsurfacePass = new SubsurfacePass(graph, resources, settings, renderContext.resourcePool);
                 m_AtmosphericSkyFogPass = new AtmosphericSkyFogPass(graph, resources);
                 m_TranslucentPass = new TranslucentPass(graph, settings, InfinityMeshPasses.TranslucentDepth,
@@ -329,16 +327,6 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 m_ForwardPass.RasterForward(context, meshViews.mainViewHandle);
             }
-            // History copies stay after the shadow window; an early graphics copy
-            // would join the async effects before independent shadow rasterization.
-            using (PipelineCpuMarkers.s_RecordCopyHistorySSR.Auto())
-            {
-                m_ScreenSpaceHistoryPass.CopyHistorySSR(context);
-            }
-            using (PipelineCpuMarkers.s_RecordCopyHistorySSGI.Auto())
-            {
-                m_ScreenSpaceHistoryPass.CopyHistorySSGI(context);
-            }
             using (PipelineCpuMarkers.s_RecordRasterSubsurfaceScattering.Auto())
             {
                 m_SubsurfacePass.RasterSubsurfaceScattering(context);
@@ -363,17 +351,9 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 m_VolumetricCloudPass.ComputeVolumetricCloud(context);
             }
-            using (PipelineCpuMarkers.s_RecordCopyHistoryVolumetricCloud.Auto())
-            {
-                m_VolumetricCloudPass.CopyHistoryVolumetricCloud(context);
-            }
             using (PipelineCpuMarkers.s_RecordComputeVolumetricFog.Auto())
             {
                 m_VolumetricFogPass.ComputeVolumetricFog(context);
-            }
-            using (PipelineCpuMarkers.s_RecordCopyHistoryVolumetricFog.Auto())
-            {
-                m_VolumetricFogPass.CopyHistoryVolumetricFog(context);
             }
             using (PipelineCpuMarkers.s_RecordComputeFogComposite.Auto())
             {

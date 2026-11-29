@@ -166,10 +166,5 @@ void Accumulate(FfxInt32x2 iPxHrPos)
     data.fHistoryColor = ffxMax(data.fHistoryColor, FfxFloat32x3(0.0f, 0.0f, 0.0f));
 
     StoreInternalColorAndWeight(iPxHrPos, FfxFloat32x4(data.fHistoryColor, data.fLock));
-
-    // Output final color when RCAS is disabled
-#if FFX_FSR3UPSCALER_OPTION_APPLY_SHARPENING == 0
-    StoreUpscaledOutput(iPxHrPos, data.fHistoryColor);
-#endif
     StoreNewLocks(iPxHrPos, 0);
 }

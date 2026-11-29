@@ -327,7 +327,8 @@ namespace InfinityTech.Rendering.Pipeline
                 });
             }
 
-            // Stage 4: Display-Only Output Sharpen -> TemporalOutputBuffer (never pollutes TemporalHistoryColor).
+            // Stage 4 writes only the display image. Zero sharpness publishes the unsharpened history directly.
+            if (executionContext.sharpenDisplay)
             {
                 RGComputePassHandle<StpSharpenPassData> passHandle = graph.AddComputePass<StpSharpenPassData>(s_StpSharpenSampler);
                 ref StpSharpenPassData passData = ref passHandle.GetPassData();

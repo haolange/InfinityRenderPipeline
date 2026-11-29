@@ -155,7 +155,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             readonly GraphicsBuffer m_Args, m_TileList;
             readonly RenderTexture m_RayHit, m_TraceRadiance, m_HitDistance;
             readonly Texture2D m_Depth, m_HiZ, m_GBufferB, m_Lighting, m_Motion;
-            readonly Texture2DArray m_HistoryRadiance, m_TemporalColorMips;
+            readonly Texture2D m_HistoryRadiance, m_TemporalColorMips;
+            RenderTexture m_TraceConfidence;
             readonly RenderTexture m_HistoryMeta;
             readonly UniformBinding<ViewUniform> m_View;
 
@@ -263,6 +264,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     BindSurface(trace);
                     m_Shader.SetTexture(trace,"SRV_TemporalColor",m_Lighting);
                     m_Shader.SetTexture(trace,"SRV_TemporalColorMips",m_TemporalColorMips);
+                    m_Shader.SetTexture(trace,"SRV_TemporalColorMipConfidence",Weights(1, 1, 0));
                     m_Shader.SetTexture(trace,"SRV_MotionTexture",m_Motion);
                     m_Shader.SetInt("TemporalColorValid",0);
                     m_Shader.SetInt("TemporalColorMipCount",m_Lighting.mipmapCount);
@@ -274,6 +276,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     cmd.SetComputeTextureParam(m_Shader, trace, "_ScrambledOwen_Noise", LoadTexture("ScrambledNoise_Owen"));
                     cmd.SetComputeTextureParam(m_Shader, trace, "UAV_RayHit", m_RayHit);
                     cmd.SetComputeTextureParam(m_Shader, trace, "UAV_TraceRadiance", m_TraceRadiance);
+                    m_TraceConfidence = Track(ScreenSpaceRadianceTestUtility.Confidence(m_Trace.x, m_Trace.y));
+                    cmd.SetComputeTextureParam(m_Shader, trace, "UAV_TraceRadianceConfidence", m_TraceConfidence);
                     cmd.SetComputeTextureParam(m_Shader, trace, "UAV_HitDistance", m_HitDistance);
                     cmd.DispatchCompute(m_Shader, trace, TileCount.x, TileCount.y, 1);
                     Graphics.ExecuteCommandBuffer(cmd);
@@ -281,33 +285,37 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return Read(m_RayHit, 4);
             }
 
-            public float[] TraceRadiance() => ScreenSpaceRadianceTestUtility.Read(m_TraceRadiance);
+            public float[] TraceRadiance() => ScreenSpaceRadianceTestUtility.Read(m_TraceRadiance, m_TraceConfidence);
 
             float[] m_LastTemporalMeta;
 
             public float[] Temporal()
             {
-                float[] color = FilterTemporal(m_TraceRadiance);
+                float[] color = FilterTemporal(m_TraceRadiance, m_TraceConfidence);
                 foreach (float value in color)
                     Assert.AreEqual(0.0f, value, 1e-6f, "History is invalid this frame, so the bilateral sample is taken as is.");
                 return m_LastTemporalMeta;
             }
 
-            float[] FilterTemporal(Texture bilateral)
+            float[] FilterTemporal(Texture bilateral, Texture bilateralConfidence = null)
             {
                 RenderTexture temporal = Track(ScreenSpaceRadianceTestUtility.Target(m_Trace.x, m_Trace.y));
+                RenderTexture temporalConfidence = Track(ScreenSpaceRadianceTestUtility.Confidence(m_Trace.x, m_Trace.y));
                 RenderTexture meta = Target(m_Trace.x, m_Trace.y, GraphicsFormat.R32_UInt);
                 int kernel = m_Shader.FindKernel("SSGITemporal");
                 BindSurface(kernel);
                 m_Shader.SetTexture(kernel, "SRV_Current", bilateral);
+                m_Shader.SetTexture(kernel, "SRV_CurrentConfidence", bilateralConfidence != null ? bilateralConfidence : Weights(m_Trace.x, m_Trace.y, 1));
                 m_Shader.SetTexture(kernel, "SRV_MotionTexture", m_Motion);
                 m_Shader.SetTexture(kernel, "SRV_HistoryRadiance", m_HistoryRadiance);
+                m_Shader.SetTexture(kernel, "SRV_HistoryRadianceConfidence", Weights(m_Trace.x, m_Trace.y, 1));
                 m_Shader.SetTexture(kernel, "SRV_HistoryMeta", m_HistoryMeta);
                 m_Shader.SetTexture(kernel, "UAV_Temporal", temporal);
+                m_Shader.SetTexture(kernel, "UAV_TemporalConfidence", temporalConfidence);
                 m_Shader.SetTexture(kernel, "UAV_Meta", meta);
                 DispatchTrace(kernel);
                 m_LastTemporalMeta = SurfaceMetadataTestUtility.Read(meta);
-                return ScreenSpaceRadianceTestUtility.Read(temporal);
+                return ScreenSpaceRadianceTestUtility.Read(temporal, temporalConfidence);
             }
 
             public void SetSamples(int samples) => m_Shader.SetInt("SSGI_Samples", samples);
@@ -321,15 +329,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 m_Shader.SetInt("SSGI_SpatialPass", 0);
                 m_Shader.SetFloat("SSGI_FrameAngle", 0);
                 m_Shader.SetTexture(kernel, "SRV_Temporal", Radiance(m_Trace.x, m_Trace.y, input));
+                m_Shader.SetTexture(kernel, "SRV_TemporalConfidence", Weights(m_Trace.x, m_Trace.y, input.a));
                 m_Shader.SetTexture(kernel, "SRV_Meta", meta);
+                RenderTexture filteredConfidence = Track(ScreenSpaceRadianceTestUtility.Confidence(m_Trace.x, m_Trace.y));
                 m_Shader.SetTexture(kernel, "UAV_Filtered", output);
+                m_Shader.SetTexture(kernel, "UAV_FilteredConfidence", filteredConfidence);
                 DispatchTrace(kernel);
-                return ScreenSpaceRadianceTestUtility.Read(output);
+                return ScreenSpaceRadianceTestUtility.Read(output, filteredConfidence);
             }
 
             public float[] TemporalFrom(Color bilateral)
             {
-                return FilterTemporal(Radiance(m_Trace.x, m_Trace.y, bilateral));
+                return FilterTemporal(Radiance(m_Trace.x, m_Trace.y, bilateral), Weights(m_Trace.x, m_Trace.y, bilateral.a));
             }
 
             public float[] Upsample(bool reject)
@@ -338,6 +349,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 BindSurface(kernel);
                 var output = Target(m_Width,m_Height,GraphicsFormat.R32G32B32A32_SFloat);
                 m_Shader.SetTexture(kernel,"SRV_Filtered",Radiance(m_Trace.x,m_Trace.y,new Color(.25f,.125f,.0625f,.6f)));
+                m_Shader.SetTexture(kernel,"SRV_FilteredConfidence",Weights(m_Trace.x,m_Trace.y,0.6f));
                 // A rejected tap stores a flipped normal: octahedron 1, 1 is -Z.
                 var metadata = reject ? SurfaceMetadataTestUtility.Pack(Solid(m_Trace.x, m_Trace.y, new Color(1, 1, 8, 1), false)) : m_HistoryMeta;
                 if (reject) m_Objects.Add(metadata);
@@ -354,6 +366,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     (x, _) => new Color(Mathf.Min(x * 2 + (phase == 1 || phase == 2 ? 1 : 0), m_Width - 1) / 32f, 0, 0, 1)));
                 var output=Target(m_Width,m_Height,GraphicsFormat.R32G32B32A32_SFloat);
                 m_Shader.SetTexture(kernel,"SRV_Filtered",texture);
+                m_Shader.SetTexture(kernel,"SRV_FilteredConfidence",Weights(m_Trace.x,m_Trace.y,1));
                 m_Shader.SetTexture(kernel,"SRV_Meta",m_HistoryMeta);
                 return ReadUpsample(kernel, output);
             }
@@ -427,8 +440,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return Track(target);
             }
 
-            Texture2DArray Radiance(int width, int height, Color value)
+            Texture2D Radiance(int width, int height, Color value)
                 => Track(ScreenSpaceRadianceTestUtility.Source(width, height, (_, _) => value));
+
+            Texture2D Weights(int width, int height, float value)
+            {
+                Texture2D texture = Track(ScreenSpaceRadianceTestUtility.ConfidenceSource(width, height));
+                var values = new float[width * height];
+                for (int i = 0; i < values.Length; ++i) values[i] = value;
+                ScreenSpaceRadianceTestUtility.WriteConfidence(texture, values, 0);
+                texture.Apply(false, false);
+                return texture;
+            }
 
             Texture2D Solid(int width, int height, Color value, bool mips)
             {

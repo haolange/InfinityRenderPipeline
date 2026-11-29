@@ -50,7 +50,9 @@ namespace InfinityTech.Rendering.Pipeline
             public float fogMaxDistance;
             public float aerialDistance;
             public RGTextureHandle volumetricFogHandle;
+            public RGTextureHandle volumetricFogTransmittanceHandle;
             public RGTextureHandle aerialLutHandle;
+            public RGTextureHandle aerialTransmittanceHandle;
             public RGTextureHandle colorPyramidHandle;
             public RGTextureHandle translucentDepthHandle;
         }
@@ -130,7 +132,9 @@ namespace InfinityTech.Rendering.Pipeline
             bool hasAerial = bindFog;
             bool hasPyramid = bindPyramid && context.features.ShouldRecord(EFrameFeature.ColorPyramid);
             RGTextureHandle volumetricFogHandle = hasFog ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.VolumetricFogBuffer) : default;
+            RGTextureHandle volumetricFogTransmittanceHandle = hasFog ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.VolumetricFogTransmittanceBuffer) : default;
             RGTextureHandle aerialLutHandle = hasAerial ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereAerialPerspectiveLUT) : default;
+            RGTextureHandle aerialTransmittanceHandle = hasAerial ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereAerialTransmittance) : default;
             RGTextureHandle colorPyramidHandle = hasPyramid ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.ColorPyramidBuffer) : default;
             // RasterTranslucentDepth runs before every translucent color pass and always registers its target.
             RGTextureHandle translucentDepthHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.TranslucentDepthBuffer);
@@ -167,10 +171,12 @@ namespace InfinityTech.Rendering.Pipeline
                 if (hasFog)
                 {
                     passData.volumetricFogHandle = passHandle.ReadTexture(volumetricFogHandle);
+                    passData.volumetricFogTransmittanceHandle = passHandle.ReadTexture(volumetricFogTransmittanceHandle);
                 }
                 if (hasAerial)
                 {
                     passData.aerialLutHandle = passHandle.ReadTexture(aerialLutHandle);
+                    passData.aerialTransmittanceHandle = passHandle.ReadTexture(aerialTransmittanceHandle);
                 }
                 if (hasPyramid)
                 {
@@ -189,10 +195,12 @@ namespace InfinityTech.Rendering.Pipeline
                     if (passData.bindFog)
                     {
                         cmdEncoder.SetGlobalTexture(InfinityShaderIDs.VolumetricFogBuffer, passData.volumetricFogHandle);
+                        cmdEncoder.SetGlobalTexture(InfinityShaderIDs.VolumetricFogTransmittanceBuffer, passData.volumetricFogTransmittanceHandle);
                     }
                     if (passData.bindAerial)
                     {
                         cmdEncoder.SetGlobalTexture(InfinityShaderIDs.AtmosphereAerialPerspectiveLUT, passData.aerialLutHandle);
+                        cmdEncoder.SetGlobalTexture(InfinityShaderIDs.AtmosphereAerialTransmittance, passData.aerialTransmittanceHandle);
                     }
                     if (passData.bindPyramid)
                     {

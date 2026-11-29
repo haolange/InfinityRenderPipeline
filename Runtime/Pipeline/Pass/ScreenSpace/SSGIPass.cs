@@ -47,6 +47,13 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly ProfilingSampler SSGISpatialNarrowSampler = new ProfilingSampler("SSGI_SpatialNarrow");
         internal static readonly ProfilingSampler SSGIUpsampleSampler = new ProfilingSampler("SSGI_Upsample");
         internal static readonly int UAV_TraceRadianceID = Shader.PropertyToID("UAV_TraceRadiance");
+        internal static readonly int UAV_TraceRadianceConfidenceID = Shader.PropertyToID("UAV_TraceRadianceConfidence");
+        internal static readonly int SRV_CurrentConfidenceID = Shader.PropertyToID("SRV_CurrentConfidence");
+        internal static readonly int SRV_HistoryRadianceConfidenceID = Shader.PropertyToID("SRV_HistoryRadianceConfidence");
+        internal static readonly int UAV_TemporalConfidenceID = Shader.PropertyToID("UAV_TemporalConfidence");
+        internal static readonly int SRV_TemporalConfidenceID = Shader.PropertyToID("SRV_TemporalConfidence");
+        internal static readonly int UAV_FilteredConfidenceID = Shader.PropertyToID("UAV_FilteredConfidence");
+        internal static readonly int SRV_FilteredConfidenceID = Shader.PropertyToID("SRV_FilteredConfidence");
         internal const string RayHitName = "SSGIRayHit";
         internal const string TraceRadianceName = "SSGITraceRadiance";
         internal const string TemporalName = "SSGITemporal";
@@ -98,11 +105,20 @@ namespace InfinityTech.Rendering.Pipeline
             public int traceDebugKernel;
 #endif
             public RGTextureHandle traceRadianceHandle;
+            public RGTextureHandle traceConfidenceHandle;
             public RGTextureHandle hitDistanceHandle;
+            public bool captureDistance;
+            public LocalKeyword captureDistanceKeyword;
             public RGTextureHandle temporalHandle;
             public RGTextureHandle temporalNarrowHandle;
             public RGTextureHandle combinerWideHandle;
             public RGTextureHandle combinerNarrowHandle;
+            public RGTextureHandle temporalConfidenceHandle;
+            public RGTextureHandle temporalNarrowConfidenceHandle;
+            public RGTextureHandle wideConfidenceHandle;
+            public RGTextureHandle narrowConfidenceHandle;
+            public RGTextureHandle historyConfidenceHandle;
+            public RGTextureHandle historyNarrowConfidenceHandle;
             public RGTextureHandle metaHandle;
             public RGTextureHandle outputHandle;
             public RGTextureHandle outputConfidenceHandle;
@@ -132,14 +148,20 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
             RGTextureHandle traceRadianceHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGITraceRadianceBuffer,
                 ScreenSpaceRadiance.CreateDescriptor(workWidth, workHeight, SSGIPassUtilityData.TraceRadianceName, divisor));
-            RGTextureHandle hitDistanceHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGIHitDistanceBuffer,
-                SSRPassUtilityData.CreateDescriptor(workWidth, workHeight, "SSGIHitDistance", GraphicsFormat.R32_SFloat, FilterMode.Point, divisor));
+            RGTextureHandle traceConfidenceHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGITraceConfidenceBuffer,
+                ScreenSpaceRadiance.CreateConfidenceDescriptor(workWidth, workHeight, "SSGITraceConfidence", divisor));
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            bool captureDistance = capture != null && capture.CaptureThisFrame && capture.Captures(ECaptureBuffer.SSGIHitDistance);
+            RGTextureHandle hitDistanceHandle = captureDistance ? m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGIHitDistanceBuffer,
+                SSRPassUtilityData.CreateDescriptor(workWidth, workHeight, "SSGIHitDistance", GraphicsFormat.R32_SFloat, FilterMode.Point, divisor)) : default;
+#else
+            bool captureDistance = false;
+            RGTextureHandle hitDistanceHandle = default;
+#endif
             RGTextureHandle temporalHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGITemporalBuffer,
                 ScreenSpaceRadiance.CreateDescriptor(workWidth, workHeight, SSGIPassUtilityData.TemporalName, divisor));
-            RGTextureHandle combinerWideHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGIFilteredBuffer,
-                ScreenSpaceRadiance.CreateDescriptor(workWidth, workHeight, "SSGICombinerWide", divisor));
-            RGTextureHandle metaHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGIMetaBuffer,
-                SSRPassUtilityData.CreateDescriptor(workWidth, workHeight, SSGIPassUtilityData.MetaName, GraphicsFormat.R32_UInt, FilterMode.Point, divisor));
+            RGTextureHandle temporalConfidenceHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGITemporalConfidenceBuffer,
+                ScreenSpaceRadiance.CreateConfidenceDescriptor(workWidth, workHeight, "SSGITemporalConfidence", divisor));
             RGTextureHandle outputHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGIBuffer,
                 SSRPassUtilityData.CreateDescriptor(width, height, SSGIPassUtilityData.OutputName,
                     EffectivePipelineConfiguration.SceneColorFormat, FilterMode.Point));
@@ -150,17 +172,38 @@ namespace InfinityTech.Rendering.Pipeline
             historyMetaDsc.filterMode = FilterMode.Point;
             TextureDescriptor historyNarrowDsc = historyRadianceDsc;
             historyNarrowDsc.name = "HistorySSGINarrow";
+            TextureDescriptor historyConfidenceDsc = ScreenSpaceRadiance.CreateConfidenceDescriptor(workWidth, workHeight, "HistorySSGIConfidence", divisor);
+            TextureDescriptor historyNarrowConfidenceDsc = ScreenSpaceRadiance.CreateConfidenceDescriptor(workWidth, workHeight, "HistorySSGINarrowConfidence", divisor);
             HistoryRead radianceRead = context.historyCache.Read(InfinityShaderIDs.HistorySSGIRadianceBuffer, historyRadianceDsc, context.resetsHistory);
             HistoryRead narrowRead = context.historyCache.Read(InfinityShaderIDs.HistorySSGINarrowBuffer, historyNarrowDsc, context.resetsHistory);
+            HistoryRead confidenceRead = context.historyCache.Read(InfinityShaderIDs.HistorySSGIConfidenceBuffer, historyConfidenceDsc, context.resetsHistory);
+            HistoryRead narrowConfidenceRead = context.historyCache.Read(InfinityShaderIDs.HistorySSGINarrowConfidenceBuffer, historyNarrowConfidenceDsc, context.resetsHistory);
             HistoryRead metaRead = context.historyCache.Read(InfinityShaderIDs.HistorySSGIMetaBuffer, historyMetaDsc, context.resetsHistory);
             RGTextureHandle historyRadianceHandle = m_RGBuilder.ImportTexture(radianceRead.textureHandle);
             RGTextureHandle historyNarrowHandle = m_RGBuilder.ImportTexture(narrowRead.textureHandle);
+            RGTextureHandle historyConfidenceHandle = m_RGBuilder.ImportTexture(confidenceRead.textureHandle);
+            RGTextureHandle historyNarrowConfidenceHandle = m_RGBuilder.ImportTexture(narrowConfidenceRead.textureHandle);
             RGTextureHandle historyMetaHandle = m_RGBuilder.ImportTexture(metaRead.textureHandle);
+            RGTextureHandle combinerWideHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistorySSGIRadianceBuffer, historyRadianceDsc));
+            RGTextureHandle wideConfidenceHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistorySSGIConfidenceBuffer, historyConfidenceDsc));
+            RGTextureHandle combinerNarrowHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistorySSGINarrowBuffer, historyNarrowDsc));
+            RGTextureHandle narrowConfidenceHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistorySSGINarrowConfidenceBuffer, historyNarrowConfidenceDsc));
+            RGTextureHandle metaHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistorySSGIMetaBuffer, historyMetaDsc));
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSGIFilteredBuffer, combinerWideHandle);
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSGIFilteredConfidenceBuffer, wideConfidenceHandle);
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSGICombinerNarrowBuffer, combinerNarrowHandle);
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSGINarrowConfidenceBuffer, narrowConfidenceHandle);
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSGIMetaBuffer, metaHandle);
+            context.historyCache.MarkProduced(InfinityShaderIDs.HistorySSGIRadianceBuffer);
+            context.historyCache.MarkProduced(InfinityShaderIDs.HistorySSGIConfidenceBuffer);
+            context.historyCache.MarkProduced(InfinityShaderIDs.HistorySSGINarrowBuffer);
+            context.historyCache.MarkProduced(InfinityShaderIDs.HistorySSGINarrowConfidenceBuffer);
+            context.historyCache.MarkProduced(InfinityShaderIDs.HistorySSGIMetaBuffer);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistorySSGIRadianceBuffer, historyRadianceHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistorySSGINarrowBuffer, historyNarrowHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistorySSGIMetaBuffer, historyMetaHandle);
             ScreenSpaceCameraState ssState = context.state.GetScreenSpaceState();
-            bool historyValid = ssState.acceptedSSGI && radianceRead.valid && narrowRead.valid && metaRead.valid;
+            bool historyValid = ssState.acceptedSSGI && radianceRead.valid && narrowRead.valid && confidenceRead.valid && narrowConfidenceRead.valid && metaRead.valid;
             bool hasAO = context.features.ShouldRecord(EFrameFeature.GTAO) || context.features.ShouldRecord(EFrameFeature.RTAO);
             RGTextureHandle occlusionHandle = hasAO ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.OcclusionBuffer) : default;
 
@@ -207,6 +250,8 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.motionTextureHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.MotionBuffer));
                 passData.historyRadianceHandle = passHandle.ReadTexture(historyRadianceHandle);
                 passData.historyNarrowHandle = passHandle.ReadTexture(historyNarrowHandle);
+                passData.historyConfidenceHandle = passHandle.ReadTexture(historyConfidenceHandle);
+                passData.historyNarrowConfidenceHandle = passHandle.ReadTexture(historyNarrowConfidenceHandle);
                 passData.historyMetaHandle = passHandle.ReadTexture(historyMetaHandle);
                 passData.occlusionHandle = hasAO ? passHandle.ReadTexture(occlusionHandle) : default;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -215,12 +260,18 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.rayHitHandle = captureRayHit ? passHandle.WriteTexture(rayHitHandle) : default;
 #endif
                 passData.traceRadianceHandle = passHandle.WriteTexture(traceRadianceHandle);
-                passData.hitDistanceHandle = passHandle.WriteTexture(hitDistanceHandle);
+                passData.traceConfidenceHandle = passHandle.WriteTexture(traceConfidenceHandle);
+                passData.captureDistance = captureDistance;
+                passData.captureDistanceKeyword = m_Resources.kernels.ssgiCaptureDistance;
+                passData.hitDistanceHandle = captureDistance ? passHandle.WriteTexture(hitDistanceHandle) : default;
                 passData.temporalHandle = passHandle.WriteTexture(temporalHandle);
+                passData.temporalConfidenceHandle = passHandle.WriteTexture(temporalConfidenceHandle);
                 passData.temporalNarrowHandle = passHandle.CreatePassLocalTexture(ScreenSpaceRadiance.CreateDescriptor(workWidth, workHeight, "SSGITemporalNarrow", divisor));
+                passData.temporalNarrowConfidenceHandle = passHandle.CreatePassLocalTexture(ScreenSpaceRadiance.CreateConfidenceDescriptor(workWidth, workHeight, "SSGITemporalNarrowConfidence", divisor));
                 passData.combinerWideHandle = passHandle.WriteTexture(combinerWideHandle);
-                passData.combinerNarrowHandle = passHandle.WriteTexture(m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGICombinerNarrowBuffer,
-                    ScreenSpaceRadiance.CreateDescriptor(workWidth, workHeight, "SSGICombinerNarrow", divisor)));
+                passData.wideConfidenceHandle = passHandle.WriteTexture(wideConfidenceHandle);
+                passData.combinerNarrowHandle = passHandle.WriteTexture(combinerNarrowHandle);
+                passData.narrowConfidenceHandle = passHandle.WriteTexture(narrowConfidenceHandle);
                 passData.metaHandle = passHandle.WriteTexture(metaHandle);
                 passData.outputHandle = passHandle.WriteTexture(outputHandle);
                 passData.outputConfidenceHandle = passHandle.WriteTexture(outputConfidenceHandle);
@@ -231,6 +282,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     ComputeShader shader = passData.ssgiShader;
                     int2 tileCount = passData.tileCount;
+                    cmdEncoder.SetKeyword(shader, passData.captureDistanceKeyword, passData.captureDistance);
                     cmdEncoder.SetComputeConstantBufferParam(shader, SSGIPassUtilityData.CBV_SSGIParametersID, passData.parametersHandle);
 
                     cmdEncoder.BeginSample(SSGIPassUtilityData.SSGITraceSampler);
@@ -256,7 +308,11 @@ namespace InfinityTech.Rendering.Pipeline
                     TemporalColorSourcePass.BindTemporalColorView(cmdEncoder, shader, trace, passData.temporalColor);
                     cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);
                     cmdEncoder.SetComputeTextureParam(shader, trace, SSGIPassUtilityData.UAV_TraceRadianceID, passData.traceRadianceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_HitDistance, passData.hitDistanceHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, trace, SSGIPassUtilityData.UAV_TraceRadianceConfidenceID, passData.traceConfidenceHandle);
+                    if (passData.captureDistance)
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_HitDistance, passData.hitDistanceHandle);
+                    }
                     cmdEncoder.DispatchCompute(shader, trace, tileCount.x, tileCount.y, 1);
                     cmdEncoder.EndSample(SSGIPassUtilityData.SSGITraceSampler);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -266,16 +322,16 @@ namespace InfinityTech.Rendering.Pipeline
                     int groupsY = passData.denoiseGroups.y;
                     int temporalKernel = passData.temporalKernel;
                     int spatialKernel = passData.spatialKernel;
-                    RecordSSGITemporal(cmdEncoder, shader, temporalKernel, SSGIPassUtilityData.SSGITemporal1Sampler, passData.traceRadianceHandle, passData.historyRadianceHandle, passData.temporalHandle, passData);
+                    RecordSSGITemporal(cmdEncoder, shader, temporalKernel, SSGIPassUtilityData.SSGITemporal1Sampler, passData.traceRadianceHandle, passData.traceConfidenceHandle, passData.historyRadianceHandle, passData.historyConfidenceHandle, passData.temporalHandle, passData.temporalConfidenceHandle, passData);
                     cmdEncoder.DispatchCompute(shader, temporalKernel, groupsX, groupsY, 1);
                     cmdEncoder.EndSample(SSGIPassUtilityData.SSGITemporal1Sampler);
-                    RecordSSGISpatial(cmdEncoder, shader, spatialKernel, SSGIPassUtilityData.SSGISpatialWideSampler, 0, passData.temporalHandle, passData.combinerWideHandle, passData);
+                    RecordSSGISpatial(cmdEncoder, shader, spatialKernel, SSGIPassUtilityData.SSGISpatialWideSampler, 0, passData.temporalHandle, passData.temporalConfidenceHandle, passData.combinerWideHandle, passData.wideConfidenceHandle, passData);
                     cmdEncoder.DispatchCompute(shader, spatialKernel, groupsX, groupsY, 1);
                     cmdEncoder.EndSample(SSGIPassUtilityData.SSGISpatialWideSampler);
-                    RecordSSGITemporal(cmdEncoder, shader, temporalKernel, SSGIPassUtilityData.SSGITemporal2Sampler, passData.combinerWideHandle, passData.historyNarrowHandle, passData.temporalNarrowHandle, passData);
+                    RecordSSGITemporal(cmdEncoder, shader, temporalKernel, SSGIPassUtilityData.SSGITemporal2Sampler, passData.combinerWideHandle, passData.wideConfidenceHandle, passData.historyNarrowHandle, passData.historyNarrowConfidenceHandle, passData.temporalNarrowHandle, passData.temporalNarrowConfidenceHandle, passData);
                     cmdEncoder.DispatchCompute(shader, temporalKernel, groupsX, groupsY, 1);
                     cmdEncoder.EndSample(SSGIPassUtilityData.SSGITemporal2Sampler);
-                    RecordSSGISpatial(cmdEncoder, shader, spatialKernel, SSGIPassUtilityData.SSGISpatialNarrowSampler, 1, passData.temporalNarrowHandle, passData.combinerNarrowHandle, passData);
+                    RecordSSGISpatial(cmdEncoder, shader, spatialKernel, SSGIPassUtilityData.SSGISpatialNarrowSampler, 1, passData.temporalNarrowHandle, passData.temporalNarrowConfidenceHandle, passData.combinerNarrowHandle, passData.narrowConfidenceHandle, passData);
                     cmdEncoder.DispatchCompute(shader, spatialKernel, groupsX, groupsY, 1);
                     cmdEncoder.EndSample(SSGIPassUtilityData.SSGISpatialNarrowSampler);
 
@@ -283,6 +339,7 @@ namespace InfinityTech.Rendering.Pipeline
                     int upsample = passData.upsampleKernel;
                     BindSSGISurface(cmdEncoder, shader, upsample, passData);
                     cmdEncoder.SetComputeTextureParam(shader, upsample, SSGIPassUtilityData.SRV_FilteredID, passData.combinerNarrowHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, upsample, SSGIPassUtilityData.SRV_FilteredConfidenceID, passData.narrowConfidenceHandle);
                     cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_Meta, passData.metaHandle);
                     cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.UAV_Output, passData.outputHandle);
                     cmdEncoder.SetComputeTextureParam(shader, upsample, SSGIPassUtilityData.UAV_ConfidenceID, passData.outputConfidenceHandle);
@@ -298,25 +355,29 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         static void RecordSSGITemporal(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, ProfilingSampler marker,
-            RGTextureHandle currentHandle, RGTextureHandle historyHandle, RGTextureHandle outputHandle, in SSGIPassData passData)
+            RGTextureHandle currentHandle, RGTextureHandle currentConfidenceHandle, RGTextureHandle historyHandle, RGTextureHandle historyConfidenceHandle, RGTextureHandle outputHandle, RGTextureHandle outputConfidenceHandle, in SSGIPassData passData)
         {
             cmdEncoder.BeginSample(marker);
             BindSSGISurface(cmdEncoder, shader, kernel, passData);
             cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_CurrentID, currentHandle);
+            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_CurrentConfidenceID, currentConfidenceHandle);
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_HistoryRadiance, historyHandle);
+            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_HistoryRadianceConfidenceID, historyConfidenceHandle);
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_HistoryMeta, passData.historyMetaHandle);
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.UAV_Temporal, outputHandle);
+            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.UAV_TemporalConfidenceID, outputConfidenceHandle);
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.UAV_Meta, passData.metaHandle);
         }
 
         static void RecordSSGISpatial(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, ProfilingSampler marker, int pass,
-            RGTextureHandle currentHandle, RGTextureHandle outputHandle, in SSGIPassData passData)
+            RGTextureHandle currentHandle, RGTextureHandle currentConfidenceHandle, RGTextureHandle outputHandle, RGTextureHandle outputConfidenceHandle, in SSGIPassData passData)
         {
             cmdEncoder.BeginSample(marker);
             BindSSGISurface(cmdEncoder, shader, kernel, passData);
             cmdEncoder.SetComputeIntParam(shader, SSGIPassUtilityData.SSGI_SpatialPassID, pass);
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_Temporal, currentHandle);
+            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_TemporalConfidenceID, currentConfidenceHandle);
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_Meta, passData.metaHandle);
             cmdEncoder.SetKeyword(shader, passData.occlusionKeyword, passData.hasAO);
             if (passData.hasAO)
@@ -324,6 +385,7 @@ namespace InfinityTech.Rendering.Pipeline
                 cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_OcclusionID, passData.occlusionHandle);
             }
             cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.UAV_FilteredID, outputHandle);
+            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.UAV_FilteredConfidenceID, outputConfidenceHandle);
         }
 
         // Depth and GBuffer inputs shared by every kernel that tests or reconstructs the surface.

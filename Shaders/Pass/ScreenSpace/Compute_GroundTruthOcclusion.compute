@@ -68,8 +68,7 @@ void OcclusionSpatialY(uint3 id : SV_DispatchThreadID)
     UAV_SpatialTexture[id.xy] = BilateralBlur(ScreenUV, float2(0, Resolution.w));
 }
 
-RWTexture2D<float> UAV_AccumulationTexture;
-RWTexture2D<float4> UAV_OcclusionHistoryTexture;
+RWTexture2D<float> UAV_OcclusionHistoryTexture;
 [numthreads(16, 16, 1)]
 void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
 {
@@ -85,15 +84,11 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
     float normalLength = dot(normal,normal);
     bool surfaceValid = isfinite(currentDepth) && currentDepth >= 0 && currentDepth <= 1
         && !ScreenSpaceIsFarDepth(currentDepth) && all(isfinite(normal)) && normalLength > 1e-8;
-    float age = 0;
-    float2 packedNormal = 0;
     if (surfaceValid)
     {
         normal *= rsqrt(normalLength);
-        packedNormal = PackNormalOctQuadEncode(normal);
         float low = visibility, high = visibility;
         float centerEyeDepth = ScreenSpaceLinearEyeDepth(currentDepth);
-        // Only a geometrically compatible neighborhood supplies the weak scalar guard.
         [unroll]
         for (int y=-1;y<=1;++y)
         [unroll]
@@ -114,7 +109,6 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
                 }
             }
         }
-        // History is validated by reprojection, the stored normal and the neighborhood guard; no depth crosses frames.
         float2 motion = InfinitySampleLevel(SRV_MotionTexture,Global_point_clamp_sampler,sourceUV,0).xy;
         if (GTAOHistoryValid != 0 && all(isfinite(motion)))
         {
@@ -124,29 +118,20 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
                 Matrix_ViewFlipYProj,Matrix_LastViewFlipYProj,historyUV,previousDepth);
             if (all(historyUV >= 0) && all(historyUV < 1))
             {
-                float4 previous = InfinitySampleLevel(SRV_HistoryTexture,Global_point_clamp_sampler,historyUV,0);
-                if (all(isfinite(previous)) && previous.g >= 1
-                    && dot(normal,UnpackNormalOctQuadEncode(previous.ba)) > .9)
+                float previous = InfinitySampleLevel(SRV_HistoryTexture,Global_point_clamp_sampler,historyUV,0);
+                if (isfinite(previous))
                 {
-                    age = min(previous.g,63);
-                    // Sampling uncertainty sets a generous scalar interval, rather than
-                    // clipping noisy visibility to a color-style variance AABB.
-                    float margin = TemporalScale * rsqrt((float)max(1,NumRay*NumStep));
-                    float oldVisibility = clamp(saturate(previous.r),max(0,low-margin),min(1,high+margin));
-                    float currentWeight = max(rcp(age+1),1-TemporalWeight);
-                    visibility = lerp(oldVisibility,visibility,currentWeight);
+                    float oldVisibility = clamp(saturate(previous), low, high);
+                    visibility = lerp(oldVisibility, visibility, 1 - TemporalWeight);
                 }
             }
         }
-        age += 1;
     }
     else
     {
         visibility = 1;
     }
-    visibility = saturate(visibility);
-    UAV_AccumulationTexture[id.xy] = visibility;
-    UAV_OcclusionHistoryTexture[id.xy] = float4(visibility,age,packedNormal);
+    UAV_OcclusionHistoryTexture[id.xy] = saturate(visibility);
 }
 
 RWTexture2D<float> UAV_UpsampleTexture;

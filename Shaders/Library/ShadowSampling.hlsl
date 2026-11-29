@@ -51,10 +51,18 @@ cbuffer ShadowUniform
 
 // Moment atlases exist only in the variant for a camera that produced that atlas.
 #if defined(INFINITY_CASCADE_SHADOW_MOMENTS)
+#if defined(INFINITY_CASCADE_MOMENTS_RG)
+Texture2D<float2> SRV_CascadeShadowMoments;
+#else
 Texture2D<float4> SRV_CascadeShadowMoments;
 #endif
+#endif
 #if defined(INFINITY_LOCAL_SHADOW_MOMENTS)
+#if defined(INFINITY_LOCAL_MOMENTS_RG)
+Texture2D<float2> SRV_LocalShadowMoments;
+#else
 Texture2D<float4> SRV_LocalShadowMoments;
+#endif
 #endif
 
 // Depth is a plane in projected texture space. Compare each tap at that tap's
@@ -390,6 +398,14 @@ float SampleShadowMoments(Texture2D<float4> momentMap, int mode, float2 uv, floa
     return ShadowMomentVisibility(moments, ShadowMomentDepth(compareZ, depthParams, invFar), mode, _ShadowMomentParams);
 }
 
+float SampleShadowMoments(Texture2D<float2> momentMap, int mode, float2 uv, float compareZ, float2 texelSize, float4 clipRect, float4 depthParams, float invFar)
+{
+    float2 momentTexel = 2.0 * texelSize;
+    float2 sampleUV = clamp(uv, clipRect.xy + 0.5 * momentTexel, clipRect.xy + clipRect.zw - 0.5 * momentTexel);
+    float2 moments = momentMap.SampleLevel(Global_bilinear_clamp_sampler, sampleUV, 0);
+    return ShadowMomentVisibility(float4(moments, 0, 0), ShadowMomentDepth(compareZ, depthParams, invFar), mode, _ShadowMomentParams);
+}
+
 float FilterShadowDepth(Texture2D<float> shadowMap, LightRecord light, float2 uv, float compareZ, float2 texelSize, float4 clipRect, float2 gradient, float4 depthParams, float invFar, float lightSize,
     float4 emitterAxisU, float4 emitterAxisV, float apexOffset)
 {
@@ -444,6 +460,45 @@ float FilterShadow(Texture2D<float> shadowMap, Texture2D<float4> momentMap, Ligh
 }
 
 float FilterShadowVolumetric(Texture2D<float> shadowMap, Texture2D<float4> momentMap, LightRecord light, float2 uv, float compareZ, float2 texelSize, float4 clipRect, float4 depthParams, float invFar)
+{
+    float shadow = 1.0;
+    if (light.shadowFilter == SHADOW_FILTER_VSM || light.shadowFilter == SHADOW_FILTER_EVSM)
+    {
+        int mode = light.shadowFilter == SHADOW_FILTER_EVSM ? SHADOW_MOMENT_EVSM : SHADOW_MOMENT_VSM;
+        shadow = SampleShadowMoments(momentMap, mode, uv, compareZ, texelSize, clipRect, depthParams, invFar);
+    }
+    else
+    {
+        shadow = SampleShadowBilinear2x2(shadowMap, uv, compareZ, texelSize, clipRect);
+    }
+    return shadow;
+}
+
+float FilterShadow(Texture2D<float> shadowMap, Texture2D<float2> momentMap, LightRecord light, float2 uv, float compareZ, float2 texelSize, float4 clipRect, float2 gradient, float4 depthParams, float invFar, float lightSize,
+    float4 emitterAxisU, float4 emitterAxisV, float apexOffset)
+{
+    float shadow = 1;
+    if (light.shadowFilter == SHADOW_FILTER_VSM || light.shadowFilter == SHADOW_FILTER_EVSM)
+    {
+        int mode = light.shadowFilter == SHADOW_FILTER_EVSM ? SHADOW_MOMENT_EVSM : SHADOW_MOMENT_VSM;
+        shadow = SampleShadowMoments(momentMap, mode, uv, compareZ, texelSize, clipRect, depthParams, invFar);
+    }
+    else if (light.shadowFilter == SHADOW_FILTER_HARD)
+        shadow = SampleShadowHard(shadowMap, uv, compareZ, texelSize, clipRect, gradient);
+    else if (light.shadowFilter == SHADOW_FILTER_PCSS && lightSize > 0)
+        shadow = SampleShadowPCSS(shadowMap, uv, compareZ, texelSize, clipRect, gradient, depthParams, IsDirectionalLight(light), emitterAxisU, emitterAxisV, apexOffset);
+    else
+        shadow = SampleShadowTent(shadowMap, uv, compareZ, texelSize, clipRect, _ShadowFilterParams.x, gradient);
+    return shadow;
+}
+
+float FilterShadow(Texture2D<float> shadowMap, Texture2D<float2> momentMap, LightRecord light, float2 uv, float compareZ, float2 texelSize, float4 clipRect, float2 gradient, float4 depthParams, float invFar, float lightSize)
+{
+    return FilterShadow(shadowMap, momentMap, light, uv, compareZ, texelSize, clipRect, gradient, depthParams, invFar, lightSize,
+        float4(1.0, 0.0, lightSize, PCSS_SHAPE_DISK), float4(0.0, 1.0, lightSize, 1.0), 0.0);
+}
+
+float FilterShadowVolumetric(Texture2D<float> shadowMap, Texture2D<float2> momentMap, LightRecord light, float2 uv, float compareZ, float2 texelSize, float4 clipRect, float4 depthParams, float invFar)
 {
     float shadow = 1.0;
     if (light.shadowFilter == SHADOW_FILTER_VSM || light.shadowFilter == SHADOW_FILTER_EVSM)

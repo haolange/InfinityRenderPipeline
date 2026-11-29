@@ -19,6 +19,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int CaptureSourceMipID = Shader.PropertyToID("CaptureSourceMip");
         internal static readonly int SRV_CaptureConfidenceID = Shader.PropertyToID("SRV_CaptureConfidence");
         internal static readonly int SRV_CaptureRadianceID = Shader.PropertyToID("SRV_CaptureRadiance");
+        internal static readonly int SRV_CaptureRadianceConfidenceID = Shader.PropertyToID("SRV_CaptureRadianceConfidence");
         internal static readonly int SRV_CaptureMetadataID = Shader.PropertyToID("SRV_CaptureMetadata");
         internal static readonly int SRV_CaptureUIntID = Shader.PropertyToID("SRV_CaptureUInt");
         internal static readonly int SRV_DepthID = Shader.PropertyToID("SRV_Depth");
@@ -362,7 +363,18 @@ namespace InfinityTech.Rendering.Pipeline
             public int width, height, sourceBinding, sourceMip;
         }
 
-        RGTextureHandle ConvertCaptureSurface(RGTextureHandle sourceHandle, TextureDescriptor descriptor, int sourceMip, bool radiance, bool irradiance)
+        static int RadianceConfidenceId(string semantic)
+        {
+            if (semantic == "SSR") return InfinityShaderIDs.SSRConfidenceBuffer;
+            if (semantic == "SSRResolved") return InfinityShaderIDs.SSRResolvedConfidenceBuffer;
+            if (semantic == "SSRTemporal") return InfinityShaderIDs.SSRTemporalConfidenceBuffer;
+            if (semantic == "SSGITraceRadiance") return InfinityShaderIDs.SSGITraceConfidenceBuffer;
+            if (semantic == "SSGITemporal") return InfinityShaderIDs.SSGITemporalConfidenceBuffer;
+            if (semantic.StartsWith("TemporalColorMips_Mip", StringComparison.Ordinal)) return InfinityShaderIDs.TemporalColorMipConfidenceBuffer;
+            return 0;
+        }
+
+        RGTextureHandle ConvertCaptureSurface(RGTextureHandle sourceHandle, TextureDescriptor descriptor, int sourceMip, bool radiance, bool irradiance, int confidenceId)
         {
             ComputeKernel kernel = CaptureKernels.Require(irradiance ? m_Resources.captureKernels.irradiance :
                 radiance ? m_Resources.captureKernels.radiance : m_Resources.captureKernels.surfaceMetadata);
@@ -386,7 +398,9 @@ namespace InfinityTech.Rendering.Pipeline
                     radiance ? RenderCapturePassUtilityData.SRV_CaptureRadianceID : RenderCapturePassUtilityData.SRV_CaptureMetadataID;
                 passData.confidenceHandle = irradiance
                     ? passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.SSGIConfidenceBuffer))
-                    : default;
+                    : radiance
+                        ? passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(confidenceId))
+                        : default;
                 passHandle.SetExecuteFunc((in CaptureSurfacePassData passData, in RGComputeEncoder commands) =>
                 {
                     ComputeShader shader = passData.kernel.shader;
@@ -395,7 +409,11 @@ namespace InfinityTech.Rendering.Pipeline
                     commands.SetComputeIntParam(shader, RenderCapturePassUtilityData.CaptureSourceMipID, passData.sourceMip);
                     commands.SetComputeTextureParam(shader, kernel, passData.sourceBinding, passData.sourceHandle);
                     if (passData.confidenceHandle.IsValid())
-                        commands.SetComputeTextureParam(shader, kernel, RenderCapturePassUtilityData.SRV_CaptureConfidenceID, passData.confidenceHandle);
+                    {
+                        commands.SetComputeTextureParam(shader, kernel, passData.sourceBinding == RenderCapturePassUtilityData.SRV_CaptureRadianceID
+                            ? RenderCapturePassUtilityData.SRV_CaptureRadianceConfidenceID
+                            : RenderCapturePassUtilityData.SRV_CaptureConfidenceID, passData.confidenceHandle);
+                    }
                     commands.SetComputeTextureParam(shader, kernel, RenderCapturePassUtilityData.UAV_CaptureID, passData.destinationHandle);
                     commands.DispatchCompute(shader, kernel, passData.kernel.GroupsX(passData.width), passData.kernel.GroupsY(passData.height), 1);
                 });
@@ -432,7 +450,7 @@ namespace InfinityTech.Rendering.Pipeline
             int transferMip = sourceMip;
             if (radiance || irradiance || semantic is "SSRMeta" or "SSGIMeta")
             {
-                sourceHandle = ConvertCaptureSurface(sourceHandle, descriptor, sourceMip, radiance, irradiance);
+                sourceHandle = ConvertCaptureSurface(sourceHandle, descriptor, sourceMip, radiance, irradiance, RadianceConfidenceId(semantic));
                 descriptor = m_RGBuilder.GetTextureDescriptor(sourceHandle);
                 transferMip = 0;
             }

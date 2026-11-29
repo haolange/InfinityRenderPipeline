@@ -2,6 +2,7 @@
 #pragma kernel MainDebug TAA_WRITE_DIAGNOSTICS
 #pragma multi_compile_local _ TAA_REACTIVE_MASK
 #pragma multi_compile_local _ TAA_UPSCALING
+#pragma multi_compile_local _ TAA_SHARPEN
 
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
 #include "../../Library/Common.hlsl"
@@ -26,7 +27,9 @@ Texture2D<float> SRV_ReactiveMaskTexture;
 #endif
 RWTexture2D<float4> UAV_AccumulateColorTexture;
 RWTexture2D<float> UAV_HistorySampleCount;
+#if defined(TAA_SHARPEN)
 RWTexture2D<float4> UAV_SharpenedColorTexture;
+#endif
 #if defined(TAA_WRITE_DIAGNOSTICS)
 RWTexture2D<float4> UAV_TAADiagnostics;
 RWTexture2D<float4> UAV_TAAReprojection;
@@ -229,17 +232,20 @@ float4 ResolveTemporalPixel(int2 pixel, out float4 diagnostics, out float4 repro
 }
 
 // Every group solves its own halo, so no cross-group producer ordering is required.
+#if defined(TAA_SHARPEN)
 groupshared float3 TemporalTile[100];
 float3 QuantizeHistory(float3 color)
 {
     return f16tof32(f32tof16(color));
 }
+#endif
 void TemporalAntiAlias(uint3 groupId, uint3 threadId, uint groupIndex)
 {
     int2 origin = int2(groupId.xy * 8);
     int2 pixel = origin + int2(threadId.xy);
     float4 diagnostics, reprojection;
     float4 own = ResolveTemporalPixel(TaaClampPixel(pixel), diagnostics, reprojection);
+#if defined(TAA_SHARPEN)
     uint centerIndex = (threadId.y + 1) * 10 + threadId.x + 1;
     TemporalTile[centerIndex] = QuantizeHistory(own.rgb);
     if (groupIndex < 36)
@@ -266,11 +272,15 @@ void TemporalAntiAlias(uint3 groupId, uint3 threadId, uint groupIndex)
         TemporalTile[halo.y * 10 + halo.x] = QuantizeHistory(value.rgb);
     }
     GroupMemoryBarrierWithGroupSync();
+#endif
     // All lanes reach the barrier, including lanes outside odd-sized images.
     if (any(pixel >= (int2)TAA_Resolution.xy))
     {
         return;
     }
+    UAV_AccumulateColorTexture[pixel] = float4(ClampPackedHDRColor(own.rgb), 1);
+    UAV_HistorySampleCount[pixel] = own.a;
+#if defined(TAA_SHARPEN)
     float3 rgb = TemporalTile[centerIndex];
     const float3 weights = float3(0.2126, 0.7152, 0.0722);
     float luminance = dot(rgb, weights);
@@ -288,9 +298,8 @@ void TemporalAntiAlias(uint3 groupId, uint3 threadId, uint groupIndex)
     float target = clamp(center + (center - average) * TAA_Sharpness, low, high);
     float targetLuminance = target / max(1 - target, 1.0 / 65504);
     float scale = min(targetLuminance / max(luminance, 1e-6), 65504 / max(max3(rgb.r, rgb.g, rgb.b), 1e-6));
-    UAV_AccumulateColorTexture[pixel] = float4(ClampPackedHDRColor(own.rgb), 1);
-    UAV_HistorySampleCount[pixel] = own.a;
     UAV_SharpenedColorTexture[pixel] = float4(ClampPackedHDRColor(rgb * scale), 1);
+#endif
 #if defined(TAA_WRITE_DIAGNOSTICS)
     UAV_TAADiagnostics[pixel] = diagnostics;
     UAV_TAAReprojection[pixel] = reprojection;
