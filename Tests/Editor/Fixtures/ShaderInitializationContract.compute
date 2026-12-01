@@ -67,10 +67,10 @@ void TraceContract(uint3 id : SV_DispatchThreadID)
     bool found = false;
     if (ContractInputs[id.x].x == 0)
         found = TraceScreenSpaceHiZ(ContractOrigin.xyz, ContractDirection.xyz, 64, 0, SCREEN_TRACE_TOWARD | SCREEN_TRACE_BEHIND,
-            ContractProjection, ContractSurfaceDepth, float4(16, 8, 16, 8), ContractDepthPyramid, float4(8, 4, 8, 4), ContractDepthPyramid, hit);
+            ContractProjection, ContractSurfaceDepth, float4(16, 8, 16, 8), ContractDepthPyramid, float4(8, 4, 8, 4), ContractDepthPyramid, 0.0, hit);
     else
         found = TraceScreenSpaceLinear(ContractOrigin.xyz, ContractDirection.xyz, 64, 4, 0, SCREEN_TRACE_TOWARD | SCREEN_TRACE_BEHIND,
-            ContractProjection, ContractSurfaceDepth, float4(16, 8, 16, 8), ContractDepthPyramid, float4(8, 4, 8, 4), ContractDepthPyramid, hit);
+            ContractProjection, ContractSurfaceDepth, float4(16, 8, 16, 8), ContractDepthPyramid, float4(8, 4, 8, 4), ContractDepthPyramid, 0.0, hit);
     ContractResults[id.x] = float4(hit.uv, hit.rawDepth, found ? 1 : 0);
 }
 

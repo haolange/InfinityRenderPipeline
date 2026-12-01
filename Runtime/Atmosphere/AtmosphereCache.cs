@@ -13,10 +13,14 @@ namespace InfinityTech.Rendering.Pipeline
         AtmosphereParameter m_PendingSharedKey;
         AtmosphereIBLKey m_IBLKey;
         AtmosphereIBLKey m_PendingIBLKey;
+        PreviewIBLKey m_PreviewIBLKey;
+        PreviewIBLKey m_PendingPreviewIBLKey;
         bool m_HasShared;
         bool m_HasIBL;
+        bool m_HasPreviewIBL;
         bool m_SharedProducedThisFrame;
         bool m_IBLProducedThisFrame;
+        bool m_PreviewIBLProducedThisFrame;
 
         public AtmosphereSharedCache(ResourcePool pool)
         {
@@ -30,6 +34,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_History.BeginFrame();
             m_SharedProducedThisFrame = false;
             m_IBLProducedThisFrame = false;
+            m_PreviewIBLProducedThisFrame = false;
         }
 
         public void ResolveShared(
@@ -118,6 +123,52 @@ namespace InfinityTech.Rendering.Pipeline
             m_IBLProducedThisFrame = true;
         }
 
+        public void ResolvePreviewIBL(
+            in PreviewIBLKey key,
+            in TextureDescriptor cubemapDescriptor,
+            in TextureDescriptor prefilterDescriptor,
+            in BufferDescriptor shDescriptor,
+            out TextureHandle cubemapHandle,
+            out TextureHandle prefilterHandle,
+            out BufferHandle shCoefficientsHandle,
+            out bool hit)
+        {
+            bool committedHit = m_HasPreviewIBL && m_PreviewIBLKey.Equals(key);
+            bool pendingHit = m_PreviewIBLProducedThisFrame && m_PendingPreviewIBLKey.Equals(key);
+            if (m_PreviewIBLProducedThisFrame && !pendingHit)
+            {
+                m_History.DiscardPending(InfinityShaderIDs.PreviewEnvironmentCubemap);
+                m_History.DiscardPending(InfinityShaderIDs.PreviewGGXPrefilter);
+                m_History.DiscardPending(InfinityShaderIDs.PreviewSkySH);
+                m_PreviewIBLProducedThisFrame = false;
+            }
+            hit = committedHit || pendingHit;
+
+            if (committedHit && !pendingHit)
+            {
+                cubemapHandle = m_History.GetTexture(InfinityShaderIDs.PreviewEnvironmentCubemap, cubemapDescriptor);
+                prefilterHandle = m_History.GetTexture(InfinityShaderIDs.PreviewGGXPrefilter, prefilterDescriptor);
+                shCoefficientsHandle = m_History.GetBuffer(InfinityShaderIDs.PreviewSkySH, shDescriptor);
+                return;
+            }
+
+            cubemapHandle = m_History.GetWriteTexture(InfinityShaderIDs.PreviewEnvironmentCubemap, cubemapDescriptor);
+            prefilterHandle = m_History.GetWriteTexture(InfinityShaderIDs.PreviewGGXPrefilter, prefilterDescriptor);
+            shCoefficientsHandle = m_History.GetWriteBuffer(InfinityShaderIDs.PreviewSkySH, shDescriptor);
+            if (!pendingHit)
+            {
+                m_PendingPreviewIBLKey = key;
+            }
+        }
+
+        public void MarkPreviewIBLProduced()
+        {
+            m_History.MarkProduced(InfinityShaderIDs.PreviewEnvironmentCubemap);
+            m_History.MarkProduced(InfinityShaderIDs.PreviewGGXPrefilter);
+            m_History.MarkProduced(InfinityShaderIDs.PreviewSkySH);
+            m_PreviewIBLProducedThisFrame = true;
+        }
+
         public void CommitFrame()
         {
             m_History.CommitFrame();
@@ -133,8 +184,15 @@ namespace InfinityTech.Rendering.Pipeline
                 m_HasIBL = true;
             }
 
+            if (m_PreviewIBLProducedThisFrame)
+            {
+                m_PreviewIBLKey = m_PendingPreviewIBLKey;
+                m_HasPreviewIBL = true;
+            }
+
             m_SharedProducedThisFrame = false;
             m_IBLProducedThisFrame = false;
+            m_PreviewIBLProducedThisFrame = false;
         }
 
         // Writes land in pending ping-pong targets, never in committed ones, so dropping what no queued pass produced
@@ -158,6 +216,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_History.RollbackPending();
             m_SharedProducedThisFrame = false;
             m_IBLProducedThisFrame = false;
+            m_PreviewIBLProducedThisFrame = false;
         }
 
         public void FlushRetired(ResourceReuseFence fence)

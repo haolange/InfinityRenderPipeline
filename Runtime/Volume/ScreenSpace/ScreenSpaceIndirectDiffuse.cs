@@ -23,13 +23,13 @@ namespace InfinityTech.Rendering.Volume
         [Tooltip("Low/Medium/High/Ultra use hardcoded presets for the quality parameters. Custom uses the values below.")]
         public QualityLevelParameter quality = new QualityLevelParameter(EQualityLevel.Custom);
         [Tooltip("Hi-Z walk budget; the walk takes at most four times this many cell steps.")]
-        public ClampedIntParameter NumSteps = new ClampedIntParameter(12, 4, 64);
+        public ClampedIntParameter NumSteps = new ClampedIntParameter(16, 4, 64);
         [Tooltip("Cosine rays traced per half-resolution work pixel.")]
         public ClampedIntParameter Samples = new ClampedIntParameter(1, 1, 4);
         [Tooltip("Maximum history weight of the temporal filter.")]
         public ClampedFloatParameter TemporalWeight = new ClampedFloatParameter(0.93f, 0.0f, 0.97f);
         [Tooltip("Width of the temporal variance clip box in standard deviations.")]
-        public ClampedFloatParameter TemporalScale = new ClampedFloatParameter(1.25f, 0.0f, 8.0f);
+        public ClampedFloatParameter TemporalScale = new ClampedFloatParameter(2.25f, 0.0f, 8.0f);
 
         public bool IsActive() => active && enable.value;
 

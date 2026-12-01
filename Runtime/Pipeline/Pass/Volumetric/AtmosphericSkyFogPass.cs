@@ -11,6 +11,7 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class AtmosphericSkyFogPassUtilityData
     {
         internal static readonly int SRV_SunBufferID = Shader.PropertyToID("SRV_SunBuffer");
+        internal static readonly int SRV_AtmosphereGGXPrefilterID = Shader.PropertyToID("SRV_AtmosphereGGXPrefilter");
     }
 
     internal sealed class AtmosphericSkyFogPass
@@ -35,6 +36,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle skyViewLUTHandle;
             public RGTextureHandle aerialPerspectiveLUTHandle;
             public RGTextureHandle aerialTransmittanceHandle;
+            public RGTextureHandle ggxPrefilterHandle;
             public RGBufferHandle sunBufferHandle;
         }
 
@@ -42,19 +44,46 @@ namespace InfinityTech.Rendering.Pipeline
         {
             RGTextureHandle lightingTextureHandle = m_RGBuilder.scoper.QueryTexture(context.sceneColor.opaque);
             RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
+            AtmosphereParameter parameter = context.atmosphere;
+            int2 resolution = new int2(context.dimensions.internalSize.x, context.dimensions.internalSize.y);
+
+            if (!context.policy.physicalAtmosphere)
+            {
+                RGTextureHandle ggxPrefilterHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereGGXPrefilter);
+                RGComputePassHandle<AtmosphericSkyFogPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericSkyFogPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeAtmosphericSkyAndFog));
+                ref AtmosphericSkyFogPassData passData = ref passHandle.GetPassData();
+                passData.parametersHandle = passHandle.WriteConstants(AtmosphericLUTPass.CreateAtmosphereConstants(parameter, Vector4.zero, Vector4.zero));
+                passData.resolution = resolution;
+                passData.compositeKernel = m_Resources.kernels.previewSkyComposite;
+                passData.atmosphericLUTShader = m_Resources.shaders.atmosphericLUTShader;
+                passData.lightingTextureHandle = passHandle.ReadTexture(lightingTextureHandle);
+                passHandle.WriteTexture(lightingTextureHandle);
+                passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
+                passData.ggxPrefilterHandle = passHandle.ReadTexture(ggxPrefilterHandle);
+                passHandle.EnablePassCulling(false);
+                passHandle.SetExecuteFunc((in AtmosphericSkyFogPassData passData, in RGComputeEncoder cmdEncoder) =>
+                {
+                    cmdEncoder.SetComputeConstantBufferParam(passData.atmosphericLUTShader, AtmosphericLUTPassUtilityData.CBV_AtmosphereParametersID, passData.parametersHandle);
+                    cmdEncoder.SetComputeTextureParam(passData.atmosphericLUTShader, passData.compositeKernel.index, PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(passData.atmosphericLUTShader, passData.compositeKernel.index, AtmosphericSkyFogPassUtilityData.SRV_AtmosphereGGXPrefilterID, passData.ggxPrefilterHandle);
+                    cmdEncoder.SetComputeTextureParam(passData.atmosphericLUTShader, passData.compositeKernel.index, PassShaderIDs.UAV_LightingTexture, passData.lightingTextureHandle);
+                    cmdEncoder.DispatchCompute(passData.atmosphericLUTShader, passData.compositeKernel.index, passData.compositeKernel.GroupsX(passData.resolution.x), passData.compositeKernel.GroupsY(passData.resolution.y), 1);
+                });
+                return;
+            }
+
             RGTextureHandle skyViewLUTHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereSkyViewLUT);
             RGTextureHandle aerialPerspectiveLUTHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereAerialPerspectiveLUT);
             RGTextureHandle aerialTransmittanceHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereAerialTransmittance);
             RGBufferHandle sunBufferHandle = m_RGBuilder.scoper.QueryBuffer(InfinityShaderIDs.AtmosphereSunBuffer);
 
-            AtmosphereParameter parameter = context.atmosphere;
             LightContext.ResolveSun(context.lights, out Vector4 sunDirection, out Vector4 sunIlluminance);
 
             {
                 RGComputePassHandle<AtmosphericSkyFogPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericSkyFogPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeAtmosphericSkyAndFog));
                 ref AtmosphericSkyFogPassData passData = ref passHandle.GetPassData();
                 passData.parametersHandle = passHandle.WriteConstants(AtmosphericLUTPass.CreateAtmosphereConstants(parameter, sunDirection, sunIlluminance));
-                passData.resolution = new int2(context.dimensions.internalSize.x, context.dimensions.internalSize.y);
+                passData.resolution = resolution;
                 passData.compositeKernel = m_Resources.kernels.atmosphereComposite;
                 passData.atmosphericLUTShader = m_Resources.shaders.atmosphericLUTShader;
                 passData.lightingTextureHandle = passHandle.ReadTexture(lightingTextureHandle);

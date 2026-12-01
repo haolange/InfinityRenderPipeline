@@ -9,7 +9,6 @@ namespace InfinityTech.Rendering.Pipeline
     {
         None = 0,
         SubsurfaceIrradiance = 1UL << 0,
-        SSGIMeta = 1UL << 1,
         SSGIHitDistance = 1UL << 2,
         TemporalColorSource = 1UL << 3,
         TemporalColorMips = 1UL << 4,
@@ -52,7 +51,6 @@ namespace InfinityTech.Rendering.Pipeline
         SSRRayHit = 1UL << 42,
         SSRResolved = 1UL << 43,
         SSRTileClass = 1UL << 44,
-        SSRMeta = 1UL << 45,
         SSRTemporal = 1UL << 46,
         SSGIRayHit = 1UL << 47,
         SSGITraceRadiance = 1UL << 48,
@@ -60,7 +58,8 @@ namespace InfinityTech.Rendering.Pipeline
         HalfResDepth = 1UL << 50,
         HalfResNormal = 1UL << 51,
         VolumetricCloud = 1UL << 52,
-        SSGIConfidence = 1UL << 53
+        SSGIConfidence = 1UL << 53,
+        BentNormal = 1UL << 54
     }
 }
 #endif

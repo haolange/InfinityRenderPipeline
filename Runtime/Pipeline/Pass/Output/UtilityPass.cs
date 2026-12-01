@@ -165,16 +165,19 @@ namespace InfinityTech.Rendering.Pipeline
         {
             bool wire = false, gizmos = false;
 #if UNITY_EDITOR
-            gizmos = Handles.ShouldRenderGizmos();
-            for (int viewIndex = 0; viewIndex < SceneView.sceneViews.Count; ++viewIndex)
+            if (context.policy.editorOverlays)
             {
-                var view = (SceneView)SceneView.sceneViews[viewIndex];
-                if (view.camera != context.camera)
+                gizmos = Handles.ShouldRenderGizmos();
+                for (int viewIndex = 0; viewIndex < SceneView.sceneViews.Count; ++viewIndex)
                 {
-                    continue;
+                    var view = (SceneView)SceneView.sceneViews[viewIndex];
+                    if (view.camera != context.camera)
+                    {
+                        continue;
+                    }
+                    wire = view.cameraMode.drawMode == DrawCameraMode.TexturedWire || view.cameraMode.drawMode == DrawCameraMode.Wireframe;
+                    break;
                 }
-                wire = view.cameraMode.drawMode == DrawCameraMode.TexturedWire || view.cameraMode.drawMode == DrawCameraMode.Wireframe;
-                break;
             }
 #endif
             bool debugOutput = false, linearCapture = false;

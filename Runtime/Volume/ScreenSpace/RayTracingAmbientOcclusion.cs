@@ -14,6 +14,7 @@ namespace InfinityTech.Rendering.Volume
         public QualityLevelParameter quality = new QualityLevelParameter(EQualityLevel.Custom);
         public ClampedFloatParameter Radius = new ClampedFloatParameter(5, 5, 10);
         public ClampedIntParameter NumRays = new ClampedIntParameter(2, 1, 32);
+        public SpecularOcclusionModeParameter specularOcclusionMode = new SpecularOcclusionModeParameter(ESpecularOcclusionMode.None);
 
         public bool IsActive() => active && enable.value;
 
@@ -23,6 +24,7 @@ namespace InfinityTech.Rendering.Volume
                 ? new RTAOSettings { numRays = NumRays.value }
                 : QualityPresets.Select(QualityPresets.RTAO, quality.value);
             settings.radius = Radius.value;
+            settings.specularOcclusionMode = specularOcclusionMode.value;
             return settings;
         }
     }

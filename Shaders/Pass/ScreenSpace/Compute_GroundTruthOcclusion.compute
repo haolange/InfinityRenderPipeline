@@ -9,9 +9,13 @@
 #pragma kernel OcclusionSpatialY
 #pragma kernel OcclusionTemporal
 #pragma kernel OcclusionUpsample
+#pragma multi_compile_local _ AO_BENT_NORMAL
 #pragma enable_debug_symbols
 
 RWTexture2D<float> UAV_OcclusionTexture;
+#if defined(AO_BENT_NORMAL)
+RWTexture2D<float2> UAV_BentNormalTexture;
+#endif
 [numthreads(16, 16, 1)]
 void OcclusionTrace(uint3 id : SV_DispatchThreadID)
 {
@@ -32,6 +36,9 @@ void OcclusionTrace(uint3 id : SV_DispatchThreadID)
     if (ScreenSpaceIsFarDepth(SceneDepth) || !isfinite(SceneDepth) || !all(isfinite(WorldNormal)) || normalLength <= 1e-8)
     {
         UAV_OcclusionTexture[id.xy] = 1;
+#if defined(AO_BENT_NORMAL)
+        UAV_BentNormalTexture[id.xy] = EncodeOctahedralNormal(float3(0, 1, 0));
+#endif
         return;
     }
 
@@ -41,11 +48,19 @@ void OcclusionTrace(uint3 id : SV_DispatchThreadID)
     WorldNormal *= rsqrt(normalLength);
     float3 ViewNormal = mul((float3x3)Matrix_WorldToView, WorldNormal);
 
-    float Occlusion = GTAO(NumRay, NumStep, Radius, HalfProjScale, TemporalOffset, TemporalDirection, SceneDepth, ScreenUV, PixelPosition, ViewPos, ScreenSpaceViewDirection(ViewPos), ViewNormal, Resolution, Matrix_InvFlipYJitterProj, SRV_DepthTexture, SRV_DepthTexture_InfinityView, Global_point_clamp_sampler);
+    float3 bentNormalVS;
+    float Occlusion = GTAO(NumRay, NumStep, Radius, HalfProjScale, TemporalOffset, TemporalDirection, SceneDepth, ScreenUV, PixelPosition, ViewPos, ScreenSpaceViewDirection(ViewPos), ViewNormal, Resolution, Matrix_InvFlipYJitterProj, SRV_DepthTexture, SRV_DepthTexture_InfinityView, Global_point_clamp_sampler, bentNormalVS);
     UAV_OcclusionTexture[id.xy] = Occlusion;
+#if defined(AO_BENT_NORMAL)
+    float3 bentNormalWS = mul((float3x3)Matrix_ViewToWorld, bentNormalVS);
+    UAV_BentNormalTexture[id.xy] = EncodeOctahedralNormal(bentNormalWS);
+#endif
 }
 
 RWTexture2D<float> UAV_SpatialTexture;
+#if defined(AO_BENT_NORMAL)
+RWTexture2D<float2> UAV_SpatialBentNormalTexture;
+#endif
 [numthreads(16, 16, 1)]
 void OcclusionSpatialX(uint3 id : SV_DispatchThreadID)
 {
@@ -55,6 +70,9 @@ void OcclusionSpatialX(uint3 id : SV_DispatchThreadID)
     }
     float2 ScreenUV = (id.xy + 0.5) * Resolution.zw;
     UAV_SpatialTexture[id.xy] = BilateralBlur(ScreenUV, float2(Resolution.z, 0));
+#if defined(AO_BENT_NORMAL)
+    UAV_SpatialBentNormalTexture[id.xy] = BilateralBlurBent(ScreenUV, float2(Resolution.z, 0));
+#endif
 }
 
 [numthreads(16, 16, 1)]
@@ -66,9 +84,15 @@ void OcclusionSpatialY(uint3 id : SV_DispatchThreadID)
     }
     float2 ScreenUV = (id.xy + 0.5) * Resolution.zw;
     UAV_SpatialTexture[id.xy] = BilateralBlur(ScreenUV, float2(0, Resolution.w));
+#if defined(AO_BENT_NORMAL)
+    UAV_SpatialBentNormalTexture[id.xy] = BilateralBlurBent(ScreenUV, float2(0, Resolution.w));
+#endif
 }
 
 RWTexture2D<float> UAV_OcclusionHistoryTexture;
+#if defined(AO_BENT_NORMAL)
+RWTexture2D<float2> UAV_BentNormalHistoryTexture;
+#endif
 [numthreads(16, 16, 1)]
 void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
 {
@@ -84,9 +108,15 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
     float normalLength = dot(normal,normal);
     bool surfaceValid = isfinite(currentDepth) && currentDepth >= 0 && currentDepth <= 1
         && !ScreenSpaceIsFarDepth(currentDepth) && all(isfinite(normal)) && normalLength > 1e-8;
+#if defined(AO_BENT_NORMAL)
+    float3 bentNormal = float3(0, 1, 0);
+#endif
     if (surfaceValid)
     {
         normal *= rsqrt(normalLength);
+#if defined(AO_BENT_NORMAL)
+        bentNormal = DecodeOctahedralNormal(SRV_BentNormalTexture.Load(int3(id.xy, 0)).rg);
+#endif
         float low = visibility, high = visibility;
         float centerEyeDepth = ScreenSpaceLinearEyeDepth(currentDepth);
         [unroll]
@@ -123,6 +153,19 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
                 {
                     float oldVisibility = clamp(saturate(previous), low, high);
                     visibility = lerp(oldVisibility, visibility, 1 - TemporalWeight);
+#if defined(AO_BENT_NORMAL)
+                    float2 encodedHistoryBent = InfinitySampleLevel(SRV_HistoryBentNormalTexture, Global_point_clamp_sampler, historyUV, 0).rg;
+                    if (all(isfinite(encodedHistoryBent)))
+                    {
+                        float3 historyBent = DecodeOctahedralNormal(encodedHistoryBent);
+                        float3 blendedBent = lerp(historyBent, bentNormal, 1 - TemporalWeight);
+                        float bentLenSq = dot(blendedBent, blendedBent);
+                        if (bentLenSq > 1e-8)
+                        {
+                            bentNormal = blendedBent * rsqrt(bentLenSq);
+                        }
+                    }
+#endif
                 }
             }
         }
@@ -132,9 +175,15 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
         visibility = 1;
     }
     UAV_OcclusionHistoryTexture[id.xy] = saturate(visibility);
+#if defined(AO_BENT_NORMAL)
+    UAV_BentNormalHistoryTexture[id.xy] = EncodeOctahedralNormal(bentNormal);
+#endif
 }
 
 RWTexture2D<float> UAV_UpsampleTexture;
+#if defined(AO_BENT_NORMAL)
+RWTexture2D<float2> UAV_UpsampleBentNormalTexture;
+#endif
 [numthreads(16, 16, 1)]
 void OcclusionUpsample(uint3 id : SV_DispatchThreadID)
 {
@@ -149,6 +198,9 @@ void OcclusionUpsample(uint3 id : SV_DispatchThreadID)
     if (ScreenSpaceIsFarDepth(rawDepth) || !isfinite(rawDepth) || !all(isfinite(normal)) || normalLength <= 1e-8)
     {
         UAV_UpsampleTexture[id.xy] = 1;
+#if defined(AO_BENT_NORMAL)
+        UAV_UpsampleBentNormalTexture[id.xy] = EncodeOctahedralNormal(float3(0, 1, 0));
+#endif
         return;
     }
     float centerDepth = ScreenSpaceLinearEyeDepth(rawDepth);
@@ -157,6 +209,9 @@ void OcclusionUpsample(uint3 id : SV_DispatchThreadID)
     int2 basePixel = (int2)floor(lowPosition);
     float2 fraction = frac(lowPosition);
     float total = 0, weightSum = 0;
+#if defined(AO_BENT_NORMAL)
+    float3 bentSum = 0;
+#endif
     [unroll]
     for (int y = 0; y < 2; y++)
     [unroll]
@@ -171,9 +226,17 @@ void OcclusionUpsample(uint3 id : SV_DispatchThreadID)
         if (lowLength > 1e-8 && all(isfinite(lowNormal)))
             weight = bilinear * exp(-abs(depth - centerDepth) / max(0.01 * centerDepth, 0.001)) * pow(saturate(dot(normal, lowNormal * rsqrt(lowLength))), 8);
         total += SRV_OcclusionTexture.Load(int3(pixel, 0)).r * weight;
+#if defined(AO_BENT_NORMAL)
+        bentSum += DecodeOctahedralNormal(SRV_BentNormalTexture.Load(int3(pixel, 0)).rg) * weight;
+#endif
         weightSum += weight;
     }
     // No compatible surface sample means no supported occlusion contribution.
     float visibility = weightSum > 1e-6 ? saturate(total / weightSum) : 1;
     UAV_UpsampleTexture[id.xy] = lerp(1,pow(visibility,Power),Intensity);
+#if defined(AO_BENT_NORMAL)
+    float bentLenSq = dot(bentSum, bentSum);
+    float3 finalBent = weightSum > 1e-6 && bentLenSq > 1e-8 ? bentSum * rsqrt(bentLenSq) : normal;
+    UAV_UpsampleBentNormalTexture[id.xy] = EncodeOctahedralNormal(finalBent);
+#endif
 }

@@ -86,8 +86,8 @@ namespace InfinityTech.Rendering.Pipeline
                 m_RenderCapturePass = new RenderCapturePass(graph, resources);
                 m_DebugViewPass = new DebugViewPass(graph, resources);
 #endif
-                m_RTAOPass = new RTAOPass(graph);
-                m_GTAOPass = new GTAOPass(graph, resources
+                m_RTAOPass = new RTAOPass(graph, settings);
+                m_GTAOPass = new GTAOPass(graph, resources, settings
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                     , m_RenderCapturePass
 #endif

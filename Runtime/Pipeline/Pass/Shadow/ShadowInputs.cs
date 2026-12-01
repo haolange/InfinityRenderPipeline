@@ -140,7 +140,7 @@ namespace InfinityTech.Rendering.Pipeline
                 momentParameters = ShadowMomentPassUtilityData.SamplingParams(filter),
                 cascadeCount = allocator.CascadeAllocatedCount,
                 shadowmaskMode = context.shadowmaskMode == ShadowmaskMode.DistanceShadowmask ? 1 : 0,
-                shadowDistance = settings.shadowDistance
+                shadowDistance = context.policy.shadows ? settings.shadowDistance : 0f
             };
         }
 

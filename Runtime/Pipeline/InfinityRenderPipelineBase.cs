@@ -498,7 +498,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             CameraRenderPolicy policy = CameraRenderPolicy.For(camera.cameraType);
             ResolvedFrameSettings frameSettings = FrameSettingsUtility.Resolve(m_Settings.defaultFrameSettings, m_Settings.reflectionFrameSettings,
-                camera.cameraType == CameraType.Reflection, cameraData != null && cameraData.customFrameSettings,
+                policy.renderClass, cameraData != null && cameraData.customFrameSettings,
                 cameraData != null ? cameraData.frameSettings : default);
             // Select TRC backend & declare FrameRequirements BEFORE CameraDimensionDescriptor and resource production (PRD §9.3).
             ETemporalCameraOverride cameraOverride = cameraData != null ? cameraData.temporalOverride : ETemporalCameraOverride.FollowPipeline;
@@ -527,9 +527,25 @@ namespace InfinityTech.Rendering.Pipeline
             state.cameraUniform.UpdateCurrFrameData(camera, dimensions.internalSize, historyReset, in temporalRequirements, Time.unscaledDeltaTime);
 
             FeatureSupportContext featureSupport = ResolveFeatureSupport(policy, frameSettings, volumes);
+            bool requiresMotion = policy.temporal;
+            bool requiresHiZ = policy.temporal;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            EDebugView debugView = InfinityDebugDisplaySettings.current.ResolveDebugView(camera);
+            if (debugView == EDebugView.MotionMagnitude)
+            {
+                requiresMotion = true;
+            }
+            RenderCaptureSession captureSession = RenderCaptureService.current;
+            if (captureSession != null && !captureSession.Finished && captureSession.request.Matches(camera))
+            {
+                requiresMotion |= captureSession.Captures(ECaptureBuffer.Motion);
+                requiresHiZ |= captureSession.Captures(ECaptureBuffer.HiZClosest) || captureSession.Captures(ECaptureBuffer.HiZFurthest);
+            }
+#endif
             state.features.ResolveFrame(new FrameFeatureInputs
             {
-                requiredProducers = m_Capabilities.requiredProducers, frameSettings = frameSettings, temporalActive = temporalRequirements.isActive, volumes = volumes,
+                requiredProducers = m_Capabilities.requiredProducers, frameSettings = frameSettings, temporalActive = temporalRequirements.isActive,
+                requiresMotion = requiresMotion, requiresHiZ = requiresHiZ, volumes = volumes,
                 decalCount = renderContext.sceneWorld.decals.table.count, support = featureSupport
             });
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -552,7 +568,7 @@ namespace InfinityTech.Rendering.Pipeline
             var setup = new CameraSetup(camera, state, policy, frameSettings, dimensions, historyReset,
                 policy.postProcessing && CoreUtils.ArePostProcessesEnabled(camera), !CoreUtils.IsSceneLightingDisabled(camera),
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                InfinityDebugDisplaySettings.current.ResolveDebugView(camera),
+                debugView,
 #endif
                 ResolveOutputDecision(camera, state), volumes, atmosphere, featureSupport, temporalRequirements);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -608,8 +624,10 @@ namespace InfinityTech.Rendering.Pipeline
                 using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.CulllingScene)))
                 {
                     camera.TryGetCullingParameters(out ScriptableCullingParameters cullingParameters);
-                    cullingParameters.shadowDistance = m_Settings.shadowDistance;
-                    cullingParameters.cullingOptions = CullingOptions.ShadowCasters | CullingOptions.NeedsLighting |
+                    bool castShadows = setup.policy.shadows;
+                    cullingParameters.shadowDistance = castShadows ? m_Settings.shadowDistance : 0f;
+                    CullingOptions shadowCullingOption = castShadows ? CullingOptions.ShadowCasters : CullingOptions.None;
+                    cullingParameters.cullingOptions = shadowCullingOption | CullingOptions.NeedsLighting |
                         CullingOptions.NeedsReflectionProbes | CullingOptions.DisablePerObjectCulling;
                     cullingResults = scriptableRenderContext.Cull(ref cullingParameters);
 
@@ -627,25 +645,28 @@ namespace InfinityTech.Rendering.Pipeline
                     ShadowAllocatorSettings shadowSettings;
                     shadowSettings.cascadeMapResolution = m_Settings.cascadeShadowMapResolution;
                     shadowSettings.localMapResolution = m_Settings.localShadowMapResolution;
-                    shadowSettings.shadowDistance = m_Settings.shadowDistance;
+                    shadowSettings.shadowDistance = setup.policy.shadows ? m_Settings.shadowDistance : 0f;
                     shadowSettings.cascadeRatios = m_Settings.cascadeSplitRatios;
                     shadowSettings.maxLocalLights = m_Settings.maxShadowedLocalLights;
-                    shadowSettings.cascadeCount = m_Settings.cascadeCount;
+                    shadowSettings.cascadeCount = setup.policy.shadows ? m_Settings.cascadeCount : 0;
                     shadowSettings.cascadeBlendWidth = m_Settings.cascadeBlendWidth;
                     shadowSettings.filterGuardTexels = m_Settings.shadowFilter.pcfRadius + 1;
-                    using (PipelineCpuMarkers.s_ProcessLightShadowCache.Auto())
+                    if (setup.policy.shadows)
                     {
-                        int localAtlasRes = ShadowAllocator.ResolveLocalAtlasResolution(m_Settings.localShadowMapResolution);
-                        ShadowAllocator.ResolveLocalResolutionBounds(localAtlasRes, out int minCacheTile, out int maxCacheTile);
-                        sceneWorld.lights.shadowCache.Configure(m_Settings.cachedShadowAtlasWidth,
-                            localAtlasRes, minCacheTile, maxCacheTile);
-                        if (sceneWorld.lights.shadowCache.SlotCount > 0)
+                        using (PipelineCpuMarkers.s_ProcessLightShadowCache.Auto())
                         {
-                            sceneWorld.lights.shadowCache.GetAtlas();
+                            int localAtlasRes = ShadowAllocator.ResolveLocalAtlasResolution(m_Settings.localShadowMapResolution);
+                            ShadowAllocator.ResolveLocalResolutionBounds(localAtlasRes, out int minCacheTile, out int maxCacheTile);
+                            sceneWorld.lights.shadowCache.Configure(m_Settings.cachedShadowAtlasWidth,
+                                localAtlasRes, minCacheTile, maxCacheTile);
+                            if (sceneWorld.lights.shadowCache.SlotCount > 0)
+                            {
+                                sceneWorld.lights.shadowCache.GetAtlas();
+                            }
                         }
                     }
                     lightContext.Build(cullingResults, sceneWorld.lights.table, camera, shadowSettings, setup.dimensions.internalSize, sceneWorld.meshes,
-                        sceneWorld.lights.shadowCasterPass, frameContext.frame, sceneWorld.lights.shadowCache);
+                        sceneWorld.lights.shadowCasterPass, frameContext.frame, setup.policy.shadows ? sceneWorld.lights.shadowCache : null);
                     using (PipelineCpuMarkers.s_ProcessLightResolveCookies.Auto())
                     {
                         sceneWorld.lights.cookieAtlas.Configure(m_Settings.cookieAtlasResolution, m_Settings.cookieMaxSize);
@@ -691,7 +712,7 @@ namespace InfinityTech.Rendering.Pipeline
                             contactShadowCasters = lightContext.SunHasContactShadow || lightContext.ContactLightCount > 0,
                             lightCookies = lightContext.CookieCount > 0,
                             reflectionProbes = sceneWorld.probes.context.ProbeCount > 0,
-                            shadowMoments = shadowAllocator.CascadeUsesMoments || shadowAllocator.LocalMomentSliceCount > 0,
+                            shadowMoments = setup.policy.shadows && (shadowAllocator.CascadeUsesMoments || shadowAllocator.LocalMomentSliceCount > 0),
                         }, setup.featureSupport);
                     }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -728,7 +749,10 @@ namespace InfinityTech.Rendering.Pipeline
                 cmdBuffer.Clear();
             }
 
-            return new SceneCullingResults(cullingResults, mainCulling, lightContext, sceneWorld.probes.context, sceneWorld.decals.context, sceneWorld.analyticShadows.context, sceneWorld.meshes, sceneWorld.decals.context.TotalDecalCount);
+            PreviewEnvironmentSource previewEnvironment = setup.policy.physicalAtmosphere
+                ? default
+                : PreviewEnvironmentSource.Resolve(in cullingResults);
+            return new SceneCullingResults(cullingResults, mainCulling, lightContext, sceneWorld.probes.context, sceneWorld.decals.context, sceneWorld.analyticShadows.context, sceneWorld.meshes, sceneWorld.decals.context.TotalDecalCount, previewEnvironment);
         }
 
         // The derived pipeline's pass list in submission order, recorded into the render context's graph. cmdBuffer is the

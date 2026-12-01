@@ -137,7 +137,6 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.shaderPass = m_Resources.blitPasses.subsurfaceExtract;
                     passData.resolution = resolution;
                     passData.sampling = sampling;
-                    passData.depthTextureHandle = depthTextureHandle;
                     passData.sidebandHandle = passHandle.ReadTexture(sidebandHandle);
                     passData.lightingTextureHandle = passHandle.ReadTexture(lightingTextureHandle);
                     passHandle.SetExecuteFunc((in SubsurfacePassData passData, in RGRasterEncoder cmdEncoder) =>
@@ -157,7 +156,7 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.resolution = resolution;
                     passData.sampling = sampling;
                     passData.profileBufferHandle = passHandle.ReadBuffer(m_RGBuilder.ImportBuffer(m_DiffusionProfileBufferHandle));
-                    passData.depthTextureHandle = depthTextureHandle;
+                    passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
                     passData.gBufferBHandle = passHandle.ReadTexture(gBufferBHandle);
                     passData.sidebandHandle = passHandle.ReadTexture(sidebandHandle);
                     passData.irradianceTextureHandle = passHandle.ReadTexture(irradianceTextureHandle);

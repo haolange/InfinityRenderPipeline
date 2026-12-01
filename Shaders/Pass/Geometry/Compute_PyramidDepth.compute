@@ -3,10 +3,11 @@
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
 
 float4 _HiZSourceSize, _HiZDestinationSize;
-int _HiZSourceMip, _HiZRawSource, _HiZMipWriteCount;
+int _HiZSourceMip, _HiZRawSource, _HiZMipWriteCount, _HiZWriteHistoryDepth;
 Texture2D<float> _HiZRawDepth;
 Texture2D<float> _HiZSourceClosest;
 Texture2D<float> _HiZSourceFurthest;
+RWTexture2D<float> _HiZHistoryDepth;
 RWTexture2D<float> _HiZClosest0;
 RWTexture2D<float> _HiZClosest1;
 RWTexture2D<float> _HiZClosest2;
@@ -43,6 +44,11 @@ float2 ReduceHiZ(uint2 pixel, uint level, bool closestNeeded)
             if (_HiZRawSource != 0)
             {
                 depths = _HiZRawDepth.Load(int3(x, y, 0)).xx;
+                // Mip 0's raw partition visits each full-resolution texel once; archive it without an extra copy pass.
+                if (closestNeeded && _HiZWriteHistoryDepth != 0 && level == 0)
+                {
+                    _HiZHistoryDepth[uint2(x, y)] = depths.x;
+                }
             }
             else
             {

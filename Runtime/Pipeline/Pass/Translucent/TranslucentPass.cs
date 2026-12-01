@@ -126,10 +126,11 @@ namespace InfinityTech.Rendering.Pipeline
                 reactiveMaskHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.ReactiveMaskBuffer, descriptor);
                 initializeReactive = true;
             }
-            RGTextureHandle motionTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.MotionBuffer);
+            bool writeMotion = context.features.ShouldRecord(EFrameFeature.Motion);
+            RGTextureHandle motionTextureHandle = writeMotion ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.MotionBuffer) : default;
 
             bool hasFog = bindFog && context.features.ShouldRecord(EFrameFeature.VolumetricFog);
-            bool hasAerial = bindFog;
+            bool hasAerial = bindFog && context.policy.physicalAtmosphere;
             bool hasPyramid = bindPyramid && context.features.ShouldRecord(EFrameFeature.ColorPyramid);
             RGTextureHandle volumetricFogHandle = hasFog ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.VolumetricFogBuffer) : default;
             RGTextureHandle volumetricFogTransmittanceHandle = hasFog ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.VolumetricFogTransmittanceBuffer) : default;
@@ -142,12 +143,13 @@ namespace InfinityTech.Rendering.Pipeline
             float fogMaxDistance = context.volumes.volumetricFog.MaxDistance.value;
             float aerialDistance = context.atmosphere.aerialPerspectiveDistance;
 
+            PerObjectData perObjectData = writeMotion ? PerObjectData.MotionVectors : PerObjectData.None;
             // T2 also draws materials that only have Unity's unlit pass.
             RendererListParams listParameters = samplerId == CustomSamplerId.RasterTranslucentT2
                 ? CameraRendererLists.CreateWithUnlit(context.cullingResults, context.camera, lightMode, InfinityRenderQueue.k_RenderQueue_AllTransparent,
-                    SortingCriteria.CommonTransparent, PerObjectData.MotionVectors, m_Settings.enableInstanceBatch)
+                    SortingCriteria.CommonTransparent, perObjectData, m_Settings.enableInstanceBatch)
                 : CameraRendererLists.Create(context.cullingResults, context.camera, lightMode, InfinityRenderQueue.k_RenderQueue_AllTransparent,
-                    SortingCriteria.CommonTransparent, PerObjectData.MotionVectors, m_Settings.enableInstanceBatch);
+                    SortingCriteria.CommonTransparent, perObjectData, m_Settings.enableInstanceBatch);
             RGRendererListHandle rendererListHandle = m_RGBuilder.CreateRendererList(listParameters);
 
             {
@@ -156,7 +158,8 @@ namespace InfinityTech.Rendering.Pipeline
                 passHandle.SetColorAttachment(sceneColorHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                 if (writeReactive)
                     passHandle.SetColorAttachment(reactiveMaskHandle, 1, initializeReactive ? RenderBufferLoadAction.Clear : RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
-                passHandle.SetColorAttachment(motionTextureHandle, writeReactive ? 2 : 1, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+                if (writeMotion)
+                    passHandle.SetColorAttachment(motionTextureHandle, writeReactive ? 2 : 1, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                 passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
 
                 ref TranslucentColorPassData passData = ref passHandle.GetPassData();

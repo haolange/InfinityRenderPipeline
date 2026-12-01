@@ -13,7 +13,7 @@
 // (RayTracing/ScreenSpaceRayTrace/ScreenSpaceTraceTiles.hlsl).
 // Resolved / Temporal / SSRTexture (RG16F array, RG then B/confidence): rgb = hit radiance premultiplied by the hit edge fade, a = that fade.
 // A miss does not enter the average. No hit leaves alpha at 0 so the environment term stays.
-// Meta (R32UInt): oct12x2 world normal, age7 and valid1; no depth.
+// Age (R8_UNorm): normalized history age [0..64] via EncodeHistoryAge/DecodeHistoryAge; depth and normals come from shared HistoryDepthBuffer and HistoryGBufferB.
 
 #pragma kernel SSRClearArgs
 #pragma kernel SSRClassify
@@ -32,7 +32,6 @@
 #include "../../Library/ScreenSpaceReprojection.hlsl"
 #include "../../Library/TemporalColorSource.hlsl"
 #include "../../Library/GBufferPack.hlsl"
-#include "../../Library/ScreenSpaceSurfaceMetadata.hlsl"
 #include "../../Library/BSDF.hlsl"
 #include "../../Library/RayTracing/ScreenSpaceRayTrace/SSRTRayCast.hlsl"
 #include "../../Library/RayTracing/ScreenSpaceRayTrace/ScreenSpaceTraceTiles.hlsl"
@@ -75,6 +74,7 @@ cbuffer CBV_SSRParameters
     uint SSR_Padding1;
     uint SSR_Padding2;
 };
+uint SSR_SpatialStep;
 
 uint PackFloat11(float value)
 {
@@ -143,10 +143,11 @@ Texture2D<float> SRV_HiZClosestTexture;
 Texture2D<float> SRV_HiZFurthestTexture;
 Texture2D SRV_GBufferA;
 Texture2D SRV_GBufferB;
+Texture2D SRV_HistoryGBufferTextureB;
 Texture2D SRV_MotionTexture;
 Texture2D<float4> SRV_HistoryRadiance;
 Texture2D<float> SRV_HistoryRadianceConfidence;
-Texture2D<uint> SRV_HistoryMeta;
+Texture2D<float> SRV_HistoryAge;
 #if defined(SSR_CAPTURE_HIT)
 Texture2D<float4> SRV_RayHit;
 #endif
@@ -155,10 +156,9 @@ Texture2D<float> SRV_ResolvedConfidence;
 Texture2D<float> SRV_HitDistance;
 Texture2D<float4> SRV_Temporal;
 Texture2D<float> SRV_TemporalConfidence;
-Texture2DArray<float2> SRV_HitStatistics;
 Texture2D<float> SRV_HistoryVariance;
 Texture2D<float> SRV_Variance;
-Texture2D<uint> SRV_Meta;
+Texture2D<float> SRV_Age;
 Texture2D<uint> SRV_TileClass;
 StructuredBuffer<uint> SRV_TileList;
 
@@ -190,7 +190,7 @@ RWTexture2D<float> UAV_HitDistance;
 RWTexture2D<float> UAV_Variance;
 RWTexture2D<float4> UAV_Temporal;
 RWTexture2D<float> UAV_TemporalConfidence;
-RWTexture2D<uint> UAV_Meta;
+RWTexture2D<float> UAV_Age;
 RWTexture2D<float4> UAV_Output;
 RWTexture2D<float> UAV_OutputConfidence;
 RWTexture2D<float4> UAV_Debug;
@@ -530,11 +530,13 @@ void SSRTrace(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID
         bool found = false;
         if (sampled && dot(N, L) > 0)
         {
+            float3 normalVS = normalize(mul((float3x3)Matrix_WorldToView, N));
+            float3 rayOriginVS = surface.positionVS + normalVS * max(0.01, -surface.positionVS.z * 0.002);
             float3 directionVS = normalize(mul((float3x3)Matrix_WorldToView, L));
             float jitter = GetBNDSequenceSample(tracePixel, SSR_FrameIndex, (int)(rayIndex * 3 + 2));
             found = linearMarch
-                ? TraceScreenSpaceLinear(surface.positionVS, directionVS, SSR_LinearSteps, SSR_BinarySteps, jitter, SSR_TraceFlags, Matrix_FlipYJitterProj, SRV_DepthTexture, SRV_DepthTexture_InfinityView, SRV_HiZClosestTexture, SRV_HiZClosestTexture_InfinityView, SRV_HiZFurthestTexture, hit)
-                : TraceScreenSpaceHiZ(surface.positionVS, directionVS, SSR_HiZSteps, jitter, SSR_TraceFlags, Matrix_FlipYJitterProj, SRV_DepthTexture, SRV_DepthTexture_InfinityView, SRV_HiZClosestTexture, SRV_HiZClosestTexture_InfinityView, SRV_HiZFurthestTexture, hit);
+                ? TraceScreenSpaceLinear(rayOriginVS, directionVS, SSR_LinearSteps, SSR_BinarySteps, jitter, SSR_TraceFlags, Matrix_FlipYJitterProj, SRV_DepthTexture, SRV_DepthTexture_InfinityView, SRV_HiZClosestTexture, SRV_HiZClosestTexture_InfinityView, SRV_HiZFurthestTexture, 0.025, hit)
+                : TraceScreenSpaceHiZ(rayOriginVS, directionVS, SSR_HiZSteps, jitter, SSR_TraceFlags, Matrix_FlipYJitterProj, SRV_DepthTexture, SRV_DepthTexture_InfinityView, SRV_HiZClosestTexture, SRV_HiZClosestTexture_InfinityView, SRV_HiZFurthestTexture, 0.025, hit);
         }
         float3 radiance = 0;
         float confidence = 0;
@@ -580,7 +582,7 @@ void SSRTrace(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID
 #if defined(SSR_DIRECT_RESOLVE)
     float inverseWeight = weightSum > 0 ? rcp(weightSum) : 0;
     StoreScreenSpaceRadiance(UAV_Resolved, UAV_ResolvedConfidence, tracePixel, float4(weightedRadiance * inverseWeight, saturate(weightedConfidence * inverseWeight)));
-    UAV_HitDistance[tracePixel] = distanceWeight > 0 ? distanceSum / distanceWeight : 0;
+    UAV_HitDistance[tracePixel] = distanceWeight > 0 ? min(distanceSum / distanceWeight, 60000.0) : 0;
 #endif
 }
 
@@ -722,13 +724,35 @@ void SSRResolve(uint3 id : SV_DispatchThreadID)
     float inverseWeight = weightSum > 0 ? rcp(weightSum) : 0;
     float confidence = saturate(weightedConfidence * inverseWeight);
     StoreScreenSpaceRadiance(UAV_Resolved, UAV_ResolvedConfidence, pixel, float4(weightedRadiance * inverseWeight, confidence));
-    UAV_HitDistance[pixel] = distanceWeight > 0 ? distanceSum / distanceWeight : 0;
+    UAV_HitDistance[pixel] = distanceWeight > 0 ? min(distanceSum / distanceWeight, 60000.0) : 0;
 }
 
-void ResolvedNeighborhood(uint2 pixel, out float3 mean, out float3 deviation, out float variance)
+float ReflectionLuma(float3 rgb)
 {
-    float3 sum = 0;
-    float3 sumSq = 0;
+    return dot(rgb, float3(0.2126729, 0.7151522, 0.0721750));
+}
+
+float3 CompressReflectionRadiance(float3 rgb)
+{
+    rgb = max(rgb, 0);
+    return rgb / (1.0 + ReflectionLuma(rgb));
+}
+
+float3 DecompressReflectionRadiance(float3 compressed)
+{
+    compressed = max(compressed, 0);
+    return compressed / max(1.0 - ReflectionLuma(compressed), 1e-4);
+}
+
+void ResolvedNeighborhood(uint2 pixel, float3 currentCompressed, float currentConfidence,
+    out NeighborhoodMoments compressedMoments, out float3 compressedMean, out float3 compressedDev,
+    out float confidenceMin, out float confidenceMax, out float linearVariance)
+{
+    float3 linSum = 0;
+    float3 linSumSq = 0;
+    float4 compSum = 0;
+    float4 compSumSq = 0;
+    float hitCount = 0;
     int2 maxPixel = (int2)SSR_Resolution.xy - 1;
     [unroll]
     for (int y = -1; y <= 1; ++y)
@@ -738,19 +762,40 @@ void ResolvedNeighborhood(uint2 pixel, out float3 mean, out float3 deviation, ou
         {
             float4 sampleValue = LoadScreenSpaceRadiance(SRV_Resolved, SRV_ResolvedConfidence, clamp(int2(pixel) + int2(x, y), 0, maxPixel), 0);
             float3 color = sampleValue.a > 1e-5 ? sampleValue.rgb / sampleValue.a : 0;
-            sum += color;
-            sumSq += color * color;
+            linSum += color;
+            linSumSq += color * color;
+            if (sampleValue.a > 1e-4)
+            {
+                float4 compressed = float4(CompressReflectionRadiance(color), sampleValue.a);
+                compSum += compressed;
+                compSumSq += compressed * compressed;
+                hitCount += 1.0;
+            }
         }
     }
-    mean = sum / 9.0;
-    float3 moment = max(sumSq / 9.0 - mean * mean, 0);
-    deviation = sqrt(moment);
-    variance = dot(moment, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0));
-}
+    float3 linMean = linSum / 9.0;
+    float3 linMoment = max(linSumSq / 9.0 - linMean * linMean, 0);
+    linearVariance = dot(linMoment, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0));
 
-float ReflectionLuma(float3 rgb)
-{
-    return dot(rgb, float3(0.2126729, 0.7151522, 0.0721750));
+    if (hitCount > 0)
+    {
+        compressedMoments = ResolveNeighborhoodMoments(compSum, compSumSq, hitCount, float4(currentCompressed, currentConfidence), max(SSR_TemporalClampScale, 0.0));
+        compressedMean = compressedMoments.mean.rgb;
+        float4 compDev4 = sqrt(max(compSumSq / hitCount - compressedMoments.mean * compressedMoments.mean, 0));
+        compressedDev = max(compDev4.rgb, 1e-5);
+        confidenceMin = max(0.0, compressedMoments.minimum.a);
+        confidenceMax = min(1.0, compressedMoments.maximum.a);
+    }
+    else
+    {
+        compressedMoments.mean = float4(currentCompressed, currentConfidence);
+        compressedMoments.minimum = compressedMoments.mean;
+        compressedMoments.maximum = compressedMoments.mean;
+        compressedMean = currentCompressed;
+        compressedDev = 1e-5;
+        confidenceMin = currentConfidence;
+        confidenceMax = currentConfidence;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -768,17 +813,20 @@ void SSRTemporal(uint3 id : SV_DispatchThreadID)
     if (!LoadSurface(pixel, surface))
     {
         StoreScreenSpaceRadiance(UAV_Temporal, UAV_TemporalConfidence, pixel, 0);
-        // No surface: the cleared word has no valid bit.
-        UAV_Meta[pixel] = 0;
+        UAV_Age[pixel] = 0;
+        UAV_Variance[pixel] = 0;
         return;
     }
 
     float4 current = LoadScreenSpaceRadiance(SRV_Resolved, SRV_ResolvedConfidence, pixel, 0);
-    float3 colorMean, colorDev;
-    float currentVariance;
-    ResolvedNeighborhood(pixel, colorMean, colorDev, currentVariance);
-    colorDev = max(colorDev, 1e-5);
     float3 resolvedColor = current.a > 1e-5 ? current.rgb / current.a : 0;
+    float3 currentCompressed = CompressReflectionRadiance(resolvedColor);
+
+    NeighborhoodMoments compressedMoments;
+    float3 compressedMean, compressedDev;
+    float confidenceMin, confidenceMax, currentVariance;
+    ResolvedNeighborhood(pixel, currentCompressed, current.a,
+        compressedMoments, compressedMean, compressedDev, confidenceMin, confidenceMax, currentVariance);
 
     float2 uv = (pixel + 0.5) * SSR_Resolution.zw;
     float2 surfaceMotion = SRV_MotionTexture[pixel].xy;
@@ -786,20 +834,27 @@ void SSRTemporal(uint3 id : SV_DispatchThreadID)
     float previousDepth;
     ReprojectSurface(uv, surface.rawDepth, surfaceMotion, Matrix_InvViewFlipYJitterProj, Matrix_LastViewFlipYJitterProj, Matrix_ViewFlipYProj, Matrix_LastViewFlipYProj, surfaceUV, previousDepth);
 
-    // History is validated by reprojection, the stored normal and age; no depth crosses frames.
+    // History is validated by reprojection, cross-frame depth, previous GBuffer normal, and age.
     float historyAge = 0;
     bool reprojected = all(isfinite(surfaceMotion)) && all(surfaceUV >= 0) && all(surfaceUV < 1);
     float historyValid = reprojected ? SSR_HistoryValid : 0;
     if (historyValid > 0)
     {
-        float3 historyMeta = LoadSurfaceMetadata(SRV_HistoryMeta,SRV_HistoryMeta_InfinityView,surfaceUV);
-        float normalAgreement = dot(surface.normalWS, OctahedronToUnitVector(historyMeta.xy));
-        historyValid = normalAgreement > 0.9 && historyMeta.z >= 1 ? 1 : 0;
-        historyAge = historyValid > 0 ? historyMeta.z : 0;
+        float historyRawDepth = InfinitySampleLevel(SRV_HistoryDepthTexture, Global_point_clamp_sampler, surfaceUV, 0);
+        float expectedEyeDepth = ScreenSpaceLinearEyeDepth(previousDepth);
+        float historyEyeDepth = ScreenSpaceLinearEyeDepth(historyRawDepth);
+        bool depthMatch = !ScreenSpaceIsFarDepth(historyRawDepth) &&
+            abs(historyEyeDepth - expectedEyeDepth) <= max(expectedEyeDepth * 0.08, 0.05);
+        float3 historyNormalWS = DecodeGBufferNormal(InfinitySampleLevel(SRV_HistoryGBufferTextureB, Global_point_clamp_sampler, surfaceUV, 0));
+        float normalAgreement = dot(surface.normalWS, historyNormalWS);
+        float decodedAge = DecodeHistoryAge(InfinitySampleLevel(SRV_HistoryAge, Global_point_clamp_sampler, surfaceUV, 0));
+        historyValid = depthMatch && normalAgreement > 0.9 && decodedAge >= 1.0 ? 1 : 0;
+        historyAge = historyValid > 0 ? decodedAge : 0;
     }
 
     float historyVariance = currentVariance;
-    float3 filtered = resolvedColor;
+    float3 filteredCompressed = currentCompressed;
+    float filteredConfidence = current.a;
     if (historyValid > 0)
     {
         float4 surfaceHistory = SampleScreenSpaceRadiance(SRV_HistoryRadiance, SRV_HistoryRadianceConfidence, Global_bilinear_clamp_sampler,
@@ -809,44 +864,98 @@ void SSRTemporal(uint3 id : SV_DispatchThreadID)
         bool hitValid = all(hitUV >= 0) && all(hitUV <= 1);
         float4 hitHistory = hitValid ? SampleScreenSpaceRadiance(SRV_HistoryRadiance, SRV_HistoryRadianceConfidence, Global_bilinear_clamp_sampler,
             InfinityTextureUV(hitUV, SRV_HistoryRadiance_InfinityView, 0), 0) : surfaceHistory;
-        // A near-zero history alpha unpremultiplies to black and, at a ~0.97 history weight, covers this frame's hit.
-        float historyConfidence = max(surfaceHistory.a, hitValid ? hitHistory.a : 0);
-        bool historyHasSignal = historyConfidence >= max(current.a * 0.5, 1e-3);
-        if (!historyHasSignal)
+
+        float3 surfaceCompressed = CompressReflectionRadiance(surfaceHistory.a > 1e-5 ? surfaceHistory.rgb / surfaceHistory.a : 0);
+        float3 hitCompressed = CompressReflectionRadiance(hitHistory.a > 1e-5 ? hitHistory.rgb / hitHistory.a : 0);
+
+        float3 clippedSurface = current.a > 1e-4 ? ClipHistoryToNeighborhood(float4(surfaceCompressed, surfaceHistory.a), compressedMoments).rgb : surfaceCompressed;
+        float3 clippedHit = current.a > 1e-4 ? ClipHistoryToNeighborhood(float4(hitCompressed, hitHistory.a), compressedMoments).rgb : hitCompressed;
+
+        float3 historyCompressed = clippedSurface;
+        float historyConfidence = surfaceHistory.a;
+        if (hitValid && hitHistory.a > 1e-4)
+        {
+            if (surfaceHistory.a <= 1e-4)
+            {
+                historyCompressed = clippedHit;
+                historyConfidence = hitHistory.a;
+            }
+            else
+            {
+                float roughnessFactor = saturate((surface.roughness - SSR_MirrorRoughness) / max(SSR_MaxRoughness - SSR_MirrorRoughness, 1e-3));
+                float surfaceDist = length((surfaceCompressed - compressedMean) / compressedDev);
+                float hitDist = length((hitCompressed - compressedMean) / compressedDev);
+                float surfaceLogWeight = -10.0 * surfaceDist + log2(lerp(0.25, 1.0, roughnessFactor));
+                float hitLogWeight = -10.0 * hitDist + log2(lerp(1.0, 0.25, roughnessFactor));
+                float weightOffset = max(surfaceLogWeight, hitLogWeight);
+                float surfaceWeight = exp2(surfaceLogWeight - weightOffset);
+                float hitWeight = exp2(hitLogWeight - weightOffset);
+                float invWeightSum = rcp(max(surfaceWeight + hitWeight, 1e-5));
+                historyCompressed = (clippedSurface * surfaceWeight + clippedHit * hitWeight) * invWeightSum;
+                historyConfidence = (surfaceHistory.a * surfaceWeight + hitHistory.a * hitWeight) * invWeightSum;
+            }
+        }
+
+        if (historyConfidence <= 1e-4)
         {
             historyValid = 0;
             historyAge = 0;
         }
         else
         {
-            float3 surfaceColor = surfaceHistory.a > 1e-5 ? surfaceHistory.rgb / surfaceHistory.a : 0;
-            float3 hitColor = hitHistory.a > 1e-5 ? hitHistory.rgb / hitHistory.a : 0;
-            float3 historyColor = max(clamp(surfaceColor, colorMean - colorDev, colorMean + colorDev), resolvedColor);
-            if (hitValid)
+            float currentWeight = TemporalCurrentWeight(historyAge, SSR_TemporalWeight);
+            if (current.a > 1e-4)
             {
-                float surfaceLogWeight = -10 * ReflectionLuma((surfaceColor - colorMean) / colorDev);
-                float hitLogWeight = -10 * ReflectionLuma((hitColor - colorMean) / colorDev);
-                float weightOffset = max(surfaceLogWeight, hitLogWeight);
-                float surfaceWeight = exp2(surfaceLogWeight - weightOffset);
-                float hitWeight = exp2(hitLogWeight - weightOffset);
-                float3 hitColorClamped = max(clamp(hitColor, colorMean - colorDev, colorMean + colorDev), resolvedColor);
-                historyColor = (historyColor * surfaceWeight + hitColorClamped * hitWeight) / (surfaceWeight + hitWeight);
+                filteredCompressed = lerp(historyCompressed, currentCompressed, currentWeight);
+                float clampedHistoryConf = clamp(historyConfidence, confidenceMin, confidenceMax);
+                filteredConfidence = lerp(clampedHistoryConf, current.a, currentWeight);
             }
-            filtered = lerp(historyColor, resolvedColor, TemporalCurrentWeight(historyAge, SSR_TemporalWeight));
-            historyVariance = SRV_HistoryVariance.SampleLevel(Global_bilinear_clamp_sampler, surfaceUV, 0);
+            else
+            {
+                // Keep valid prior radiance and decay confidence gradually across a single-frame stochastic miss.
+                filteredCompressed = historyCompressed;
+                filteredConfidence = lerp(historyConfidence, 0.0, currentWeight);
+                if (filteredConfidence < 1e-3)
+                {
+                    filteredCompressed = 0;
+                    filteredConfidence = 0;
+                    historyAge = 0;
+                }
+            }
+            historyVariance = InfinitySampleLevel(SRV_HistoryVariance, Global_bilinear_clamp_sampler, surfaceUV, 0);
         }
     }
 
-    filtered = max(filtered, resolvedColor);
-    StoreScreenSpaceRadiance(UAV_Temporal, UAV_TemporalConfidence, pixel, float4(max(0, filtered) * current.a, current.a));
-    UAV_Meta[pixel] = EncodeSurfaceMetadata(surface.normalWS, (uint)NextHistoryAge(historyAge), true);
-    // Hysteresis 0.5 on the reconstruction variance. The slide does not name a reprojection for this scalar.
+    float3 filteredRadiance = max(0, DecompressReflectionRadiance(filteredCompressed));
+    StoreScreenSpaceRadiance(UAV_Temporal, UAV_TemporalConfidence, pixel, float4(filteredRadiance * filteredConfidence, filteredConfidence));
+    UAV_Age[pixel] = EncodeHistoryAge(NextHistoryAge(historyAge));
+    // Hysteresis 0.5 on the reconstruction variance.
     UAV_Variance[pixel] = lerp(currentVariance, historyVariance, historyValid > 0 ? 0.5 : 0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Bilateral cleanup. The slide gives no kernel radius. Width and sample count below are a monotone
-// stand-in for "variable kernel width, sample count", and 1e-4 is the gate for "only where variance high".
+// Variance-guided roughness- and confidence-aware A-Trous spatial cleanup.
+
+float PrefilterSSRVariance(uint2 pixel, int2 maxPixel)
+{
+    static const float kGaussian[3][3] =
+    {
+        { 1.0 / 16.0, 2.0 / 16.0, 1.0 / 16.0 },
+        { 2.0 / 16.0, 4.0 / 16.0, 2.0 / 16.0 },
+        { 1.0 / 16.0, 2.0 / 16.0, 1.0 / 16.0 }
+    };
+    float sum = 0;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            sum += SRV_Variance[clamp(int2(pixel) + int2(x, y), 0, maxPixel)] * kGaussian[y + 1][x + 1];
+        }
+    }
+    return sum;
+}
 
 [numthreads(8, 8, 1)]
 void SSRBilateral(uint3 id : SV_DispatchThreadID)
@@ -856,49 +965,82 @@ void SSRBilateral(uint3 id : SV_DispatchThreadID)
         return;
     }
     uint2 pixel = id.xy;
+    int2 maxPixel = int2(SSR_Resolution.xy) - 1;
     float4 center = LoadScreenSpaceRadiance(SRV_Temporal, SRV_TemporalConfidence, pixel, 0);
-    float variance = SRV_Variance[pixel];
-    if (variance < 1e-4)
-    {
-        StoreScreenSpaceRadiance(UAV_Output, UAV_OutputConfidence, pixel, center);
-        return;
-    }
+    float filteredVariance = PrefilterSSRVariance(pixel, maxPixel);
     float centerDepth, centerRoughness;
-    if (!IsReflectiveSurface(pixel, centerDepth, centerRoughness))
+    if (!IsReflectiveSurface(pixel, centerDepth, centerRoughness) || centerRoughness < SSR_MirrorRoughness)
     {
         StoreScreenSpaceRadiance(UAV_Output, UAV_OutputConfidence, pixel, center);
+        UAV_Variance[pixel] = filteredVariance;
         return;
     }
-    float response = saturate(variance / (variance + 0.05));
-    float radius = lerp(1.0, 6.0, response);
-    uint sampleCount = (uint)lerp(4.0, 16.0, response);
+
+    float3 centerUnpremul = center.a > 1e-5 ? center.rgb / center.a : 0;
+    float centerLuma = ReflectionLuma(centerUnpremul);
+    float relVariance = filteredVariance / max(centerLuma * centerLuma, 1e-4);
+    if (filteredVariance < 1e-6 || relVariance < 1e-3)
+    {
+        StoreScreenSpaceRadiance(UAV_Output, UAV_OutputConfidence, pixel, center);
+        UAV_Variance[pixel] = filteredVariance;
+        return;
+    }
+
+    float varianceResponse = saturate(relVariance / (relVariance + 0.1));
+    int tapRadius = varianceResponse < 0.15 ? 1 : 2;
+    int step = max((int)SSR_SpatialStep, 1);
+
     float centerEye = ScreenSpaceLinearEyeDepth(centerDepth);
     float3 centerNormal = DecodeGBufferNormal(SRV_GBufferB[pixel]);
-    int2 maxPixel = int2(SSR_Resolution.xy) - 1;
-    float rotation = (SSR_FrameIndex & 63u) * 0.1;
-    float3 sum = 0;
-    float weightSum = 0;
+    float normalPower = lerp(24.0, 4.0, saturate(centerRoughness / max(SSR_MaxRoughness, 0.1)));
+    float lumaPhi = 4.0 * sqrt(max(filteredVariance, 1e-6)) + 1e-3;
+
+    float3 radSum = 0;
+    float radWeightSum = 0;
+    float confSum = 0;
+    float confWeightSum = 0;
+    float varSum = 0;
+
     [loop]
-    for (uint i = 0; i < 16; ++i)
+    for (int y = -tapRadius; y <= tapRadius; ++y)
     {
-        if (i >= sampleCount)
+        [loop]
+        for (int x = -tapRadius; x <= tapRadius; ++x)
         {
-            break;
+            uint2 samplePixel = (uint2)clamp(int2(pixel) + int2(x, y) * step, 0, maxPixel);
+            float sampleDepth, sampleRoughness;
+            if (!IsReflectiveSurface(samplePixel, sampleDepth, sampleRoughness))
+            {
+                continue;
+            }
+            float4 sampleVal = LoadScreenSpaceRadiance(SRV_Temporal, SRV_TemporalConfidence, samplePixel, 0);
+            float3 sampleUnpremul = sampleVal.a > 1e-5 ? sampleVal.rgb / sampleVal.a : 0;
+            float kernelW = AtrousKernelWeight(int2(x, y));
+            float edgeW = 1.0;
+            if (x != 0 || y != 0)
+            {
+                float3 sampleNormal = DecodeGBufferNormal(SRV_GBufferB[samplePixel]);
+                float sampleLuma = ReflectionLuma(sampleUnpremul);
+                edgeW = AtrousDepthWeight(centerEye, ScreenSpaceLinearEyeDepth(sampleDepth), 0.05)
+                    * AtrousNormalWeight(centerNormal, sampleNormal, normalPower)
+                    * AtrousRoughnessWeight(centerRoughness, sampleRoughness)
+                    * exp(-abs(sampleLuma - centerLuma) / lumaPhi);
+            }
+            float w = kernelW * edgeW;
+            confSum += sampleVal.a * w;
+            confWeightSum += w;
+            varSum += SRV_Variance[samplePixel] * (w * w);
+
+            float radW = w * sampleVal.a;
+            radSum += sampleUnpremul * radW;
+            radWeightSum += radW;
         }
-        int2 offset = RayReuseOffset(i + 1, sampleCount, radius, rotation);
-        uint2 samplePixel = (uint2)clamp(int2(pixel) + offset, 0, maxPixel);
-        float sampleDepth, sampleRoughness;
-        if (!IsReflectiveSurface(samplePixel, sampleDepth, sampleRoughness))
-        {
-            continue;
-        }
-        float3 sampleNormal = DecodeGBufferNormal(SRV_GBufferB[samplePixel]);
-        float weight = AtrousDepthWeight(centerEye, ScreenSpaceLinearEyeDepth(sampleDepth), 0.05)
-            * saturate(dot(centerNormal, sampleNormal));
-        sum += LoadScreenSpaceRadiance(SRV_Temporal, SRV_TemporalConfidence, samplePixel, 0).rgb * weight;
-        weightSum += weight;
     }
-    StoreScreenSpaceRadiance(UAV_Output, UAV_OutputConfidence, pixel, float4(weightSum > 0 ? sum / weightSum : center.rgb, center.a));
+
+    float outConf = confWeightSum > 0 ? saturate(confSum / confWeightSum) : center.a;
+    float3 outRad = radWeightSum > 0 ? radSum / radWeightSum : centerUnpremul;
+    StoreScreenSpaceRadiance(UAV_Output, UAV_OutputConfidence, pixel, float4(max(0, outRad) * outConf, outConf));
+    UAV_Variance[pixel] = confWeightSum > 0 ? varSum / (confWeightSum * confWeightSum) : filteredVariance;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -961,7 +1103,7 @@ void SSRDebug(uint3 id : SV_DispatchThreadID)
     }
     else if (SSR_DebugMode == DEBUGVIEW_SSRHISTORYAGE)
     {
-        color = saturate(DecodeSurfaceMetadata(SRV_Meta[pixel]).z / 16.0).xxx;
+        color = saturate(DecodeHistoryAge(SRV_Age[pixel]) / 16.0).xxx;
     }
     UAV_Debug[pixel] = float4(color, 1);
 }

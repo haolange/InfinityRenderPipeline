@@ -42,6 +42,8 @@ namespace InfinityTech.Rendering.Pipeline
         public EFrameFeature[] requiredProducers;
         public ResolvedFrameSettings frameSettings;
         public bool temporalActive;
+        public bool requiresMotion;
+        public bool requiresHiZ;
         public VolumeSnapshot volumes;
         // Published decal count of this frame's scene transaction.
         public int decalCount;
@@ -174,8 +176,14 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 Request(feature);
             }
-            Request(EFrameFeature.Motion);
-            Request(EFrameFeature.HiZ);
+            if (inputs.requiresMotion)
+            {
+                Request(EFrameFeature.Motion);
+            }
+            if (inputs.requiresHiZ)
+            {
+                Request(EFrameFeature.HiZ);
+            }
             Request(EFrameFeature.ColorPyramid);
             Request(EFrameFeature.PostProcess);
             ResolvedFrameSettings frameSettings = inputs.frameSettings;

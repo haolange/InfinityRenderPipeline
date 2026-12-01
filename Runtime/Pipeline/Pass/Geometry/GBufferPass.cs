@@ -85,7 +85,22 @@ namespace InfinityTech.Rendering.Pipeline
                 gbufferBDsc.dimension = TextureDimension.Tex2D;
                 gbufferBDsc.colorFormat = EffectivePipelineConfiguration.GBufferBFormat;
             }
-            RGTextureHandle gbufferTextureBHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.GBufferB, gbufferBDsc);
+            RGTextureHandle gbufferTextureBHandle;
+            ScreenSpaceCameraState ssState = context.state.GetScreenSpaceState();
+            if (context.policy.temporal)
+            {
+                HistoryRead historyGBufferBRead = context.historyCache.Read(InfinityShaderIDs.HistoryGBufferB, gbufferBDsc, context.resetsHistory);
+                RGTextureHandle historyGBufferBHandle = m_RGBuilder.ImportTexture(historyGBufferBRead.textureHandle);
+                m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistoryGBufferB, historyGBufferBHandle);
+                gbufferTextureBHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistoryGBufferB, gbufferBDsc));
+                m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.GBufferB, gbufferTextureBHandle);
+                context.historyCache.MarkProduced(InfinityShaderIDs.HistoryGBufferB);
+                ssState.historyGBufferBValid = ssState.acceptedGBuffer && historyGBufferBRead.valid;
+            }
+            else
+            {
+                gbufferTextureBHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.GBufferB, gbufferBDsc);
+            }
 
             // The atmosphere reads and writes Scene Color in place. Deferred shading blends over it.
             TextureDescriptor sceneColorDsc = new TextureDescriptor(width, height, ETextureSizingDomain.Internal);

@@ -243,9 +243,15 @@ namespace InfinityTech.Rendering.Pipeline
             FilmGrain filmGrain = context.volumes.filmGrain;
 
             PostVolumeState state = default;
-            state.recordAutoExposure = context.sceneLightingEnabled && ExposureUtility.ShouldRecordAuto(exposure);
+            bool fullPost = context.policy.fullPostProcessing;
+            state.recordAutoExposure = fullPost && context.sceneLightingEnabled && ExposureUtility.ShouldRecordAuto(exposure);
             state.exposureMultiplier = context.sceneLightingEnabled ? ExposureUtility.ResolveMultiplier(exposure) : 1;
             state.autoExposure = state.recordAutoExposure ? 1.0f : 0.0f;
+
+            if (!fullPost)
+            {
+                return state;
+            }
             if (state.recordAutoExposure)
             {
                 state.adaptSpeed = exposure.adaptSpeed.value;
@@ -457,7 +463,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.filmGrainResponse = volumes.filmGrainResponse;
                 passData.exposureMultiplier = volumes.exposureMultiplier;
                 passData.autoExposure = volumes.autoExposure;
-                passData.frameIndex = context.frame;
+                passData.frameIndex = context.cameraUniform.rawFrameIndex;
                 passData.hasBloom = volumes.bloomIntensity > 0;
                 passData.sceneColorTextureHandle = passHandle.ReadTexture(sceneColorHandle);
                 if (passData.hasBloom)

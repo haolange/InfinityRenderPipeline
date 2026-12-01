@@ -138,7 +138,7 @@ namespace InfinityTech.Rendering.Pipeline
                     numPrimarySteps = cloud.numPrimarySteps,
                     numLightSteps = cloud.numLightSteps,
                     temporalWeight = historyValid ? cloud.temporalWeight : 0.0f,
-                    frameIndex = context.frame,
+                    frameIndex = context.cameraUniform.rawFrameIndex,
                     planetRadius = atmosphereParameter.planetRadius,
                     atmosphereHeight = atmosphereParameter.atmosphereHeight
                 });

@@ -94,7 +94,7 @@ namespace InfinityTech.Rendering.Pipeline
 
                 ref CameraMotionPassData passData = ref passHandle.GetPassData();
                 {
-                    passData.depthTextureHandle = depthTextureHandle;
+                    passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
                     passData.shaderPass = m_Resources.blitPasses.cameraMotion;
                 }
 

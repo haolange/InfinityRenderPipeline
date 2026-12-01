@@ -21,9 +21,9 @@ Intensity, radius, density, color and distance always come from the Volume. Pass
 
 1. Classify each 8×8 trace tile by its smallest roughness. Tiles with no reflective deferred pixel are skipped. Tiles whose smoothest pixel is below Linear Roughness use the Hi-Z walk. The others use a 2D march plus Binary Search Steps. Forward-route pixels, and pixels rougher than Max Roughness, are not traced.
 2. Trace Samples GGX visible-normal rays per trace pixel, from 1 to 4. The ray stops at the near plane, the far plane or the screen edge. Trace Behind keeps going after a surface. Toward Ray allows rays that travel toward the camera; otherwise those rays miss. Half Resolution traces one pixel of each 2×2 quad and rotates through the quad. BRDF Bias trims the lobe. Low and Medium use 1 ray. High and Ultra use 2.
-3. Resolve at full resolution reads the trace sample records. It does not sample screen color. The center and every reused neighbor contribute all of their rays. Resolve Samples is that source count, including the center. High and Ultra use 16. Each record stores packed incident color, an octahedral direction, hit distance, source pdf, confidence and a flag. Resolve weights a hit by the receiver lobe times cosine, divided by the source pdf and by that source's ray count. A miss keeps its direction and adds weight with zero confidence. No accepted weight leaves the environment term in place. Pixels smoother than Mirror Roughness keep one mirror ray. Adaptive Samples, off by default, replaces the fixed Samples count with a budget of one and a half rays per trace pixel.
-4. Temporal accumulation samples the surface motion vector and the hit point. Each history color is weighted by `exp2(-10 * luma(dist))` against the reconstruction mean and deviation, then clamped to mean ± deviation. A history sample whose confidence is below half this frame's blend weight is dropped. A kept history is not darker than this frame's hit color. The stored alpha is this frame's edge fade. Age is tracked up to Temporal Weight.
-5. An optional bilateral cleanup runs only where the reconstruction variance, smoothed against the previous variance with hysteresis 0.5, is high. It does not feed history.
+3. Resolve at full resolution reads the trace sample records. It does not sample screen color. The center and every reused neighbor contribute all of their rays. Resolve Samples is that source count, including the center. High and Ultra use 16. Each record stores packed incident color, an octahedral direction, `R16_SFloat` hit distance (clamped `<= 60000`), source pdf, confidence and a flag. Resolve weights a hit by the receiver lobe times cosine, divided by the source pdf and by that source's ray count. A miss keeps its direction and adds weight with zero confidence. No accepted weight leaves the environment term in place. Pixels smoother than Mirror Roughness keep one mirror ray. Adaptive Samples, off by default, replaces the fixed Samples count with a budget of one and a half rays per trace pixel.
+4. Temporal accumulation samples the surface motion vector and the hit point, weighing history by `exp2(-10 * normalizedDist)` modulated by roughness, validating against shared `HistoryDepthBuffer` and `HistoryGBufferB`, and clipping in Reinhard luma-compressed space. Both radiance and confidence accumulate temporally so single-frame misses decay confidence smoothly instead of zeroing history. Age is tracked in `R8_UNorm` (`0..64` exact).
+5. Variance-guided bilateral cleanup runs 0 to 3 passes (`Spatial Passes`, steps `1, 2, 4`) after a 3×3 variance prefilter, bypassing mirrors and converged low-variance pixels without feeding back into temporal history.
 
 The reflected color is the accepted unsharpened previous frame. Debug views show tile class, ray hit, confidence and history age.
 
@@ -31,11 +31,19 @@ The reflected color is the accepted unsharpened previous frame. Debug views show
 
 This component has no resolve-sample count and no resolve radius.
 
-1. Trace Samples cosine-distributed rays per half-resolution work pixel, from 1 to 4, and average them. The march is the Hi-Z walk. Trace Behind and Toward Ray use the same meaning as reflections. Each hit samples full-resolution accepted previous color. The work grid is always half resolution and rotates through the 2×2 quad. Intensity Scale is 0 to 10. Low and Medium use 1 ray. High and Ultra use 2.
-2. The first temporal stage reads the trace and the previous wide-stage history, then a world-space filter with a 6 m base radius and no normal weight.
-3. The second temporal stage reads that mix and the previous narrow-stage history, then a world-space filter with a 3 m base radius and `saturate(dot)` normal weight. Each stage stores `lerp(filtered, temporal, 0.5 * accumSpeed)`. With a mature history, `accumSpeed` is 0.93.
-4. Bilateral reconstruction always writes full resolution from the rotating quad representatives, including the shorter last interval on an odd edge.
+1. Trace Samples cosine-distributed rays per half-resolution work pixel, from 1 to 4, and average them. The march is the Hi-Z walk (`relativeThickness = 0.06`). Trace Behind and Toward Ray use the same meaning as reflections. Each hit samples `TemporalColorSource` (validated against `HistoryDepthBuffer`) with `RayConeMip` and applies a soft-knee firefly clamp while keeping surface `facing` decoupled from ray `hitConfidence`. The work grid is always half resolution and rotates through the 2×2 quad. Intensity Scale is 0 to 10. Low and Medium use 1 ray. High and Ultra use 2.
+2. `SSGITemporal` reprojects against `HistoryDepthBuffer`, `HistoryGBufferB`, and motion vectors with Reinhard-luma neighborhood clipping, neighborhood-clamped confidence on miss, `R8_UNorm` history age, and `R16_SFloat` temporal variance.
+3. `SSGISpatial` runs 3 passes of SVGF variance-guided A-trous spatial filtering (steps `1, 2, 4`) into pass-local scratch, keeping temporal history clean.
+4. Bilateral upsample always writes full resolution from the filtered result with relaxed normal (`pow(..., 4)`) and relative eye-depth weighting, including the shorter last interval on an odd edge.
 
-Missed rays add no radiance. That portion of the pixel keeps its lightmap, probe or sky ambient. The two histories are the half-resolution mixes. Surface history is an integer texture: exact depth bits, a packed octahedral normal, age and a validity bit. Invalid and off-screen history contribute nothing.
+Missed rays add no radiance; that portion of the pixel keeps its baked or sky indirect diffuse (`IndirectIrradiance`). Invalid and off-screen history contribute nothing.
 
 The gathered light is one bounce from the accepted previous color. It does not read the current frame's lighting buffer.
+
+## Ambient and specular occlusion
+
+Both **Screen Space Ambient Occlusion** and **Ray Traced Ambient Occlusion** expose **Specular Occlusion Mode** (default `None`), controlling how indirect AO attenuates environment specular reflections (screen-space reflections replaced via `ReplaceEnvironmentSpecular` are never re-occluded):
+
+- **None** (default): environment specular stays un-occluded (`1.0`).
+- **RoughnessAware**: zero-VRAM Lagarde roughness-aware specular occlusion from diffuse AO and `NdotV`.
+- **BentNormal**: directional cone-cone overlap against a full-resolution world-space octahedral `R8G8_UNorm` `BentNormalBuffer` (falls back to `RoughnessAware` when `R8G8_UNorm` lacks `LoadStore | Sample` support).

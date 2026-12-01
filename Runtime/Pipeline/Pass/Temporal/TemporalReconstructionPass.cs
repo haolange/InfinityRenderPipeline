@@ -247,7 +247,10 @@ namespace InfinityTech.Rendering.Pipeline
                     resetHistory,
                     sharpenDisplay);
 
-                backend.Record(m_RGBuilder, m_Resources, in executionContext);
+                using (new RGProfilingScope(m_RGBuilder, ProfilingSampler.Get(CustomSamplerId.ComputeTemporalReconstruction)))
+                {
+                    backend.Record(m_RGBuilder, m_Resources, in executionContext);
+                }
                 context.features.MarkProduced(EFrameFeature.TemporalReconstruction);
             }
         }

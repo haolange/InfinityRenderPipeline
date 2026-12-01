@@ -1,6 +1,7 @@
 #ifndef _OcclusionCommon_
 #define _OcclusionCommon_
 #include "../../Library/ScreenSpaceReprojection.hlsl"
+#include "../../Library/GBufferNormal.hlsl"
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Packing.hlsl"
 #include "../../Library/ViewUniform.hlsl"
 
@@ -34,6 +35,10 @@ Texture2D SRV_DepthTexture;
 Texture2D SRV_NormalTexture;
 Texture2D SRV_OcclusionTexture;
 Texture2D<float> SRV_HistoryTexture;
+#if defined(AO_BENT_NORMAL)
+Texture2D<float2> SRV_BentNormalTexture;
+Texture2D<float2> SRV_HistoryBentNormalTexture;
+#endif
 Texture2D SRV_MotionTexture;
 SamplerState Global_point_clamp_sampler, Global_bilinear_clamp_sampler, Global_trilinear_clamp_sampler, Global_point_repeat_sampler, Global_bilinear_repeat_sampler, Global_trilinear_repeat_sampler;
 

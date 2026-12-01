@@ -25,6 +25,7 @@ namespace InfinityTech.Rendering.Pipeline
     {
         AssetDefault,
         ReflectionDefault,
+        PreviewDefault,
         CameraOverride,
     }
 
@@ -48,6 +49,26 @@ namespace InfinityTech.Rendering.Pipeline
                 settings.SetEnabled(EFrameSetting.ContactShadows, false);
                 settings.SetEnabled(EFrameSetting.ScreenSpaceReflection, false);
                 settings.SetEnabled(EFrameSetting.ScreenSpaceGlobalIllumination, false);
+                return settings;
+            }
+        }
+
+        public static FrameSettings PreviewDefaults
+        {
+            get
+            {
+                FrameSettings settings = default;
+                settings.SetEnabled(EFrameSetting.Decals, false);
+                settings.SetEnabled(EFrameSetting.AmbientOcclusion, false);
+                settings.SetEnabled(EFrameSetting.RayTracedAmbientOcclusion, false);
+                settings.SetEnabled(EFrameSetting.ContactShadows, false);
+                settings.SetEnabled(EFrameSetting.ScreenSpaceReflection, false);
+                settings.SetEnabled(EFrameSetting.ScreenSpaceGlobalIllumination, false);
+                settings.SetEnabled(EFrameSetting.VolumetricFog, false);
+                settings.SetEnabled(EFrameSetting.VolumetricClouds, false);
+                settings.SetEnabled(EFrameSetting.ReflectionProbes, false);
+                settings.SetEnabled(EFrameSetting.LightCookies, false);
+                settings.SetEnabled(EFrameSetting.AnalyticShadow, false);
                 return settings;
             }
         }
@@ -125,16 +146,32 @@ namespace InfinityTech.Rendering.Pipeline
     {
         public static readonly EFrameSetting[] All = (EFrameSetting[])Enum.GetValues(typeof(EFrameSetting));
 
-        // Baseline: the RP Asset's camera defaults, or its reflection-probe defaults for probe captures; then the
-        // camera's overrides (InfinityAdditionalCameraData.frameSettings) when it has any.
-        public static ResolvedFrameSettings Resolve(in FrameSettings cameraDefaults, in FrameSettings reflectionDefaults, bool reflectionCapture,
+        // Baseline: the RP Asset's camera defaults, its reflection-probe defaults for probe captures, or minimal
+        // PreviewDefaults for previews; then the camera's overrides (InfinityAdditionalCameraData.frameSettings) when it has any.
+        public static ResolvedFrameSettings Resolve(in FrameSettings cameraDefaults, in FrameSettings reflectionDefaults, ECameraRenderClass renderClass,
             bool hasCameraOverride, in FrameSettingsOverride cameraOverride)
         {
-            FrameSettings baseline = reflectionCapture ? reflectionDefaults : cameraDefaults;
+            FrameSettings baseline;
+            EFrameSettingSource source;
+            switch (renderClass)
+            {
+                case ECameraRenderClass.Preview:
+                    baseline = FrameSettings.PreviewDefaults;
+                    source = EFrameSettingSource.PreviewDefault;
+                    break;
+                case ECameraRenderClass.Capture:
+                    baseline = reflectionDefaults;
+                    source = EFrameSettingSource.ReflectionDefault;
+                    break;
+                default:
+                    baseline = cameraDefaults;
+                    source = EFrameSettingSource.AssetDefault;
+                    break;
+            }
             return new ResolvedFrameSettings
             {
                 settings = hasCameraOverride ? cameraOverride.Apply(baseline) : baseline,
-                baseline = reflectionCapture ? EFrameSettingSource.ReflectionDefault : EFrameSettingSource.AssetDefault,
+                baseline = source,
                 cameraOverride = cameraOverride,
                 hasCameraOverride = hasCameraOverride,
             };

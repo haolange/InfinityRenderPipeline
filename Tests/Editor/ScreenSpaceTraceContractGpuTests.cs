@@ -168,6 +168,42 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.Greater(hit[1].x, 0.9f, "Linear reaches the screen edge.");
         }
 
+        [Test]
+        public void TowardRay_AcrossEmptyRoomHitsSideWall()
+        {
+            float backWall = ProjectedDepth(new Vector3(0, 0, -20));
+            float sideWall = ProjectedDepth(new Vector3(0, 0, -7));
+            float[] depth = new float[Size * Size];
+            for (int y = 0; y < Size; ++y)
+                for (int x = 0; x < Size; ++x)
+                    depth[y * Size + x] = x <= 24 ? sideWall : backWall;
+
+            Vector3 origin = new Vector3(2.5f, 0, -10);
+            Vector3 direction = (new Vector3(-2.0f, 0, -7) - origin).normalized;
+            Vector4[] hit = Trace(depth, origin, direction, 3, true, budget: 12);
+            AssertHit(hit[0], sideWall);
+            Assert.LessOrEqual(hit[0].x, 24.5f / Size, "Toward ray skips empty air via Hi-Z and hits the side wall within 12 steps.");
+            AssertHit(hit[1], sideWall);
+        }
+
+        [Test]
+        public void SteppedWall_HitsWithinRelativeThickness()
+        {
+            float sky = SystemInfo.usesReversedZBuffer ? 0 : 1;
+            float depthA = ProjectedDepth(new Vector3(0, 0, -5.0f));
+            float depthB = ProjectedDepth(new Vector3(0, 0, -5.12f));
+            float[] depth = Fill(sky);
+            for (int y = 0; y < Size; ++y)
+                for (int x = 32; x < Size; ++x)
+                    depth[y * Size + x] = (x & 1) == 0 ? depthA : depthB;
+
+            Vector3 origin = new Vector3(-1.5f, 0, -4.5f);
+            Vector3 direction = (new Vector3(1.5f, 0, -5.2f) - origin).normalized;
+            Vector4[] hit = Trace(depth, origin, direction, 3, relativeThickness: 0.06f);
+            Assert.AreEqual(1, hit[0].w, "Hi-Z catches non-colinear stepped surface within relative thickness.");
+            Assert.AreEqual(1, hit[1].w, "Linear catches non-colinear stepped surface within relative thickness.");
+        }
+
         static float ProjectedDepth(Vector3 view)
         {
             Matrix4x4 projection = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, 1, 0.1f, 100), false);
@@ -221,7 +257,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return y * Size + x;
         }
 
-        static Vector4[] Trace(float[] depth, Vector3 origin, Vector3 direction, int flags, bool relative = false)
+        static Vector4[] Trace(float[] depth, Vector3 origin, Vector3 direction, int flags, bool relative = false, int budget = 32, float? relativeThickness = null)
         {
             if (!SystemInfo.supportsComputeShaders || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("A compute device is required.");
@@ -241,12 +277,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 using var view = new UniformBinding<ViewUniform>(new ViewUniform { view_DepthParameters = new Vector4(0.1f, 100, 0, reversed ? 1 : 0) });
                 shader.SetVector("Origin", origin);
                 shader.SetVector("Direction", direction.normalized);
-                shader.SetInt("Budget", 32);
+                shader.SetInt("Budget", budget);
                 shader.SetInt("Steps", 48);
                 shader.SetInt("BinarySteps", 6);
                 shader.SetInt("Flags", flags);
-                if (relative) shader.EnableKeyword("SCREEN_TRACE_RELATIVE_THICKNESS");
-                else shader.DisableKeyword("SCREEN_TRACE_RELATIVE_THICKNESS");
+                shader.SetFloat("RelativeThickness", relativeThickness ?? (relative ? 0.02f : 0f));
                 shader.SetTexture(kernel, "SurfaceDepth", surface);
                 shader.SetTexture(kernel, "ClosestPyramid", closest);
                 shader.SetTexture(kernel, "FurthestPyramid", furthest);

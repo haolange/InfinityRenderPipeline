@@ -8,16 +8,6 @@ void CaptureTexture(uint3 id : SV_DispatchThreadID)
     if (all(id.xy < (uint2)CaptureSize.xy)) UAV_Capture[id.xy] = SRV_Capture.Load(int3(id.xy, 0));
 }
 
-#pragma kernel CaptureSurfaceMetadata
-#include "Packages/com.infinity.render-pipeline/Shaders/Library/ScreenSpaceSurfaceMetadata.hlsl"
-Texture2D<uint> SRV_CaptureMetadata;
-// xy: octahedral normal, z: sample age, w: 0.
-[numthreads(8,8,1)]
-void CaptureSurfaceMetadata(uint3 id : SV_DispatchThreadID)
-{
-    if (all(id.xy < (uint2)CaptureSize.xy)) UAV_Capture[id.xy] = float4(DecodeSurfaceMetadata(SRV_CaptureMetadata.Load(int3(id.xy, 0))), 0);
-}
-
 #pragma kernel CaptureRadiance
 #include "../Library/ScreenSpaceRadiance.hlsl"
 Texture2D<float4> SRV_CaptureRadiance;

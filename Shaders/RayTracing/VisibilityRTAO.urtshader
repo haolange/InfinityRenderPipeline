@@ -12,10 +12,12 @@ UNIFIED_RT_DECLARE_ACCEL_STRUCT(g_SceneAccelStruct);
 Texture2D<float> SRV_DepthTexture;
 Texture2D<float4> SRV_NormalTexture;
 RWTexture2D<float> UAV_OcclusionTexture;
+RWTexture2D<float2> UAV_BentNormalTexture;
 
 float4 RTAO_Resolution;
 int RTAO_NumRays;
 float RTAO_Radius;
+int RTAO_WriteBentNormal;
 float4x4 Matrix_InvViewFlipYJitterProj;
 
 // GBuffer B octahedral normal (GBufferPack.hlsl DecodeOctahedralNormal; the unified ray tracing compile unit stays standalone).
@@ -28,6 +30,22 @@ float3 DecodeRTAONormal(float4 packedNormal)
         n.xy = (1.0 - abs(n.yx)) * (n.xy >= 0.0 ? float2(1.0, 1.0) : float2(-1.0, -1.0));
     }
     return normalize(n);
+}
+
+float2 EncodeRTAONormal(float3 normalWS)
+{
+    float lenSq = dot(normalWS, normalWS);
+    if (lenSq <= 1e-8)
+    {
+        return float2(0.5, 0.5);
+    }
+    float3 n = normalWS * rsqrt(lenSq);
+    float2 oct = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    if (n.z <= 0.0)
+    {
+        oct = (1.0 - abs(oct.yx)) * (oct.xy >= 0.0 ? float2(1.0, 1.0) : float2(-1.0, -1.0));
+    }
+    return oct * 0.5 + 0.5;
 }
 
 float Hash21(uint2 p)
@@ -59,6 +77,8 @@ void RTAOTrace(UnifiedRT::DispatchInfo dispatchInfo)
     if (depth == 0.0)
     {
         UAV_OcclusionTexture[id] = 1.0;
+        if (RTAO_WriteBentNormal != 0)
+            UAV_BentNormalTexture[id] = EncodeRTAONormal(float3(0.0, 1.0, 0.0));
         return;
     }
 
@@ -71,6 +91,7 @@ void RTAOTrace(UnifiedRT::DispatchInfo dispatchInfo)
     UnifiedRT::RayTracingAccelStruct accel = UNIFIED_RT_GET_ACCEL_STRUCT(g_SceneAccelStruct);
     int rays = max(1, RTAO_NumRays);
     float occluded = 0.0;
+    float3 bentNormal = float3(0.0, 0.0, 0.0);
     for (int i = 0; i < rays; ++i)
     {
         float2 u = float2(
@@ -83,7 +104,15 @@ void RTAOTrace(UnifiedRT::DispatchInfo dispatchInfo)
         ray.tMax = RTAO_Radius;
         if (UnifiedRT::TraceRayAnyHit(dispatchInfo, accel, 0xFFu, ray, 0u))
             occluded += 1.0;
+        else
+            bentNormal += ray.direction;
     }
 
     UAV_OcclusionTexture[id] = 1.0 - (occluded / (float)rays);
+    if (RTAO_WriteBentNormal != 0)
+    {
+        float bentLenSq = dot(bentNormal, bentNormal);
+        float3 finalBent = bentLenSq > 1e-8 ? bentNormal * rsqrt(bentLenSq) : normal;
+        UAV_BentNormalTexture[id] = EncodeRTAONormal(finalBent);
+    }
 }

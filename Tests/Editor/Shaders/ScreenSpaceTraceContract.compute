@@ -1,5 +1,4 @@
 #pragma kernel TracePair
-#pragma multi_compile_local _ SCREEN_TRACE_RELATIVE_THICKNESS
 #include "../../../Shaders/Library/RayTracing/ScreenSpaceRayTrace/SSRTRayCast.hlsl"
 
 Texture2D<float> SurfaceDepth;
@@ -12,6 +11,7 @@ uint Budget;
 uint Steps;
 uint BinarySteps;
 uint Flags;
+float RelativeThickness;
 RWStructuredBuffer<float4> Results;
 
 [numthreads(1, 1, 1)]
@@ -20,9 +20,9 @@ void TracePair(uint3 id : SV_DispatchThreadID)
     ScreenSpaceHit hiZ = (ScreenSpaceHit)0;
     ScreenSpaceHit march = (ScreenSpaceHit)0;
     bool hiZFound = TraceScreenSpaceHiZ(Origin.xyz, Direction.xyz, Budget, 0, Flags, Projection,
-        SurfaceDepth, float4(0, 0, 0, 0), ClosestPyramid, float4(0, 0, 0, 0), FurthestPyramid, hiZ);
+        SurfaceDepth, float4(0, 0, 0, 0), ClosestPyramid, float4(0, 0, 0, 0), FurthestPyramid, RelativeThickness, hiZ);
     bool marchFound = TraceScreenSpaceLinear(Origin.xyz, Direction.xyz, Steps, BinarySteps, 0, Flags, Projection,
-        SurfaceDepth, float4(0, 0, 0, 0), ClosestPyramid, float4(0, 0, 0, 0), FurthestPyramid, march);
+        SurfaceDepth, float4(0, 0, 0, 0), ClosestPyramid, float4(0, 0, 0, 0), FurthestPyramid, RelativeThickness, march);
     Results[0] = float4(hiZ.uv, hiZ.rawDepth, hiZFound ? 1 : 0);
     Results[1] = float4(march.uv, march.rawDepth, marchFound ? 1 : 0);
 }

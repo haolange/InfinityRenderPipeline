@@ -671,6 +671,210 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { graph.Dispose(); }
         }
 
+        [Test]
+        public void NativeRenderPassGroup_HoistsSubpassCreatesAndDefersFencesAndReleasesToLastSubpass()
+        {
+            var graph = Graph();
+            try
+            {
+                RGTextureHandle sharedColorHandle = graph.CreateTexture(Color("SharedTarget"));
+                RGTextureHandle subpass0OnlyHandle = graph.CreateTexture(Color("Subpass0OnlyTarget"));
+                RGTextureHandle depthHandle = graph.CreateTexture(new TextureDescriptor(4, 4)
+                {
+                    name = "Depth",
+                    dimension = TextureDimension.Tex2D,
+                    depthStencilFormat = GraphicsFormat.D32_SFloat
+                });
+                RGTextureHandle asyncInputHandle = graph.CreateTexture(Color("AsyncInput"));
+                RGTextureHandle exportedHandle = graph.CreateTexture(Color("ExportedOut"));
+
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("AsyncProducer"));
+                    passHandle.EnableAsyncCompute(true);
+                    passHandle.WriteTexture(asyncInputHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("Subpass0"));
+                    passHandle.SetColorAttachment(sharedColorHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                    passHandle.SetColorAttachment(subpass0OnlyHandle, 1, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                    passHandle.ReadTexture(asyncInputHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("Subpass1"));
+                    passHandle.SetColorAttachment(sharedColorHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+                    passHandle.WriteConstants(new Vector4(1, 2, 3, 4));
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("FinalConsumer"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.EnableAsyncCompute(true);
+                    passHandle.ReadTexture(subpass0OnlyHandle);
+                    passHandle.ReadTexture(sharedColorHandle);
+                    passHandle.WriteTexture(exportedHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+
+                Compile(graph);
+                RGPassCompileInfo subpass0 = graph.CompiledPass(1);
+                RGPassCompileInfo subpass1 = graph.CompiledPass(2);
+                RGPassCompileInfo finalConsumer = graph.CompiledPass(3);
+
+                Assert.GreaterOrEqual(subpass0.mergeGroup, 0);
+                Assert.AreEqual(subpass0.mergeGroup, subpass1.mergeGroup);
+                Assert.AreEqual(subpass0.segment, subpass1.segment);
+                Assert.IsTrue(subpass0.mergeFirst);
+                Assert.IsFalse(subpass0.mergeLast);
+                Assert.IsFalse(subpass1.mergeFirst);
+                Assert.IsTrue(subpass1.mergeLast);
+
+                // Subpass1's WriteConstants buffer must hoist to Subpass0 before BeginRenderPass.
+                Assert.Greater(subpass0.resourceCreateList[(int)ERGResourceType.Buffer].Count, 0);
+                Assert.AreEqual(0, subpass1.resourceCreateList[(int)ERGResourceType.Buffer].Count);
+                Assert.AreEqual(0, subpass1.resourceCreateList[(int)ERGResourceType.Texture].Count);
+
+                // Subpass0's fence signals, sync retargets, and pooled resource releases must defer until Subpass1 after EndRenderPass.
+                Assert.IsFalse(subpass0.needGraphicsFence);
+                Assert.IsFalse(subpass0.needResourceFence);
+                Assert.AreEqual(-1, subpass0.syncFromPassIndex);
+                Assert.AreEqual(0, subpass0.resourceReleaseList[(int)ERGResourceType.Texture].Count);
+                Assert.AreEqual(0, subpass0.resourceReleaseList[(int)ERGResourceType.Buffer].Count);
+                Assert.IsTrue(subpass1.needGraphicsFence);
+                Assert.IsTrue(subpass1.needResourceFence);
+                Assert.AreEqual(3, subpass1.syncFromPassIndex);
+                Assert.AreEqual(2, finalConsumer.syncToPassIndex);
+                Assert.Greater(subpass1.resourceReleaseList[(int)ERGResourceType.Texture].Count, 0);
+                Assert.Greater(subpass1.resourceReleaseList[(int)ERGResourceType.Buffer].Count, 0);
+            }
+            finally { graph.Dispose(); }
+        }
+
+        [Test]
+        public void ProfilingScope_PartialNativeGroupOverlap_MovesPartialSubpassesInsideSubpass()
+        {
+            var graph = Graph();
+            try
+            {
+                var scope = new ProfilingSampler("PartialSubpassScope");
+                RGTextureHandle colorHandle = graph.CreateTexture(Color("ColorTarget"));
+                RGTextureHandle depthHandle = graph.CreateTexture(new TextureDescriptor(4, 4)
+                {
+                    name = "Depth",
+                    dimension = TextureDimension.Tex2D,
+                    depthStencilFormat = GraphicsFormat.D32_SFloat
+                });
+                RGTextureHandle exportedHandle = graph.CreateTexture(Color("ExportedOut"));
+
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PreCompute"));
+                    passHandle.WriteTexture(colorHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+
+                using (new RGProfilingScope(graph, scope))
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("Subpass0"));
+                    passHandle.SetColorAttachment(colorHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("Subpass1"));
+                    passHandle.SetColorAttachment(colorHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("Sink"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.ReadTexture(colorHandle);
+                    passHandle.WriteTexture(exportedHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+
+                Compile(graph);
+                RGPassCompileInfo subpass0 = graph.CompiledPass(1);
+                RGPassCompileInfo subpass1 = graph.CompiledPass(2);
+
+                Assert.GreaterOrEqual(subpass0.mergeGroup, 0);
+                Assert.AreEqual(subpass0.mergeGroup, subpass1.mergeGroup);
+                Assert.IsFalse(HasSampler(subpass0.beginSamples, scope));
+                Assert.IsFalse(HasSampler(subpass0.endSamples, scope));
+                Assert.IsTrue(HasSampler(subpass0.subpassBeginSamples, scope));
+                Assert.IsTrue(HasSampler(subpass0.subpassEndSamples, scope));
+                Assert.IsFalse(HasSampler(subpass1.subpassBeginSamples, scope));
+                Assert.IsFalse(HasSampler(subpass1.subpassEndSamples, scope));
+            }
+            finally { graph.Dispose(); }
+        }
+
+        [Test]
+        public void ProfilingScope_SpanningPrePassAndFirstSubpass_SplitsOutsideAndSubpass()
+        {
+            var graph = Graph();
+            try
+            {
+                var scope = new ProfilingSampler("CrossGroupBoundary");
+                RGTextureHandle preHandle = graph.CreateTexture(Color("PreOut"));
+                RGTextureHandle colorHandle = graph.CreateTexture(Color("ColorTarget"));
+                RGTextureHandle depthHandle = graph.CreateTexture(new TextureDescriptor(4, 4)
+                {
+                    name = "Depth",
+                    dimension = TextureDimension.Tex2D,
+                    depthStencilFormat = GraphicsFormat.D32_SFloat
+                });
+                RGTextureHandle exportedHandle = graph.CreateTexture(Color("ExportedOut"));
+
+                using (new RGProfilingScope(graph, scope))
+                {
+                    {
+                        RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PreCompute"));
+                        passHandle.WriteTexture(preHandle);
+                        passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                    }
+                    {
+                        RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("Subpass0"));
+                        passHandle.ReadTexture(preHandle);
+                        passHandle.SetColorAttachment(colorHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                        passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                        passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                    }
+                }
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("Subpass1"));
+                    passHandle.SetColorAttachment(colorHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("Sink"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.ReadTexture(colorHandle);
+                    passHandle.WriteTexture(exportedHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+
+                Compile(graph);
+                RGPassCompileInfo preCompute = graph.CompiledPass(0);
+                RGPassCompileInfo subpass0 = graph.CompiledPass(1);
+                RGPassCompileInfo subpass1 = graph.CompiledPass(2);
+
+                Assert.GreaterOrEqual(subpass0.mergeGroup, 0);
+                Assert.AreEqual(subpass0.mergeGroup, subpass1.mergeGroup);
+                Assert.IsTrue(HasSampler(preCompute.beginSamples, scope));
+                Assert.IsTrue(HasSampler(preCompute.endSamples, scope));
+                Assert.IsFalse(HasSampler(subpass0.beginSamples, scope));
+                Assert.IsFalse(HasSampler(subpass0.endSamples, scope));
+                Assert.IsTrue(HasSampler(subpass0.subpassBeginSamples, scope));
+                Assert.IsTrue(HasSampler(subpass0.subpassEndSamples, scope));
+            }
+            finally { graph.Dispose(); }
+        }
+
         static bool HasSampler(System.Collections.Generic.List<ProfilingSampler> samples, ProfilingSampler sampler)
         {
             if (samples == null) return false;

@@ -20,6 +20,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int DestinationSize = Shader.PropertyToID("_HiZDestinationSize");
         internal static readonly int RawSource = Shader.PropertyToID("_HiZRawSource");
         internal static readonly int WriteCount = Shader.PropertyToID("_HiZMipWriteCount");
+        internal static readonly int HistoryDepth = Shader.PropertyToID("_HiZHistoryDepth");
+        internal static readonly int WriteHistoryDepth = Shader.PropertyToID("_HiZWriteHistoryDepth");
         internal static readonly int[] Closest = { Shader.PropertyToID("_HiZClosest0"), Shader.PropertyToID("_HiZClosest1"), Shader.PropertyToID("_HiZClosest2"), Shader.PropertyToID("_HiZClosest3") };
         internal static readonly int[] Furthest = { Shader.PropertyToID("_HiZFurthest0"), Shader.PropertyToID("_HiZFurthest1"), Shader.PropertyToID("_HiZFurthest2"), Shader.PropertyToID("_HiZFurthest3") };
     }
@@ -40,12 +42,19 @@ namespace InfinityTech.Rendering.Pipeline
             public int mipCount;
             public int2 fullSize, baseSize;
             public ComputeKernel kernel;
-            public RGTextureHandle depthHandle, closestHandle, furthestHandle;
+            public RGTextureHandle depthHandle, closestHandle, furthestHandle, historyDepthHandle;
         }
         internal static TextureDescriptor HiZDescriptor(int width, int height, string name)
         {
             var descriptor = TextureDescriptor.Create2D(name, (width + 1) / 2, (height + 1) / 2, GraphicsFormat.R32_SFloat, ETextureSizingDomain.Internal, 2);
             descriptor.useMipMap = true;
+            descriptor.filterMode = FilterMode.Point;
+            return descriptor;
+        }
+
+        internal static TextureDescriptor HistoryDepthDescriptor(int width, int height)
+        {
+            var descriptor = TextureDescriptor.Create2D("HistoryDepth", width, height, GraphicsFormat.R32_SFloat, ETextureSizingDomain.Internal);
             descriptor.filterMode = FilterMode.Point;
             return descriptor;
         }
@@ -64,7 +73,17 @@ namespace InfinityTech.Rendering.Pipeline
             var furthest = m_RGBuilder.ImportTexture(history.GetWriteTexture(HiZPassUtilityData.HistoryFurthest, descriptor));
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HiZFurthestBuffer, furthest);
             history.MarkProduced(HiZPassUtilityData.HistoryFurthest);
-            RecordHiZ(depth, closest, furthest, size.width, size.height, true, ProfilingSampler.Get(CustomSamplerId.ComputeHiZ));
+
+            var historyDepthDescriptor = HistoryDepthDescriptor(size.width, size.height);
+            var historyDepthRead = history.Read(InfinityShaderIDs.HistoryDepthBuffer, historyDepthDescriptor, context.resetsHistory);
+            var previousDepth = m_RGBuilder.ImportTexture(historyDepthRead.textureHandle);
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistoryDepthBuffer, previousDepth);
+            var historyDepthWrite = m_RGBuilder.ImportTexture(history.GetWriteTexture(InfinityShaderIDs.HistoryDepthBuffer, historyDepthDescriptor));
+            history.MarkProduced(InfinityShaderIDs.HistoryDepthBuffer);
+            ScreenSpaceCameraState ssState = context.state.GetScreenSpaceState();
+            ssState.historyDepthValid = ssState.acceptedHiZ && historyDepthRead.valid;
+
+            RecordHiZ(depth, closest, furthest, historyDepthWrite, size.width, size.height, true, ProfilingSampler.Get(CustomSamplerId.ComputeHiZ));
             context.features.MarkProduced(EFrameFeature.HiZ);
         }
 
@@ -73,11 +92,12 @@ namespace InfinityTech.Rendering.Pipeline
             var depth = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
             var size = m_RGBuilder.GetTextureDescriptor(depth);
             var far = m_RGBuilder.CreateTexture(HiZDescriptor(size.width, size.height, "EarlyFurthestHiZ"));
-            RecordHiZ(depth, default, far, size.width, size.height, false, ProfilingSampler.Get(CustomSamplerId.ComputeEarlyFurthestHiZ));
+            RecordHiZ(depth, default, far, default, size.width, size.height, false, ProfilingSampler.Get(CustomSamplerId.ComputeEarlyFurthestHiZ));
             return far;
         }
 
-        void RecordHiZ(RGTextureHandle depthHandle, RGTextureHandle closestHandle, RGTextureHandle furthestHandle, int width, int height, bool async, ProfilingSampler sampler)
+        void RecordHiZ(RGTextureHandle depthHandle, RGTextureHandle closestHandle, RGTextureHandle furthestHandle, RGTextureHandle historyDepthHandle,
+            int width, int height, bool async, ProfilingSampler sampler)
         {
             ComputeKernel kernel = closestHandle.IsValid() ? m_Resources.kernels.hiZClosest : m_Resources.kernels.hiZFurthest;
             {
@@ -94,6 +114,10 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     passData.closestHandle = passHandle.WriteTexture(closestHandle);
                 }
+                if (historyDepthHandle.IsValid())
+                {
+                    passData.historyDepthHandle = passHandle.WriteTexture(historyDepthHandle);
+                }
                 passHandle.EnableAsyncCompute(async);
                 passHandle.SetExecuteFunc((in HiZPassData passData, in RGComputeEncoder commands) =>
                 {
@@ -104,9 +128,11 @@ namespace InfinityTech.Rendering.Pipeline
                         int2 source = raw ? passData.fullSize : math.max(1, passData.baseSize >> sourceMip);
                         int2 destination = math.max(1, passData.baseSize >> first);
                         int writes = math.min(PyramidMipBatch.HiZMipsPerDispatch, passData.mipCount - first);
+                        bool writeHistoryDepth = raw && passData.closestHandle.IsValid() && passData.historyDepthHandle.IsValid();
                         commands.SetComputeIntParam(passData.kernel.shader, HiZPassUtilityData.SourceMip, sourceMip);
                         commands.SetComputeIntParam(passData.kernel.shader, HiZPassUtilityData.RawSource, raw ? 1 : 0);
                         commands.SetComputeIntParam(passData.kernel.shader, HiZPassUtilityData.WriteCount, writes);
+                        commands.SetComputeIntParam(passData.kernel.shader, HiZPassUtilityData.WriteHistoryDepth, writeHistoryDepth ? 1 : 0);
                         commands.SetComputeVectorParam(passData.kernel.shader, HiZPassUtilityData.SourceSize, new Vector4(source.x, source.y, 1f / source.x, 1f / source.y));
                         commands.SetComputeVectorParam(passData.kernel.shader, HiZPassUtilityData.DestinationSize, new Vector4(destination.x, destination.y, 1f / destination.x, 1f / destination.y));
                         commands.SetComputeTextureParam(passData.kernel.shader, passData.kernel.index, HiZPassUtilityData.RawDepth, passData.depthHandle);
@@ -114,6 +140,10 @@ namespace InfinityTech.Rendering.Pipeline
                         if (passData.closestHandle.IsValid())
                         {
                             commands.SetComputeTextureParam(passData.kernel.shader, passData.kernel.index, HiZPassUtilityData.SourceClosest, raw ? passData.depthHandle : passData.closestHandle);
+                            if (passData.historyDepthHandle.IsValid())
+                            {
+                                commands.SetComputeTextureParam(passData.kernel.shader, passData.kernel.index, HiZPassUtilityData.HistoryDepth, passData.historyDepthHandle);
+                            }
                         }
                         for (int i = 0; i < PyramidMipBatch.HiZMipsPerDispatch; ++i)
                         {

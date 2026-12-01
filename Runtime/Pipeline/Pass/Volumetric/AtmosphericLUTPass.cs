@@ -117,7 +117,10 @@ namespace InfinityTech.Rendering.Pipeline
             public int generateShared;
             public int generateView;
             public int generateIBL;
+            public int generatePreviewIBL;
             public int ggxMipCount;
+            public Texture previewCubemap;
+            public Vector4 previewHdrDecode;
             public ComputeShader atmosphericLUTShader;
             public ComputeKernel transmittanceKernel;
             public ComputeKernel multiScatteringKernel;
@@ -127,6 +130,8 @@ namespace InfinityTech.Rendering.Pipeline
             public ComputeKernel sunBufferKernel;
             public ComputeKernel shProjectKernel;
             public ComputeKernel shReduceKernel;
+            public ComputeKernel previewStudioCubemapKernel;
+            public ComputeKernel filterCubeToArrayKernel;
             public ComputeKernel filterArrayToArrayKernel;
             public RGTextureHandle transmittanceLUTHandle;
             public RGTextureHandle multiScatteringLUTHandle;
@@ -188,7 +193,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             public AtmosphereSharedCache shared;
             public AtmosphereViewCache view;
-            public bool generateShared, generateView, generateIBL;
+            public bool generateShared, generateView, generateIBL, generatePreviewIBL;
             public void OnQueueFailed() { }
             public void OnQueued()
             {
@@ -204,11 +209,21 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     shared.MarkIBLProduced();
                 }
+                if (generatePreviewIBL)
+                {
+                    shared.MarkPreviewIBLProduced();
+                }
             }
         }
 
         internal void ComputeAtmosphericLUT(in ViewContext context)
         {
+            if (!context.policy.physicalAtmosphere)
+            {
+                ComputePreviewEnvironmentIBL(context);
+                return;
+            }
+
             AtmosphereParameter parameter = context.atmosphere;
 
             LightContext.ResolveSun(context.lights, out Vector4 sunDirection, out Vector4 sunIlluminance);
@@ -289,6 +304,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_AtmosphereProduction.generateShared = generateShared;
                 m_AtmosphereProduction.generateView = generateView;
                 m_AtmosphereProduction.generateIBL = generateIBL;
+                m_AtmosphereProduction.generatePreviewIBL = false;
                 passHandle.SetQueueObserver(m_AtmosphereProduction);
                 ref AtmosphericLUTPassData passData = ref passHandle.GetPassData();
                 passData.parameter = parameter;
@@ -298,7 +314,10 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.generateShared = generateShared ? 1 : 0;
                 passData.generateView = generateView ? 1 : 0;
                 passData.generateIBL = generateIBL ? 1 : 0;
+                passData.generatePreviewIBL = 0;
                 passData.ggxMipCount = ggxMipCount;
+                passData.previewCubemap = null;
+                passData.previewHdrDecode = CubeFilterUtilityData.LinearHDRDecode;
                 passData.atmosphericLUTShader = m_Resources.shaders.atmosphericLUTShader;
                 passData.transmittanceKernel = m_Resources.kernels.transmittanceLUT;
                 passData.multiScatteringKernel = m_Resources.kernels.multiScatteringLUT;
@@ -382,15 +401,35 @@ namespace InfinityTech.Rendering.Pipeline
                         cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoSunSampler);
                     }
 
-                    if (passData.generateIBL != 0)
+                    if (passData.generateIBL != 0 || passData.generatePreviewIBL != 0)
                     {
                         int cubemapGroups = passData.cubemapKernel.GroupsX(passData.parameter.cubemapSize);
-                        cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, AtmosphericLUTPassUtilityData.SRV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
-                        cmdEncoder.DispatchCompute(shader, passData.cubemapKernel.index, cubemapGroups, cubemapGroups, 6);
-                        cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                        if (passData.generatePreviewIBL != 0)
+                        {
+                            if (passData.previewCubemap != null)
+                            {
+                                cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                                CubeFilterUtilityData.FilterCubeToArray(cmdEncoder, passData.filterCubeToArrayKernel, passData.previewCubemap, 1.0f,
+                                    passData.previewHdrDecode, passData.atmosphereCubemapHandle, passData.parameter.cubemapSize, 0, 0.0f, 0, 1);
+                                cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                            }
+                            else
+                            {
+                                cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                                cmdEncoder.SetComputeTextureParam(shader, passData.previewStudioCubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
+                                cmdEncoder.DispatchCompute(shader, passData.previewStudioCubemapKernel.index, cubemapGroups, cubemapGroups, 6);
+                                cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                            }
+                        }
+                        else
+                        {
+                            cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                            cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, AtmosphericLUTPassUtilityData.SRV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
+                            cmdEncoder.DispatchCompute(shader, passData.cubemapKernel.index, cubemapGroups, cubemapGroups, 6);
+                            cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                        }
 
                         cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoSHProjectSampler);
                         cmdEncoder.SetComputeTextureParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.SRV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
@@ -408,7 +447,6 @@ namespace InfinityTech.Rendering.Pipeline
                         {
                             ProfilingSampler ggxMarker = AtmosphericLUTPassUtilityData.GgxMipSampler(mip);
                             cmdEncoder.BeginSample(ggxMarker);
-                            int mipSize = Mathf.Max(1, passData.parameter.cubemapSize >> mip);
                             float roughness = passData.ggxMipCount > 1 ? mip / (float)(passData.ggxMipCount - 1) : 0.0f;
                             CubeFilterUtilityData.FilterArrayToArray(cmdEncoder, passData.filterArrayToArrayKernel, passData.atmosphereCubemapHandle, passData.ggxPrefilterHandle,
                                 passData.parameter.cubemapSize, mip, roughness, 0, 32);
@@ -417,6 +455,124 @@ namespace InfinityTech.Rendering.Pipeline
                     }
                 });
             }
+        }
+
+        void ComputePreviewEnvironmentIBL(in ViewContext context)
+        {
+            AtmosphereParameter parameter = context.atmosphere;
+            PreviewEnvironmentSource previewSource = context.previewEnvironment;
+            PreviewIBLKey previewKey = PreviewIBLKey.Create(parameter.cubemapSize, previewSource);
+
+            TextureDescriptor cubemapDsc = CreateAtmosphereCubemapDescriptor(parameter.cubemapSize, AtmosphericLUTPassUtilityData.CubemapName, false);
+            TextureDescriptor prefilterDsc = CreateAtmosphereCubemapDescriptor(parameter.cubemapSize, AtmosphericLUTPassUtilityData.GGXPrefilterName, true);
+            BufferDescriptor shDsc = new BufferDescriptor(9, sizeof(float) * 4, GraphicsBuffer.Target.Structured)
+            {
+                name = AtmosphericLUTPassUtilityData.SkySHName
+            };
+
+            m_AtmosphereSharedCache.ResolvePreviewIBL(previewKey, cubemapDsc, prefilterDsc, shDsc,
+                out TextureHandle cubemapHandle, out TextureHandle prefilterHandle, out BufferHandle shHandle, out bool previewHit);
+
+            RGTextureHandle atmosphereCubemapHandle = m_RGBuilder.ImportTexture(cubemapHandle);
+            RGTextureHandle ggxPrefilterHandle = m_RGBuilder.ImportTexture(prefilterHandle);
+            RGBufferHandle shCoefficientsHandle = m_RGBuilder.ImportBuffer(shHandle);
+
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.AtmosphereCubemap, atmosphereCubemapHandle);
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.AtmosphereGGXPrefilter, ggxPrefilterHandle);
+            m_RGBuilder.scoper.RegisterBuffer(InfinityShaderIDs.AtmosphereSkySH, shCoefficientsHandle);
+
+            if (previewHit)
+            {
+                return;
+            }
+
+            int ggxMipCount = AtmosphericLUTPassUtilityData.GGXMipCount(parameter.cubemapSize);
+            int groupsX = m_Resources.kernels.atmosphereCubemap.GroupsX(parameter.cubemapSize);
+            int shPartialCount = groupsX * groupsX * 6;
+            BufferDescriptor partialDsc = new BufferDescriptor(Mathf.Max(1, shPartialCount * 9), sizeof(float) * 4, GraphicsBuffer.Target.Structured)
+            {
+                name = AtmosphericLUTPassUtilityData.SHPartialName
+            };
+            RGBufferHandle shPartialHandle = m_RGBuilder.CreateBuffer(partialDsc);
+
+            RGComputePassHandle<AtmosphericLUTPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericLUTPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeAtmosphericLUT));
+            m_AtmosphereProduction.shared = m_AtmosphereSharedCache;
+            m_AtmosphereProduction.view = null;
+            m_AtmosphereProduction.generateShared = false;
+            m_AtmosphereProduction.generateView = false;
+            m_AtmosphereProduction.generateIBL = false;
+            m_AtmosphereProduction.generatePreviewIBL = true;
+            passHandle.SetQueueObserver(m_AtmosphereProduction);
+
+            ref AtmosphericLUTPassData passData = ref passHandle.GetPassData();
+            passData.parameter = parameter;
+            AtmosphereConstants constants = CreateAtmosphereConstants(parameter, Vector4.zero, Vector4.zero);
+            constants.shPartialCount = shPartialCount;
+            passData.parametersHandle = passHandle.WriteConstants(constants);
+            passData.generateShared = 0;
+            passData.generateView = 0;
+            passData.generateIBL = 0;
+            passData.generatePreviewIBL = 1;
+            passData.ggxMipCount = ggxMipCount;
+            passData.previewCubemap = previewSource.cubemap;
+            passData.previewHdrDecode = previewSource.hdrDecodeValues;
+            passData.atmosphericLUTShader = m_Resources.shaders.atmosphericLUTShader;
+            passData.cubemapKernel = m_Resources.kernels.atmosphereCubemap;
+            passData.shProjectKernel = m_Resources.kernels.atmosphereSHProject;
+            passData.shReduceKernel = m_Resources.kernels.atmosphereSHReduce;
+            passData.previewStudioCubemapKernel = m_Resources.kernels.previewStudioCubemap;
+            passData.filterCubeToArrayKernel = m_Resources.kernels.filterCubeToArray;
+            passData.filterArrayToArrayKernel = m_Resources.kernels.filterArrayToArray;
+            passData.atmosphereCubemapHandle = passHandle.WriteTexture(atmosphereCubemapHandle);
+            passData.ggxPrefilterHandle = passHandle.WriteTexture(ggxPrefilterHandle);
+            passData.shCoefficientsHandle = passHandle.WriteBuffer(shCoefficientsHandle);
+            passData.shPartialHandle = passHandle.WriteBuffer(shPartialHandle);
+
+            passHandle.EnablePassCulling(false);
+            passHandle.EnableAsyncCompute(true);
+            passHandle.SetExecuteFunc((in AtmosphericLUTPassData passData, in RGComputeEncoder cmdEncoder) =>
+            {
+                ComputeShader shader = passData.atmosphericLUTShader;
+                cmdEncoder.SetComputeConstantBufferParam(shader, AtmosphericLUTPassUtilityData.CBV_AtmosphereParametersID, passData.parametersHandle);
+                int cubemapGroups = passData.cubemapKernel.GroupsX(passData.parameter.cubemapSize);
+
+                if (passData.previewCubemap != null)
+                {
+                    cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                    CubeFilterUtilityData.FilterCubeToArray(cmdEncoder, passData.filterCubeToArrayKernel, passData.previewCubemap, 1.0f,
+                        passData.previewHdrDecode, passData.atmosphereCubemapHandle, passData.parameter.cubemapSize, 0, 0.0f, 0, 1);
+                    cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                }
+                else
+                {
+                    cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                    cmdEncoder.SetComputeTextureParam(shader, passData.previewStudioCubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
+                    cmdEncoder.DispatchCompute(shader, passData.previewStudioCubemapKernel.index, cubemapGroups, cubemapGroups, 6);
+                    cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                }
+
+                cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoSHProjectSampler);
+                cmdEncoder.SetComputeTextureParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.SRV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
+                cmdEncoder.SetComputeBufferParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.UAV_SHPartialID, passData.shPartialHandle);
+                cmdEncoder.DispatchCompute(shader, passData.shProjectKernel.index, cubemapGroups, cubemapGroups, 6);
+                cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoSHProjectSampler);
+
+                cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoSHReduceSampler);
+                cmdEncoder.SetComputeBufferParam(shader, passData.shReduceKernel.index, AtmosphericLUTPassUtilityData.UAV_SHPartialID, passData.shPartialHandle);
+                cmdEncoder.SetComputeBufferParam(shader, passData.shReduceKernel.index, AtmosphericLUTPassUtilityData.UAV_SHCoefficientsID, passData.shCoefficientsHandle);
+                cmdEncoder.DispatchCompute(shader, passData.shReduceKernel.index, 1, 1, 1);
+                cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoSHReduceSampler);
+
+                for (int mip = 0; mip < passData.ggxMipCount; ++mip)
+                {
+                    ProfilingSampler ggxMarker = AtmosphericLUTPassUtilityData.GgxMipSampler(mip);
+                    cmdEncoder.BeginSample(ggxMarker);
+                    float roughness = passData.ggxMipCount > 1 ? mip / (float)(passData.ggxMipCount - 1) : 0.0f;
+                    CubeFilterUtilityData.FilterArrayToArray(cmdEncoder, passData.filterArrayToArrayKernel, passData.atmosphereCubemapHandle, passData.ggxPrefilterHandle,
+                        passData.parameter.cubemapSize, mip, roughness, 0, 32);
+                    cmdEncoder.EndSample(ggxMarker);
+                }
+            });
         }
     }
 }

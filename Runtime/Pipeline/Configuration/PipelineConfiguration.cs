@@ -44,6 +44,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly bool supportsR8G8B8A8LoadStore;
         internal readonly bool supportsR11G11B10FLoadStore;
         internal readonly bool supportsRG16F;
+        internal readonly bool supportsRG8LoadStore;
         internal readonly bool supportsAsyncCompute;
         internal readonly bool supportsRayTracing;
 
@@ -54,6 +55,7 @@ namespace InfinityTech.Rendering.Pipeline
             bool supportsR8G8B8A8LoadStore,
             bool supportsR11G11B10FLoadStore,
             bool supportsRG16F,
+            bool supportsRG8LoadStore,
             bool supportsAsyncCompute,
             bool supportsRayTracing)
         {
@@ -63,6 +65,7 @@ namespace InfinityTech.Rendering.Pipeline
             this.supportsR8G8B8A8LoadStore = supportsR8G8B8A8LoadStore;
             this.supportsR11G11B10FLoadStore = supportsR11G11B10FLoadStore;
             this.supportsRG16F = supportsRG16F;
+            this.supportsRG8LoadStore = supportsRG8LoadStore;
             this.supportsAsyncCompute = supportsAsyncCompute;
             this.supportsRayTracing = supportsRayTracing;
         }
@@ -87,6 +90,7 @@ namespace InfinityTech.Rendering.Pipeline
                 supportsR8G8B8A8LoadStore: SystemInfo.IsFormatSupported(GraphicsFormat.R8G8B8A8_UNorm, rtLoadStoreSample),
                 supportsR11G11B10FLoadStore: SystemInfo.IsFormatSupported(GraphicsFormat.B10G11R11_UFloatPack32, rtLoadStore),
                 supportsRG16F: SystemInfo.IsFormatSupported(GraphicsFormat.R16G16_SFloat, rtLoadStoreSample),
+                supportsRG8LoadStore: SystemInfo.IsFormatSupported(GraphicsFormat.R8G8_UNorm, loadStoreSample),
                 supportsAsyncCompute: SystemInfo.supportsAsyncCompute,
                 supportsRayTracing: SystemInfo.IsFormatSupported(GraphicsFormat.R16_SFloat, loadStoreSample));
         }
@@ -98,6 +102,7 @@ namespace InfinityTech.Rendering.Pipeline
             supportsR8G8B8A8LoadStore: true,
             supportsR11G11B10FLoadStore: true,
             supportsRG16F: true,
+            supportsRG8LoadStore: true,
             supportsAsyncCompute: true,
             supportsRayTracing: true);
     }
@@ -113,6 +118,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal const int MaxDiffusionProfiles = 15;
 
         internal readonly bool enableRenderingLayers;
+        internal readonly bool supportsRG8LoadStore;
         internal readonly GraphicsFormat depthStencilFormat;
         internal readonly int geometryColorBitsPerPixel;
 
@@ -141,6 +147,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal EffectivePipelineConfiguration(
             bool enableRenderingLayers,
+            bool supportsRG8LoadStore,
             GraphicsFormat depthStencilFormat,
             int geometryColorBitsPerPixel,
             ETemporalBackend requestedTemporalBackend,
@@ -163,6 +170,7 @@ namespace InfinityTech.Rendering.Pipeline
             string blockingConflict)
         {
             this.enableRenderingLayers = enableRenderingLayers;
+            this.supportsRG8LoadStore = supportsRG8LoadStore;
             this.depthStencilFormat = depthStencilFormat;
             this.geometryColorBitsPerPixel = geometryColorBitsPerPixel;
             this.requestedTemporalBackend = requestedTemporalBackend;

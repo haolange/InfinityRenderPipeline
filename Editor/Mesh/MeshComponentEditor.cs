@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System.Collections.Generic;
+using UnityEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using InfinityTech.Rendering.Editor;
@@ -26,6 +27,11 @@ namespace InfinityTech.Component.Editor
         // Inspector-only source of the explicit "create from Mesh" action; never serialized.
         Mesh m_SourceMesh;
 
+        readonly List<Material> m_UniqueMaterials = new List<Material>();
+        readonly List<MaterialEditor> m_MaterialEditors = new List<MaterialEditor>();
+        GUIContent[] m_MaterialLabels = System.Array.Empty<GUIContent>();
+        int m_PreviewMaterialIndex;
+
         void OnEnable()
         {
             m_Mobility = serializedObject.FindProperty("mobility");
@@ -38,6 +44,12 @@ namespace InfinityTech.Component.Editor
             m_RenderingLayer = serializedObject.FindProperty("renderingLayer");
             m_RenderPriority = serializedObject.FindProperty("renderPriority");
             m_MotionVector = serializedObject.FindProperty("motionVector");
+            SyncMaterialEditors();
+        }
+
+        void OnDisable()
+        {
+            ClearMaterialEditors();
         }
 
         public override void OnInspectorGUI()
@@ -91,6 +103,165 @@ namespace InfinityTech.Component.Editor
             #endregion
 
             serializedObject.ApplyModifiedProperties();
+
+            SyncMaterialEditors();
+            DrawMaterialInspectors();
+        }
+
+        public override bool HasPreviewGUI()
+        {
+            SyncMaterialEditors();
+            MaterialEditor active = ActiveMaterialEditor();
+            return active != null && active.HasPreviewGUI();
+        }
+
+        public override GUIContent GetPreviewTitle()
+        {
+            MaterialEditor active = ActiveMaterialEditor();
+            return active != null ? active.GetPreviewTitle() : base.GetPreviewTitle();
+        }
+
+        public override void OnPreviewSettings()
+        {
+            if (m_MaterialEditors.Count > 1 && m_MaterialLabels.Length == m_MaterialEditors.Count)
+            {
+                m_PreviewMaterialIndex = EditorGUILayout.Popup(m_PreviewMaterialIndex, m_MaterialLabels, EditorStyles.toolbarPopup, GUILayout.MaxWidth(160));
+            }
+            MaterialEditor active = ActiveMaterialEditor();
+            if (active != null)
+            {
+                active.OnPreviewSettings();
+            }
+        }
+
+        public override void OnInteractivePreviewGUI(Rect r, GUIStyle background)
+        {
+            MaterialEditor active = ActiveMaterialEditor();
+            if (active != null)
+            {
+                active.OnInteractivePreviewGUI(r, background);
+            }
+        }
+
+        public override void ReloadPreviewInstances()
+        {
+            for (int i = 0; i < m_MaterialEditors.Count; ++i)
+            {
+                if (m_MaterialEditors[i] != null)
+                {
+                    m_MaterialEditors[i].ReloadPreviewInstances();
+                }
+            }
+        }
+
+        MaterialEditor ActiveMaterialEditor()
+        {
+            if (m_MaterialEditors.Count == 0)
+            {
+                return null;
+            }
+            m_PreviewMaterialIndex = Mathf.Clamp(m_PreviewMaterialIndex, 0, m_MaterialEditors.Count - 1);
+            return m_MaterialEditors[m_PreviewMaterialIndex];
+        }
+
+        void SyncMaterialEditors()
+        {
+            m_UniqueMaterials.Clear();
+            Object[] selection = targets;
+            if (selection != null)
+            {
+                for (int t = 0; t < selection.Length; ++t)
+                {
+                    if (!(selection[t] is MeshComponent component))
+                    {
+                        continue;
+                    }
+                    System.ReadOnlySpan<Material> slots = component.Materials;
+                    for (int s = 0; s < slots.Length; ++s)
+                    {
+                        Material material = slots[s];
+                        if (material != null && !m_UniqueMaterials.Contains(material))
+                        {
+                            m_UniqueMaterials.Add(material);
+                        }
+                    }
+                }
+            }
+
+            if (MatchesMaterialCache())
+            {
+                return;
+            }
+
+            ClearMaterialEditors();
+            int count = m_UniqueMaterials.Count;
+            if (count == 0)
+            {
+                m_MaterialLabels = System.Array.Empty<GUIContent>();
+                m_PreviewMaterialIndex = 0;
+                return;
+            }
+
+            m_MaterialLabels = new GUIContent[count];
+            for (int i = 0; i < count; ++i)
+            {
+                Material material = m_UniqueMaterials[i];
+                var editor = CreateEditor(material) as MaterialEditor;
+                m_MaterialEditors.Add(editor);
+                m_MaterialLabels[i] = new GUIContent(material.name);
+            }
+            m_PreviewMaterialIndex = Mathf.Clamp(m_PreviewMaterialIndex, 0, m_MaterialEditors.Count - 1);
+        }
+
+        bool MatchesMaterialCache()
+        {
+            if (m_UniqueMaterials.Count != m_MaterialEditors.Count)
+            {
+                return false;
+            }
+            for (int i = 0; i < m_UniqueMaterials.Count; ++i)
+            {
+                MaterialEditor editor = m_MaterialEditors[i];
+                if (editor == null || editor.target != m_UniqueMaterials[i])
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void ClearMaterialEditors()
+        {
+            for (int i = 0; i < m_MaterialEditors.Count; ++i)
+            {
+                if (m_MaterialEditors[i] != null)
+                {
+                    DestroyImmediate(m_MaterialEditors[i]);
+                }
+            }
+            m_MaterialEditors.Clear();
+            m_MaterialLabels = System.Array.Empty<GUIContent>();
+        }
+
+        void DrawMaterialInspectors()
+        {
+            for (int i = 0; i < m_MaterialEditors.Count; ++i)
+            {
+                MaterialEditor editor = m_MaterialEditors[i];
+                if (editor == null || editor.target == null)
+                {
+                    continue;
+                }
+                editor.DrawHeader();
+                bool notEditable = (editor.target.hideFlags & HideFlags.NotEditable) != 0;
+                using (new EditorGUI.DisabledScope(notEditable))
+                {
+                    if (editor.isVisible)
+                    {
+                        editor.OnInspectorGUI();
+                    }
+                }
+            }
         }
 
         void CopyMaterials(MeshAsset source)

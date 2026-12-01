@@ -15,6 +15,8 @@
 float4 CubeFilter_Params;
 // x = source face size, y = source mip count, z = intensity scale, w = sample count.
 float4 CubeFilter_Source;
+// Unity HDR decode instructions (multiplier, exponent, 0, alphaFactor); linear sources pass (1, 1, 0, 0).
+float4 CubeFilter_HDRDecode;
 
 TextureCube<float4> SRV_CubeSource;
 Texture2DArray<float4> SRV_CubeArraySource;
@@ -22,16 +24,13 @@ RWTexture2DArray<float4> UAV_CubeArray;
 
 float3 SampleSource(bool fromCube, float3 direction, float lod)
 {
-    float3 radiance = 0;
     if (fromCube)
     {
-        radiance = SRV_CubeSource.SampleLevel(Global_trilinear_clamp_sampler, direction, lod).rgb;
+        float4 encoded = SRV_CubeSource.SampleLevel(Global_trilinear_clamp_sampler, direction, lod);
+        float alpha = max(CubeFilter_HDRDecode.w * (encoded.a - 1.0) + 1.0, 0.0);
+        return (CubeFilter_HDRDecode.x * pow(alpha, CubeFilter_HDRDecode.y)) * encoded.rgb;
     }
-    else
-    {
-        radiance = SampleCubemapArraySeamless(SRV_CubeArraySource, 0, direction, 0);
-    }
-    return radiance;
+    return SampleCubemapArraySeamless(SRV_CubeArraySource, 0, direction, 0);
 }
 
 float D_GGXForFilter(float NoH, float alpha)

@@ -63,4 +63,55 @@ float BilateralBlur(float2 screenUV, float2 deltaUV)
 
 	return totalOcclusion /= totalWeight;
 }
+
+#if defined(AO_BENT_NORMAL)
+void GetBentNormal_Depth(float2 sampleUV, inout float3 bentNormal, inout float depth)
+{
+	depth = ScreenSpaceLinearEyeDepth(InfinitySampleLevel(SRV_DepthTexture, Global_bilinear_clamp_sampler, sampleUV, 0).r);
+	bentNormal = DecodeOctahedralNormal(InfinitySampleLevel(SRV_BentNormalTexture, Global_point_clamp_sampler, sampleUV, 0).rg);
+}
+
+void ProcessBentRadius(float2 screenUV, float2 deltaUV, float sceneDepth, inout float3 totalBentNormal, inout float totalWeight)
+{
+	float radius = 1;
+	float sampleDepth = 0;
+	float3 sampleBent = 0;
+	float2 sampleUV = 0;
+
+	[unroll]
+	for (; radius <= BLUR_RADIUS / 2; radius += 1)
+	{
+		sampleUV = screenUV + radius * deltaUV;
+		GetBentNormal_Depth(sampleUV, sampleBent, sampleDepth);
+		float weight = CrossBilateralWeight(radius, sceneDepth, sampleDepth);
+		totalWeight += weight;
+		totalBentNormal += weight * sampleBent;
+	}
+
+	[unroll]
+	for (; radius <= BLUR_RADIUS; radius += 2)
+	{
+		sampleUV = screenUV + (radius + 0.5f) * deltaUV;
+		GetBentNormal_Depth(sampleUV, sampleBent, sampleDepth);
+		float weight = CrossBilateralWeight(radius, sceneDepth, sampleDepth);
+		totalWeight += weight;
+		totalBentNormal += weight * sampleBent;
+	}
+}
+
+float2 BilateralBlurBent(float2 screenUV, float2 deltaUV)
+{
+	float sceneDepth;
+	float totalWeight = 1;
+	float3 centerBent;
+	GetBentNormal_Depth(screenUV, centerBent, sceneDepth);
+	float3 totalBent = centerBent;
+
+	ProcessBentRadius(screenUV, -deltaUV, sceneDepth, totalBent, totalWeight);
+	ProcessBentRadius(screenUV, deltaUV, sceneDepth, totalBent, totalWeight);
+
+	float lenSq = dot(totalBent, totalBent);
+	return EncodeOctahedralNormal(lenSq > 1e-8 ? totalBent * rsqrt(lenSq) : centerBent);
+}
+#endif
 #endif

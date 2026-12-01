@@ -54,4 +54,16 @@ float NextHistoryAge(float historyAge)
 {
     return min(historyAge + 1.0, SCREEN_SPACE_MAX_HISTORY_AGE);
 }
+
+// Encodes integer frame age [0..64] into an R8_UNorm texel (0..255).
+float EncodeHistoryAge(float age)
+{
+    return saturate(round(clamp(age, 0.0, SCREEN_SPACE_MAX_HISTORY_AGE)) / 255.0);
+}
+
+// Decodes an R8_UNorm age sample back into exact integer frame count.
+float DecodeHistoryAge(float normalizedAge)
+{
+    return round(saturate(normalizedAge) * 255.0);
+}
 #endif

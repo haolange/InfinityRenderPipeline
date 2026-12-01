@@ -143,7 +143,7 @@ namespace InfinityTech.Rendering.Pipeline
                     depthSlices = depthSlices,
                     maxDistance = fog.maxDistance,
                     temporalWeight = historyValid ? fog.temporalWeight : 0.0f,
-                    frameIndex = context.frame,
+                    frameIndex = context.cameraUniform.rawFrameIndex,
                     aerialDistance = aerialDistance
                 });
                 passData.froxelResolution = new int3(froxelWidth, froxelHeight, depthSlices);

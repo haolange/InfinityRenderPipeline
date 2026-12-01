@@ -8,6 +8,8 @@
 #pragma kernel AtmosphereComposite
 #pragma kernel AtmosphereSHProject
 #pragma kernel AtmosphereSHReduce
+#pragma kernel PreviewStudioCubemap
+#pragma kernel PreviewSkyComposite
 
 #include "../../Library/Common.hlsl"
 #include "../../Library/Montcalo.hlsl"
@@ -60,6 +62,7 @@ RWTexture3D<float4> UAV_AerialPerspectiveLUT;
 RWTexture3D<float> UAV_AerialTransmittance;
 RWTexture2DArray<float4> UAV_AtmosphereCubemap;
 Texture2DArray<float4> SRV_AtmosphereCubemap;
+Texture2DArray<float4> SRV_AtmosphereGGXPrefilter;
 RWStructuredBuffer<float4> UAV_SunBuffer;
 RWStructuredBuffer<float4> UAV_SHPartial;
 RWStructuredBuffer<float4> UAV_SHCoefficients;
@@ -671,6 +674,78 @@ void AtmosphereComposite(uint3 id : SV_DispatchThreadID)
     float aerialTransmittance = InfinitySampleLevelTrilinear(SRV_AerialTransmittance,Global_trilinear_clamp_sampler,float3(uv, sliceT),0);
     float3 scene = UAV_LightingTexture[id.xy].rgb;
     UAV_LightingTexture[id.xy] = float4(scene * aerialTransmittance + aerial, 1);
+}
+
+//--------------------------------------------------------------
+// Kernel 9: Soft studio fallback environment cubemap for Preview cameras
+//--------------------------------------------------------------
+[numthreads(8, 8, 1)]
+void PreviewStudioCubemap(uint3 id : SV_DispatchThreadID)
+{
+    uint width, height, elements;
+    InfinityGetVolumeDimensions(UAV_AtmosphereCubemap, width, height, elements);
+    if (id.x >= width || id.y >= height || id.z >= 6)
+    {
+        return;
+    }
+
+    float2 uv = (id.xy + 0.5) / float2(width, height);
+    float3 dir = CubemapFaceDirection(id.z, uv);
+
+    // Balanced soft studio environment: neutral dark-slate backdrop gradient + non-clipping softbox cards.
+    float up = dir.y;
+    float horizon = exp(-abs(up) * 4.0);
+    float3 baseEnv = lerp(float3(0.032, 0.035, 0.042), float3(0.115, 0.125, 0.145), saturate(up * 0.5 + 0.5));
+    baseEnv += float3(0.045, 0.048, 0.058) * horizon;
+
+    float topBox = pow(saturate(dot(dir, normalize(float3(0.12, 0.94, 0.31)))), 14.0);
+    float keyBox = pow(saturate(dot(dir, normalize(float3(0.68, 0.42, -0.60)))), 18.0);
+    float rimBox = pow(saturate(dot(dir, normalize(float3(-0.74, 0.28, 0.61)))), 16.0);
+
+    float3 studio = baseEnv
+        + float3(2.2, 2.1, 1.95) * topBox
+        + float3(1.9, 1.75, 1.55) * keyBox
+        + float3(1.05, 1.25, 1.55) * rimBox;
+
+    UAV_AtmosphereCubemap[uint3(id.xy, id.z)] = float4(studio, 1.0);
+}
+
+//--------------------------------------------------------------
+// Kernel 10: Preview backdrop composite from GGX-prefiltered environment cubemap
+//--------------------------------------------------------------
+[numthreads(8, 8, 1)]
+void PreviewSkyComposite(uint3 id : SV_DispatchThreadID)
+{
+    uint width, height;
+    InfinityGetDimensions(UAV_LightingTexture, width, height);
+    if (any(id.xy >= uint2(width, height)))
+    {
+        return;
+    }
+
+    float depth = SRV_DepthTexture[id.xy];
+    if (abs(depth - Atmo_FarDepth) > 1e-4)
+    {
+        return;
+    }
+
+    float2 uv = (id.xy + 0.5) / float2(width, height);
+    float2 ndc = uv * 2.0 - 1.0;
+    float3 viewDir;
+    if (Matrix_FlipYProj[3][3] != 0.0)
+    {
+        viewDir = normalize(mul((float3x3)Matrix_ViewToWorld, float3(0.0, 0.0, -1.0)));
+    }
+    else
+    {
+        float4 world = mul(Matrix_InvViewFlipYJitterProj, float4(ndc, depth, 1.0));
+        world.xyz /= max(abs(world.w) > 1e-6 ? world.w : 1e-6, 1e-6);
+        viewDir = normalize(world.xyz - ViewPositionWS());
+    }
+
+    float backdropMip = log2((float)max(Atmo_CubemapSize, 1)) * 0.28;
+    float3 sky = SampleCubemapArraySeamless(SRV_AtmosphereGGXPrefilter, 0, viewDir, backdropMip);
+    UAV_LightingTexture[id.xy] = float4(sky, 1.0);
 }
 
 //--------------------------------------------------------------

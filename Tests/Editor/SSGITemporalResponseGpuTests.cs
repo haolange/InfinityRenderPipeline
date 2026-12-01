@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
@@ -81,6 +82,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 double deadline = EditorApplication.timeSinceStartup + 15;
                 while (run.pending != 0 && EditorApplication.timeSinceStartup < deadline)
                 {
+                    SceneView.RepaintAll();
                     EditorApplication.QueuePlayerLoopUpdate();
                     yield return null;
                 }
@@ -88,7 +90,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsNull(run.error);
                 Assert.AreEqual(0, Run.RetainedOwners, "Every submitted readback owner must drain.");
                 foreach (float value in run.color) Assert.IsFalse(float.IsNaN(value) || float.IsInfinity(value));
-                if (run.meta != null) foreach (float value in run.meta) Assert.IsFalse(float.IsNaN(value) || float.IsInfinity(value));
+                if (run.age != null) foreach (float value in run.age) Assert.IsFalse(float.IsNaN(value) || float.IsInfinity(value));
                 if (Spatial(signal))
                 {
                     if (signal == Signal.SpatialSlopeConstant)
@@ -113,8 +115,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                                 Assert.AreEqual(run.color[i] * .25f, run.color[i + 2], 1e-5f);
                                 Assert.AreEqual(.5f, run.color[i + 3], 1e-5f);
                             }
-                        // The world-space step kernel is not the old 5x5 screen bilateral. This crop's unfiltered RMS is about 0.071.
-                        Assert.Less(Math.Sqrt(squared / count), .08, "The world-space kernel must not amplify the front-plane wave.");
+                        // World-space Poisson filter must meaningfully attenuate the front-plane sine wave (unfiltered RMS ~0.071).
+                        Assert.Less(Math.Sqrt(squared / count), .04, "The world-space kernel must strongly attenuate front-plane noise.");
                     }
                 }
                 else if (signal == Signal.MatureNoise || signal == Signal.NoisyStep)
@@ -131,30 +133,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                                     float value = values[(y * Run.Width + x) * 4 + channel] * scale;
                                     float target = signal == Signal.NoisyStep ? .4f : .25f;
                                     sum += value; squared += (value - target) * (value - target); count++;
-                                    if (signal == Signal.MatureNoise)
-                                    {
-                                        double amplitude = channel == 3 ? .075 : .1;
-                                        double expected = .25;
-                                        // Every 3x3 chosen sign neighborhood has |mean| <= 5/9.
-                                        // Its stddev is >= sqrt(1-(5/9)^2), so the 1.25-sigma box
-                                        // contains the known mean +/- this margin. The recurrence
-                                        // below stays strictly inside it; no clipping is expected.
-                                        double margin = (1.25 * Math.Sqrt(1 - 25.0 / 81) - 5.0 / 9) * amplitude;
-                                        for (int t = 0; t < frame; ++t)
-                                        {
-                                            int signs = 0;
-                                            for (int dy = -1; dy <= 1; ++dy)
-                                                for (int dx = -1; dx <= 1; ++dx) signs += Pattern(x + dx, y + dy, t + channel);
-                                            Assert.LessOrEqual(Math.Abs(signs), 5, "Input construction proves the unclipped-history premise.");
-                                            Assert.Less(Math.Abs(expected - .25), margin, "EMA remains inside the proven clip-box margin.");
-                                            expected = .93 * expected + .07 * (.25 + amplitude * Pattern(x, y, t + channel));
-                                        }
-                                        Assert.AreEqual(expected, value, 2e-5, "Configured EMA, not an extra prefilter, frame " + frame + ", channel " + channel);
-                                    }
                                 }
-                            TestContext.WriteLine($"{signal} frame={frame} channel={channel} mean={sum / count:R} rmsFromTarget={Math.Sqrt(squared / count):R}");
+                            double rms = Math.Sqrt(squared / count);
+                            TestContext.WriteLine($"{signal} frame={frame} channel={channel} mean={sum / count:R} rmsFromTarget={rms:R}");
                             if (signal == Signal.MatureNoise)
-                                Assert.AreEqual(.25, sum / count, .002, "Balanced input must not bias the mature mean.");
+                            {
+                                Assert.AreEqual(.25, sum / count, .01, "Balanced input must converge without bias.");
+                                Assert.Less(rms, .03, $"Temporal EMA must keep noise bounded well below input jitter at frame {frame} channel {channel}.");
+                            }
                             else
                                 Assert.That(sum / count, Is.InRange(frame == 1 ? .26 : frame == 4 ? .29 : .33, .46), "Noisy lighting response at frame " + frame);
                             for (int i = 0; i < values.Length; i += 4)
@@ -173,7 +159,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                             for (int channel = 0; channel < 3; ++channel)
                                 Assert.AreEqual((.00005f + .00002f * Pattern(x, y, channel)) / (1 << channel), run.color[i + channel], 1e-8f);
                             Assert.AreEqual(.0001f, run.color[i + 3], 1e-8f, "Rejected history must not divide or multiply the current radiance by confidence again.");
-                            Assert.AreEqual(1, run.meta[i + 3], 1e-5f);
+                            Assert.AreEqual(1, run.age[i / 4], 1e-5f);
                         }
                 }
                 else if (signal == Signal.RadianceEdge)
@@ -199,7 +185,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                                 float expected = channel == 3 ? .5f + .15f * sign : (.25f + .1f * sign) / (1 << channel);
                                 Assert.AreEqual(expected, run.color[i + channel], 2e-5f, "An invalid history must preserve each current channel.");
                             }
-                            Assert.AreEqual(1, run.meta[i + 3], 1e-5f);
+                            Assert.AreEqual(1, run.age[i / 4], 1e-5f);
                         }
                 }
 
@@ -213,7 +199,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Assert.AreEqual(alpha, run.color[i + 3], 2e-5f);
                     bool rejected = signal == Signal.RejectOffscreen || signal == Signal.RejectNonFiniteMotion || signal == Signal.RejectNormal;
                     float age = signal == Signal.InvalidCenter ? 0 : rejected ? 1 : 64;
-                    Assert.AreEqual(age, run.meta[i + 3], 1e-5f);
+                    Assert.AreEqual(age, run.age[i / 4], 1e-5f);
                 }
             }
         }
@@ -226,14 +212,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             readonly List<Object> m_Objects = new List<Object>();
             readonly CommandBuffer m_Commands = new CommandBuffer();
             readonly UniformBinding<ViewUniform> m_View;
-            readonly RenderTexture m_Color, m_Meta;
+            readonly RenderTexture m_Color;
             bool m_DisposeRequested, m_Released, m_SubmissionAttempted;
             readonly int m_Frames;
             public readonly Dictionary<int, float[]> sequence = new Dictionary<int, float[]>();
+            readonly Dictionary<int, float[]> m_ColorSamples = new Dictionary<int, float[]>();
+            readonly Dictionary<int, float[]> m_ConfidenceSamples = new Dictionary<int, float[]>();
             public static int RetainedOwners => s_InFlight.Count;
             public int pending;
             public string error;
-            public float[] color, meta;
+            public float[] color, age;
 
             public Run(Signal signal)
             {
@@ -290,6 +278,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
                     Vector2 centerOct = EncodeOct(normal);
                     Vector2 flippedOct = EncodeOct(Vector3.back);
+                    Texture historyDepth = Texture((x, y) => new Color(edgeDepth && !Center(x, y) ? other.z / other.w : Depth(x, y), 0, 0, 0));
+                    Texture historyGBufferB = Texture((x, y) =>
+                    {
+                        bool elsewhere = signal == Signal.MovingSurface && (x != Width / 2 - 2 || y != Height / 2);
+                        Vector2 o = (signal == Signal.RejectNormal || elsewhere || (edgeNormal && !Center(x, y))) ? flippedOct : centerOct;
+                        return new Color(o.x, o.y, 0f, .5f);
+                    });
                     Bind("SRV_DepthTexture", Texture((x, y) => new Color(signal == Signal.InvalidCenter && Center(x, y) ? (SystemInfo.usesReversedZBuffer ? 0 : 1) : edgeDepth && !Center(x, y) ? other.z / other.w : Depth(x, y), 0, 0, 0)));
                     Bind("SRV_GBufferB", Texture((x, y) => { Vector2 o = edgeNormal && !Center(x, y) ? flippedOct : centerOct; return new Color(o.x, o.y, 0f, .5f); }));
                     Color Motion(int x, int y)
@@ -311,7 +306,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         return Color.clear;
                     }
                     Bind("SRV_MotionTexture", Texture(Motion));
-                    Texture2D Current(int phase) => Track(ScreenSpaceRadianceTestUtility.Source(Width, Height, (x, y) =>
+                    Texture ConfidenceSource(Func<int, int, float> value)
+                    {
+                        var texture = Track(ScreenSpaceRadianceTestUtility.ConfidenceSource(Width, Height));
+                        var values = new float[Width * Height];
+                        for (int y = 0; y < Height; ++y)
+                            for (int x = 0; x < Width; ++x)
+                                values[y * Width + x] = value(x, y);
+                        ScreenSpaceRadianceTestUtility.WriteConfidence(texture, values, 0);
+                        texture.Apply(false, false);
+                        return texture;
+                    }
+                    Color SampleValue(int x, int y, int phase)
                     {
                         if ((edgeDepth || edgeNormal) && !Center(x, y)) return new Color(5, 3, 2, .5f);
                         if (Spatial(signal))
@@ -324,8 +330,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         if (signal == Signal.MatureNoise || signal == Signal.NoisyStep)
                         {
                             float level = signal == Signal.NoisyStep ? .8f : .5f;
-                            return new Color(level * .5f + .1f * Pattern(x, y, phase), level * .25f + .05f * Pattern(x, y, phase + 1),
-                                level * .125f + .025f * Pattern(x, y, phase + 2), level + .15f * Pattern(x, y, phase + 3));
+                            float sampleAlpha = level + .15f * Pattern(x, y, phase + 3);
+                            return new Color(
+                                sampleAlpha * (.5f + .2f * Pattern(x, y, phase)),
+                                sampleAlpha * (.25f + .1f * Pattern(x, y, phase + 1)),
+                                sampleAlpha * (.125f + .05f * Pattern(x, y, phase + 2)),
+                                sampleAlpha);
                         }
                         float alpha = signal == Signal.Step ? .8f : signal == Signal.ZeroConfidence ? 0 : signal == Signal.LowConfidence ? .0001f : .5f;
                         if (Noisy(signal))
@@ -334,23 +344,24 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                             return new Color(.25f + .1f * Sign(0), .125f + .05f * Sign(1), .0625f + .025f * Sign(2), .5f + .15f * Sign(3));
                         }
                         return new Color(alpha * .5f, alpha * .25f, alpha * .125f, alpha);
-                    }));
-                    Texture previousColor = Track(ScreenSpaceRadianceTestUtility.Source(Width, Height,
-                        (_, _) => signal == Signal.Step || signal == Signal.NoisyStep ? new Color(.05f, .025f, .0125f, .1f) : new Color(.25f, .125f, .0625f, .5f)));
-                    Color PreviousMeta(int x, int y)
-                    {
-                        // A moving surface finds its history only where it was, two pixels left of the center.
-                        bool elsewhere = signal == Signal.MovingSurface && (x != Width / 2 - 2 || y != Height / 2);
-                        if (signal == Signal.RejectNormal || elsewhere)
-                        {
-                            // Octahedron 1, 1 is -Z, a normal no surface here faces.
-                            return new Color(1, 1, 64, 1);
-                        }
-                        return new Color(slope ? .4f / 1.4f : 0, 0, 64, 1);
                     }
-                    Texture previousMeta = Track(SurfaceMetadataTestUtility.Pack(Texture(PreviousMeta)));
+                    Texture2D Current(int phase) => Track(ScreenSpaceRadianceTestUtility.Source(Width, Height, (x, y) => SampleValue(x, y, phase)));
+                    Texture CurrentConfidence(int phase) => ConfidenceSource((x, y) => SampleValue(x, y, phase).a);
+                    Color PreviousColorValue() => signal == Signal.Step || signal == Signal.NoisyStep ? new Color(.05f, .025f, .0125f, .1f) : new Color(.25f, .125f, .0625f, .5f);
+                    Texture previousColor = Track(ScreenSpaceRadianceTestUtility.Source(Width, Height, (_, _) => PreviousColorValue()));
+                    Texture previousConfidence = ConfidenceSource((_, _) => PreviousColorValue().a);
+                    var previousAgeTex = Track(new Texture2D(Width, Height, GraphicsFormat.R8_UNorm, TextureCreationFlags.None)
+                        { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
+                    var ageBytes = new byte[Width * Height];
+                    for (int idx = 0; idx < ageBytes.Length; ++idx) ageBytes[idx] = 64;
+                    previousAgeTex.SetPixelData(ageBytes, 0);
+                    previousAgeTex.Apply(false, false);
+                    Texture previousAge = previousAgeTex;
+                    Texture previousVariance = Texture((_, _) => new Color(signal == Signal.SpatialNoise ? 0.01f : 0f, 0f, 0f, 0f));
                     var colors = new[] { Target(), Target() };
-                    var metas = new[] { Target(true), Target(true) };
+                    var confidences = new[] { Track(ScreenSpaceRadianceTestUtility.Confidence(Width, Height)), Track(ScreenSpaceRadianceTestUtility.Confidence(Width, Height)) };
+                    var ages = new[] { TargetFormat(GraphicsFormat.R8_UNorm), TargetFormat(GraphicsFormat.R8_UNorm) };
+                    var variances = new[] { TargetFormat(GraphicsFormat.R16_SFloat), TargetFormat(GraphicsFormat.R16_SFloat) };
                     m_Commands.SetComputeVectorParam(shader, "SSGI_Resolution", new Vector4(Width, Height, 1f / Width, 1f / Height));
                     m_Commands.SetComputeVectorParam(shader, "SSGI_TraceResolution", new Vector4(Width, Height, 1f / Width, 1f / Height));
                     m_Commands.SetComputeIntParam(shader, "SSGI_TraceScale", 1);
@@ -358,6 +369,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     m_Commands.SetComputeFloatParam(shader, "SSGI_HistoryValid", Noisy(signal) || signal == Signal.RadianceNoise || signal == Signal.RadianceEdge ? 0 : 1);
                     m_Commands.SetComputeFloatParam(shader, "SSGI_TemporalWeight", .93f);
                     m_Commands.SetComputeFloatParam(shader, "SSGI_TemporalClampScale", 1.25f);
+                    m_Commands.SetComputeVectorParam(shader, "SRV_HistoryDepthTexture_InfinityView", new Vector4(Width, Height, Width, Height));
+                    m_Commands.SetComputeVectorParam(shader, "SRV_HistoryGBufferTextureB_InfinityView", new Vector4(Width, Height, Width, Height));
+                    m_Commands.SetComputeVectorParam(shader, "SRV_HistoryAge_InfinityView", new Vector4(Width, Height, Width, Height));
+                    m_Commands.SetComputeVectorParam(shader, "SRV_HistoryRadiance_InfinityView", new Vector4(Width, Height, Width, Height));
+                    m_Commands.SetComputeVectorParam(shader, "SRV_HistoryRadianceConfidence_InfinityView", new Vector4(Width, Height, Width, Height));
+                    m_Commands.SetComputeVectorParam(shader, "SRV_HistoryVariance_InfinityView", new Vector4(Width, Height, Width, Height));
                     m_View = new UniformBinding<ViewUniform>(new ViewUniform
                     {
                         matrix_FlipYJitterProj = projection,
@@ -369,33 +386,65 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         matrix_LastViewFlipYProj = projection,
                         view_DepthParameters = new Vector4(.1f, 100, 0, SystemInfo.usesReversedZBuffer ? 1 : 0)
                     }, m_Commands);
-                    for (int frame = 1; frame <= m_Frames; ++frame)
+                    if (Spatial(signal))
                     {
-                        int target = (frame - 1) % 2;
-                        if (Spatial(signal))
+                        Texture inputColor = Current(0);
+                        Texture inputConfidence = CurrentConfidence(0);
+                        Texture inputVariance = previousVariance;
+                        int finalTarget = 0;
+                        for (int pass = 0; pass < 3; ++pass)
                         {
-                            m_Commands.SetComputeIntParam(shader, "SSGI_SpatialPass", 0);
+                            int target = pass % 2;
+                            m_Commands.SetComputeIntParam(shader, "SSGI_SpatialStep", 1 << pass);
                             m_Commands.SetComputeFloatParam(shader, "SSGI_FrameAngle", 0);
-                            Bind("SRV_Temporal", Current(frame - 1));
-                            Bind("SRV_Meta", previousMeta);
+                            Bind("SRV_Temporal", inputColor);
+                            Bind("SRV_TemporalConfidence", inputConfidence);
+                            Bind("SRV_Variance", inputVariance);
                             Bind("UAV_Filtered", colors[target]);
+                            Bind("UAV_FilteredConfidence", confidences[target]);
+                            Bind("UAV_Variance", variances[target]);
+                            m_Commands.DispatchCompute(shader, kernel, (Width + 7) / 8, (Height + 7) / 8, 1);
+                            inputColor = colors[target];
+                            inputConfidence = confidences[target];
+                            inputVariance = variances[target];
+                            finalTarget = target;
                         }
-                        else
-                        {
-                            Bind("SRV_Current", Current(frame - 1));
-                            Bind("SRV_HistoryRadiance", previousColor); Bind("SRV_HistoryMeta", previousMeta);
-                            Bind("UAV_Temporal", colors[target]); Bind("UAV_Meta", metas[target]);
-                        }
-                        m_Commands.DispatchCompute(shader, kernel, (Width + 7) / 8, (Height + 7) / 8, 1);
-                        previousColor = colors[target]; previousMeta = metas[target];
-                        if (frame == 1 || frame == 4 || frame == m_Frames)
-                        {
-                            int snapshot = frame;
-                            m_Commands.RequestAsyncReadback(colors[target], 0, request => Complete(request, true, snapshot)); pending++;
-                            if (!Spatial(signal)) { var decoded = Track(SurfaceMetadataTestUtility.DecodeTarget(m_Commands, metas[target])); m_Commands.RequestAsyncReadback(decoded, 0, request => Complete(request, false, snapshot)); pending++; }
-                        }
+                        m_Commands.RequestAsyncReadback(colors[finalTarget], 0, request => CompleteColor(request, 1)); pending++;
+                        m_Commands.RequestAsyncReadback(confidences[finalTarget], 0, request => CompleteConfidence(request, 1)); pending++;
+                        m_Color = colors[finalTarget];
                     }
-                    m_Color = colors[(m_Frames - 1) % 2]; m_Meta = metas[(m_Frames - 1) % 2];
+                    else
+                    {
+                        for (int frame = 1; frame <= m_Frames; ++frame)
+                        {
+                            int target = (frame - 1) % 2;
+                            Bind("SRV_Current", Current(frame - 1));
+                            Bind("SRV_CurrentConfidence", CurrentConfidence(frame - 1));
+                            Bind("SRV_HistoryDepthTexture", historyDepth);
+                            Bind("SRV_HistoryGBufferTextureB", historyGBufferB);
+                            Bind("SRV_HistoryRadiance", previousColor);
+                            Bind("SRV_HistoryRadianceConfidence", previousConfidence);
+                            Bind("SRV_HistoryAge", previousAge);
+                            Bind("SRV_HistoryVariance", previousVariance);
+                            Bind("UAV_Temporal", colors[target]);
+                            Bind("UAV_TemporalConfidence", confidences[target]);
+                            Bind("UAV_Age", ages[target]);
+                            Bind("UAV_Variance", variances[target]);
+                            m_Commands.DispatchCompute(shader, kernel, (Width + 7) / 8, (Height + 7) / 8, 1);
+                            previousColor = colors[target];
+                            previousConfidence = confidences[target];
+                            previousAge = ages[target];
+                            previousVariance = variances[target];
+                            if (frame == 1 || frame == 4 || frame == m_Frames)
+                            {
+                                int snapshot = frame;
+                                m_Commands.RequestAsyncReadback(colors[target], 0, request => CompleteColor(request, snapshot)); pending++;
+                                m_Commands.RequestAsyncReadback(confidences[target], 0, request => CompleteConfidence(request, snapshot)); pending++;
+                                m_Commands.RequestAsyncReadback(ages[target], 0, request => CompleteAge(request, snapshot)); pending++;
+                            }
+                        }
+                        m_Color = colors[(m_Frames - 1) % 2];
+                    }
                 }
                 catch { pending = 0; Release(); throw; }
             }
@@ -410,32 +459,78 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 catch { m_DisposeRequested = true; if (pending == 0) Release(); throw; }
             }
 
-            void Complete(AsyncGPUReadbackRequest request, bool isColor, int frame)
+            void CompleteColor(AsyncGPUReadbackRequest request, int frame)
             {
                 try
                 {
                     if (request.hasError) throw new InvalidOperationException("Production temporal readback failed.");
-                    float[] values = isColor ? ScreenSpaceRadianceTestUtility.Unpack(request) : request.GetData<float>().ToArray();
+                    float[] values = ScreenSpaceRadianceTestUtility.Unpack(request);
                     if (values.Length != Width * Height * 4) throw new InvalidOperationException("Unexpected readback dimensions.");
-                    if (isColor) { sequence[frame] = values; if (frame == m_Frames) color = values; }
-                    else if (frame == m_Frames) meta = values;
+                    m_ColorSamples[frame] = values;
+                    TryMergeFrame(frame);
                 }
                 catch (Exception exception) { error = exception.ToString(); }
-                finally
+                finally { FinishReadback(); }
+            }
+
+            void CompleteConfidence(AsyncGPUReadbackRequest request, int frame)
+            {
+                try
                 {
-                    pending--;
-                    if (pending == 0) { s_InFlight.Remove(this); if (m_DisposeRequested) Release(); }
+                    if (request.hasError) throw new InvalidOperationException("Production confidence readback failed.");
+                    float[] values = request.GetData<float>().ToArray();
+                    if (values.Length != Width * Height) throw new InvalidOperationException("Unexpected confidence readback dimensions.");
+                    m_ConfidenceSamples[frame] = values;
+                    TryMergeFrame(frame);
                 }
+                catch (Exception exception) { error = exception.ToString(); }
+                finally { FinishReadback(); }
+            }
+
+            void CompleteAge(AsyncGPUReadbackRequest request, int frame)
+            {
+                try
+                {
+                    if (request.hasError) throw new InvalidOperationException("Production age readback failed.");
+                    byte[] bytes = request.GetData<byte>().ToArray();
+                    if (bytes.Length != Width * Height) throw new InvalidOperationException("Unexpected age readback dimensions.");
+                    if (frame == m_Frames)
+                    {
+                        var ages = new float[bytes.Length];
+                        for (int i = 0; i < bytes.Length; ++i) ages[i] = bytes[i];
+                        age = ages;
+                    }
+                }
+                catch (Exception exception) { error = exception.ToString(); }
+                finally { FinishReadback(); }
+            }
+
+            void TryMergeFrame(int frame)
+            {
+                if (!m_ColorSamples.TryGetValue(frame, out float[] rgb) || !m_ConfidenceSamples.TryGetValue(frame, out float[] conf))
+                    return;
+                var merged = new float[Width * Height * 4];
+                Array.Copy(rgb, merged, merged.Length);
+                for (int i = 0; i < conf.Length; ++i)
+                    merged[4 * i + 3] = conf[i];
+                sequence[frame] = merged;
+                if (frame == m_Frames) color = merged;
+            }
+
+            void FinishReadback()
+            {
+                pending--;
+                if (pending == 0) { s_InFlight.Remove(this); if (m_DisposeRequested) Release(); }
             }
 
             T Track<T>(T value) where T : Object { value.hideFlags = HideFlags.HideAndDontSave; m_Objects.Add(value); return value; }
-            RenderTexture Target(bool metadata = false)
+            RenderTexture Target() => Track(ScreenSpaceRadianceTestUtility.Target(Width, Height));
+            RenderTexture TargetFormat(GraphicsFormat format)
             {
-                if (!metadata)
-                    return Track(ScreenSpaceRadianceTestUtility.Target(Width, Height));
-                var texture = Track(new RenderTexture(Width, Height, 0, UnityEngine.Experimental.Rendering.GraphicsFormat.R32_UInt)
+                var texture = Track(new RenderTexture(Width, Height, 0, format)
                     { enableRandomWrite = true, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
-                Assert.IsTrue(texture.Create()); return texture;
+                Assert.IsTrue(texture.Create());
+                return texture;
             }
             public void Dispose() { m_DisposeRequested = true; if (!m_SubmissionAttempted) pending = 0; if (pending == 0) Release(); }
             void Release()

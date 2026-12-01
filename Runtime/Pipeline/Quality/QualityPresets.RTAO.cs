@@ -1,3 +1,5 @@
+using InfinityTech.Rendering.Volume;
+
 namespace InfinityTech.Rendering.Pipeline
 {
     // Low-level RTAO settings consumed by RTAOPass.
@@ -7,6 +9,7 @@ namespace InfinityTech.Rendering.Pipeline
         public int numRays;
         // Artistic
         public float radius;
+        public ESpecularOcclusionMode specularOcclusionMode;
     }
 
     public static partial class QualityPresets

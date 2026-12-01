@@ -31,7 +31,7 @@ namespace InfinityTech.Rendering.Volume
         [Tooltip("Tiles whose smoothest pixel is at least this rough trace with the linear march instead of Hi-Z.")]
         public ClampedFloatParameter LinearRoughness = new ClampedFloatParameter(0.3f, 0.0f, 1.0f);
         [Tooltip("Hi-Z walk budget; the walk takes at most four times this many cell steps.")]
-        public ClampedIntParameter NumSteps = new ClampedIntParameter(8, 4, 64);
+        public ClampedIntParameter NumSteps = new ClampedIntParameter(12, 4, 64);
         [Tooltip("Steps of the 2D march used by rough tiles. The stride is at least one pixel.")]
         public ClampedIntParameter LinearSteps = new ClampedIntParameter(16, 4, 64);
         [Tooltip("Binary-search iterations that refine a linear-march crossing. Hi-Z does not use this.")]
@@ -47,9 +47,9 @@ namespace InfinityTech.Rendering.Volume
         [Tooltip("Maximum history weight of the temporal filter.")]
         public ClampedFloatParameter TemporalWeight = new ClampedFloatParameter(0.93f, 0.0f, 0.97f);
         [Tooltip("Width of the temporal variance clip box in standard deviations.")]
-        public ClampedFloatParameter TemporalScale = new ClampedFloatParameter(1.25f, 0.0f, 8.0f);
-        [Tooltip("A-trous spatial passes after the temporal filter.")]
-        public ClampedIntParameter SpatialPasses = new ClampedIntParameter(1, 0, 1);
+        public ClampedFloatParameter TemporalScale = new ClampedFloatParameter(1.5f, 0.0f, 8.0f);
+        [Tooltip("Variance-guided a-trous spatial passes after the temporal filter.")]
+        public ClampedIntParameter SpatialPasses = new ClampedIntParameter(2, 0, 3);
         [Tooltip("Allocate rays from a frame budget. Off uses the fixed Samples count.")]
         public BoolParameter AdaptiveSamples = new BoolParameter(false);
 

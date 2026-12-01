@@ -9,8 +9,11 @@ namespace InfinityTech.Rendering.Pipeline
     // arrays). One mip per call: roughness = mip / (mipCount - 1).
     internal static class CubeFilterUtilityData
     {
+        internal static readonly Vector4 LinearHDRDecode = new Vector4(1.0f, 1.0f, 0.0f, 0.0f);
+
         static readonly int s_Params = Shader.PropertyToID("CubeFilter_Params");
         static readonly int s_Source = Shader.PropertyToID("CubeFilter_Source");
+        static readonly int s_HDRDecode = Shader.PropertyToID("CubeFilter_HDRDecode");
         static readonly int s_CubeSource = Shader.PropertyToID("SRV_CubeSource");
         static readonly int s_ArraySource = Shader.PropertyToID("SRV_CubeArraySource");
         static readonly int s_Target = Shader.PropertyToID("UAV_CubeArray");
@@ -24,18 +27,20 @@ namespace InfinityTech.Rendering.Pipeline
             ComputeShader shader = kernel.shader;
             commands.SetComputeVectorParam(shader, s_Params, new Vector4(size, mip, roughness, baseSlice));
             commands.SetComputeVectorParam(shader, s_Source, new Vector4(size, 1, 1, samples));
+            commands.SetComputeVectorParam(shader, s_HDRDecode, LinearHDRDecode);
             commands.SetComputeTextureParam(shader, kernel.index, s_ArraySource, sourceHandle);
             commands.SetComputeTextureParam(shader, kernel.index, s_Target, targetHandle, mip);
             Dispatch(commands, kernel, size, mip);
         }
 
-        // A TextureCube (with its own mips) into the target's slices [baseSlice, baseSlice + 6), scaled by intensity.
+        // A TextureCube (with its own mips) into the target's slices [baseSlice, baseSlice + 6), scaled by intensity and HDR decode.
         internal static void FilterCubeToArray<TCommands>(in TCommands commands, in ComputeKernel kernel, Texture source, float intensity,
-            RGTextureHandle targetHandle, int size, int mip, float roughness, int baseSlice, int samples) where TCommands : struct, IComputeCommands
+            in Vector4 hdrDecodeValues, RGTextureHandle targetHandle, int size, int mip, float roughness, int baseSlice, int samples) where TCommands : struct, IComputeCommands
         {
             ComputeShader shader = kernel.shader;
             commands.SetComputeVectorParam(shader, s_Params, new Vector4(size, mip, roughness, baseSlice));
             commands.SetComputeVectorParam(shader, s_Source, new Vector4(source.width, Mathf.Max(1, source.mipmapCount), intensity, samples));
+            commands.SetComputeVectorParam(shader, s_HDRDecode, hdrDecodeValues);
             commands.SetComputeTextureParam(shader, kernel.index, s_CubeSource, source);
             commands.SetComputeTextureParam(shader, kernel.index, s_Target, targetHandle, mip);
             Dispatch(commands, kernel, size, mip);

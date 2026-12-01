@@ -271,7 +271,7 @@ namespace InfinityTech.Rendering.RenderGraph
             attachment.clearStencil = 0;
         }
 
-        void BindRasterTarget(ref RGContext graphContext, in RGPassCompileInfo info)
+        void BindRasterTarget(ref RGContext graphContext, in RGPassCompileInfo info, ref bool inNativeRenderPass)
         {
             IRGPass pass = info.pass;
             if (pass.enableNativeRenderPass && info.mergeGroup >= 0)
@@ -279,6 +279,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 if (info.mergeFirst)
                 {
                     BeginNativeGroup(ref graphContext, m_NativeGroups[info.mergeGroup]);
+                    inNativeRenderPass = true;
                 }
                 else
                 {
@@ -298,7 +299,15 @@ namespace InfinityTech.Rendering.RenderGraph
             graphContext.cmdBuffer.SetViewport(new Rect(0, 0, descriptor.width, descriptor.height));
         }
 
-        void PrePassExecute(ref RGContext graphContext, in RGPassCompileInfo passCompileInfo)
+        void UploadPassConstants(CommandBuffer commands, IRGPass pass)
+        {
+            foreach (RGConstantsHandle constantsHandle in pass.constants)
+            {
+                m_Resources.constants.Upload(commands, m_Resources.ResolveBuffer(constantsHandle.bufferHandle).resource, constantsHandle);
+            }
+        }
+
+        void PrePassExecute(ref RGContext graphContext, in RGPassCompileInfo passCompileInfo, ref bool inNativeRenderPass)
         {
             if (passCompileInfo.syncToPassIndex != -1)
             {
@@ -318,17 +327,34 @@ namespace InfinityTech.Rendering.RenderGraph
                     m_Resources.CreateTextureResource(ref graphContext, texture, passCompileInfo.enableAsyncCompute);
                 }
             }
-            foreach (RGConstantsHandle constantsHandle in passCompileInfo.pass.constants)
-                m_Resources.constants.Upload(graphContext.cmdBuffer, m_Resources.ResolveBuffer(constantsHandle.bufferHandle).resource, constantsHandle);
+            bool groupedNative = passCompileInfo.pass.passType == EPassType.Raster && passCompileInfo.pass.enableNativeRenderPass && passCompileInfo.mergeGroup >= 0;
+            if (groupedNative)
+            {
+                if (passCompileInfo.mergeFirst)
+                {
+                    RGNativePassGroup group = m_NativeGroups[passCompileInfo.mergeGroup];
+                    for (int s = 0; s < group.subpasses.Count; ++s)
+                    {
+                        UploadPassConstants(graphContext.cmdBuffer, m_PassCompileInfos[group.subpasses[s].passIndex].pass);
+                    }
+                }
+            }
+            else
+            {
+                UploadPassConstants(graphContext.cmdBuffer, passCompileInfo.pass);
+            }
 
             if (passCompileInfo.pass.passType == EPassType.Raster)
-                BindRasterTarget(ref graphContext, passCompileInfo);
+                BindRasterTarget(ref graphContext, passCompileInfo, ref inNativeRenderPass);
         }
 
-        void PostPassExecute(ref RGContext graphContext, ref RGPassCompileInfo passCompileInfo)
+        void PostPassExecute(ref RGContext graphContext, ref RGPassCompileInfo passCompileInfo, ref bool inNativeRenderPass)
         {
             if (passCompileInfo.pass.passType == EPassType.Raster && passCompileInfo.pass.enableNativeRenderPass && passCompileInfo.mergeLast)
+            {
                 graphContext.cmdBuffer.EndRenderPass();
+                inNativeRenderPass = false;
+            }
             if (passCompileInfo.needGraphicsFence)
                 passCompileInfo.fence = graphContext.cmdBuffer.CreateAsyncGraphicsFence();
             if (passCompileInfo.needResourceFence)
@@ -462,6 +488,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     graphContext.cmdBuffer = graphicsCommands;
                 }
 
+                bool inNativeRenderPass = false;
                 for (int passIndex = first; passIndex < end; ++passIndex)
                 {
                     ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
@@ -469,15 +496,43 @@ namespace InfinityTech.Rendering.RenderGraph
                     {
                         continue;
                     }
+                    bool nativeGrouped = info.pass.passType == EPassType.Raster && info.pass.enableNativeRenderPass && info.mergeGroup >= 0;
                     BeginSamples(info.beginSamples, graphContext.cmdBuffer);
                     bool passScoped = info.pass.customSampler != null;
-                    ProfilingScope passScope = passScoped ? new ProfilingScope(graphContext.cmdBuffer, info.pass.customSampler) : default;
+                    ProfilingScope passScope = default;
+                    bool passScopeOpen = false;
+                    bool subpassSamplesOpen = false;
+                    if (!nativeGrouped && passScoped)
+                    {
+                        passScope = new ProfilingScope(graphContext.cmdBuffer, info.pass.customSampler);
+                        passScopeOpen = true;
+                    }
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo passFailure = null;
                     try
                     {
-                        PrePassExecute(ref graphContext, info);
+                        PrePassExecute(ref graphContext, info, ref inNativeRenderPass);
+                        if (nativeGrouped)
+                        {
+                            BeginSamples(info.subpassBeginSamples, graphContext.cmdBuffer);
+                            subpassSamplesOpen = true;
+                            if (passScoped)
+                            {
+                                passScope = new ProfilingScope(graphContext.cmdBuffer, info.pass.customSampler);
+                                passScopeOpen = true;
+                            }
+                        }
                         info.pass.Execute(ref graphContext);
-                        PostPassExecute(ref graphContext, ref info);
+                        if (nativeGrouped)
+                        {
+                            if (passScopeOpen)
+                            {
+                                passScope.Dispose();
+                                passScopeOpen = false;
+                            }
+                            EndSamples(info.subpassEndSamples, graphContext.cmdBuffer);
+                            subpassSamplesOpen = false;
+                        }
+                        PostPassExecute(ref graphContext, ref info, ref inNativeRenderPass);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                         executionObserver?.PassRecorded(info.pass.name);
 #endif
@@ -488,9 +543,18 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                     finally
                     {
-                        if (passScoped)
+                        if (passScopeOpen)
                         {
                             passScope.Dispose();
+                        }
+                        if (subpassSamplesOpen)
+                        {
+                            EndSamples(info.subpassEndSamples, graphContext.cmdBuffer);
+                        }
+                        if (passFailure != null && inNativeRenderPass)
+                        {
+                            graphContext.cmdBuffer.EndRenderPass();
+                            inNativeRenderPass = false;
                         }
                         EndSamples(info.endSamples, graphContext.cmdBuffer);
                     }
@@ -510,14 +574,30 @@ namespace InfinityTech.Rendering.RenderGraph
                         passFailure.Throw();
                     }
                     m_SegmentPasses.Add(passIndex);
-                    var useFence = new InfinityTech.Rendering.GPUResource.ResourceReuseFence
+                    bool groupedNative = info.pass.passType == EPassType.Raster && info.pass.enableNativeRenderPass && info.mergeGroup >= 0;
+                    if (!groupedNative || info.mergeLast)
                     {
-                        hasGraphics = !info.enableAsyncCompute && info.needGraphicsFence,
-                        hasCompute = info.enableAsyncCompute && info.needGraphicsFence,
-                        graphics = info.fence, compute = info.fence,
-                        graphicsCompletion = info.completionFence, computeCompletion = info.completionFence
-                    };
-                    m_Resources.QueueAttempt(info.pass, info.enableAsyncCompute, useFence);
+                        var useFence = new InfinityTech.Rendering.GPUResource.ResourceReuseFence
+                        {
+                            hasGraphics = !info.enableAsyncCompute && info.needGraphicsFence,
+                            hasCompute = info.enableAsyncCompute && info.needGraphicsFence,
+                            graphics = info.fence, compute = info.fence,
+                            graphicsCompletion = info.completionFence, computeCompletion = info.completionFence
+                        };
+                        if (groupedNative)
+                        {
+                            RGNativePassGroup group = m_NativeGroups[info.mergeGroup];
+                            for (int s = 0; s < group.subpasses.Count; ++s)
+                            {
+                                IRGPass subpass = m_PassCompileInfos[group.subpasses[s].passIndex].pass;
+                                m_Resources.QueueAttempt(subpass, info.enableAsyncCompute, useFence);
+                            }
+                        }
+                        else
+                        {
+                            m_Resources.QueueAttempt(info.pass, info.enableAsyncCompute, useFence);
+                        }
+                    }
                 }
 
                 QueueAcceptedPasses(ref graphContext, graphicsCommands, asyncCommands, async, m_SegmentPasses, ref hasQueuedAsync, ref lastAsyncFence);

@@ -85,6 +85,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel atmosphereComposite;
         internal readonly ComputeKernel atmosphereSHProject;
         internal readonly ComputeKernel atmosphereSHReduce;
+        internal readonly ComputeKernel previewStudioCubemap;
+        internal readonly ComputeKernel previewSkyComposite;
 
         internal readonly ComputeKernel fogScatterDensity;
         internal readonly ComputeKernel fogIntegrate;
@@ -113,12 +115,12 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly LocalKeyword fsrSharpen;
         internal readonly LocalKeyword sgsrReactiveMask;
         internal readonly LocalKeyword shadowMomentRg;
+        internal readonly LocalKeyword occlusionBentNormal;
         internal readonly LocalKeyword contactSun;
         internal readonly LocalKeyword contactMask;
         internal readonly LocalKeyword ssrDirectResolve;
         internal readonly LocalKeyword ssrCaptureHit;
         internal readonly LocalKeyword ssgiCaptureDistance;
-        internal readonly LocalKeyword ssgiOcclusion;
         internal readonly LocalKeyword fogCompositeFog;
         internal readonly LocalKeyword fogCompositeCloud;
 
@@ -217,6 +219,8 @@ namespace InfinityTech.Rendering.Pipeline
             atmosphereComposite = ComputeKernel.Resolve(shaders.atmosphericLUTShader, atmosphere, "AtmosphereComposite");
             atmosphereSHProject = ComputeKernel.Resolve(shaders.atmosphericLUTShader, atmosphere, "AtmosphereSHProject");
             atmosphereSHReduce = ComputeKernel.Resolve(shaders.atmosphericLUTShader, atmosphere, "AtmosphereSHReduce");
+            previewStudioCubemap = ComputeKernel.Resolve(shaders.atmosphericLUTShader, atmosphere, "PreviewStudioCubemap");
+            previewSkyComposite = ComputeKernel.Resolve(shaders.atmosphericLUTShader, atmosphere, "PreviewSkyComposite");
 
             const string fog = Source + nameof(InfinityRenderPipelineRuntimeShaders.volumetricFogShader);
             fogScatterDensity = ComputeKernel.Resolve(shaders.volumetricFogShader, fog, "ScatterDensity");
@@ -257,12 +261,12 @@ namespace InfinityTech.Rendering.Pipeline
             fsrSharpen = Keyword(shaders.temporalFsrShader, "FSR_SHARPEN");
             sgsrReactiveMask = Keyword(shaders.temporalSgsrShader, "SGSR_REACTIVE_MASK");
             shadowMomentRg = Keyword(shaders.shadowMomentShader, "MOMENT_RG");
+            occlusionBentNormal = Keyword(shaders.ssaoShader, "AO_BENT_NORMAL");
             contactSun = Keyword(shaders.contactShadowShader, "CONTACT_SUN");
             contactMask = Keyword(shaders.contactShadowShader, "CONTACT_MASK");
             ssrDirectResolve = Keyword(shaders.ssrShader, "SSR_DIRECT_RESOLVE");
             ssrCaptureHit = Keyword(shaders.ssrShader, "SSR_CAPTURE_HIT");
             ssgiCaptureDistance = Keyword(shaders.ssgiShader, "SSGI_CAPTURE_DISTANCE");
-            ssgiOcclusion = Keyword(shaders.ssgiShader, "SSGI_AMBIENT_OCCLUSION");
             fogCompositeFog = Keyword(shaders.fogCompositeShader, "FOG_COMPOSITE_FOG");
             fogCompositeCloud = Keyword(shaders.fogCompositeShader, "FOG_COMPOSITE_CLOUD");
         }
@@ -272,9 +276,9 @@ namespace InfinityTech.Rendering.Pipeline
         // Kernels no feature gates record whenever their pass runs, so a missing one is a broken install.
         internal void RequireUngatedKernels()
         {
-            Require(filterArrayToArray,
+            Require(filterCubeToArray, filterArrayToArray,
                 transmittanceLUT, multiScatteringLUT, skyViewLUT, aerialPerspectiveLUT, atmosphereCubemap, sunBuffer,
-                atmosphereComposite, atmosphereSHProject, atmosphereSHReduce, combineLut);
+                atmosphereComposite, atmosphereSHProject, atmosphereSHReduce, previewStudioCubemap, previewSkyComposite, combineLut);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             Require(debugView);
 #endif

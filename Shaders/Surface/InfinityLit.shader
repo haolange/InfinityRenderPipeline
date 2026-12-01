@@ -402,6 +402,7 @@
 			#pragma vertex vert
 			#pragma fragment frag
             #pragma multi_compile _ INFINITY_FORWARD_AO
+            #pragma multi_compile _ INFINITY_FORWARD_BENT_NORMAL
             #pragma multi_compile _ INFINITY_FORWARD_CONTACT_SUN
             #pragma multi_compile _ INFINITY_FORWARD_CONTACT_MASK
             #pragma multi_compile _ INFINITY_FORWARD_ANALYTIC_SHADOW
@@ -539,7 +540,8 @@
                 float3 sky = SampleGGXCubemapArray(_AtmosphereGGXPrefilter, reflectionWS, microfaceContext.RoughnessClamp, _AtmosphereIBLMaxMip);
                 float3 environmentBRDF = EnvBRDFApprox(microfaceContext.SpecularColor, microfaceContext.RoughnessClamp, saturate(dot(pnormalWS, cameraDirWS))).rgb;
                 float3 environmentSpecular = ForwardEnvironmentSpecular(positionSS,
-                    BlendReflectionProbesWithSky(positionWS, reflectionWS, microfaceContext.RoughnessClamp, positionSS, viewDepth, sky), environmentBRDF, occlusion);
+                    BlendReflectionProbesWithSky(positionWS, reflectionWS, microfaceContext.RoughnessClamp, positionSS, viewDepth, sky),
+                    environmentBRDF, occlusion, microfaceContext.RoughnessClamp, pnormalWS, cameraDirWS, reflectionWS);
                 float3 directDiffuse;
                 float3 direct = EvaluateSurfaceLights(positionWS, pnormalWS, cameraDirWS, microfaceContext, SelectMixedLightVisibility(mask), viewDepth, lightChannels, positionSS, directDiffuse);
                 ForwardFragmentOutput output = WriteForwardColor(_EmissionColor.rgb + indirectDiffuse + direct + environmentSpecular, indirectDiffuse + directDiffuse);

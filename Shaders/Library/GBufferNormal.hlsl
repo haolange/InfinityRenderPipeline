@@ -3,8 +3,8 @@
 #ifndef INFINITY_GBUFFER_NORMAL
 #define INFINITY_GBUFFER_NORMAL
 
-// The octahedral world normal of GBuffer B and of the screen-space surface metadata. It depends on no other library, so a
-// pass with its own common header (GTAO) decodes the GBuffer normal with the same functions as every other reader.
+// The octahedral world normal of GBuffer B and bent normal buffers. It depends on no other library, so a
+// pass with its own common header (GTAO) decodes and encodes octahedral normals identically to every reader.
 
 float2 UnitVectorToOctahedron(float3 N)
 {
@@ -28,12 +28,13 @@ float3 OctahedronToUnitVector(float2 Oct)
 
 float2 EncodeOctahedralNormal(float3 normalWS)
 {
+    float2 encoded = float2(0.5, 0.5);
     float lenSq = dot(normalWS, normalWS);
-    if (lenSq <= 1e-8)
+    if (lenSq > 1e-8)
     {
-        return float2(0.5, 0.5);
+        encoded = UnitVectorToOctahedron(normalWS * rsqrt(lenSq)) * 0.5 + 0.5;
     }
-    return UnitVectorToOctahedron(normalWS * rsqrt(lenSq)) * 0.5 + 0.5;
+    return encoded;
 }
 
 float3 DecodeOctahedralNormal(float2 encoded)

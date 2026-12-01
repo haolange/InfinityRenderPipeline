@@ -123,9 +123,9 @@ float LoadTraceDepth(Texture2D<float> surfaceDepth, Texture2D<float> pyramid, ui
     return level == 0 ? surfaceDepth.Load(int3(cell, 0)).r : pyramid.Load(int3(cell, (int)level - 1)).r;
 }
 
-// 0 = the segment is still in front of the depth interval, 1 = it crosses that interval, 2 = it is past it.
+// 0 = the segment is strictly in front of the depth interval, 1 = it crosses that interval, 2 = it is strictly behind it.
 // A full-resolution texel is an interval whose closest and furthest depths are the same value.
-int ClassifyTraceCell(float z0, float z1, float closest, float furthest, bool toward)
+int ClassifyTraceCell(float z0, float z1, float closest, float furthest)
 {
     int cls = 1;
 #if UNITY_REVERSED_Z
@@ -139,15 +139,12 @@ int ClassifyTraceCell(float z0, float z1, float closest, float furthest, bool to
     if (fartherRaw < closest) cls = 0;
     else if (closerRaw > furthest) cls = 2;
 #endif
-    // Sky is empty, not a surface the ray has passed. Only a real surface swaps for a toward ray.
-    if (toward && !ScreenSpaceIsFarDepth(closest) && cls != 1) cls = 2 - cls;
     return cls;
 }
 
 // A plane's raw depth is linear in screen position. Adjacent texels of one plane therefore form a depth step,
 // and a discrete march can enter the next texel already behind it. k is a fraction of that step, not meters.
 static const float kTraceRiserTolerance = 0.25;
-static const float kTraceRelativeThickness = 0.02;
 
 bool DepthStepColinear(float a, float mid, float c)
 {
@@ -163,63 +160,69 @@ bool LoadTexelDepth(Texture2D<float> surface, uint2 fullSize, int2 texel, out fl
 }
 
 // The segment is already behind this full-resolution texel. Accept it when the shared edge still lies on the
-// depth interval of a locally planar neighbor, or, in the relative-thickness variant, within 2% of eye depth.
+// depth interval of a locally planar neighbor, or (for away rays) within relativeThickness of eye depth.
 bool AcceptDepthRiser(ScreenSpaceRay ray, float3 samplePos, uint2 cell, uint2 fullSize,
-    Texture2D<float> surfaceDepth, float surface, out ScreenSpaceHit hit)
+    Texture2D<float> surfaceDepth, float surface, float relativeThickness, bool toward, out ScreenSpaceHit hit)
 {
     hit = (ScreenSpaceHit)0;
     bool accepted = false;
     bool surfaceReal = !ScreenSpaceIsFarDepth(surface);
-#if defined(SCREEN_TRACE_RELATIVE_THICKNESS)
-    float surfaceEye = ScreenSpaceLinearEyeDepth(surface);
-    float rayEye = ScreenSpaceLinearEyeDepth(samplePos.z);
-    accepted = surfaceReal && rayEye >= surfaceEye && (rayEye - surfaceEye) <= kTraceRelativeThickness * max(surfaceEye, 1e-5);
-#else
-    float spanX = abs(ray.delta.x) * fullSize.x;
-    float spanY = abs(ray.delta.y) * fullSize.y;
-    bool alongX = spanX >= spanY && spanX > 1e-4;
-    bool alongY = !alongX && spanY > 1e-4;
-    int dir = 0;
-    if (alongX) dir = ray.delta.x >= 0 ? 1 : -1;
-    else if (alongY) dir = ray.delta.y >= 0 ? 1 : -1;
-    float dC = surface;
-    float dP = 0, dBack = 0, dForward = 0;
-    int2 texel = int2(cell);
-    int2 back = texel, further = texel, forward = texel;
-    if (alongX)
+    if (surfaceReal)
     {
-        back.x -= dir; further.x -= 2 * dir; forward.x += dir;
+        float spanX = abs(ray.delta.x) * fullSize.x;
+        float spanY = abs(ray.delta.y) * fullSize.y;
+        bool alongX = spanX >= spanY && spanX > 1e-4;
+        bool alongY = !alongX && spanY > 1e-4;
+        int dir = 0;
+        if (alongX) dir = ray.delta.x >= 0 ? 1 : -1;
+        else if (alongY) dir = ray.delta.y >= 0 ? 1 : -1;
+        float dC = surface;
+        float dP = 0, dBack = 0, dForward = 0;
+        int2 texel = int2(cell);
+        int2 back = texel, further = texel, forward = texel;
+        if (alongX)
+        {
+            back.x -= dir; further.x -= 2 * dir; forward.x += dir;
+        }
+        else if (alongY)
+        {
+            back.y -= dir; further.y -= 2 * dir; forward.y += dir;
+        }
+        bool hasP = (alongX || alongY) && LoadTexelDepth(surfaceDepth, fullSize, back, dP);
+        bool hasBack = LoadTexelDepth(surfaceDepth, fullSize, further, dBack);
+        bool hasForward = LoadTexelDepth(surfaceDepth, fullSize, forward, dForward);
+        float2 lower, upper;
+        HiZCellBounds(cell, fullSize, 0, lower, upper);
+        float edge = 0, startAxis = 0, deltaAxis = 0;
+        if (alongX)
+        {
+            edge = dir > 0 ? lower.x : upper.x;
+            startAxis = ray.start.x;
+            deltaAxis = ray.delta.x;
+        }
+        else if (alongY)
+        {
+            edge = dir > 0 ? lower.y : upper.y;
+            startAxis = ray.start.y;
+            deltaAxis = ray.delta.y;
+        }
+        float zBoundary = samplePos.z;
+        if (abs(deltaAxis) > 1e-8)
+            zBoundary = ray.start.z + ray.delta.z * clamp((edge - startAxis) / deltaAxis, 0, 1);
+        bool between = hasP && zBoundary >= min(dP, dC) && zBoundary <= max(dP, dC);
+        bool lineBack = hasP && hasBack && DepthStepColinear(dBack, dP, dC);
+        bool lineForward = hasP && hasForward && DepthStepColinear(dP, dC, dForward);
+        bool planarAccepted = between && (lineBack || lineForward);
+
+        bool thicknessAccepted = false;
+        if (!toward && relativeThickness > 0)
+        {
+            float surfaceEye = ScreenSpaceLinearEyeDepth(surface);
+            float rayEye = ScreenSpaceLinearEyeDepth(samplePos.z);
+            thicknessAccepted = rayEye >= surfaceEye && (rayEye - surfaceEye) <= relativeThickness * max(surfaceEye, 1e-5);
+        }
+        accepted = planarAccepted || thicknessAccepted;
     }
-    else if (alongY)
-    {
-        back.y -= dir; further.y -= 2 * dir; forward.y += dir;
-    }
-    bool hasP = (alongX || alongY) && LoadTexelDepth(surfaceDepth, fullSize, back, dP);
-    bool hasBack = LoadTexelDepth(surfaceDepth, fullSize, further, dBack);
-    bool hasForward = LoadTexelDepth(surfaceDepth, fullSize, forward, dForward);
-    float2 lower, upper;
-    HiZCellBounds(cell, fullSize, 0, lower, upper);
-    float edge = 0, startAxis = 0, deltaAxis = 0;
-    if (alongX)
-    {
-        edge = dir > 0 ? lower.x : upper.x;
-        startAxis = ray.start.x;
-        deltaAxis = ray.delta.x;
-    }
-    else if (alongY)
-    {
-        edge = dir > 0 ? lower.y : upper.y;
-        startAxis = ray.start.y;
-        deltaAxis = ray.delta.y;
-    }
-    float zBoundary = samplePos.z;
-    if (abs(deltaAxis) > 1e-8)
-        zBoundary = ray.start.z + ray.delta.z * clamp((edge - startAxis) / deltaAxis, 0, 1);
-    bool between = hasP && zBoundary >= min(dP, dC) && zBoundary <= max(dP, dC);
-    bool lineBack = hasP && hasBack && DepthStepColinear(dBack, dP, dC);
-    bool lineForward = hasP && hasForward && DepthStepColinear(dP, dC, dForward);
-    accepted = surfaceReal && between && (lineBack || lineForward);
-#endif
     if (accepted)
     {
         hit.uv = (float2(cell) + 0.5) / float2(fullSize);
@@ -243,7 +246,7 @@ bool WriteTraceHit(Texture2D<float> surfaceDepth, uint2 fullSize, float2 uv, out
     return found;
 }
 
-bool RefineTraceCrossing(ScreenSpaceRay ray, float t0, float t1, uint binarySteps, bool toward,
+bool RefineTraceCrossing(ScreenSpaceRay ray, float t0, float t1, uint binarySteps, bool toward, float relativeThickness,
     Texture2D<float> surfaceDepth, uint2 fullSize, out ScreenSpaceHit hit)
 {
     float lo = t0;
@@ -256,8 +259,9 @@ bool RefineTraceCrossing(ScreenSpaceRay ray, float t0, float t1, uint binaryStep
         float3 samplePos = ray.start + ray.delta * mid;
         uint2 texel = min((uint2)(samplePos.xy * float2(fullSize)), fullSize - 1);
         float surface = surfaceDepth.Load(int3(texel, 0)).r;
-        int cls = ClassifyTraceCell(samplePos.z, samplePos.z, surface, surface, toward);
-        if (cls == 0) lo = mid;
+        int cls = ClassifyTraceCell(samplePos.z, samplePos.z, surface, surface);
+        bool beforeSurface = toward ? (cls == 2) : (cls == 0);
+        if (beforeSurface) lo = mid;
         else hi = mid;
     }
     // The last segment must still cross the texel it landed on. A silhouette whose depth only
@@ -266,18 +270,41 @@ bool RefineTraceCrossing(ScreenSpaceRay ray, float t0, float t1, uint binaryStep
     float3 startPos = ray.start + ray.delta * lo;
     uint2 endTexel = min((uint2)(endPos.xy * float2(fullSize)), fullSize - 1);
     float endSurface = surfaceDepth.Load(int3(endTexel, 0)).r;
-    int endClass = ClassifyTraceCell(startPos.z, endPos.z, endSurface, endSurface, toward);
+    int endClass = ClassifyTraceCell(startPos.z, endPos.z, endSurface, endSurface);
     bool crossed = endClass == 1;
     hit = (ScreenSpaceHit)0;
     if (crossed) crossed = WriteTraceHit(surfaceDepth, fullSize, endPos.xy, hit);
     if (!crossed && endClass == 2)
-        crossed = AcceptDepthRiser(ray, endPos, endTexel, fullSize, surfaceDepth, endSurface, hit);
+        crossed = AcceptDepthRiser(ray, endPos, endTexel, fullSize, surfaceDepth, endSurface, relativeThickness, toward, hit);
     return crossed;
+}
+
+// Only ascend to a coarser Hi-Z mip once the step leaves the current parent cell;
+// staying inside the same parent prevents coarse-mip boundary ping-pong and grid bands.
+int NextHiZLevelAfterAdvance(int level, float2 cell, float2 nextCell, int maxLevel)
+{
+    bool crossedParent = any(floor(cell * 0.5) != floor(nextCell * 0.5));
+    return crossedParent ? min(level + 1, maxLevel) : level;
+}
+
+void AdvanceHiZCell(ScreenSpaceRay ray, uint2 cell, uint2 fullSize, float nextT, int maxLevel,
+    inout float entryT, inout float t, inout bool walking, inout int level, inout int exitReason)
+{
+    entryT = nextT;
+    t = nextT + (ray.pixelLength >= 1 ? 1e-3 / ray.pixelLength : 1);
+    walking = t < 1;
+    if (!walking)
+    {
+        exitReason = SCREEN_TRACE_EXIT_CLIP;
+        return;
+    }
+    uint2 nextCell = HiZCell(saturate(ray.start.xy + ray.delta.xy * t), fullSize, (uint)level);
+    level = NextHiZLevelAfterAdvance(level, float2(cell), float2(nextCell), maxLevel);
 }
 
 bool TraceScreenSpaceHiZ(float3 originVS, float3 directionVS, uint budget, float jitter, uint flags,
     float4x4 projection, Texture2D<float> surfaceDepth, float4 surfaceView, Texture2D<float> closestPyramid, float4 closestView,
-    Texture2D<float> furthestPyramid, out ScreenSpaceHit hit)
+    Texture2D<float> furthestPyramid, float relativeThickness, out ScreenSpaceHit hit)
 {
     hit = (ScreenSpaceHit)0;
     bool found = false;
@@ -292,7 +319,7 @@ bool TraceScreenSpaceHiZ(float3 originVS, float3 directionVS, uint budget, float
         ScreenTraceSize(surfaceDepth, surfaceView, closestPyramid, closestView, fullSize, mipCount);
         ray.pixelLength = max(abs(ray.delta.x) * fullSize.x, abs(ray.delta.y) * fullSize.y);
         bool behind = (flags & SCREEN_TRACE_BEHIND) != 0;
-        // Depth increases toward the camera under reversed Z. That is what the cell test has to follow.
+        // Depth increases toward the camera under reversed Z.
         bool toward = UNITY_REVERSED_Z ? ray.delta.z > 1e-6 : ray.delta.z < -1e-6;
         // A ray with almost no screen motion still has a depth segment, so it starts at the origin.
         float t = ray.pixelLength >= 1 ? min(1, (1.01 + saturate(jitter)) / ray.pixelLength) : 0;
@@ -326,57 +353,71 @@ bool TraceScreenSpaceHiZ(float3 originVS, float3 directionVS, uint budget, float
                 float endZ = ray.start.z + ray.delta.z * nextT;
                 float closest = LoadTraceDepth(surfaceDepth, closestPyramid, cell, (uint)level);
                 float furthest = level == 0 ? closest : LoadTraceDepth(surfaceDepth, furthestPyramid, cell, (uint)level);
-                int cls = ClassifyTraceCell(samplePos.z, endZ, closest, furthest, toward);
-                // A coarse cell that the ray has entered can still contain the crossing. Only a full-resolution
-                // texel decides that the ray is past the surface.
-                if ((cls == 1 || cls == 2) && level > 0)
+                int cls = ClassifyTraceCell(samplePos.z, endZ, closest, furthest);
+                if (cls == 0)
                 {
-                    level--;
+                    // Strictly in front of every surface in this cell: advance at coarse level for both away and toward rays.
+                    AdvanceHiZCell(ray, cell, fullSize, nextT, (int)mipCount - 1, entryT, t, walking, level, exitReason);
                 }
                 else if (cls == 1)
                 {
-                    hit.uv = (float2(cell) + 0.5) / float2(fullSize);
-                    hit.rawDepth = closest;
-                    found = true;
-                    walking = false;
-                    exitReason = SCREEN_TRACE_EXIT_HIT;
-                }
-                else if (cls == 2 && level == 0)
-                {
-                    ScreenSpaceHit riser = (ScreenSpaceHit)0;
-                    bool accepted = AcceptDepthRiser(ray, samplePos, cell, fullSize, surfaceDepth, closest, riser);
-                    if (accepted)
+                    if (level > 0)
                     {
-                        hit = riser;
+                        level--;
+                    }
+                    else
+                    {
+                        hit.uv = (float2(cell) + 0.5) / float2(fullSize);
+                        hit.rawDepth = closest;
                         found = true;
                         walking = false;
                         exitReason = SCREEN_TRACE_EXIT_HIT;
                     }
+                }
+                else
+                {
+                    // cls == 2: ray segment is strictly behind furthest in this cell.
+                    if (level > 0)
+                    {
+                        bool skipCoarse = toward;
+                        if (!skipCoarse && behind && !ScreenSpaceIsFarDepth(furthest))
+                        {
+                            float furthestEye = ScreenSpaceLinearEyeDepth(furthest);
+                            float nearRaw = UNITY_REVERSED_Z ? max(samplePos.z, endZ) : min(samplePos.z, endZ);
+                            float nearEye = ScreenSpaceLinearEyeDepth(nearRaw);
+                            skipCoarse = passedSurface || (relativeThickness > 0 && (nearEye - furthestEye) > relativeThickness * max(furthestEye, 1e-5));
+                        }
+                        if (skipCoarse)
+                        {
+                            AdvanceHiZCell(ray, cell, fullSize, nextT, (int)mipCount - 1, entryT, t, walking, level, exitReason);
+                        }
+                        else
+                        {
+                            level--;
+                        }
+                    }
                     else
                     {
-                        passedSurface = true;
-                        if (!behind)
+                        ScreenSpaceHit riser = (ScreenSpaceHit)0;
+                        bool accepted = AcceptDepthRiser(ray, samplePos, cell, fullSize, surfaceDepth, closest, relativeThickness, toward, riser);
+                        if (accepted)
+                        {
+                            hit = riser;
+                            found = true;
+                            walking = false;
+                            exitReason = SCREEN_TRACE_EXIT_HIT;
+                        }
+                        else if (!behind && !toward)
                         {
                             walking = false;
                             exitReason = SCREEN_TRACE_EXIT_BEHIND;
                         }
                         else
                         {
-                            entryT = nextT;
-                            t = nextT + (ray.pixelLength >= 1 ? 1e-3 / ray.pixelLength : 1);
-                            walking = t < 1;
-                            if (!walking) exitReason = SCREEN_TRACE_EXIT_CLIP;
-                            level = min(level + 1, (int)mipCount - 1);
+                            if (!toward) passedSurface = true;
+                            AdvanceHiZCell(ray, cell, fullSize, nextT, (int)mipCount - 1, entryT, t, walking, level, exitReason);
                         }
                     }
-                }
-                else
-                {
-                    entryT = nextT;
-                    t = nextT + (ray.pixelLength >= 1 ? 1e-3 / ray.pixelLength : 1);
-                    walking = t < 1;
-                    if (!walking) exitReason = SCREEN_TRACE_EXIT_CLIP;
-                    level = min(level + 1, (int)mipCount - 1);
                 }
             }
         }
@@ -390,7 +431,7 @@ bool TraceScreenSpaceHiZ(float3 originVS, float3 directionVS, uint budget, float
 // A crossing is refined with binarySteps samples, then snapped to the surface texel.
 bool TraceScreenSpaceLinear(float3 originVS, float3 directionVS, uint steps, uint binarySteps, float jitter, uint flags,
     float4x4 projection, Texture2D<float> surfaceDepth, float4 surfaceView, Texture2D<float> closestPyramid, float4 closestView,
-    Texture2D<float> furthestPyramid, out ScreenSpaceHit hit)
+    Texture2D<float> furthestPyramid, float relativeThickness, out ScreenSpaceHit hit)
 {
     hit = (ScreenSpaceHit)0;
     bool found = false;
@@ -416,7 +457,7 @@ bool TraceScreenSpaceLinear(float3 originVS, float3 directionVS, uint steps, uin
             float z1 = ray.start.z + ray.delta.z;
             uint2 texel = min((uint2)(ray.start.xy * float2(fullSize)), fullSize - 1);
             float surface = surfaceDepth.Load(int3(texel, 0)).r;
-            int cls = ClassifyTraceCell(ray.start.z, z1, surface, surface, toward);
+            int cls = ClassifyTraceCell(ray.start.z, z1, surface, surface);
             if (cls == 1)
             {
                 hit.uv = (float2(texel) + 0.5) / float2(fullSize);
@@ -424,7 +465,7 @@ bool TraceScreenSpaceLinear(float3 originVS, float3 directionVS, uint steps, uin
                 found = true;
                 exitReason = SCREEN_TRACE_EXIT_HIT;
             }
-            else exitReason = cls == 2 ? SCREEN_TRACE_EXIT_BEHIND : SCREEN_TRACE_EXIT_CLIP;
+            else exitReason = (!toward && cls == 2) ? SCREEN_TRACE_EXIT_BEHIND : SCREEN_TRACE_EXIT_CLIP;
         }
         float pixelT = ray.pixelLength >= 1 ? 1.0 / ray.pixelLength : 1;
         float stride = max(pixelT, 1.0 / steps);
@@ -447,12 +488,21 @@ bool TraceScreenSpaceLinear(float3 originVS, float3 directionVS, uint steps, uin
                 uint2 texel = min((uint2)(samplePos.xy * float2(fullSize)), fullSize - 1);
                 float surface = surfaceDepth.Load(int3(texel, 0)).r;
                 float z0 = ray.start.z + ray.delta.z * previous;
-                int cls = ClassifyTraceCell(z0, samplePos.z, surface, surface, toward);
+                int cls = ClassifyTraceCell(z0, samplePos.z, surface, surface);
                 if (cls == 1)
-                    found = RefineTraceCrossing(ray, previous, t, binarySteps, toward, surfaceDepth, fullSize, hit);
+                    found = RefineTraceCrossing(ray, previous, t, binarySteps, toward, relativeThickness, surfaceDepth, fullSize, hit);
+                if (!found && !toward && cls == 2 && relativeThickness > 0)
+                {
+                    ScreenSpaceHit riser = (ScreenSpaceHit)0;
+                    if (AcceptDepthRiser(ray, samplePos, texel, fullSize, surfaceDepth, surface, relativeThickness, toward, riser))
+                    {
+                        hit = riser;
+                        found = true;
+                    }
+                }
                 if (found) exitReason = SCREEN_TRACE_EXIT_HIT;
-                if (!found && cls == 2) passedSurface = true;
-                if (!found && cls == 2 && !behind)
+                if (!found && !toward && cls == 2) passedSurface = true;
+                if (!found && !toward && cls == 2 && !behind)
                 {
                     walking = false;
                     exitReason = SCREEN_TRACE_EXIT_BEHIND;

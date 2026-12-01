@@ -28,6 +28,14 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Exposure, bloom, ACES/grading LUT, vignette and grain. Capture cameras store radiance, not display values.
         public bool postProcessing => renderClass != ECameraRenderClass.Capture;
+        // Shadow casting and sampling; previews light directly without scene shadow maps.
+        public bool shadows => renderClass != ECameraRenderClass.Preview;
+        // Full post stack (auto-exposure, bloom, vignette, grain); previews keep lightweight CombineLUT + PostCombine.
+        public bool fullPostProcessing => renderClass == ECameraRenderClass.Full;
+        // Scene-view wireframes and editor gizmos belong only to full interactive views.
+        public bool editorOverlays => renderClass == ECameraRenderClass.Full;
+        // Physical planet atmosphere LUTs and aerial scattering; previews use studio or explicit environment cubemap IBL.
+        public bool physicalAtmosphere => renderClass != ECameraRenderClass.Preview;
 
         public static CameraRenderPolicy For(CameraType cameraType)
         {

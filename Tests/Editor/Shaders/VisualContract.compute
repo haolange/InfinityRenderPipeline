@@ -18,7 +18,7 @@ RWStructuredBuffer<float4> Results;
 void TraceContract(uint3 id : SV_DispatchThreadID)
 {
     ScreenSpaceHit hit = (ScreenSpaceHit)0;
-    bool valid = TraceScreenSpaceHiZ(Origin.xyz, Direction.xyz, 64, 0, SCREEN_TRACE_TOWARD | SCREEN_TRACE_BEHIND, Projection, SurfaceDepth, float4(0,0,0,0), DepthPyramid, float4(0,0,0,0), DepthPyramid, hit);
+    bool valid = TraceScreenSpaceHiZ(Origin.xyz, Direction.xyz, 64, 0, SCREEN_TRACE_TOWARD | SCREEN_TRACE_BEHIND, Projection, SurfaceDepth, float4(0,0,0,0), DepthPyramid, float4(0,0,0,0), DepthPyramid, 0.0, hit);
     Results[0] = float4(hit.uv, hit.rawDepth, valid ? 1 : 0);
 }
 [numthreads(1, 1, 1)]

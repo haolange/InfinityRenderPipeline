@@ -38,9 +38,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 foreach (float value in run.TraceRadiance())
                     Assert.AreEqual(0.0f, value, 1e-6f, "Misses carry no radiance and no confidence.");
 
-                float[] meta = run.Temporal();
-                for (int i = 0; i < meta.Length; i += 4)
-                    Assert.AreEqual(1.0f, meta[i + 3], 1e-6f, "A rejected history restarts at age 1 after this frame.");
+                float[] ages = run.Temporal();
+                foreach (float age in ages)
+                    Assert.AreEqual(1.0f, age, 1e-6f, "A rejected history restarts at age 1 after this frame.");
 
                 foreach (float value in run.Spatial(Color.clear))
                     Assert.AreEqual(0.0f, value, 1e-6f);
@@ -154,10 +154,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             readonly Vector2Int m_Trace;
             readonly GraphicsBuffer m_Args, m_TileList;
             readonly RenderTexture m_RayHit, m_TraceRadiance, m_HitDistance;
-            readonly Texture2D m_Depth, m_HiZ, m_GBufferB, m_Lighting, m_Motion;
-            readonly Texture2D m_HistoryRadiance, m_TemporalColorMips;
+            readonly Texture2D m_Depth, m_HistoryDepth, m_HiZ, m_GBufferB, m_HistoryGBufferB, m_Lighting, m_Motion;
+            readonly Texture2D m_HistoryRadiance, m_TemporalColorMips, m_HistoryAge, m_HistoryVariance;
             RenderTexture m_TraceConfidence;
-            readonly RenderTexture m_HistoryMeta;
             readonly UniformBinding<ViewUniform> m_View;
 
             public Vector2Int TileCount { get; }
@@ -181,15 +180,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 float depth = sky ? farDepth : planeClip.z / planeClip.w;
 
                 m_Depth = Solid(width, height, new Color(depth, 0, 0, 0), false);
+                m_HistoryDepth = Solid(width, height, new Color(depth, 0, 0, 0), false);
                 m_HiZ = Solid((width + 1) / 2, (height + 1) / 2, new Color(depth, 0, 0, 0), true);
                 m_GBufferB = Solid(width, height, new Color(0.5f, 0.5f, 0.0f, 0.5f), false);
+                m_HistoryGBufferB = Solid(width, height, new Color(0.5f, 0.5f, 0.0f, 0.5f), false);
                 m_Lighting = Solid(width, height, new Color(0.8f, 0.4f, 0.2f, 1), true);
                 m_Motion = Solid(width, height, Color.clear, false);
                 m_HistoryRadiance = Radiance(width, height, new Color(5, 5, 5, 1));
                 m_TemporalColorMips = Radiance(1, 1, Color.clear);
-                // The plane's own normal (octahedron 0, 0 is +Z), a valid history of age 8.
-                m_HistoryMeta = SurfaceMetadataTestUtility.Pack(Solid(width, height, new Color(0, 0, 8, 1), false));
-                m_Objects.Add(m_HistoryMeta);
+                m_HistoryAge = AgeTexture(m_Trace.x, m_Trace.y, 8);
+                m_HistoryVariance = Solid(m_Trace.x, m_Trace.y, Color.clear, false);
 
                 m_Args = Buffer(GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Structured, 4);
                 m_TileList = Buffer(GraphicsBuffer.Target.Structured, Mathf.Max(1, m_Trace.x * m_Trace.y));
@@ -265,9 +265,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     m_Shader.SetTexture(trace,"SRV_TemporalColor",m_Lighting);
                     m_Shader.SetTexture(trace,"SRV_TemporalColorMips",m_TemporalColorMips);
                     m_Shader.SetTexture(trace,"SRV_TemporalColorMipConfidence",Weights(1, 1, 0));
+                    m_Shader.SetTexture(trace,"SRV_HistoryDepthTexture",m_HistoryDepth);
                     m_Shader.SetTexture(trace,"SRV_MotionTexture",m_Motion);
                     m_Shader.SetInt("TemporalColorValid",0);
                     m_Shader.SetInt("TemporalColorMipCount",m_Lighting.mipmapCount);
+                    m_Shader.SetInt("TemporalColorHistoryDepthValid",0);
+                    m_Shader.SetVector("SRV_HistoryDepthTexture_InfinityView",new Vector4(m_Width,m_Height,m_Width,m_Height));
                     m_Shader.SetVector("TemporalColorResolution",new Vector4(m_Width,m_Height,1f/m_Width,1f/m_Height));
                     cmd.SetComputeTextureParam(m_Shader, trace, "SRV_HiZClosestTexture", m_HiZ);
                     cmd.SetComputeTextureParam(m_Shader, trace, "SRV_HiZFurthestTexture", m_HiZ);
@@ -287,34 +290,45 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
             public float[] TraceRadiance() => ScreenSpaceRadianceTestUtility.Read(m_TraceRadiance, m_TraceConfidence);
 
-            float[] m_LastTemporalMeta;
+            float[] m_LastTemporalAge;
 
             public float[] Temporal()
             {
                 float[] color = FilterTemporal(m_TraceRadiance, m_TraceConfidence);
                 foreach (float value in color)
-                    Assert.AreEqual(0.0f, value, 1e-6f, "History is invalid this frame, so the bilateral sample is taken as is.");
-                return m_LastTemporalMeta;
+                    Assert.AreEqual(0.0f, value, 1e-6f, "History is invalid this frame, so the current sample is taken as is.");
+                return m_LastTemporalAge;
             }
 
             float[] FilterTemporal(Texture bilateral, Texture bilateralConfidence = null)
             {
                 RenderTexture temporal = Track(ScreenSpaceRadianceTestUtility.Target(m_Trace.x, m_Trace.y));
                 RenderTexture temporalConfidence = Track(ScreenSpaceRadianceTestUtility.Confidence(m_Trace.x, m_Trace.y));
-                RenderTexture meta = Target(m_Trace.x, m_Trace.y, GraphicsFormat.R32_UInt);
+                RenderTexture age = Target(m_Trace.x, m_Trace.y, GraphicsFormat.R8_UNorm);
+                RenderTexture variance = Target(m_Trace.x, m_Trace.y, GraphicsFormat.R16_SFloat);
                 int kernel = m_Shader.FindKernel("SSGITemporal");
                 BindSurface(kernel);
                 m_Shader.SetTexture(kernel, "SRV_Current", bilateral);
                 m_Shader.SetTexture(kernel, "SRV_CurrentConfidence", bilateralConfidence != null ? bilateralConfidence : Weights(m_Trace.x, m_Trace.y, 1));
                 m_Shader.SetTexture(kernel, "SRV_MotionTexture", m_Motion);
+                m_Shader.SetTexture(kernel, "SRV_HistoryDepthTexture", m_HistoryDepth);
+                m_Shader.SetTexture(kernel, "SRV_HistoryGBufferTextureB", m_HistoryGBufferB);
                 m_Shader.SetTexture(kernel, "SRV_HistoryRadiance", m_HistoryRadiance);
                 m_Shader.SetTexture(kernel, "SRV_HistoryRadianceConfidence", Weights(m_Trace.x, m_Trace.y, 1));
-                m_Shader.SetTexture(kernel, "SRV_HistoryMeta", m_HistoryMeta);
+                m_Shader.SetTexture(kernel, "SRV_HistoryAge", m_HistoryAge);
+                m_Shader.SetTexture(kernel, "SRV_HistoryVariance", m_HistoryVariance);
+                m_Shader.SetVector("SRV_HistoryDepthTexture_InfinityView", new Vector4(m_Width, m_Height, m_Width, m_Height));
+                m_Shader.SetVector("SRV_HistoryGBufferTextureB_InfinityView", new Vector4(m_Width, m_Height, m_Width, m_Height));
+                m_Shader.SetVector("SRV_HistoryAge_InfinityView", new Vector4(m_Trace.x, m_Trace.y, m_Trace.x, m_Trace.y));
+                m_Shader.SetVector("SRV_HistoryRadiance_InfinityView", new Vector4(m_Width, m_Height, m_Width, m_Height));
+                m_Shader.SetVector("SRV_HistoryRadianceConfidence_InfinityView", new Vector4(m_Width, m_Height, m_Width, m_Height));
+                m_Shader.SetVector("SRV_HistoryVariance_InfinityView", new Vector4(m_Trace.x, m_Trace.y, m_Trace.x, m_Trace.y));
                 m_Shader.SetTexture(kernel, "UAV_Temporal", temporal);
                 m_Shader.SetTexture(kernel, "UAV_TemporalConfidence", temporalConfidence);
-                m_Shader.SetTexture(kernel, "UAV_Meta", meta);
+                m_Shader.SetTexture(kernel, "UAV_Age", age);
+                m_Shader.SetTexture(kernel, "UAV_Variance", variance);
                 DispatchTrace(kernel);
-                m_LastTemporalMeta = SurfaceMetadataTestUtility.Read(meta);
+                m_LastTemporalAge = ReadAge(age);
                 return ScreenSpaceRadianceTestUtility.Read(temporal, temporalConfidence);
             }
 
@@ -323,17 +337,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public float[] Spatial(Color input)
             {
                 RenderTexture output = Track(ScreenSpaceRadianceTestUtility.Target(m_Trace.x, m_Trace.y));
-                RenderTexture meta = Target(m_Trace.x, m_Trace.y, GraphicsFormat.R32_UInt);
+                RenderTexture outVariance = Target(m_Trace.x, m_Trace.y, GraphicsFormat.R16_SFloat);
                 int kernel = m_Shader.FindKernel("SSGISpatial");
                 BindSurface(kernel);
-                m_Shader.SetInt("SSGI_SpatialPass", 0);
+                m_Shader.SetInt("SSGI_SpatialStep", 1);
                 m_Shader.SetFloat("SSGI_FrameAngle", 0);
                 m_Shader.SetTexture(kernel, "SRV_Temporal", Radiance(m_Trace.x, m_Trace.y, input));
                 m_Shader.SetTexture(kernel, "SRV_TemporalConfidence", Weights(m_Trace.x, m_Trace.y, input.a));
-                m_Shader.SetTexture(kernel, "SRV_Meta", meta);
+                m_Shader.SetTexture(kernel, "SRV_Variance", m_HistoryVariance);
                 RenderTexture filteredConfidence = Track(ScreenSpaceRadianceTestUtility.Confidence(m_Trace.x, m_Trace.y));
                 m_Shader.SetTexture(kernel, "UAV_Filtered", output);
                 m_Shader.SetTexture(kernel, "UAV_FilteredConfidence", filteredConfidence);
+                m_Shader.SetTexture(kernel, "UAV_Variance", outVariance);
                 DispatchTrace(kernel);
                 return ScreenSpaceRadianceTestUtility.Read(output, filteredConfidence);
             }
@@ -350,10 +365,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 var output = Target(m_Width,m_Height,GraphicsFormat.R32G32B32A32_SFloat);
                 m_Shader.SetTexture(kernel,"SRV_Filtered",Radiance(m_Trace.x,m_Trace.y,new Color(.25f,.125f,.0625f,.6f)));
                 m_Shader.SetTexture(kernel,"SRV_FilteredConfidence",Weights(m_Trace.x,m_Trace.y,0.6f));
-                // A rejected tap stores a flipped normal: octahedron 1, 1 is -Z.
-                var metadata = reject ? SurfaceMetadataTestUtility.Pack(Solid(m_Trace.x, m_Trace.y, new Color(1, 1, 8, 1), false)) : m_HistoryMeta;
-                if (reject) m_Objects.Add(metadata);
-                m_Shader.SetTexture(kernel,"SRV_Meta",metadata);
+                m_Shader.SetTexture(kernel,"SRV_Age",reject ? AgeTexture(m_Trace.x, m_Trace.y, 0) : m_HistoryAge);
                 return ReadUpsample(kernel, output);
             }
 
@@ -367,7 +379,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 var output=Target(m_Width,m_Height,GraphicsFormat.R32G32B32A32_SFloat);
                 m_Shader.SetTexture(kernel,"SRV_Filtered",texture);
                 m_Shader.SetTexture(kernel,"SRV_FilteredConfidence",Weights(m_Trace.x,m_Trace.y,1));
-                m_Shader.SetTexture(kernel,"SRV_Meta",m_HistoryMeta);
+                m_Shader.SetTexture(kernel,"SRV_Age",m_HistoryAge);
                 return ReadUpsample(kernel, output);
             }
 
@@ -442,6 +454,30 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
             Texture2D Radiance(int width, int height, Color value)
                 => Track(ScreenSpaceRadianceTestUtility.Source(width, height, (_, _) => value));
+
+            Texture2D AgeTexture(int width, int height, int age)
+            {
+                var texture = Track(new Texture2D(width, height, GraphicsFormat.R8_UNorm, TextureCreationFlags.None)
+                    { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
+                byte encoded = (byte)Mathf.Clamp(age, 0, 64);
+                var data = new byte[width * height];
+                for (int i = 0; i < data.Length; ++i) data[i] = encoded;
+                texture.SetPixelData(data, 0);
+                texture.Apply(false, false);
+                return texture;
+            }
+
+            static float[] ReadAge(RenderTexture target)
+            {
+                AsyncGPUReadbackRequest request = AsyncGPUReadback.Request(target);
+                request.WaitForCompletion();
+                Assert.IsFalse(request.hasError, target.name + " readback error");
+                byte[] bytes = request.GetData<byte>().ToArray();
+                Assert.AreEqual(target.width * target.height, bytes.Length, target.name + " readback size");
+                var ages = new float[bytes.Length];
+                for (int i = 0; i < bytes.Length; ++i) ages[i] = bytes[i];
+                return ages;
+            }
 
             Texture2D Weights(int width, int height, float value)
             {

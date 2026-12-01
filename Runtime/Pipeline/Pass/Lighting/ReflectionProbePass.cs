@@ -169,8 +169,9 @@ namespace InfinityTech.Rendering.Pipeline
                         // Intensity and HDR decode stay in the record (params.x), so a changed intensity needs no refilter.
                         for (int mip = 0; mip < passData.mipCount; ++mip)
                         {
-                            CubeFilterUtilityData.FilterCubeToArray(cmdEncoder, passData.filterCubeToArray, upload.source, 1.0f, passData.atlasHandle,
-                                passData.resolution, mip, CubeFilterUtilityData.MipRoughness(mip, passData.mipCount), upload.slot * 6,
+                            CubeFilterUtilityData.FilterCubeToArray(cmdEncoder, passData.filterCubeToArray, upload.source, 1.0f,
+                                CubeFilterUtilityData.LinearHDRDecode, passData.atlasHandle, passData.resolution, mip,
+                                CubeFilterUtilityData.MipRoughness(mip, passData.mipCount), upload.slot * 6,
                                 ReflectionProbePassUtilityData.FilterSampleCount);
                         }
                     }

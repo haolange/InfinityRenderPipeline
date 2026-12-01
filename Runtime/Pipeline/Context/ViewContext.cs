@@ -81,9 +81,12 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly MeshWorld meshes;
         // Published decal count of this frame's scene transaction.
         internal readonly int decalCount;
+        // Resolved environment reflection source when physicalAtmosphere is false (Preview).
+        internal readonly PreviewEnvironmentSource previewEnvironment;
 
         internal SceneCullingResults(in CullingResults cullingResults, in MeshCullingContext mainCulling, LightContext lights,
-            ReflectionContext reflections, DecalContext decals, AnalyticShadowContext analyticShadows, MeshWorld meshes, int decalCount)
+            ReflectionContext reflections, DecalContext decals, AnalyticShadowContext analyticShadows, MeshWorld meshes, int decalCount,
+            in PreviewEnvironmentSource previewEnvironment = default)
         {
             this.cullingResults = cullingResults;
             this.mainCulling = mainCulling;
@@ -93,6 +96,7 @@ namespace InfinityTech.Rendering.Pipeline
             this.analyticShadows = analyticShadows;
             this.meshes = meshes;
             this.decalCount = decalCount;
+            this.previewEnvironment = previewEnvironment;
         }
     }
 
@@ -130,6 +134,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly AnalyticShadowContext analyticShadows;
         internal readonly MeshWorld meshes;
         internal readonly int decalCount;
+        internal readonly PreviewEnvironmentSource previewEnvironment;
         internal readonly ScriptableRenderContext scriptableRenderContext;
         internal readonly int frame;
         internal readonly ShadowmaskMode shadowmaskMode;
@@ -171,6 +176,7 @@ namespace InfinityTech.Rendering.Pipeline
             analyticShadows = scene.analyticShadows;
             meshes = scene.meshes;
             decalCount = scene.decalCount;
+            previewEnvironment = scene.previewEnvironment;
             scriptableRenderContext = frameContext.scriptableRenderContext;
             frame = frameContext.frame;
             shadowmaskMode = frameContext.shadowmaskMode;

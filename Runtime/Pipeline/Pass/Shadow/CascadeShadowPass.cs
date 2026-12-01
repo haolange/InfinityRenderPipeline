@@ -48,9 +48,10 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal void RasterCascadeShadow(in ViewContext context)
         {
-            int shadowMapResolution = m_Settings.cascadeShadowMapResolution;
             int cascadeCount = ShadowAllocator.CascadeCount;
             ShadowAllocator allocator = context.lights.ShadowAllocator;
+            int lightIndex = allocator.CascadeVisibleLightIndex;
+            int shadowMapResolution = lightIndex >= 0 ? Mathf.Max(1, m_Settings.cascadeShadowMapResolution) : 1;
 
             TextureDescriptor shadowMapDsc = new TextureDescriptor(shadowMapResolution * 2, shadowMapResolution * 2);
             {
@@ -63,7 +64,6 @@ namespace InfinityTech.Rendering.Pipeline
             }
             RGTextureHandle shadowMapTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.CascadeShadowMap, shadowMapDsc);
 
-            int lightIndex = allocator.CascadeVisibleLightIndex;
             Matrix4x4[] shadowMatrices = m_RGBuilder.GetRecordingArray<Matrix4x4>(cascadeCount);
             Vector4[] tileRects = m_RGBuilder.GetRecordingArray<Vector4>(cascadeCount);
             RGMeshDrawListHandle[] cascadeMeshDrawListsHandle = m_RGBuilder.GetRecordingArray<RGMeshDrawListHandle>(cascadeCount);

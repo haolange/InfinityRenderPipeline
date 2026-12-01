@@ -372,4 +372,36 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
     }
+
+    internal struct PreviewIBLKey : IEquatable<PreviewIBLKey>
+    {
+        public int cubemapSize;
+        public PreviewEnvironmentSource source;
+
+        public static PreviewIBLKey Create(int cubemapSize, in PreviewEnvironmentSource source)
+        {
+            return new PreviewIBLKey
+            {
+                cubemapSize = cubemapSize,
+                source = source
+            };
+        }
+
+        public bool Equals(PreviewIBLKey other)
+            => cubemapSize == other.cubemapSize && source.Equals(other.source);
+
+        public override bool Equals(object obj)
+            => obj is PreviewIBLKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = 17;
+                hash = hash * 23 + cubemapSize;
+                hash = hash * 23 + source.GetHashCode();
+                return hash;
+            }
+        }
+    }
 }

@@ -23,14 +23,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             int full=padded?16:8, half=padded?8:4;
             var color=new Texture2D(full,full,TextureFormat.RGBAFloat,false,true) {filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
             var mips = ScreenSpaceRadianceTestUtility.Source(half, half, mips: true);
+            var mipConfidence = ScreenSpaceRadianceTestUtility.ConfidenceSource(half, half, mips: true);
             var levels=new[] {new Color(10,20,30,.75f),new Color(40,50,60,.5f),new Color(70,80,90,.25f)};
             float[] lods={0,.5f,1,1.5f,2,3};
             using var inputs=new GraphicsBuffer(GraphicsBuffer.Target.Structured, lods.Length,16);
             using var outputs=new GraphicsBuffer(GraphicsBuffer.Target.Structured, lods.Length,16);
             int parameterSize = Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf<TemporalColorParameters>();
             using var parameters = new GraphicsBuffer(GraphicsBuffer.Target.Constant, 1, parameterSize);
+            var historyDepth = new Texture2D(1, 1, TextureFormat.RFloat, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
             try
             {
+                historyDepth.SetPixels(new[] { new Color(0.5f, 0, 0, 0) });
+                historyDepth.Apply(false, false);
                 var pixels=new Color[full*full];
                 for(int y=0;y<full;++y)for(int x=0;x<full;++x)
                 {
@@ -42,19 +46,30 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 {
                     int physical=Math.Max(1,half>>mip),logical=Math.Max(1,4>>mip);
                     var values=new Color[physical*physical];var level=levels[Math.Min(mip,2)];
+                    var confidences = new float[physical * physical];
                     for(int y=0;y<physical;++y)for(int x=0;x<physical;++x)
-                        values[y*physical+x]=x<logical&&y<logical
+                    {
+                        bool inside = x<logical&&y<logical;
+                        values[y*physical+x]=inside
                             ? (accepted ? new Color(level.r*level.a,level.g*level.a,level.b*level.a,level.a) : Color.clear)
                             : new Color(999,999,999,999);
+                        confidences[y*physical+x] = inside ? (accepted ? level.a : 0f) : 999f;
+                    }
                     ScreenSpaceRadianceTestUtility.Write(mips, values, mip);
+                    ScreenSpaceRadianceTestUtility.WriteConfidence(mipConfidence, confidences, mip);
                 }
                 mips.Apply(false,false);
+                mipConfidence.Apply(false,false);
                 var records=new Vector4[lods.Length];for(int i=0;i<lods.Length;++i)records[i]=new Vector4(.5f,.5f,.4f,lods[i]);inputs.SetData(records);
                 int kernel=shader.FindKernel("SampleSource");
                 shader.SetBuffer(kernel,"ContractInputs",inputs);shader.SetBuffer(kernel,"ContractResults",outputs);
                 shader.SetTexture(kernel,"SRV_TemporalColor",color);shader.SetTexture(kernel,"SRV_TemporalColorMips",mips);
+                shader.SetTexture(kernel,"SRV_TemporalColorMipConfidence",mipConfidence);
+                shader.SetTexture(kernel,"SRV_HistoryDepthTexture",historyDepth);
                 shader.SetVector("SRV_TemporalColor_InfinityView",new Vector4(8,8,full,full));
                 shader.SetVector("SRV_TemporalColorMips_InfinityView",new Vector4(4,4,half,half));
+                shader.SetVector("SRV_TemporalColorMipConfidence_InfinityView",new Vector4(4,4,half,half));
+                shader.SetVector("SRV_HistoryDepthTexture_InfinityView",new Vector4(1,1,1,1));
                 parameters.SetData(new[] { new TemporalColorParameters { resolution = new Vector4(8, 8, 1f / 8, 1f / 8), valid = valid ? 1 : 0, mipCount = 4 } });
                 shader.SetConstantBuffer("CBV_TemporalColorParameters", parameters, 0, parameterSize);
                 // The source was rendered at the previous jitter, (1/32, -1/16) UV from this frame's.
@@ -87,7 +102,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally
             {
-                Object.DestroyImmediate(color);Object.DestroyImmediate(mips);Object.DestroyImmediate(shader);
+                Object.DestroyImmediate(historyDepth);Object.DestroyImmediate(color);Object.DestroyImmediate(mips);Object.DestroyImmediate(mipConfidence);Object.DestroyImmediate(shader);
             }
         }
 
@@ -103,11 +118,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             using var inputs = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, 16);
             var mips = ScreenSpaceRadianceTestUtility.Source(1, 1, (_, _) => Color.clear);
+            var mipConfidence = ScreenSpaceRadianceTestUtility.ConfidenceSource(1, 1);
             using var outputs = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, 16);
             int parameterSize = Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf<TemporalColorParameters>();
             using var parameters = new GraphicsBuffer(GraphicsBuffer.Target.Constant, 1, parameterSize);
+            var historyDepth = new Texture2D(1, 1, TextureFormat.RFloat, false, true)
+                { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
             try
             {
+                ScreenSpaceRadianceTestUtility.WriteConfidence(mipConfidence, new[] { 0f }, 0);
+                mipConfidence.Apply(false, false);
+                historyDepth.SetPixels(new[] { new Color(0.5f, 0, 0, 0) });
+                historyDepth.Apply(false, false);
                 var pixels = new Color[64];
                 for (int y = 0; y < 8; ++y)
                     for (int x = 0; x < 8; ++x)
@@ -135,8 +157,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 shader.SetBuffer(kernel, "ContractResults", outputs);
                 shader.SetTexture(kernel, "SRV_TemporalColor", color);
                 shader.SetTexture(kernel, "SRV_TemporalColorMips", mips);
+                shader.SetTexture(kernel, "SRV_TemporalColorMipConfidence", mipConfidence);
+                shader.SetTexture(kernel, "SRV_HistoryDepthTexture", historyDepth);
                 shader.SetVector("SRV_TemporalColor_InfinityView", new Vector4(8, 8, 8, 8));
-                shader.SetVector("SRV_TemporalColorMips_InfinityView", new Vector4(8, 8, 8, 8));
+                shader.SetVector("SRV_TemporalColorMips_InfinityView", new Vector4(1, 1, 1, 1));
+                shader.SetVector("SRV_TemporalColorMipConfidence_InfinityView", new Vector4(1, 1, 1, 1));
+                shader.SetVector("SRV_HistoryDepthTexture_InfinityView", new Vector4(1, 1, 1, 1));
                 shader.SetConstantBuffer("CBV_TemporalColorParameters", parameters, 0, parameterSize);
                 shader.SetVector("ContractMotion", new Vector4(motionX, motionY, 0, 0));
                 shader.SetMatrix("ContractInverseVP", current.inverse);
@@ -154,8 +180,94 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally
             {
+                Object.DestroyImmediate(historyDepth);
                 Object.DestroyImmediate(color);
                 Object.DestroyImmediate(mips);
+                Object.DestroyImmediate(mipConfidence);
+                Object.DestroyImmediate(shader);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void PreviousColor_RejectsDisoccludedHitWithHistoryDepth(bool matchingDepth)
+        {
+            if (!SystemInfo.supportsComputeShaders) Assert.Ignore("Compute required.");
+            var shader = Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(
+                "Packages/com.infinity.render-pipeline/Tests/Editor/Fixtures/TemporalColorSourceContract.compute"));
+            var color = new Texture2D(8, 8, TextureFormat.RGBAFloat, false, true)
+                { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var historyDepth = new Texture2D(8, 8, TextureFormat.RFloat, false, true)
+                { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            var mips = ScreenSpaceRadianceTestUtility.Source(1, 1, (_, _) => Color.clear);
+            var mipConfidence = ScreenSpaceRadianceTestUtility.ConfidenceSource(1, 1);
+            using var inputs = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, 16);
+            using var outputs = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, 16);
+            int parameterSize = Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf<TemporalColorParameters>();
+            using var parameters = new GraphicsBuffer(GraphicsBuffer.Target.Constant, 1, parameterSize);
+            try
+            {
+                ScreenSpaceRadianceTestUtility.WriteConfidence(mipConfidence, new[] { 0f }, 0);
+                mipConfidence.Apply(false, false);
+                var pixels = new Color[64];
+                for (int i = 0; i < 64; ++i) pixels[i] = new Color(0.75f, 0.5f, 0.25f, 1);
+                color.SetPixels(pixels);
+                color.Apply(false, false);
+
+                Matrix4x4 projection = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, 1, 0.1f, 100), false);
+                Vector4 expectedClip = projection * new Vector4(0, 0, -5, 1);
+                Vector4 occludedClip = projection * new Vector4(0, 0, -2, 1);
+                float expectedRawDepth = expectedClip.z / expectedClip.w;
+                float historyRawDepth = matchingDepth ? expectedRawDepth : occludedClip.z / occludedClip.w;
+
+                var depthPixels = new Color[64];
+                for (int i = 0; i < 64; ++i) depthPixels[i] = new Color(historyRawDepth, 0, 0, 0);
+                historyDepth.SetPixels(depthPixels);
+                historyDepth.Apply(false, false);
+
+                inputs.SetData(new[] { new Vector4(0.5f, 0.5f, expectedRawDepth, 0) });
+                parameters.SetData(new[] { new TemporalColorParameters { resolution = new Vector4(8, 8, 0.125f, 0.125f), valid = 1, mipCount = 1, historyDepthValid = 1 } });
+                using var view = new UniformBinding<ViewUniform>(new ViewUniform
+                {
+                    view_DepthParameters = new Vector4(0.1f, 100f, 0f, SystemInfo.usesReversedZBuffer ? 1f : 0f)
+                });
+                int kernel = shader.FindKernel("SampleSource");
+                shader.SetBuffer(kernel, "ContractInputs", inputs);
+                shader.SetBuffer(kernel, "ContractResults", outputs);
+                shader.SetTexture(kernel, "SRV_TemporalColor", color);
+                shader.SetTexture(kernel, "SRV_TemporalColorMips", mips);
+                shader.SetTexture(kernel, "SRV_TemporalColorMipConfidence", mipConfidence);
+                shader.SetTexture(kernel, "SRV_HistoryDepthTexture", historyDepth);
+                shader.SetVector("SRV_TemporalColor_InfinityView", new Vector4(8, 8, 8, 8));
+                shader.SetVector("SRV_TemporalColorMips_InfinityView", new Vector4(1, 1, 1, 1));
+                shader.SetVector("SRV_TemporalColorMipConfidence_InfinityView", new Vector4(1, 1, 1, 1));
+                shader.SetVector("SRV_HistoryDepthTexture_InfinityView", new Vector4(8, 8, 8, 8));
+                shader.SetConstantBuffer("CBV_TemporalColorParameters", parameters, 0, parameterSize);
+                shader.SetVector("ContractMotion", Vector4.zero);
+                shader.SetMatrix("ContractInverseVP", projection.inverse);
+                shader.SetMatrix("ContractPreviousVP", projection);
+                shader.SetMatrix("ContractCurrentMotionVP", projection);
+                shader.SetMatrix("ContractPreviousMotionVP", projection);
+                shader.Dispatch(kernel, 1, 1, 1);
+
+                var actual = new Vector4[1];
+                outputs.GetData(actual);
+                if (matchingDepth)
+                {
+                    Assert.That(actual[0].x, Is.EqualTo(0.75f).Within(1e-4f));
+                    Assert.That(actual[0].w, Is.EqualTo(1f).Within(1e-4f));
+                }
+                else
+                {
+                    Assert.That(actual[0], Is.EqualTo(Vector4.zero));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(historyDepth);
+                Object.DestroyImmediate(color);
+                Object.DestroyImmediate(mips);
+                Object.DestroyImmediate(mipConfidence);
                 Object.DestroyImmediate(shader);
             }
         }

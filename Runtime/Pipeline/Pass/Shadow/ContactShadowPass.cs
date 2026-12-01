@@ -116,7 +116,7 @@ namespace InfinityTech.Rendering.Pipeline
                     depthParams = ContactShadowPassUtilityData.DepthParams(context.camera),
                     numSteps = settings.numSteps,
                     sunNumSteps = settings.sunNumSteps,
-                    frameIndex = context.frame,
+                    frameIndex = context.cameraUniform.rawFrameIndex,
                     maxDistance = settings.maxDistance,
                     thickness = settings.thickness,
                     intensity = settings.intensity,

@@ -218,10 +218,10 @@ namespace InfinityTech.Rendering.Pipeline
             internalCapacity.Commit();
             displayCapacity.Commit();
             historyCache?.CommitFrame();
-            int frameCount = Time.frameCount;
+            int frameIndex = cameraUniform.rawFrameIndex;
             for (int i = 0; i < m_ExtensionHighWater; ++i)
             {
-                m_Extensions[i]?.CommitFrame(features, frameCount);
+                m_Extensions[i]?.CommitFrame(features, frameIndex);
             }
             preparedThisRender = false;
             executeSucceeded = false;

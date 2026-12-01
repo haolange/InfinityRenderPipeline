@@ -11,7 +11,6 @@ namespace InfinityTech.Rendering.Pipeline
     internal sealed class CaptureKernels
     {
         internal readonly ComputeKernel texture;
-        internal readonly ComputeKernel surfaceMetadata;
         internal readonly ComputeKernel radiance, irradiance;
         internal readonly ComputeKernel depth;
         internal readonly ComputeKernel bufferUIntBytes;
@@ -26,7 +25,6 @@ namespace InfinityTech.Rendering.Pipeline
             string textureSource = hasContainer ? source + nameof(InfinityRenderPipelineCaptureShaders.captureTextureShader) : "GlobalSettings has no CaptureShaders container";
             string depthSource = hasContainer ? source + nameof(InfinityRenderPipelineCaptureShaders.captureDepthShader) : "GlobalSettings has no CaptureShaders container";
             texture = ComputeKernel.Resolve(textureShader, textureSource, "CaptureTexture");
-            surfaceMetadata = ComputeKernel.Resolve(textureShader, textureSource, "CaptureSurfaceMetadata");
             radiance = ComputeKernel.Resolve(textureShader, textureSource, "CaptureRadiance");
             irradiance = ComputeKernel.Resolve(textureShader, textureSource, "CaptureIrradiance");
             depth = ComputeKernel.Resolve(depthShader, depthSource, "CaptureDepth");

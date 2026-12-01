@@ -43,6 +43,8 @@ namespace InfinityTech.Rendering.RenderGraph
         public string cullReason;
         public List<ProfilingSampler> beginSamples;
         public List<ProfilingSampler> endSamples;
+        public List<ProfilingSampler> subpassBeginSamples;
+        public List<ProfilingSampler> subpassEndSamples;
 
         public void Reset(IRGPass pass, bool asyncComputeSupported)
         {
@@ -88,8 +90,18 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 endSamples = new List<ProfilingSampler>(2);
             }
+            if (subpassBeginSamples == null)
+            {
+                subpassBeginSamples = new List<ProfilingSampler>(2);
+            }
+            if (subpassEndSamples == null)
+            {
+                subpassEndSamples = new List<ProfilingSampler>(2);
+            }
             beginSamples.Clear();
             endSamples.Clear();
+            subpassBeginSamples.Clear();
+            subpassEndSamples.Clear();
         }
     }
 

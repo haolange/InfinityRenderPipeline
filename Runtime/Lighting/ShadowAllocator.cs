@@ -213,10 +213,6 @@ namespace InfinityTech.Rendering.LightPipeline
             {
                 throw new ArgumentNullException(nameof(meshWorld));
             }
-            using (LightCpuMarkers.s_CollectCasters.Auto())
-            {
-                m_MeshCasters.Collect(meshWorld, shadowPass, frame);
-            }
             Reset();
 
             int cascadeRes = math.max(1, settings.cascadeMapResolution);
@@ -228,11 +224,16 @@ namespace InfinityTech.Rendering.LightPipeline
             m_FrameLayout.Configure(localRes, localRes, minTileResolution, maxTileResolution);
             int maxLocalLights = math.max(1, settings.maxLocalLights);
             Vector3 cameraPosition = camera != null ? camera.transform.position : Vector3.zero;
-            ActiveCascadeCount = math.clamp(settings.cascadeCount, 1, CascadeCount);
+            ActiveCascadeCount = settings.cascadeCount > 0 ? math.clamp(settings.cascadeCount, 1, CascadeCount) : 0;
 
             if (settings.shadowDistance <= 0)
             {
                 return;
+            }
+
+            using (LightCpuMarkers.s_CollectCasters.Auto())
+            {
+                m_MeshCasters.Collect(meshWorld, shadowPass, frame);
             }
 
             using (LightCpuMarkers.s_FitCascade.Auto())

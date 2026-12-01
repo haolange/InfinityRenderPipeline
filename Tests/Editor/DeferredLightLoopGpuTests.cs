@@ -11,6 +11,7 @@ using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.MaterialPipeline;
+using InfinityTech.Rendering.Volume;
 
 namespace InfinityTech.Rendering.Pipeline.Tests
 {
@@ -217,6 +218,83 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             AssertUniformRatio(result.sideband, 0.25f, "untouched geometry share");
         }
 
+        [UnityTest]
+        public IEnumerator RasterDeferred_SpecularOcclusionModes_FollowPhysicalHierarchyAndKeepSSRUnoccluded()
+        {
+            if (!SystemInfo.IsFormatSupported(GraphicsFormat.R8G8_UNorm, GraphicsFormatUsage.Sample))
+            {
+                Assert.Ignore("R8G8_UNorm Sample support required.");
+            }
+            const float ao = 0.2f;
+            Result noneResult = default;
+            Result lagardeResult = default;
+            Result bentAlignedResult = default;
+            Result bentOccludedResult = default;
+            Result ssrResult = default;
+
+            yield return Dispatch(new Fixture
+            {
+                environmentColor = Color.white,
+                occlusion = ao,
+                metallic = 1f,
+                roughness = 0.2f,
+                specularOcclusionMode = ESpecularOcclusionMode.None
+            }, v => noneResult = v);
+
+            yield return Dispatch(new Fixture
+            {
+                environmentColor = Color.white,
+                occlusion = ao,
+                metallic = 1f,
+                roughness = 0.2f,
+                specularOcclusionMode = ESpecularOcclusionMode.RoughnessAware
+            }, v => lagardeResult = v);
+
+            // Surface normal in fixture is (0, 0, -1), reflectionWS is (0, 0, -1).
+            yield return Dispatch(new Fixture
+            {
+                environmentColor = Color.white,
+                occlusion = ao,
+                metallic = 1f,
+                roughness = 0.2f,
+                specularOcclusionMode = ESpecularOcclusionMode.BentNormal,
+                bentNormal = new Vector3(0, 0, -1)
+            }, v => bentAlignedResult = v);
+
+            yield return Dispatch(new Fixture
+            {
+                environmentColor = Color.white,
+                occlusion = ao,
+                metallic = 1f,
+                roughness = 0.2f,
+                specularOcclusionMode = ESpecularOcclusionMode.BentNormal,
+                bentNormal = new Vector3(1, 0, 0)
+            }, v => bentOccludedResult = v);
+
+            yield return Dispatch(new Fixture
+            {
+                environmentColor = Color.white,
+                occlusion = 0.0f,
+                metallic = 1f,
+                roughness = 0.2f,
+                specularOcclusionMode = ESpecularOcclusionMode.RoughnessAware,
+                ssr = new Color(1, 1, 1, 1)
+            }, v => ssrResult = v);
+
+            float noneSpec = noneResult.color[0][0].r;
+            float lagardeSpec = lagardeResult.color[0][0].r;
+            float bentAlignedSpec = bentAlignedResult.color[0][0].r;
+            float bentOccludedSpec = bentOccludedResult.color[0][0].r;
+            float ssrSpec = ssrResult.color[0][0].r;
+
+            Assert.Greater(noneSpec, 0.2f, "None keeps full environment specular");
+            Assert.Less(lagardeSpec, noneSpec, "RoughnessAware attenuates environment specular");
+            Assert.Greater(lagardeSpec, noneSpec * ao, "RoughnessAware is less dark than diffuse AO at roughness 0.2 and NdotV=1");
+            Assert.Greater(bentAlignedSpec, noneSpec * 0.9f, "BentNormal aligned with reflection stays bright");
+            Assert.Less(bentOccludedSpec, 0.01f, "BentNormal tilted 90deg away from sharp reflection occludes it");
+            Assert.That(ssrSpec, Is.EqualTo(noneSpec).Within(1e-4f), "SSR with confidence=1 is never attenuated by specular occlusion");
+        }
+
         static void AssertUniform(Color[] pixels, float expected, float tolerance, string label)
         {
             foreach (Color pixel in pixels)
@@ -256,6 +334,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             internal GraphicsFormat sceneColorFormat = GraphicsFormat.R32G32B32A32_SFloat;
             internal float? sidebandRatio;
             internal Color? ssgi;
+            internal Color? ssr;
+            internal Color? environmentColor;
+            internal float? metallic;
+            internal float? specular;
+            internal float? roughness;
+            internal ESpecularOcclusionMode? specularOcclusionMode;
+            internal Vector3? bentNormal;
             internal uint stencil = 2;
         }
 
@@ -273,9 +358,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             bool weightCases = fixture.weightCases;
             int size = fixture.size;
             bool ao = fixture.occlusion.HasValue;
+            bool hasBentNormal = ao && fixture.bentNormal.HasValue;
             bool contact = fixture.contact;
             bool sideband = fixture.sidebandRatio.HasValue;
             bool ssgi = fixture.ssgi.HasValue;
+            bool ssr = fixture.ssr.HasValue;
             if (!SystemInfo.supportsAsyncGPUReadback || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("A graphics device with GPU readback is required.");
             const int directionalCount = 3;
@@ -322,11 +409,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
                 var black = Texture(Color.clear);
                 var white = Texture(Color.white);
-                var normal = Texture(new Color(1f, 1f, 0f, weightCases ? .5f : 0f));
-                var albedo = Texture(new Color(.5f, .5f, .5f, weightCases ? .12f : .65f));
+                var normal = Texture(new Color(1f, 1f, fixture.metallic ?? 0f, fixture.specular ?? (weightCases ? .5f : 0f)));
+                var albedo = Texture(new Color(.5f, .5f, .5f, fixture.roughness ?? (weightCases ? .12f : .65f)));
                 var environment = new Texture2DArray(1, 1, 6, TextureFormat.RGBAFloat, false, true);
                 owned.Add(environment);
-                for (int i = 0; i < 6; i++) environment.SetPixels(new[] { Color.clear }, i);
+                Color envColor = fixture.environmentColor ?? Color.clear;
+                for (int i = 0; i < 6; i++) environment.SetPixels(new[] { envColor }, i);
                 environment.Apply();
                 var output = Target();
                 // The fixture reads both depth and stencil through the planes of one target.
@@ -409,7 +497,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 });
                 int parameterSize = Marshal.SizeOf<DeferredShadingParameters>();
                 using var parameters = new GraphicsBuffer(GraphicsBuffer.Target.Constant, 1, parameterSize);
-                parameters.SetData(new[] { new DeferredShadingParameters { resolution = new Vector4(size, size, 1f / size, 1f / size), hasRenderingLayers = 1 } });
+                parameters.SetData(new[]
+                {
+                    new DeferredShadingParameters
+                    {
+                        resolution = new Vector4(size, size, 1f / size, 1f / size),
+                        hasRenderingLayers = 1,
+                        specularOcclusionMode = (int)(fixture.specularOcclusionMode ?? ESpecularOcclusionMode.None)
+                    }
+                });
                 material.SetConstantBuffer(DeferredShadingPassUtilityData.CBV_DeferredShadingParametersID, parameters, 0, parameterSize);
                 using var view = new UniformBinding<ViewUniform>(new ViewUniform
                 {
@@ -423,10 +519,43 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 {
                     material.SetTexture("SRV_OcclusionTexture", Texture(new Color(fixture.occlusion.Value, 0, 0, 0)));
                 }
+                if (hasBentNormal)
+                {
+                    Vector3 bn = fixture.bentNormal.Value.normalized;
+                    float sum = Mathf.Abs(bn.x) + Mathf.Abs(bn.y) + Mathf.Abs(bn.z);
+                    Vector2 oct = new Vector2(bn.x, bn.y) / Mathf.Max(sum, 1e-6f);
+                    if (bn.z <= 0f)
+                    {
+                        oct = new Vector2((1f - Mathf.Abs(oct.y)) * (oct.x >= 0f ? 1f : -1f),
+                            (1f - Mathf.Abs(oct.x)) * (oct.y >= 0f ? 1f : -1f));
+                    }
+                    byte bx = (byte)Mathf.RoundToInt(Mathf.Clamp01(oct.x * 0.5f + 0.5f) * 255f);
+                    byte by = (byte)Mathf.RoundToInt(Mathf.Clamp01(oct.y * 0.5f + 0.5f) * 255f);
+                    var bentTex = new Texture2D(size, size, GraphicsFormat.R8G8_UNorm, TextureCreationFlags.None)
+                    {
+                        filterMode = FilterMode.Point,
+                        wrapMode = TextureWrapMode.Clamp
+                    };
+                    owned.Add(bentTex);
+                    byte[] raw = new byte[size * size * 2];
+                    for (int i = 0; i < size * size; ++i)
+                    {
+                        raw[i * 2] = bx;
+                        raw[i * 2 + 1] = by;
+                    }
+                    bentTex.SetPixelData(raw, 0);
+                    bentTex.Apply();
+                    material.SetTexture("SRV_BentNormalTexture", bentTex);
+                }
                 if (ssgi)
                 {
                     material.SetTexture("SRV_SSGITexture", Texture(fixture.ssgi.Value));
                     material.SetTexture("SRV_SSGIConfidenceTexture", Texture(new Color(fixture.ssgi.Value.a, 0, 0, 0)));
+                }
+                if (ssr)
+                {
+                    material.SetTexture("SRV_SSRTexture", Texture(fixture.ssr.Value));
+                    material.SetTexture("SRV_SSRConfidence", Texture(new Color(fixture.ssr.Value.a, 0, 0, 0)));
                 }
                 if (sideband)
                 {
@@ -463,7 +592,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         // Global keywords, set in this buffer so a Game view render cannot change them before the draw.
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_SIDEBAND"), sideband);
                         cmd.SetKeyword(new GlobalKeyword("DEFERRED_AO"), ao);
+                        cmd.SetKeyword(new GlobalKeyword("DEFERRED_BENT_NORMAL"), hasBentNormal);
                         cmd.SetKeyword(new GlobalKeyword("DEFERRED_SSGI"), ssgi);
+                        cmd.SetKeyword(new GlobalKeyword("DEFERRED_SSR"), ssr);
                         cmd.SetKeyword(new GlobalKeyword("DEFERRED_CONTACT_SUN"), contact);
                         cmd.SetKeyword(new GlobalKeyword("DEFERRED_CONTACT_MASK"), contact);
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_LIGHT_COOKIES"), true);
@@ -504,7 +635,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
                 Shader.DisableKeyword("INFINITY_SIDEBAND");
                 Shader.DisableKeyword("DEFERRED_AO");
+                Shader.DisableKeyword("DEFERRED_BENT_NORMAL");
                 Shader.DisableKeyword("DEFERRED_SSGI");
+                Shader.DisableKeyword("DEFERRED_SSR");
                 Shader.DisableKeyword("DEFERRED_CONTACT_SUN");
                 Shader.DisableKeyword("DEFERRED_CONTACT_MASK");
                 Shader.DisableKeyword("INFINITY_LIGHT_COOKIES");

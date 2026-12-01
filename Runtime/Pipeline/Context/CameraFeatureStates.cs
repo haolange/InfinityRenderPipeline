@@ -6,6 +6,7 @@ using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.Reflection;
 using InfinityTech.Rendering.Temporal;
+using InfinityTech.Rendering.Volume;
 using Unity.Mathematics;
 
 namespace InfinityTech.Rendering.Pipeline
@@ -19,16 +20,25 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly Func<ResourcePool, ScreenSpaceCameraState> Factory = _ => new ScreenSpaceCameraState();
 
         internal bool acceptedHiZ;
+        internal bool acceptedGBuffer;
         internal bool acceptedSSR;
         internal bool acceptedSSGI;
         internal bool acceptedGTAO;
         internal bool acceptedGTAOTemporal;
         internal bool temporalHistoryThisFrame;
+        internal bool historyGBufferBValid;
+        internal bool historyDepthValid;
+        internal ESpecularOcclusionMode specularOcclusionMode;
+        internal bool hasBentNormal;
         internal int acceptedSSGIFrameIndex;
 
         public void BeginFrame()
         {
             temporalHistoryThisFrame = false;
+            historyGBufferBValid = false;
+            historyDepthValid = false;
+            specularOcclusionMode = ESpecularOcclusionMode.None;
+            hasBentNormal = false;
         }
 
         public void CommitFrame(FrameFeatureSet features, int frameCount)
@@ -38,6 +48,7 @@ namespace InfinityTech.Rendering.Pipeline
                 acceptedSSGIFrameIndex = frameCount;
             }
             acceptedHiZ = features != null && features.IsProduced(EFrameFeature.HiZ);
+            acceptedGBuffer = features != null && features.IsProduced(EFrameFeature.GBuffer);
             acceptedSSR = features != null && features.IsProduced(EFrameFeature.SSR);
             acceptedSSGI = features != null && features.IsProduced(EFrameFeature.SSGI);
             acceptedGTAO = features != null && features.IsProduced(EFrameFeature.GTAO);

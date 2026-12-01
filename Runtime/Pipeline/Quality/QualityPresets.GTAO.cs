@@ -1,3 +1,5 @@
+using InfinityTech.Rendering.Volume;
+
 namespace InfinityTech.Rendering.Pipeline
 {
     // Low-level GTAO settings consumed by GTAOPass.
@@ -13,6 +15,7 @@ namespace InfinityTech.Rendering.Pipeline
         public float power;
         public float radius;
         public float intensity;
+        public ESpecularOcclusionMode specularOcclusionMode;
     }
 
     public static partial class QualityPresets

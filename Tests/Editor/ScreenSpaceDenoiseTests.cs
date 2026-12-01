@@ -50,8 +50,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         // SSR and SSGI sample already-lit color. Deferred and forward shading occlude their own indirect diffuse and
         // environment once, then let the screen-space signal replace that term; nothing occludes the replacement.
-        [TestCase("Shaders/Pass/Lighting/DeferredShading.shader", "float alpha = occlusion * (1.0 - saturate(ssgi.a));", "* environmentBRDF * occlusion;")]
-        [TestCase("Shaders/Library/ForwardOutput.hlsl", "diffuseColor * irradiance * occlusion;", "environment * environmentBRDF * occlusion;")]
+        [TestCase("Shaders/Pass/Lighting/DeferredShading.shader", "float alpha = occlusion * (1.0 - saturate(ssgi.a));", "* environmentBRDF * specularOcclusion;")]
+        [TestCase("Shaders/Library/ForwardOutput.hlsl", "diffuseColor * irradiance * occlusion;", "environment * environmentBRDF * specularOcclusion;")]
         public void IndirectComposition_OccludesOnceBeforeScreenSpaceReplacement(string path, string diffuseOcclusion, string specularOcclusion)
         {
             string source = ReadPackageFile(path);

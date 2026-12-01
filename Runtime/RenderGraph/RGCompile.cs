@@ -554,6 +554,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 BuildSegments();
                 ConformGroupsToSegments();
                 HoistGroupCreates();
+                DeferGroupFencesAndReleases();
                 ApplyMemoryless();
             }
             using (RGCpuMarkers.s_CompileProfile.Auto())
@@ -1186,8 +1187,26 @@ namespace InfinityTech.Rendering.RenderGraph
                 }
                 info.segment = segment;
                 NoteReleases(passIndex);
-                if (info.needGraphicsFence && info.syncFromPassIndex >= 0)
-                    open = false;
+                if (info.mergeGroup < 0)
+                {
+                    if (info.needGraphicsFence && info.syncFromPassIndex >= 0)
+                    {
+                        open = false;
+                    }
+                }
+                else if (info.mergeLast)
+                {
+                    RGNativePassGroup group = m_NativeGroups[info.mergeGroup];
+                    for (int s = 0; s < group.subpasses.Count; ++s)
+                    {
+                        ref RGPassCompileInfo subInfo = ref m_PassCompileInfos[group.subpasses[s].passIndex];
+                        if (subInfo.needGraphicsFence && subInfo.syncFromPassIndex >= 0)
+                        {
+                            open = false;
+                            break;
+                        }
+                    }
+                }
             }
         }
 
@@ -1202,13 +1221,26 @@ namespace InfinityTech.Rendering.RenderGraph
             return ((long)type << 32) | (uint)m_Resources.GetTextureDescriptor(m_Resources.LiveHandle(ERGResourceType.Texture, index)).PhysicalDescriptor().GetHashCode();
         }
 
-        // A texture attached by a native render-pass group is created at the group's first pass (HoistGroupCreates);
-        // segment planning uses that position so a hoisted create that overlaps an earlier release does not split.
+        // Resources created inside a native render-pass group hoist to the group's first pass (HoistGroupCreates);
+        // segment planning uses that position so a hoisted create that overlaps an earlier release splits cleanly.
         int EffectiveCreatePass(int createPass, int type, int index)
         {
+            int effective = createPass;
+            if (createPass >= 0 && createPass < m_PassCompileInfos.size)
+            {
+                int createGroup = m_PassCompileInfos[createPass].mergeGroup;
+                if (createGroup >= 0)
+                {
+                    int groupFirst = m_NativeGroups[createGroup].firstPass;
+                    if (groupFirst >= 0 && groupFirst < effective)
+                    {
+                        effective = groupFirst;
+                    }
+                }
+            }
             if (type != (int)ERGResourceType.Texture)
             {
-                return createPass;
+                return effective;
             }
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
@@ -1218,9 +1250,12 @@ namespace InfinityTech.Rendering.RenderGraph
                     continue;
                 }
                 int first = m_NativeGroups[info.mergeGroup].firstPass;
-                return first >= 0 && first < createPass ? first : createPass;
+                if (first >= 0 && first < effective)
+                {
+                    return first;
+                }
             }
-            return createPass;
+            return effective;
         }
 
         void CollectSegmentCreates()
@@ -1362,6 +1397,10 @@ namespace InfinityTech.Rendering.RenderGraph
             for (int groupIndex = 0; groupIndex < m_NativeGroups.Count; ++groupIndex)
             {
                 RGNativePassGroup group = m_NativeGroups[groupIndex];
+                if (group.subpasses.Count == 0 || group.firstPass < 0)
+                {
+                    continue;
+                }
                 foreach (RGGroupAttachment attachment in group.attachments)
                 {
                     if (!attachment.textureHandle.IsValid() || m_Resources.IsResourceImported(attachment.textureHandle.handle))
@@ -1382,6 +1421,117 @@ namespace InfinityTech.Rendering.RenderGraph
                         {
                             destination.Add(index);
                         }
+                    }
+                }
+                for (int s = 1; s < group.subpasses.Count; ++s)
+                {
+                    int passIndex = group.subpasses[s].passIndex;
+                    if (passIndex == group.firstPass)
+                    {
+                        continue;
+                    }
+                    for (int type = 0; type < (int)ERGResourceType.Max; ++type)
+                    {
+                        List<int> creates = m_PassCompileInfos[passIndex].resourceCreateList[type];
+                        if (creates.Count == 0)
+                        {
+                            continue;
+                        }
+                        List<int> destination = m_PassCompileInfos[group.firstPass].resourceCreateList[type];
+                        for (int i = 0; i < creates.Count; ++i)
+                        {
+                            int resourceIndex = creates[i];
+                            if (!destination.Contains(resourceIndex))
+                            {
+                                destination.Add(resourceIndex);
+                            }
+                        }
+                        creates.Clear();
+                    }
+                }
+            }
+        }
+
+        // Graphics fences, completion fences and resource releases must execute after EndRenderPass on the group's
+        // last subpass; emitting a fence inside an active BeginRenderPass corrupts D3D12 command list render-pass state.
+        void DeferGroupFencesAndReleases()
+        {
+            for (int groupIndex = 0; groupIndex < m_NativeGroups.Count; ++groupIndex)
+            {
+                RGNativePassGroup group = m_NativeGroups[groupIndex];
+                if (group.subpasses.Count <= 1 || group.lastPass < 0)
+                {
+                    continue;
+                }
+                int lastPass = group.lastPass;
+                for (int s = 0; s < group.subpasses.Count - 1; ++s)
+                {
+                    int passIndex = group.subpasses[s].passIndex;
+                    ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
+                    if (info.needGraphicsFence)
+                    {
+                        m_PassCompileInfos[lastPass].needGraphicsFence = true;
+                        info.needGraphicsFence = false;
+                    }
+                    if (info.needResourceFence)
+                    {
+                        m_PassCompileInfos[lastPass].needResourceFence = true;
+                        info.needResourceFence = false;
+                    }
+                    if (info.syncFromPassIndex >= 0)
+                    {
+                        int existingSync = m_PassCompileInfos[lastPass].syncFromPassIndex;
+                        m_PassCompileInfos[lastPass].syncFromPassIndex = existingSync < 0
+                            ? info.syncFromPassIndex
+                            : Math.Min(existingSync, info.syncFromPassIndex);
+                        info.syncFromPassIndex = -1;
+                        for (int downstream = lastPass + 1; downstream < m_PassCompileInfos.size; ++downstream)
+                        {
+                            if (m_PassCompileInfos[downstream].syncToPassIndex == passIndex)
+                            {
+                                m_PassCompileInfos[downstream].syncToPassIndex = lastPass;
+                            }
+                        }
+                    }
+                    for (int type = 0; type < (int)ERGResourceType.Max; ++type)
+                    {
+                        List<int> releases = info.resourceReleaseList[type];
+                        if (releases.Count == 0)
+                        {
+                            continue;
+                        }
+                        List<int> destination = m_PassCompileInfos[lastPass].resourceReleaseList[type];
+                        for (int i = 0; i < releases.Count; ++i)
+                        {
+                            int resourceIndex = releases[i];
+                            if (!destination.Contains(resourceIndex))
+                            {
+                                destination.Add(resourceIndex);
+                            }
+                        }
+                        releases.Clear();
+                    }
+                }
+            }
+            for (int type = 0; type < (int)ERGResourceType.Max; ++type)
+            {
+                DynamicArray<RGResourceCompileInfo> resourceInfos = m_ResourcesCompileInfos[type];
+                for (int i = 0; i < resourceInfos.size; ++i)
+                {
+                    ref RGResourceCompileInfo resourceInfo = ref resourceInfos[i];
+                    if (resourceInfo.lastGraphicsUse < 0)
+                    {
+                        continue;
+                    }
+                    int groupIndex = m_PassCompileInfos[resourceInfo.lastGraphicsUse].mergeGroup;
+                    if (groupIndex < 0)
+                    {
+                        continue;
+                    }
+                    int lastPass = m_NativeGroups[groupIndex].lastPass;
+                    if (lastPass >= 0 && lastPass != resourceInfo.lastGraphicsUse)
+                    {
+                        resourceInfo.lastGraphicsUse = lastPass;
                     }
                 }
             }
@@ -1530,8 +1680,7 @@ namespace InfinityTech.Rendering.RenderGraph
                         || m_PassCompileInfos[m_ProfileIndices[i]].segment != m_PassCompileInfos[previous].segment;
                     if (boundary)
                     {
-                        m_PassCompileInfos[runStart].beginSamples.Add(scope.sampler);
-                        m_PassCompileInfos[previous].endSamples.Add(scope.sampler);
+                        EmitProfileRun(runStart, previous, scope.sampler);
                         if (i < m_ProfileIndices.Count)
                         {
                             runStart = m_ProfileIndices[i];
@@ -1542,6 +1691,28 @@ namespace InfinityTech.Rendering.RenderGraph
                         previous = m_ProfileIndices[i];
                     }
                 }
+            }
+        }
+
+        // Keep BeginSample/EndSample strictly outside native render pass boundaries unless a run begins and ends inside the same subpass.
+        void EmitProfileRun(int runStart, int runEnd, ProfilingSampler sampler)
+        {
+            while (runStart <= runEnd && m_PassCompileInfos[runStart].mergeGroup >= 0 && !m_PassCompileInfos[runStart].mergeFirst)
+            {
+                m_PassCompileInfos[runStart].subpassBeginSamples.Add(sampler);
+                m_PassCompileInfos[runStart].subpassEndSamples.Add(sampler);
+                ++runStart;
+            }
+            while (runEnd >= runStart && m_PassCompileInfos[runEnd].mergeGroup >= 0 && !m_PassCompileInfos[runEnd].mergeLast)
+            {
+                m_PassCompileInfos[runEnd].subpassBeginSamples.Add(sampler);
+                m_PassCompileInfos[runEnd].subpassEndSamples.Add(sampler);
+                --runEnd;
+            }
+            if (runStart <= runEnd)
+            {
+                m_PassCompileInfos[runStart].beginSamples.Add(sampler);
+                m_PassCompileInfos[runEnd].endSamples.Add(sampler);
             }
         }
 
@@ -1561,6 +1732,27 @@ namespace InfinityTech.Rendering.RenderGraph
                 ValidateReads(info.pass, passIndex);
                 if (info.pass.passType == EPassType.Raster)
                     ValidateAttachments(info.pass, passIndex);
+                if (info.pass.enableNativeRenderPass && info.mergeGroup >= 0)
+                    ValidateNativeGroupPass(in info);
+            }
+        }
+
+        static void ValidateNativeGroupPass(in RGPassCompileInfo info)
+        {
+            if (!info.mergeFirst)
+            {
+                if (info.syncToPassIndex >= 0 || info.resourceCreateList[(int)ERGResourceType.Buffer].Count > 0 || info.resourceCreateList[(int)ERGResourceType.Texture].Count > 0)
+                {
+                    throw new InvalidOperationException($"Native render-pass subpass '{info.pass.name}' cannot wait or create resources after BeginRenderPass.");
+                }
+            }
+            if (!info.mergeLast)
+            {
+                if (info.needGraphicsFence || info.needResourceFence || info.syncFromPassIndex >= 0
+                    || info.resourceReleaseList[(int)ERGResourceType.Buffer].Count > 0 || info.resourceReleaseList[(int)ERGResourceType.Texture].Count > 0)
+                {
+                    throw new InvalidOperationException($"Native render-pass subpass '{info.pass.name}' cannot signal fences or release resources before EndRenderPass.");
+                }
             }
         }
 

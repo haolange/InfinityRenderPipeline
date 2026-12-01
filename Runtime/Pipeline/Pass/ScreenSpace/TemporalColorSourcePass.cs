@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal struct TemporalColorView
     {
-        internal RGTextureHandle colorHandle, mipsHandle, mipConfidenceHandle;
+        internal RGTextureHandle colorHandle, mipsHandle, mipConfidenceHandle, historyDepthHandle;
         // Written by the reading pass for its own execution; bound by BindTemporalColorView.
         internal RGConstantsHandle parametersHandle;
         internal Vector4 resolution;
@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.Pipeline
         public Vector4 resolution;
         public int valid;
         public int mipCount;
-        public int padding0;
+        public int historyDepthValid;
         public int padding1;
     }
 
@@ -152,16 +152,19 @@ namespace InfinityTech.Rendering.Pipeline
             }
             context.features.MarkProduced(EFrameFeature.TemporalColorPyramid);
         }
-        internal static TemporalColorView ReadTemporalColorView<TPassData>(RGComputePassHandle<TPassData> passHandle, TemporalColorView source) where TPassData : struct
+        internal static TemporalColorView ReadTemporalColorView<TPassData>(RGComputePassHandle<TPassData> passHandle, TemporalColorView source,
+            RGTextureHandle historyDepthHandle, bool historyDepthValid) where TPassData : struct
         {
             source.colorHandle = passHandle.ReadTexture(source.colorHandle);
             source.mipsHandle = passHandle.ReadTexture(source.mipsHandle);
             source.mipConfidenceHandle = passHandle.ReadTexture(source.mipConfidenceHandle);
+            source.historyDepthHandle = passHandle.ReadTexture(historyDepthHandle);
             source.parametersHandle = passHandle.WriteConstants(new TemporalColorParameters
             {
                 resolution = source.resolution,
                 valid = source.valid ? 1 : 0,
-                mipCount = source.mipCount
+                mipCount = source.mipCount,
+                historyDepthValid = historyDepthValid ? 1 : 0
             });
             return source;
         }
@@ -171,6 +174,7 @@ namespace InfinityTech.Rendering.Pipeline
             commands.SetComputeTextureParam(shader,kernel,TemporalColorBindings.Color,source.colorHandle);
             commands.SetComputeTextureParam(shader,kernel,TemporalColorBindings.Mips,source.mipsHandle);
             commands.SetComputeTextureParam(shader,kernel,TemporalColorBindings.MipConfidence,source.mipConfidenceHandle);
+            commands.SetComputeTextureParam(shader,kernel,PassShaderIDs.SRV_HistoryDepthTexture,source.historyDepthHandle);
         }
     }
 }

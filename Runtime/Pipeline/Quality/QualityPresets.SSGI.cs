@@ -22,10 +22,10 @@ namespace InfinityTech.Rendering.Pipeline
         // Medium matches the Volume defaults.
         public static readonly SSGISettings[] SSGI =
         {
-            new SSGISettings { hiZSteps = 8, samples = 1, temporalWeight = 0.95f, temporalClampScale = 1.0f },   // Low
-            new SSGISettings { hiZSteps = 12, samples = 1, temporalWeight = 0.93f, temporalClampScale = 1.25f }, // Medium
-            new SSGISettings { hiZSteps = 16, samples = 2, temporalWeight = 0.93f, temporalClampScale = 1.25f }, // High
-            new SSGISettings { hiZSteps = 24, samples = 2, temporalWeight = 0.9f, temporalClampScale = 1.5f },  // Ultra
+            new SSGISettings { hiZSteps = 12, samples = 1, temporalWeight = 0.95f, temporalClampScale = 2.0f },  // Low
+            new SSGISettings { hiZSteps = 16, samples = 1, temporalWeight = 0.93f, temporalClampScale = 2.25f }, // Medium
+            new SSGISettings { hiZSteps = 24, samples = 2, temporalWeight = 0.93f, temporalClampScale = 2.5f },  // High
+            new SSGISettings { hiZSteps = 32, samples = 2, temporalWeight = 0.92f, temporalClampScale = 2.5f },  // Ultra
         };
     }
 }

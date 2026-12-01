@@ -26,6 +26,7 @@ Shader "InfinityPipeline/DeferredShading"
             #pragma fragment frag
             #pragma multi_compile _ INFINITY_SIDEBAND
             #pragma multi_compile _ DEFERRED_AO
+            #pragma multi_compile _ DEFERRED_BENT_NORMAL
             #pragma multi_compile _ DEFERRED_SSGI
             #pragma multi_compile _ DEFERRED_SSR
             #pragma multi_compile _ DEFERRED_CONTACT_SUN
@@ -59,7 +60,7 @@ Shader "InfinityPipeline/DeferredShading"
                 float4 DeferredShading_Resolution;
                 float _AtmosphereIBLMaxMip;
                 int DeferredShading_HasRenderingLayers;
-                int DeferredShading_Padding0;
+                int DeferredShading_SpecularOcclusionMode;
                 int DeferredShading_Padding1;
             };
 
@@ -71,6 +72,9 @@ Shader "InfinityPipeline/DeferredShading"
 #endif
 #if defined(DEFERRED_AO)
             Texture2D<float> SRV_OcclusionTexture;
+#endif
+#if defined(DEFERRED_BENT_NORMAL)
+            Texture2D<float2> SRV_BentNormalTexture;
 #endif
 #if defined(DEFERRED_SSGI)
             Texture2D<float4> SRV_SSGITexture;
@@ -143,9 +147,16 @@ Shader "InfinityPipeline/DeferredShading"
 #else
                 float4 ssgi = 0;
 #endif
+                float NdotV = saturate(dot(surface.Normal, viewDir));
+#if defined(DEFERRED_BENT_NORMAL)
+                float3 bentNormalWS = DecodeOctahedralNormal(SRV_BentNormalTexture[pixelCoord]);
+                float specularOcclusion = ComputeSpecularOcclusion(DeferredShading_SpecularOcclusionMode, occlusion, microfaceCtx.RoughnessClamp, NdotV, surface.Normal, bentNormalWS, reflectionWS, true);
+#else
+                float specularOcclusion = ComputeSpecularOcclusion(DeferredShading_SpecularOcclusionMode, occlusion, microfaceCtx.RoughnessClamp, NdotV, surface.Normal, surface.Normal, reflectionWS, false);
+#endif
                 float alpha = occlusion * (1.0 - saturate(ssgi.a));
                 float3 environment = ComposeSpecularEnvironment(rasterReflection, worldPos, reflectionWS, microfaceCtx.RoughnessClamp, pixelCoord, viewDepth, sky)
-                    * environmentBRDF * occlusion;
+                    * environmentBRDF * specularOcclusion;
 #if defined(DEFERRED_SSR)
                 environment = ReplaceEnvironmentSpecular(environment, environmentBRDF, LoadScreenSpaceRadiance(SRV_SSRTexture, SRV_SSRConfidence, pixelCoord, 0));
 #endif
