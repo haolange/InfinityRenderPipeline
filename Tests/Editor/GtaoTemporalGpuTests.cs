@@ -598,5 +598,282 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
             }
         }
+
+        [Test]
+        public void TemporalNeighborhood_AcceptsNormalMappedBumpsAbove075_AndRejectsSteepCorners()
+        {
+            if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback)
+            {
+                Assert.Ignore("Compute/readback required.");
+            }
+
+            float RunCase(Vector3 neighborDir)
+            {
+                const int width = 8, height = 8;
+                var owned = new List<Object>();
+                var shader = Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(
+                    "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
+                owned.Add(shader);
+                int kernel = shader.FindKernel("OcclusionTemporal");
+
+                Texture2D MakeTex(Func<int, int, Color> fill)
+                {
+                    var t = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true)
+                        { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                    owned.Add(t);
+                    var pixels = new Color[width * height];
+                    for (int y = 0; y < height; ++y)
+                        for (int x = 0; x < width; ++x)
+                            pixels[y * width + x] = fill(x, y);
+                    t.SetPixels(pixels);
+                    t.Apply();
+                    return t;
+                }
+
+                var output = new RenderTexture(width, height, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = true };
+                owned.Add(output);
+                try
+                {
+                    Assert.IsTrue(output.Create());
+                    Vector3 n = neighborDir.normalized;
+                    Color centerNormEnc = new Color(0.5f, 0.5f, 1f, 0f);
+                    Color neighborNormEnc = new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 0f);
+
+                    Texture2D depth = MakeTex((_, _) => new Color(0.4f, 0f, 0f, 0f));
+                    Texture2D normal = MakeTex((x, y) => (x == 4 && y == 4) ? centerNormEnc : neighborNormEnc);
+                    Texture2D occ = MakeTex((x, y) => new Color((x == 4 && y == 4) ? 0.2f : 0.8f, 0f, 0f, 0f));
+                    Texture2D histOcc = MakeTex((_, _) => new Color(0.6f, 0f, 0f, 0f));
+                    Texture2D histDepth = MakeTex((_, _) => new Color(0.4f, 0f, 0f, 0f));
+                    Texture2D histNormal = MakeTex((_, _) => new Color(0.5f, 0.5f, 0f, 0f));
+                    Texture2D motion = MakeTex((_, _) => Color.clear);
+
+                    shader.DisableKeyword("AO_FULL_RES");
+                    shader.SetTexture(kernel, "SRV_DepthTexture", depth);
+                    shader.SetTexture(kernel, "SRV_NormalTexture", normal);
+                    shader.SetTexture(kernel, "SRV_OcclusionTexture", occ);
+                    shader.SetTexture(kernel, "SRV_HistoryTexture", histOcc);
+                    shader.SetTexture(kernel, "SRV_HistoryDepthTexture", histDepth);
+                    shader.SetTexture(kernel, "SRV_HistoryGBufferTextureB", histNormal);
+                    shader.SetTexture(kernel, "SRV_MotionTexture", motion);
+                    shader.SetTexture(kernel, "UAV_OcclusionHistoryTexture", output);
+                    shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
+                    shader.SetVector("UpsampleSize", new Vector4(width * 2, height * 2, 1f / (width * 2), 1f / (height * 2)));
+                    foreach (string s in new[] { "SRV_DepthTexture", "SRV_NormalTexture", "SRV_OcclusionTexture", "SRV_HistoryTexture" })
+                        shader.SetVector(s + "_InfinityView", new Vector4(width, height, width, height));
+                    foreach (string s in new[] { "SRV_HistoryDepthTexture", "SRV_HistoryGBufferTextureB", "SRV_MotionTexture" })
+                        shader.SetVector(s + "_InfinityView", new Vector4(width * 2, height * 2, width * 2, height * 2));
+
+                    using var view = new UniformBinding<ViewUniform>(new ViewUniform
+                    {
+                        matrix_InvViewFlipYJitterProj = Matrix4x4.identity,
+                        matrix_ViewFlipYProj = Matrix4x4.identity,
+                        matrix_LastViewFlipYProj = Matrix4x4.identity,
+                        matrix_LastViewFlipYJitterProj = Matrix4x4.identity,
+                        view_DepthParameters = new Vector4(0.1f, 100f, 1f, 0f)
+                    });
+                    shader.SetInt("GTAOHistoryValid", 1);
+                    shader.SetInt("FrameIndex", 1);
+                    shader.SetFloat("TemporalScale", 1.25f);
+                    shader.SetFloat("TemporalWeight", 0.93f);
+                    shader.Dispatch(kernel, 1, 1, 1);
+
+                    var readback = AsyncGPUReadback.Request(output);
+                    readback.WaitForCompletion();
+                    Assert.IsFalse(readback.hasError);
+                    return readback.GetData<float>()[4 * width + 4];
+                }
+                finally
+                {
+                    foreach (Object item in owned) { if (item is RenderTexture rt) rt.Release(); Object.DestroyImmediate(item); }
+                }
+            }
+
+            // dot(0.82) > 0.75 accepts normal-mapped neighbors so history 0.6 stays above 0.45.
+            float bumpVal = RunCase(new Vector3(0.57f, 0f, 0.82f));
+            // dot(0.50) < 0.75 rejects steep corner neighbors so history clamps to center 0.2.
+            float cornerVal = RunCase(new Vector3(0.866f, 0f, 0.5f));
+            Assert.Greater(bumpVal, 0.45f, "Normal-mapped bumps with dot > 0.75 must expand temporal neighborhood.");
+            Assert.That(cornerVal, Is.EqualTo(0.2f).Within(0.01f), "Steep corners with dot < 0.75 must remain rejected.");
+        }
+
+        [Test]
+        public void SpatialFilter_SlopedPlaneStaysSmoothAtMaxSharpness_AndStopsAtSilhouette()
+        {
+            if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback)
+            {
+                Assert.Ignore("Compute/readback required.");
+            }
+
+            (float slopeStdDev, float edgeLeak) RunSpatial(float sharpness)
+            {
+                const int width = 32, height = 8;
+                var owned = new List<Object>();
+                var shader = Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(
+                    "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
+                owned.Add(shader);
+                int kernel = shader.FindKernel("OcclusionSpatialX");
+                shader.DisableKeyword("AO_FULL_RES");
+                shader.DisableKeyword("AO_HIT_DISTANCE");
+
+                float near = 0.1f, far = 100f;
+                float RawFromEye(float eye) => (far - near * far / eye) / (far - near);
+
+                Texture2D MakeTex(Func<int, int, Color> fill)
+                {
+                    var t = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true)
+                        { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                    owned.Add(t);
+                    var pixels = new Color[width * height];
+                    for (int y = 0; y < height; ++y)
+                        for (int x = 0; x < width; ++x)
+                            pixels[y * width + x] = fill(x, y);
+                    t.SetPixels(pixels);
+                    t.Apply();
+                    return t;
+                }
+                var output = new RenderTexture(width, height, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = true };
+                owned.Add(output);
+                try
+                {
+                    Assert.IsTrue(output.Create());
+                    // Continuous slope on x < 16 (3.0 + 0.15*x), then silhouette step to 8.0 on x >= 16.
+                    Texture2D depth = MakeTex((x, _) => new Color(RawFromEye(x < 16 ? 3.0f + 0.15f * x : 8.0f), 0f, 0f, 0f));
+                    Texture2D normal = MakeTex((_, _) => new Color(0.5f, 0.5f, 1f, 0f));
+                    Texture2D occ = MakeTex((x, _) => new Color(x < 16 ? ((x & 1) == 0 ? 0.2f : 0.8f) : 1.0f, 0f, 0f, 0f));
+
+                    shader.SetTexture(kernel, "SRV_DepthTexture", depth);
+                    shader.SetTexture(kernel, "SRV_NormalTexture", normal);
+                    shader.SetTexture(kernel, "SRV_OcclusionTexture", occ);
+                    shader.SetTexture(kernel, "UAV_SpatialTexture", output);
+                    shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
+                    foreach (string s in new[] { "SRV_DepthTexture", "SRV_NormalTexture", "SRV_OcclusionTexture" })
+                        shader.SetVector(s + "_InfinityView", new Vector4(width, height, width, height));
+                    using var view = new UniformBinding<ViewUniform>(new ViewUniform
+                    {
+                        view_DepthParameters = new Vector4(near, far, 0f, 0f)
+                    });
+                    shader.SetFloat("Sharpness", sharpness);
+                    shader.SetFloat("Radius", 5f);
+                    shader.Dispatch(kernel, 2, 1, 1);
+
+                    var readback = AsyncGPUReadback.Request(output);
+                    readback.WaitForCompletion();
+                    Assert.IsFalse(readback.hasError);
+                    NativeArray<float> data = readback.GetData<float>();
+                    double sum = 0, sumSq = 0;
+                    int count = 0;
+                    for (int x = 4; x <= 11; ++x)
+                    {
+                        float v = data[4 * width + x];
+                        sum += v;
+                        sumSq += v * v;
+                        count++;
+                    }
+                    double mean = sum / count;
+                    float stdDev = (float)Math.Sqrt(Math.Max(0.0, sumSq / count - mean * mean));
+                    float leak = 1.0f - data[4 * width + 17];
+                    return (stdDev, leak);
+                }
+                finally
+                {
+                    foreach (Object item in owned) { if (item is RenderTexture rt) rt.Release(); Object.DestroyImmediate(item); }
+                }
+            }
+
+            var (unsharpStd, unsharpLeak) = RunSpatial(0.0f);
+            var (crispStd, crispLeak) = RunSpatial(1.0f);
+            Assert.Less(crispStd, 0.12f, "Continuous sloped plane must smooth well even at Sharpness = 1.0.");
+            Assert.Less(crispLeak, 0.02f, "Sharpness = 1.0 must stop bleeding across true depth silhouette.");
+            Assert.Greater(unsharpLeak, crispLeak + 0.05f, "Sharpness [0, 1] must adjust depth edge stopping monotonically.");
+        }
+
+        [Test]
+        public void SpatialFilter_HitDistanceKeyword_NarrowsNearContactAndWidensOpenWall()
+        {
+            if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback)
+            {
+                Assert.Ignore("Compute/readback required.");
+            }
+
+            (float edgeContrast, float openStdDev) RunWithHitDist(float hitDist)
+            {
+                const int width = 32, height = 8;
+                var owned = new List<Object>();
+                var shader = Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(
+                    "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
+                owned.Add(shader);
+                int kernel = shader.FindKernel("OcclusionSpatialX");
+                shader.DisableKeyword("AO_FULL_RES");
+                shader.EnableKeyword("AO_HIT_DISTANCE");
+
+                Texture2D MakeTex(Func<int, int, Color> fill)
+                {
+                    var t = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true)
+                        { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                    owned.Add(t);
+                    var pixels = new Color[width * height];
+                    for (int y = 0; y < height; ++y)
+                        for (int x = 0; x < width; ++x)
+                            pixels[y * width + x] = fill(x, y);
+                    t.SetPixels(pixels);
+                    t.Apply();
+                    return t;
+                }
+                var output = new RenderTexture(width, height, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = true };
+                owned.Add(output);
+                try
+                {
+                    Assert.IsTrue(output.Create());
+                    Texture2D depth = MakeTex((_, _) => new Color(0.4f, 0f, 0f, 0f));
+                    Texture2D normal = MakeTex((_, _) => new Color(0.5f, 0.5f, 1f, 0f));
+                    // Dark contact region (x < 12) next to noisy wall (x >= 12, 6-texel spatial wave).
+                    Texture2D occ = MakeTex((x, _) => new Color(x < 12 ? 0.0f : (0.85f + 0.15f * Mathf.Sin((x - 12) * (2f * Mathf.PI / 6f))), 0f, 0f, 0f));
+                    Texture2D hitDistTex = MakeTex((_, _) => new Color(hitDist, 0f, 0f, 0f));
+
+                    shader.SetTexture(kernel, "SRV_DepthTexture", depth);
+                    shader.SetTexture(kernel, "SRV_NormalTexture", normal);
+                    shader.SetTexture(kernel, "SRV_OcclusionTexture", occ);
+                    shader.SetTexture(kernel, "SRV_HitDistance", hitDistTex);
+                    shader.SetTexture(kernel, "UAV_SpatialTexture", output);
+                    shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
+                    foreach (string s in new[] { "SRV_DepthTexture", "SRV_NormalTexture", "SRV_OcclusionTexture", "SRV_HitDistance" })
+                        shader.SetVector(s + "_InfinityView", new Vector4(width, height, width, height));
+                    using var view = new UniformBinding<ViewUniform>(new ViewUniform
+                    {
+                        view_DepthParameters = new Vector4(0.1f, 100f, 1f, 0f)
+                    });
+                    shader.SetFloat("Sharpness", 0.5f);
+                    shader.SetFloat("Radius", 5.0f);
+                    shader.Dispatch(kernel, 2, 1, 1);
+
+                    var readback = AsyncGPUReadback.Request(output);
+                    readback.WaitForCompletion();
+                    Assert.IsFalse(readback.hasError);
+                    NativeArray<float> data = readback.GetData<float>();
+                    float contactEdge = data[4 * width + 11]; // darker = sharper contact edge preserved
+                    double sum = 0, sumSq = 0;
+                    int count = 0;
+                    for (int x = 18; x <= 28; ++x)
+                    {
+                        float v = data[4 * width + x];
+                        sum += v;
+                        sumSq += v * v;
+                        count++;
+                    }
+                    double mean = sum / count;
+                    float openStd = (float)Math.Sqrt(Math.Max(0.0, sumSq / count - mean * mean));
+                    return (contactEdge, openStd);
+                }
+                finally
+                {
+                    foreach (Object item in owned) { if (item is RenderTexture rt) rt.Release(); Object.DestroyImmediate(item); }
+                }
+            }
+
+            var (nearEdge, nearStd) = RunWithHitDist(0.05f);
+            var (farEdge, farStd) = RunWithHitDist(5.0f);
+            Assert.Less(nearEdge, farEdge - 0.10f, "Near HitDistance must shrink spatial kernel to preserve crisp contact darkening.");
+            Assert.Less(farStd, nearStd * 0.5f, "Far HitDistance must widen spatial kernel to smooth open-wall noise.");
+        }
     }
 }

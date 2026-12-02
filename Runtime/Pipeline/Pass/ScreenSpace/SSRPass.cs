@@ -69,7 +69,6 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int SRV_GBufferAID = Shader.PropertyToID("SRV_GBufferA");
         internal static readonly int SRV_RayHitID = Shader.PropertyToID("SRV_RayHit");
         internal static readonly int SRV_ResolvedID = Shader.PropertyToID("SRV_Resolved");
-        internal static readonly int SRV_HitDistanceID = Shader.PropertyToID("SRV_HitDistance");
         internal static readonly int SRV_TileClassID = Shader.PropertyToID("SRV_TileClass");
         internal static readonly int UAV_TileClassID = Shader.PropertyToID("UAV_TileClass");
         internal static readonly int UAV_SamplesID = Shader.PropertyToID("UAV_Samples");
@@ -450,7 +449,7 @@ namespace InfinityTech.Rendering.Pipeline
                     BindSSRSurface(cmdEncoder, shader, temporalKernel, passData);
                     cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.SRV_ResolvedID, passData.resolvedHandle);
                     cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.SRV_ResolvedConfidenceID, passData.resolvedConfidenceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.SRV_HitDistanceID, passData.hitDistanceHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HitDistance, passData.hitDistanceHandle);
                     cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryVariance, passData.historyVarianceHandle);
                     cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.UAV_Variance, passData.varianceHandle);
                     cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);

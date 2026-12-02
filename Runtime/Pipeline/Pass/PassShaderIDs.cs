@@ -24,6 +24,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int SRV_HistoryGBufferTextureB = Shader.PropertyToID("SRV_HistoryGBufferTextureB");
         internal static readonly int SRV_HistoryRadiance = Shader.PropertyToID("SRV_HistoryRadiance");
         internal static readonly int SRV_HistoryVariance = Shader.PropertyToID("SRV_HistoryVariance");
+        internal static readonly int SRV_HitDistance = Shader.PropertyToID("SRV_HitDistance");
         internal static readonly int SRV_LightingTexture = Shader.PropertyToID("SRV_LightingTexture");
         internal static readonly int SRV_MotionTexture = Shader.PropertyToID("SRV_MotionTexture");
         internal static readonly int SRV_NormalTexture = Shader.PropertyToID("SRV_NormalTexture");

@@ -234,6 +234,11 @@ namespace InfinityTech.Rendering.Editor
                 if (pass.waitsForPass >= 0) EditorGUILayout.LabelField("Waits for", PassName(graph, pass.waitsForPass));
                 if (pass.signalsToPass >= 0) EditorGUILayout.LabelField("Signals", PassName(graph, pass.signalsToPass));
                 DrawResourceList(graph, "Reads", pass.reads);
+                if (pass.inputAttachments != null && pass.inputAttachments.Length > 0)
+                {
+                    string mode = pass.nativeInputAttachments ? "Native: " : "Fallback (SRV): ";
+                    EditorGUILayout.LabelField("Input attachments", mode + string.Join(", ", pass.inputAttachments.Select((r, slot) => $"[{slot}] {(r >= 0 ? graph.resources[r].name : "<none>")}")), EditorStyles.wordWrappedLabel);
+                }
                 DrawResourceList(graph, "Writes", pass.writes);
                 DrawResourceList(graph, "Allocates", pass.creates);
                 DrawResourceList(graph, "Releases after", pass.releases);

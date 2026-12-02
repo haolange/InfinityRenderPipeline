@@ -339,12 +339,13 @@ namespace InfinityTech.Rendering.Editor
     [CustomEditor(typeof(ScreenSpaceIndirectDiffuse))]
     sealed class ScreenSpaceIndirectDiffuseEditor : InfinityQualityVolumeEditor
     {
-        SerializedDataParameter m_Enable, m_TraceBehind, m_TowardRay, m_Intensity;
+        SerializedDataParameter m_Enable, m_DenoiseMode, m_TraceBehind, m_TowardRay, m_Intensity;
         SerializedDataParameter m_HiZSteps, m_Samples, m_TemporalWeight, m_TemporalScale;
         public override void OnEnable()
         {
             var o = new PropertyFetcher<ScreenSpaceIndirectDiffuse>(serializedObject);
             m_Enable = Unpack(o.Find(x => x.enable));
+            m_DenoiseMode = Unpack(o.Find(x => x.DenoiseMode));
             m_TraceBehind = Unpack(o.Find(x => x.TraceBehind));
             m_TowardRay = Unpack(o.Find(x => x.TowardRay));
             m_Intensity = Unpack(o.Find(x => x.IntensityScale));
@@ -357,6 +358,7 @@ namespace InfinityTech.Rendering.Editor
         public override void OnInspectorGUI()
         {
             PropertyField(m_Enable);
+            PropertyField(m_DenoiseMode);
             PropertyField(m_TraceBehind);
             PropertyField(m_TowardRay);
             PropertyField(m_Intensity);

@@ -136,7 +136,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public RGTextureHandle depthHandle;
             public RGTextureHandle normalHandle;
             public RGTextureHandle occlusionHandle;
-            public RGTextureHandle bentNormalHandle;
+            public RGTextureHandle hitDistanceHandle;
         }
 
         static void RecordBlueNoiseRTAOPass(
@@ -146,7 +146,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Texture2D blueNoise,
             RGTextureHandle depthHandle,
             RGTextureHandle normalHandle,
-            RGTextureHandle occlusionHandle)
+            RGTextureHandle occlusionHandle,
+            RGTextureHandle hitDistanceHandle)
         {
             RGRayTracingPassHandle<RTAOBlueNoisePassData> passHandle = graph.AddRayTracingPass<RTAOBlueNoisePassData>(new ProfilingSampler("RTAOBlueNoiseContract"));
             ref RTAOBlueNoisePassData passData = ref passHandle.GetPassData();
@@ -161,6 +162,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             passData.depthHandle = passHandle.ReadTexture(depthHandle);
             passData.normalHandle = passHandle.ReadTexture(normalHandle);
             passData.occlusionHandle = passHandle.WriteTexture(occlusionHandle);
+            passData.hitDistanceHandle = passHandle.WriteTexture(hitDistanceHandle);
             passHandle.SetQueueObserver(env);
             passHandle.EnablePassCulling(false);
             passHandle.SetExecuteFunc((in RTAOBlueNoisePassData data, in RGRaytracingEncoder cmdEncoder) =>
@@ -181,6 +183,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_DepthTexture, data.depthHandle);
                 cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_NormalTexture, data.normalHandle);
                 cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.UAV_OcclusionTexture, data.occlusionHandle);
+                cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.UAV_HitDistance, data.hitDistanceHandle);
                 cmdEncoder.DispatchUnified(data.shader, data.traceScratch, 4u, 4u, 1u);
             });
         }
@@ -216,9 +219,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var depthRt = new RenderTexture(4, 4, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = false };
             var normalRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8G8B8A8_UNorm) { enableRandomWrite = false };
             var occlusionRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8_UNorm) { enableRandomWrite = true };
+            var hitDistanceRt = new RenderTexture(4, 4, 0, GraphicsFormat.R16_SFloat) { enableRandomWrite = true };
             Assert.IsTrue(depthRt.Create());
             Assert.IsTrue(normalRt.Create());
             Assert.IsTrue(occlusionRt.Create());
+            Assert.IsTrue(hitDistanceRt.Create());
 
             Matrix4x4 viewMatrix = Matrix4x4.Scale(new Vector3(1, 1, -1)) * Matrix4x4.LookAt(new Vector3(0, 1, -3), Vector3.zero, Vector3.up).inverse;
             Matrix4x4 projMatrix = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60f, 1f, 0.1f, 100f), false);
@@ -234,12 +239,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 clear.ClearRenderTarget(false, true, new Color(0.5f, 1.0f, 0.0f, 1.0f));
                 clear.SetRenderTarget(occlusionRt);
                 clear.ClearRenderTarget(false, true, Color.white);
+                clear.SetRenderTarget(hitDistanceRt);
+                clear.ClearRenderTarget(false, true, new Color(5.0f, 0, 0, 0));
                 Graphics.ExecuteCommandBuffer(clear);
             }
 
             RTHandle depthRTHandle = RTHandles.Alloc(depthRt);
             RTHandle normalRTHandle = RTHandles.Alloc(normalRt);
             RTHandle occlusionRTHandle = RTHandles.Alloc(occlusionRt);
+            RTHandle hitDistanceRTHandle = RTHandles.Alloc(hitDistanceRt);
 
             var pool = new ResourcePool();
             var env = new InfinityRayTracingEnvironment(pool);
@@ -249,11 +257,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 RTHandles.Release(depthRTHandle);
                 RTHandles.Release(normalRTHandle);
                 RTHandles.Release(occlusionRTHandle);
+                RTHandles.Release(hitDistanceRTHandle);
                 env.Dispose();
                 pool.Dispose();
                 Object.DestroyImmediate(depthRt);
                 Object.DestroyImmediate(normalRt);
                 Object.DestroyImmediate(occlusionRt);
+                Object.DestroyImmediate(hitDistanceRt);
                 Object.DestroyImmediate(blueNoise);
                 Object.DestroyImmediate(blocker);
                 Object.DestroyImmediate(canopyMesh);
@@ -270,7 +280,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 blueNoise,
                 graph.ImportTexture(depthRTHandle),
                 graph.ImportTexture(normalRTHandle),
-                graph.ImportTexture(occlusionRTHandle));
+                graph.ImportTexture(occlusionRTHandle),
+                graph.ImportTexture(hitDistanceRTHandle));
 
             bool executed = false;
             Exception failure = null;
@@ -318,6 +329,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 // Center pixel ((2,2) near uv=(0.625,0.625)) sits under the overhead canopy -> occluded (< 255).
                 int center = 2 * 4 + 2;
                 Assert.Less(data[center], (byte)255, "RTAO ray must hit the overhead canopy and reduce occlusion.");
+
+                AsyncGPUReadbackRequest hitReadback = AsyncGPUReadback.Request(hitDistanceRt);
+                while (!hitReadback.done) yield return null;
+                Assert.IsFalse(hitReadback.hasError);
+                var hitData = hitReadback.GetData<half>();
+                float centerHitDist = (float)hitData[center];
+                Assert.That(centerHitDist, Is.InRange(0.5f, 4.99f), "ClosestHit HitDistance must record the canopy intersection distance.");
             }
             finally
             {
@@ -326,11 +344,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 RTHandles.Release(depthRTHandle);
                 RTHandles.Release(normalRTHandle);
                 RTHandles.Release(occlusionRTHandle);
+                RTHandles.Release(hitDistanceRTHandle);
                 env.Dispose();
                 pool.Dispose();
                 Object.DestroyImmediate(depthRt);
                 Object.DestroyImmediate(normalRt);
                 Object.DestroyImmediate(occlusionRt);
+                Object.DestroyImmediate(hitDistanceRt);
                 Object.DestroyImmediate(blueNoise);
                 Object.DestroyImmediate(blocker);
                 Object.DestroyImmediate(canopyMesh);

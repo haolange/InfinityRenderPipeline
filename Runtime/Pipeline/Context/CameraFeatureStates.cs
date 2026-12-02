@@ -31,6 +31,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal bool historyGBufferBValid;
         internal bool historyDepthValid;
         internal int acceptedSSGIFrameIndex;
+        internal ESSGIDenoiseMode acceptedSSGIDenoiseMode;
+        internal ESSGIDenoiseMode ssgiDenoiseModeThisFrame;
         internal float acceptedSSGIIntensity = 1.0f;
         internal float ssgiIntensityThisFrame = 1.0f;
 
@@ -40,6 +42,7 @@ namespace InfinityTech.Rendering.Pipeline
             aoFullResThisFrame = false;
             historyGBufferBValid = false;
             historyDepthValid = false;
+            ssgiDenoiseModeThisFrame = ESSGIDenoiseMode.SVGF;
             ssgiIntensityThisFrame = 1.0f;
         }
 
@@ -48,6 +51,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (features != null && features.IsProduced(EFrameFeature.SSGI))
             {
                 acceptedSSGIFrameIndex = frameCount;
+                acceptedSSGIDenoiseMode = ssgiDenoiseModeThisFrame;
                 acceptedSSGIIntensity = ssgiIntensityThisFrame;
             }
             acceptedHiZ = features != null && features.IsProduced(EFrameFeature.HiZ);

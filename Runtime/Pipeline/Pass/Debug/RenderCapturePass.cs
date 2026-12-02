@@ -287,6 +287,9 @@ namespace InfinityTech.Rendering.Pipeline
                     case "Occlusion":
                         id = InfinityShaderIDs.OcclusionBuffer;
                         break;
+                    case "RTAOHitDistance":
+                        id = InfinityShaderIDs.RTAOHitDistanceBuffer;
+                        break;
                     case "SSR":
                         id = InfinityShaderIDs.SSRBuffer;
                         break;

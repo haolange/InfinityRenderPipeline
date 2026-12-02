@@ -60,6 +60,7 @@ float4 SRV_MomentInput_InfinityView;
 float4 SRV_MotionTexture_InfinityView;
 float4 SRV_MultiScatteringLUT_InfinityView;
 float4 SRV_NormalTexture_InfinityView;
+float4 SRV_Occlusion_InfinityView;
 float4 SRV_OcclusionTexture_InfinityView;
 float4 SRV_OptionalTexture_InfinityView;
 float4 SRV_ProbeAtlasTexture_InfinityView;

@@ -15,8 +15,8 @@ namespace InfinityTech.Rendering.Volume
         public ClampedFloatParameter Radius = new ClampedFloatParameter(5.0f, 0.25f, 20.0f);
         public ClampedIntParameter NumRays = new ClampedIntParameter(2, 1, 32);
         public BoolParameter HalfResolution = new BoolParameter(true);
-        public ClampedFloatParameter Intensity = new ClampedFloatParameter(1.0f, 0.0f, 2.0f);
-        public ClampedFloatParameter Sharpness = new ClampedFloatParameter(1.0f, 0.0f, 4.0f);
+        public ClampedFloatParameter Intensity = new ClampedFloatParameter(1.0f, 0.0f, 1.0f);
+        public ClampedFloatParameter Sharpness = new ClampedFloatParameter(0.5f, 0.0f, 1.0f);
         public ClampedFloatParameter TemporalScale = new ClampedFloatParameter(1.25f, 0.5f, 4.0f);
         public ClampedFloatParameter TemporalWeight = new ClampedFloatParameter(0.9f, 0.0f, 0.99f);
 

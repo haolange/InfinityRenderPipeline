@@ -2,6 +2,77 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Screen-space Hi-Z trace range vs `NumSteps` precision decoupling — 2026-12-03
+
+Decoupled macro screen traversal from `NumSteps` (`budget`) geometric precision in `Shaders/Library/RayTracing/ScreenSpaceRayTrace/SSRTRayCast.hlsl` (`ComputeHiZMinLevel`, `ResolveCoarseHiZCrossing`, symmetric `away`/`toward` front-face crossing refinement in `RefineTraceCrossing` / `AcceptDepthRiser`, non-ascending coarse grazing advance in `AdvanceHiZCell`, and non-sticky `!prevInFront` `cls == 2` skip with grandparent acceleration), preserving `SSR` `SSR_CLASS_HIZ` / `SSR_CLASS_LINEAR` dispatch and `TraceScreenSpaceLinear` + `BinarySteps` intact.
+
+1. **Static & shader gates (`2026-12-03`, Unity `6000.6.11f1`, Editor PID `60268`, Windows D3D12, NVIDIA GeForce RTX 5090)**:
+   - `python -B Tools/StaticCheck/static_check.py --repo .`: `0 error(s), 0 warning(s)` (verified again after final doc edits).
+   - `pwsh -File Tools/RefreshUnityEditor.ps1`: `ASSEMBLIES_CURRENT=1`, `REFRESH_STABLE=1` across all 5 assemblies (`Cli.Editor`, `Editor`, `Runtime`, `Tests`, `Validation`); `0` CS/InfinityRP errors in `Logs/Editor.log`.
+   - `ShaderUtil.GetComputeShaderMessages`: `0` diagnostics on `Compute_ScreenSpaceIndirectDiffuse.compute`, `Compute_ScreenSpaceReflection.compute`, and `ScreenSpaceTraceContract.compute`.
+2. **EditMode & GPU NUnit suites (`infinity_tests_start`, Windows D3D12) — 5 fixtures, `91/91 passed, 0 failed, 0 skipped`**:
+   - `ScreenSpaceTraceContractGpuTests`: `14/14` (10 existing `64×64` contract tests + 4 new `1024×64` high-resolution range-parity tests covering grazing floors with 3 foreground pillars, away/toward grazing floors to sky exiting `CLIP`, foreground occluders with `TraceBehind` on/off, and toward rays hitting front-facing side walls past foreground pillars at `budget = 8 / 12 / 41`).
+   - `StochasticSSGINumericTests`: `20/20`
+   - `StochasticSSRNumericTests`: `22/22`
+   - `SSGITemporalResponseGpuTests`: `25/25`
+   - `QualityPresetTests`: `10/10`
+3. **PlayMode RenderGraph A/B captures (`Scene_Spazon_Dynamic`, `MainCamera` `3840×2160` display / `2259×1271` internal / `1130×636` half-res, locked pose `(8.00, -1.25, 0.60)` Euler `(4.00, 270.00, 0.00)`, transient `HideAndDontSave` Volume `NumSteps = 12` vs `41` for both `SSGI` and `SSR`, `warmupFrames=60`, `frameCount=1`, `nonFinite=0`)**:
+   - **Before fix (`12` → `41` delta)**: `DisplayColor` `0.012689 → 0.013125` (`+3.43%`), `SSGI` `0.064860 → 0.084610` (`+30.45%`), `SSGIConfidence` `0.198032 → 0.260498` (`+31.54%`), `SSR` `0.118073 → 0.142188` (`+20.42%`), `SSRConfidence` `0.460456 → 0.557869` (`+21.16%`; `R(conf)` `+19.86%`, `G(RO)` `+22.38%`).
+   - **After fix (`12` → `41` delta)**: `DisplayColor` `0.014940 → 0.014874` (`-0.45%`), `SSGI` `0.111684 → 0.113209` (`+1.37%`), `SSGIConfidence` `0.336236 → 0.341702` (`+1.63%`), `SSR` `0.151780 → 0.152819` (`+0.68%`), `SSRConfidence` `0.582674 → 0.590776` (`+1.39%`; `R(conf)` `0.566288 → 0.570180` `+0.69%`, `G(RO)` `0.599059 → 0.611372` `+2.06%`).
+   - **`SSGIRayHit` (`718,680` valid half-res rays)**: `HIT = 37.11%` (`12`) vs `37.82%` (`41`), `CLIP = 55.49%` vs `55.07%`, `BEHIND = 7.39%` vs `7.10%`, `BUDGET = 0.01%` (`88` rays) vs `0.00%` (`0` rays).
+   - **Visual PNG inspection & safety**: Decoded `DisplayColor`, `SSGI`, `SSGIConfidence`, `SSR`, and `SSRConfidence` PNGs confirm consistent courtyard brightness/coverage at `12` and `41` without coarse Hi-Z grid bands, light leaks, silhouette halos, or blotches. `Scene_Spazon_Dynamic.unity` stayed `dirty=false`, `PostProcessProfile.asset` SHA-256 remained unchanged (`3393E0D5145F4E359ADA22FB874267011FEA76232EDF0EBC3058AC1668704AB9`), and all `intermediate/ssrt-hiz-range/` scratch captures were deleted after verification.
+   - Unverified (`TODO(UNVERIFIED)`): macOS Metal runtime, Vulkan runtime, and standalone Player builds.
+
+### RenderGraph read-only input attachments & RasterCameraMotion subpass merge — 2026-12-02
+
+Upgraded `RGBuilder` / `RGCompile` / `RGExecute` / `RGDebug` (`InfinityRenderGraphViewer`), `MotionPass` (`RasterCameraMotion`), `DrawFullScreen.shader`, and added `Shaders/Library/InputAttachment.hlsl` with native `SubPassDescriptor.inputs` merging and per-pass all-or-nothing `_UnityFBInput0..7` SRV fallback (`INFINITY_INPUT_ATTACHMENT_FETCH`).
+
+1. **Static & offline shader gates (`2026-12-02`)**:
+   - `python -B Tools/StaticCheck/static_check.py --repo .`: `0 error(s), 0 warning(s)` (re-run after final doc updates).
+   - `Tools/VerifyScriptAssemblies.py`: `ASSEMBLIES_CURRENT=1` across all 5 assemblies (`Cli.Editor`, `Editor`, `Runtime`, `Tests`, `Validation`).
+   - Windows Kits `dxc.exe` (DXIL, `SHADER_API_D3D11=1`) compiled all passes/variants of `DrawFullScreen.shader` and `InputAttachmentContractRaster.shader` with exit code `0`; `ShaderUtil.GetShaderMessages` reported `0` errors in Editor.
+   - Vulkan SDK `dxc.exe` (`-spirv -DSHADER_API_VULKAN=1 -DUNITY_COMPILER_DXC=1 -DPLATFORM_SUPPORTS_NATIVE_RENDERPASS=1`) compiled `DrawFullScreen.shader` pass `RasterCameraMotion` and `InputAttachmentContractRaster.shader` pass `ConsumeColorInput` (`RC=0`), emitting `InputAttachmentIndex 0` / `SubpassData` / `OpImageRead` when `INFINITY_INPUT_ATTACHMENT_FETCH` is defined and `OpTypeImage 2D` / `OpImageFetch` (`_UnityFBInput0`) when undefined.
+2. **EditMode & GPU NUnit suites (`infinity_tests_start`, Windows D3D12, RTX 5090, Unity `6000.6.11f1`, `-force-d3d12-debug`) — 8 fixtures, `69/69 passed, 0 failed, 0 skipped`, `0` D3D12 validation errors**:
+   - `RenderGraphInputAttachmentGpuTests`: `4/4` (bit-for-bit fallback vs native parity across perspective and orthographic `RasterCameraMotion`, depth/stencil preservation, single-subpass post-split native execution, and color input attachment last-use `DontCare` discard)
+   - `DepthStencilFormatTests`: `9/9` (including omitting `ReadOnlyStencil` when depth format lacks stencil)
+   - `RenderGraphCompileTests`: `25/25` (including slot `0` depth, memoryless, all-or-nothing fallback, invalid slot/self-sample/color-input conflict, `DontCare` discard, and attachment-vs-earlier-SRV split checks)
+   - `RenderGraphFailureTests`: `6/6`
+   - `RenderGraphViewerTests`: `2/2`
+   - `RenderGraphBindingTests`: `4/4`
+   - `ShaderStrippingTests`: `16/16`
+   - `RenderGraphQueueGpuTests`: `3/3`
+3. **PlayMode captures & RenderDoc D3D12 verification (`Scene_Spazon`, `MainCamera` `2098x1870` display / `1235x1100` internal, PIDs `69352` & `56840`)**:
+   - `compiled-graph` (`captureIndex=17, frame=4359`) and `frame-tree.json` confirm `RasterDepthRecovery`, `RasterGBuffer`, `RasterObjectMotion`, and `RasterCameraMotion` merged into `mergeGroup 1` (`(RP 1:0..3)`), while `RasterDeferredShading` + `RasterEmissive` stayed in `mergeGroup 3` and `RasterForward` split to `mergeGroup 4` because `RasterDeferredShading` samples `SidebandBuffer` via `ReadTexture`.
+   - `still` capture (`Motion`, `Depth`, `DisplayColor`, `Lighting`, `Occlusion`, `SSR`, `SSGI`, `TemporalOutput`) reported `nonFinite=0` across all 8 buffers; decoded `DisplayColor.png` and `Motion.png` matched the baseline cleanly (with minor per-frame TAA jitter and live Play-mode animation deltas) and `camera-motion` (`samples=4`, `temporalStages=false`) passed all 7 phases (`Still`, `MotionSequence`, `Disocclusion`, `Resize`, `CameraSwitch`, `Return`, `Sparse`) with `nonFinite=0` and `0` D3D12 debug-layer errors.
+   - RenderDoc D3D12 capture (`renderdoccmd` conversion of `Scene_Spazon` Play-mode frame): `RasterCameraMotion` executes under `D3D12_RENDER_PASS_FLAG_BIND_READ_ONLY_DEPTH | BIND_READ_ONLY_STENCIL` with RTV `MotionTexture` (`R16G16_FLOAT`), read-only DSV `DepthTexture` (`D32_FLOAT_S8X24_UINT`), and pixel-shader SRV (`DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS`, `PlaneSlice=0`) bound to the same `DepthTexture` resource via `DrawInstanced(3, 1)`.
+   - Unverified (`TODO(UNVERIFIED)`): Vulkan runtime execution and Metal runtime execution.
+
+### SSGI dual-mode denoise (`SVGF` / `TwoPhase`), RTAO `[0, 1]` convergence & `HitDistance`-guided AO denoise — 2026-12-02
+
+Static gates, Editor compilation/shader diagnostics, 10 EditMode/GPU NUnit suites/methods, and `Scene_Spazon` PlayMode visual captures executed on Windows Direct3D 12 (Unity `6000.6.11f1`, Editor PID `60268`), keeping all scene and `.asset` files unmodified (`dirty=false`).
+
+1. **Static & shader gates (`2026-12-02`)**:
+   - `python -B Tools/TextureViews.py --write` & `python -B Tools/StaticCheck/static_check.py --repo . --write-gpu-record-layout` & `static_check.py --repo .`: `0 error(s), 0 warning(s)`.
+   - `pwsh -File Tools/RefreshUnityEditor.ps1`: `ASSEMBLIES_CURRENT=1`, `REFRESH_STABLE=1` across all 5 assemblies (`Cli.Editor`, `Editor`, `Runtime`, `Tests`, `Validation`).
+   - `ShaderUtil`: `0` warnings/errors on `Compute_GroundTruthOcclusion.compute`, `Compute_ScreenSpaceIndirectDiffuse.compute`, and `VisibilityRTAO.urtshader`.
+2. **EditMode & GPU NUnit suites (`infinity_tests_start`, Windows D3D12) — 10 fixtures/methods, `139/139 passed, 0 failed, 0 skipped`**:
+   - `QualityPresetTests`: `10/10`
+   - `ScreenSpaceModeTests`: `5/5`
+   - `ScreenSpaceDenoiseTests`: `5/5`
+   - `FeatureRegistryTests`: `8/8`
+   - `GpuRecordLayout`: `38/38`
+   - `RayTracingInputContractTests`: `4/4` (including `UnifiedRT::TraceRayClosestHit` + `R16_SFloat` `UAV_HitDistance` contract)
+   - `StochasticSSGINumericTests`: `20/20` (trace & history de-gain contracts)
+   - `GtaoTemporalGpuTests`: `21/21` (including `SpatialFilter_DepthSlopeAndSharpness_PreservesSlopedSurfaceWhileBlockingSilhouette`, `SpatialFilter_HitDistanceKeyword_NarrowsNearContactAndWidensOpenWall`, and `Temporal_NormalAgreementRelaxation_SmoothsBumpNormalsWithoutOverRejectingCorners`)
+   - `SSGITemporalResponseGpuTests`: `25/25` (including 5-pass `SVGF` `Pass 0` feedback + second-moment variance and `TwoPhase` `SSGISpatialPoisson` with `SSGI_AMBIENT_OCCLUSION`, after latest shader update)
+   - `GBufferContractTests.ScreenSpaceNumericContract_ProductionKernels`: `3/3` (fixed missing `SRV_NormalTexture` / history SRV bindings on D3D12 in `ScreenSpaceNumericContractTests.cs`)
+3. **PlayMode RenderGraph captures & PNG inspection (`Scene_Spazon`, `MainCamera` `3840x2160` display / `2259x1271` internal / `1129x635`–`1130x636` half-res, locked pose `(8.00, -1.25, 0.60)`, `warmupFrames=60`, `frameCount=1`, `nonFinite=0` across all buffers)**:
+   - **`gtao`** (`Sharpness=0.5`, `Intensity=1.0`, `RTAO=off`, `SSGI=off`): `Occlusion` `mean=0.88405` (`AOTrace` `0.93825` → `AOTemporal` `0.93683` → `AOSpatialY` `0.93798`); decoded PNGs show smooth open stone surfaces with sharp contact shadows and zero edge halo.
+   - **`rtao_hitdist`** (`NumRays=2`, `HalfResolution=true`, `Sharpness=0.5`, `Intensity=1.0`, `Radius=7.1`, `GTAO=off`, `SSGI=off`): `compiled-graph` confirms `RayTracingOcclusion` → `ComputeAmbientOcclusionDenoise`; `RTAOHitDistance` `R16_SFloat` `min=0.0`, `max=7.09766`, `mean=3.45220`; `AOTrace` `mean=0.18101` → `AOTemporal` `0.10037` → `Occlusion` `0.09973`. Decoded PNGs confirm near-dark corners / bright open walls in `RTAOHitDistance.png` and blotch-free corner grounding in `Occlusion.png`.
+   - **SSGI `SVGF` vs `TwoPhase` A/B** (`1 spp`, `IntensityScale=1.0`, identical pose & GTAO): `compiled-graph` confirms zero `HistorySSGINarrow*` textures in `SVGF`; `DisplayColor` mean `0.01469` (`SVGF`) vs `0.01466` (`TwoPhase_r2`), `SSGI` mean `0.02646` (`max=1.0`) vs `0.02764` (`max=0.90980`), `SSGIConfidence` mean `0.10141` vs `0.10574`. Default settings (`4 spp`, `IntensityScale=5.0`): `DisplayColor` mean `0.01605` vs `0.01610`, `SSGI` mean `0.05362` vs `0.05529`, `SSGIConfidence` mean `0.17737` vs `0.18302`. Decoded PNGs verify `TwoPhase` macro-tangent-plane reconstruction eliminates normal-map masonry speckle and delivers smooth color bounce matching `SVGF` energy.
+   - Post-PlayMode checks confirmed `Scene_Spazon_Dynamic.unity` `dirty=False` and `0` InfinityRP/shader errors in fresh `Logs/Editor.log` window.
+   - Unverified (`TODO(UNVERIFIED)`): macOS Metal runtime, Vulkan runtime, and standalone Player builds.
+
 ### Screen-space & RTAO convergence, SSGI 1x multi-bounce, SSR firefly/RO & specular occlusion — 2026-12-02
 
 Static gate (`Tools/TextureViews.py --write`, `Tools/StaticCheck/static_check.py --repo .`), Editor assembly verification, binary Volume migration, 12 EditMode/GPU NUnit suites, and PlayMode RenderGraph captures executed on Windows Direct3D 12 (Unity `6000.6.11f1`, Editor PID `42860`):

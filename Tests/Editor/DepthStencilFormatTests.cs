@@ -55,5 +55,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(expectedSubPass, RGBuilder.SubPassDepthFlags(access));
             Assert.AreEqual(expectedTarget, RGBuilder.TargetDepthFlags(access));
         }
+
+        [TestCase(EDepthAccess.ReadOnly, SubPassFlags.ReadOnlyDepth, RenderTargetFlags.ReadOnlyDepth)]
+        [TestCase(EDepthAccess.WriteDepth | EDepthAccess.ReadOnlyStencil, SubPassFlags.None, RenderTargetFlags.None)]
+        public void DepthAccess_WithoutStencilFormat_OmitsReadOnlyStencilFlags(EDepthAccess access, SubPassFlags expectedSubPass, RenderTargetFlags expectedTarget)
+        {
+            Assert.AreEqual(expectedSubPass, RGBuilder.SubPassDepthFlags(access, hasStencil: false));
+            Assert.AreEqual(expectedTarget, RGBuilder.TargetDepthFlags(access, hasStencil: false));
+        }
     }
 }

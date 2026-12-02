@@ -6,7 +6,7 @@
 		
 		Pass
 		{
-			Name"RasterCameraMotion"
+			Name "RasterCameraMotion"
 			ZTest Always ZWrite Off Blend Off Cull Off
 			Stencil
 			{
@@ -22,6 +22,7 @@
 			#pragma target 4.5
 			#pragma vertex vert
 			#pragma fragment frag
+			#pragma multi_compile_fragment _ INFINITY_INPUT_ATTACHMENT_FETCH
 
 			#include "../Library/Common.hlsl"
 			#include "../Library/ShaderVariables.hlsl"
@@ -29,8 +30,9 @@
             #include "../Library/ScreenSpaceDepth.hlsl"
             #include "../Library/FullScreenTriangle.hlsl"
 			#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+			#include "../Library/InputAttachment.hlsl"
 
-			Texture2D _MainTex;
+			INFINITY_INPUT_ATTACHMENT_FLOAT(0);
 
 			struct Varyings
 			{
@@ -47,7 +49,7 @@
             MotionOutput frag(Varyings i)
             {
                 float2 uv = i.vertex.xy / _ScreenParams.xy;
-                float depth = _MainTex.Load(int3(int2(i.vertex.xy), 0)).r;
+                float depth = INFINITY_LOAD_INPUT_ATTACHMENT(0, i.vertex).r;
                 float4 world = mul(Matrix_InvViewFlipYJitterProj, float4(uv * 2 - 1, depth, 1));
                 bool sky = ScreenSpaceIsFarDepth(depth);
                 if (sky)

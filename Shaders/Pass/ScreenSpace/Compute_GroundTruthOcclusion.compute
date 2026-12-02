@@ -11,6 +11,7 @@
 #pragma kernel OcclusionUpsample
 #pragma kernel OcclusionFinalize
 #pragma multi_compile_local _ AO_FULL_RES
+#pragma multi_compile_local _ AO_HIT_DISTANCE
 #pragma enable_debug_symbols
 
 RWTexture2D<float> UAV_OcclusionTexture;
@@ -110,7 +111,7 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
             if (!ScreenSpaceIsFarDepth(raw) && isfinite(raw) && all(isfinite(neighborNormal)) && lengthSquared > 1e-8)
             {
                 neighborNormal *= rsqrt(lengthSquared);
-                if (dot(normal, neighborNormal) > 0.9 && abs(ScreenSpaceLinearEyeDepth(raw) - centerEyeDepth) <= max(0.01 * centerEyeDepth, 0.001))
+                if (dot(normal, neighborNormal) > 0.75 && abs(ScreenSpaceLinearEyeDepth(raw) - centerEyeDepth) <= max(0.03 * centerEyeDepth, 0.005))
                 {
                     float value = saturate(SRV_OcclusionTexture.Load(int3(pixel, 0)).r);
                     sum += value;
@@ -230,7 +231,7 @@ void OcclusionUpsample(uint3 id : SV_DispatchThreadID)
         float2 deltaLow = (float2(pixel) + 0.5) - lowCoords;
         float spatialWeight = exp2(-0.65 * dot(deltaLow, deltaLow));
         float depthWeight = exp(-depthDiff / max(0.02 * centerDepth, 0.001));
-        float normalWeight = pow4(saturate(dot(normal, lowNormal * rsqrt(lowLength))));
+        float normalWeight = pow2(saturate(dot(normal, lowNormal * rsqrt(lowLength))));
         float weight = spatialWeight * depthWeight * normalWeight;
 
         total += sampleVisibility * weight;

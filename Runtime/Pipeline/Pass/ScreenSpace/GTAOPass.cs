@@ -93,6 +93,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     ComputeShader shader = passData.denoise.ssaoShader;
                     cmdEncoder.SetKeyword(shader, passData.denoise.fullResKeyword, false);
+                    cmdEncoder.SetKeyword(shader, passData.denoise.hitDistanceKeyword, false);
                     cmdEncoder.SetComputeConstantBufferParam(shader, AmbientOcclusionDenoiseUtilityData.CBV_OcclusionParametersID, passData.denoise.parametersHandle);
 
                     int trace = passData.traceKernel;

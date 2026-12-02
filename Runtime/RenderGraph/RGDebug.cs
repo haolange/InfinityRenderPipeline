@@ -22,6 +22,8 @@ namespace InfinityTech.Rendering.RenderGraph
         public int subpass;
         public string cullReason;
         public int[] reads;
+        public int[] inputAttachments;
+        public bool nativeInputAttachments;
         public int[] writes;
         public int[] creates;
         public int[] releases;
@@ -104,6 +106,16 @@ namespace InfinityTech.Rendering.RenderGraph
                 }
                 text.AppendLine();
                 AppendResources(text, "  reads", pass.reads);
+                if (pass.inputAttachments != null && pass.inputAttachments.Length > 0)
+                {
+                    text.Append(pass.nativeInputAttachments ? "  inputs (native):" : "  inputs (fallback):");
+                    for (int slot = 0; slot < pass.inputAttachments.Length; ++slot)
+                    {
+                        int resource = pass.inputAttachments[slot];
+                        text.Append(" [").Append(slot).Append("] ").Append(resource >= 0 ? resources[resource].name : "<none>");
+                    }
+                    text.AppendLine();
+                }
                 AppendResources(text, "  writes", pass.writes);
                 AppendResources(text, "  creates", pass.creates);
                 AppendResources(text, "  releases", pass.releases);

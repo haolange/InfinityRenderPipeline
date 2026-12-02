@@ -140,7 +140,7 @@ namespace InfinityTech.Rendering.Pipeline
                 dependsOn = new[] { EFrameFeature.HiZ, EFrameFeature.TemporalColorPyramid },
                 kernels = k => new[]
                 {
-                    k.ssgiTrace, k.ssgiTemporal, k.ssgiSpatial, k.ssgiUpsample,
+                    k.ssgiTrace, k.ssgiTemporal, k.ssgiSpatial, k.ssgiSpatialPoisson, k.ssgiUpsample,
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                     k.ssgiTraceDebug,
 #endif

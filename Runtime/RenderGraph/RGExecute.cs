@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using InfinityTech.Core;
 
@@ -9,6 +10,19 @@ namespace InfinityTech.Rendering.RenderGraph
 {
     public partial class RGBuilder
     {
+        static readonly GlobalKeyword s_InputAttachmentFetchKeyword = GlobalKeyword.Create("INFINITY_INPUT_ATTACHMENT_FETCH");
+        static readonly int[] s_FallbackInputTextureIDs =
+        {
+            Shader.PropertyToID("_UnityFBInput0"),
+            Shader.PropertyToID("_UnityFBInput1"),
+            Shader.PropertyToID("_UnityFBInput2"),
+            Shader.PropertyToID("_UnityFBInput3"),
+            Shader.PropertyToID("_UnityFBInput4"),
+            Shader.PropertyToID("_UnityFBInput5"),
+            Shader.PropertyToID("_UnityFBInput6"),
+            Shader.PropertyToID("_UnityFBInput7"),
+        };
+
         void QueueGraphics(ScriptableRenderContext context, CommandBuffer commands)
         {
             try
@@ -98,6 +112,17 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 return;
             }
+            bool hasStencil = true;
+            if (pass.depthBufferHandle.IsValid())
+            {
+                RTHandle depthRTHandle = m_Resources.GetTexture(pass.depthBufferHandle);
+                RenderTexture depthTexture = depthRTHandle != null ? depthRTHandle.rt : null;
+                GraphicsFormat depthFormat = depthTexture != null ? depthTexture.depthStencilFormat : GetTextureDescriptor(pass.depthBufferHandle).depthStencilFormat;
+                if (depthFormat != GraphicsFormat.None)
+                {
+                    hasStencil = GraphicsFormatUtility.IsStencilFormat(depthFormat);
+                }
+            }
 
             if (pass.colorBufferMaxIndex > 0)
             {
@@ -116,7 +141,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 }
                 var binding = new RenderTargetBinding(colors, loads, stores, m_Resources.GetTexture(pass.depthBufferHandle), depthLoad, depthStore)
                 {
-                    flags = TargetDepthFlags(pass.depthBufferAccess)
+                    flags = TargetDepthFlags(pass.depthBufferAccess, hasStencil)
                 };
                 graphContext.cmdBuffer.SetRenderTarget(binding);
             }
@@ -132,7 +157,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     stores[0] = TargetColorStore(passCompileInfo, 0);
                     var binding = new RenderTargetBinding(colors, loads, stores, m_Resources.GetTexture(pass.depthBufferHandle), depthLoad, depthStore)
                     {
-                        flags = TargetDepthFlags(pass.depthBufferAccess)
+                        flags = TargetDepthFlags(pass.depthBufferAccess, hasStencil)
                     };
                     graphContext.cmdBuffer.SetRenderTarget(binding);
                 }
@@ -143,7 +168,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     stores[0] = depthStore;
                     var binding = new RenderTargetBinding(colors, loads, stores, m_Resources.GetTexture(pass.depthBufferHandle), depthLoad, depthStore)
                     {
-                        flags = TargetDepthFlags(pass.depthBufferAccess)
+                        flags = TargetDepthFlags(pass.depthBufferAccess, hasStencil)
                     };
                     graphContext.cmdBuffer.SetRenderTarget(binding);
                 }
@@ -160,28 +185,28 @@ namespace InfinityTech.Rendering.RenderGraph
                 graphContext.cmdBuffer.ClearRenderTarget(true, false, Color.clear, GraphicsConventions.ClearDepthFar);
         }
 
-        internal static RenderTargetFlags TargetDepthFlags(EDepthAccess access)
+        internal static RenderTargetFlags TargetDepthFlags(EDepthAccess access, bool hasStencil = true)
         {
             RenderTargetFlags flags = RenderTargetFlags.None;
             if ((access & EDepthAccess.ReadOnlyDepth) != 0 && (access & EDepthAccess.WriteDepth) == 0)
             {
                 flags |= RenderTargetFlags.ReadOnlyDepth;
             }
-            if ((access & EDepthAccess.ReadOnlyStencil) != 0 && (access & EDepthAccess.WriteStencil) == 0)
+            if (hasStencil && (access & EDepthAccess.ReadOnlyStencil) != 0 && (access & EDepthAccess.WriteStencil) == 0)
             {
                 flags |= RenderTargetFlags.ReadOnlyStencil;
             }
             return flags;
         }
 
-        internal static SubPassFlags SubPassDepthFlags(EDepthAccess access)
+        internal static SubPassFlags SubPassDepthFlags(EDepthAccess access, bool hasStencil = true)
         {
             SubPassFlags flags = SubPassFlags.None;
             if ((access & EDepthAccess.ReadOnlyDepth) != 0 && (access & EDepthAccess.WriteDepth) == 0)
             {
                 flags |= SubPassFlags.ReadOnlyDepth;
             }
-            if ((access & EDepthAccess.ReadOnlyStencil) != 0 && (access & EDepthAccess.WriteStencil) == 0)
+            if (hasStencil && (access & EDepthAccess.ReadOnlyStencil) != 0 && (access & EDepthAccess.WriteStencil) == 0)
             {
                 flags |= SubPassFlags.ReadOnlyStencil;
             }
@@ -195,6 +220,7 @@ namespace InfinityTech.Rendering.RenderGraph
             try
             {
                 RenderTexture sizeSource = null;
+                GraphicsFormat depthFormat = GraphicsFormat.None;
                 for (int i = 0; i < group.attachments.Count; ++i)
                 {
                     RGGroupAttachment attachment = group.attachments[i];
@@ -203,28 +229,39 @@ namespace InfinityTech.Rendering.RenderGraph
                     {
                         sizeSource = texture;
                     }
+                    if (attachment.depth)
+                    {
+                        depthFormat = texture.depthStencilFormat;
+                    }
                     var descriptor = new AttachmentDescriptor(attachment.depth ? texture.depthStencilFormat : texture.graphicsFormat)
                     {
                         loadAction = attachment.load,
                         storeAction = StoreOfGroupAttachment(group, i),
-                        loadStoreTarget = texture
+                        // Depth-stencil RTHandles allocate stencilFormat = R8_UInt for stencil compute views; binding depthBuffer
+                        // directly ensures native subpass input fetch binds the depth plane instead of failing silently on D3D12.
+                        loadStoreTarget = attachment.depth ? new RenderTargetIdentifier(texture.depthBuffer) : new RenderTargetIdentifier(texture)
                     };
                     ApplyAttachmentClearValues(ref descriptor, attachment.depth ? Color.clear : GetTextureDescriptor(attachment.textureHandle).clearColor);
                     attachments[i] = descriptor;
                 }
+                bool groupHasStencil = depthFormat != GraphicsFormat.None && GraphicsFormatUtility.IsStencilFormat(depthFormat);
                 for (int s = 0; s < group.subpasses.Count; ++s)
                 {
                     RGGroupSubpass subpass = group.subpasses[s];
                     var descriptor = new SubPassDescriptor
                     {
-                        inputs = AttachmentIndexArray.Emtpy,
+                        inputs = subpass.inputCount == 0 ? AttachmentIndexArray.Emtpy : new AttachmentIndexArray(subpass.inputCount),
                         colorOutputs = subpass.colorCount == 0 ? AttachmentIndexArray.Emtpy : new AttachmentIndexArray(subpass.colorCount)
                     };
+                    for (int i = 0; i < subpass.inputCount; ++i)
+                    {
+                        descriptor.inputs[i] = subpass.Input(i);
+                    }
                     for (int c = 0; c < subpass.colorCount; ++c)
                     {
                         descriptor.colorOutputs[c] = subpass.Color(c);
                     }
-                    descriptor.flags = SubPassDepthFlags(subpass.depthAccess);
+                    descriptor.flags = SubPassDepthFlags(subpass.depthAccess, groupHasStencil);
                     subpasses[s] = descriptor;
                 }
                 graphContext.cmdBuffer.BeginRenderPass(sizeSource.width, sizeSource.height, group.samples, attachments, group.depthAttachment, subpasses);
@@ -238,30 +275,46 @@ namespace InfinityTech.Rendering.RenderGraph
 
         RenderBufferStoreAction StoreOfGroupAttachment(RGNativePassGroup group, int attachmentIndex)
         {
-            int lastPass = -1;
-            int colorSlot = 0;
-            bool depth = group.attachments[attachmentIndex].depth;
+            RGGroupAttachment attachment = group.attachments[attachmentIndex];
+            int lastOutputPass = -1;
+            int lastOutputColorSlot = 0;
+            int lastUsePass = -1;
+            bool depth = attachment.depth;
             for (int s = 0; s < group.subpasses.Count; ++s)
             {
                 RGGroupSubpass subpass = group.subpasses[s];
                 IRGPass pass = m_PassCompileInfos[subpass.passIndex].pass;
-                if (depth && pass.depthBufferHandle.IsValid() && SameResource(pass.depthBufferHandle, group.attachments[attachmentIndex].textureHandle))
-                    lastPass = subpass.passIndex;
+                if (depth && pass.depthBufferHandle.IsValid() && SameResource(pass.depthBufferHandle, attachment.textureHandle))
+                {
+                    lastOutputPass = subpass.passIndex;
+                    lastUsePass = subpass.passIndex;
+                }
                 for (int c = 0; c < subpass.colorCount; ++c)
                 {
                     if (subpass.Color(c) != attachmentIndex)
                     {
                         continue;
                     }
-                    lastPass = subpass.passIndex;
-                    colorSlot = c;
+                    lastOutputPass = subpass.passIndex;
+                    lastOutputColorSlot = c;
+                    lastUsePass = subpass.passIndex;
+                }
+                for (int i = 0; i < subpass.inputCount; ++i)
+                {
+                    if (subpass.Input(i) == attachmentIndex)
+                    {
+                        lastUsePass = subpass.passIndex;
+                    }
                 }
             }
-            if (lastPass < 0)
+            if (lastUsePass < 0)
             {
-                return group.attachments[attachmentIndex].store;
+                return attachment.store;
             }
-            return depth ? CompiledDepthStore(lastPass) : CompiledColorStore(lastPass, colorSlot);
+            RenderBufferStoreAction declared = lastOutputPass >= 0
+                ? (depth ? m_PassCompileInfos[lastOutputPass].pass.depthBufferAction.storeAction : m_PassCompileInfos[lastOutputPass].pass.colorBufferActions[lastOutputColorSlot].storeAction)
+                : attachment.store;
+            return EffectiveStore(attachment.textureHandle, declared, lastUsePass);
         }
 
         static void ApplyAttachmentClearValues(ref AttachmentDescriptor attachment, Color clearColor)
@@ -290,13 +343,37 @@ namespace InfinityTech.Rendering.RenderGraph
                 SetRenderTarget(ref graphContext, info);
 
             graphContext.cmdBuffer.DisableScissorRect();
-            RGTextureHandle viewportTargetHandle = pass.colorBufferMaxIndex >= 0 ? pass.colorBuffersHandle[0] : pass.depthBufferHandle;
+            RGTextureHandle viewportTargetHandle = pass.colorBufferMaxIndex >= 0
+                ? pass.colorBuffersHandle[0]
+                : pass.depthBufferHandle.IsValid()
+                    ? pass.depthBufferHandle
+                    : pass.inputAttachmentMaxIndex >= 0
+                        ? pass.inputAttachmentsHandle[0]
+                        : default;
             if (!viewportTargetHandle.IsValid())
             {
                 return;
             }
             var descriptor = GetTextureDescriptor(viewportTargetHandle);
             graphContext.cmdBuffer.SetViewport(new Rect(0, 0, descriptor.width, descriptor.height));
+        }
+
+        void BindInputAttachments(ref RGContext graphContext, in RGPassCompileInfo info)
+        {
+            IRGPass pass = info.pass;
+            if (pass.inputAttachmentMaxIndex < 0)
+            {
+                return;
+            }
+            graphContext.cmdBuffer.SetKeyword(s_InputAttachmentFetchKeyword, info.useNativeInputAttachments);
+            if (info.useNativeInputAttachments)
+            {
+                return;
+            }
+            for (int i = 0; i <= pass.inputAttachmentMaxIndex; ++i)
+            {
+                graphContext.cmdBuffer.SetGlobalTexture(s_FallbackInputTextureIDs[i], m_Resources.ResolveTexture(pass.inputAttachmentsHandle[i]).resource);
+            }
         }
 
         void UploadPassConstants(CommandBuffer commands, IRGPass pass)
@@ -345,11 +422,18 @@ namespace InfinityTech.Rendering.RenderGraph
             }
 
             if (passCompileInfo.pass.passType == EPassType.Raster)
+            {
                 BindRasterTarget(ref graphContext, passCompileInfo, ref inNativeRenderPass);
+                BindInputAttachments(ref graphContext, passCompileInfo);
+            }
         }
 
         void PostPassExecute(ref RGContext graphContext, ref RGPassCompileInfo passCompileInfo, ref bool inNativeRenderPass)
         {
+            if (passCompileInfo.useNativeInputAttachments)
+            {
+                graphContext.cmdBuffer.SetKeyword(s_InputAttachmentFetchKeyword, false);
+            }
             if (passCompileInfo.pass.passType == EPassType.Raster && passCompileInfo.pass.enableNativeRenderPass && passCompileInfo.mergeLast)
             {
                 graphContext.cmdBuffer.EndRenderPass();

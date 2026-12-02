@@ -40,6 +40,7 @@ namespace InfinityTech.Rendering.RenderGraph
         public int mergeGroup;
         public int subpass;
         public bool mergeFirst, mergeLast;
+        public bool useNativeInputAttachments;
         public string cullReason;
         public List<ProfilingSampler> beginSamples;
         public List<ProfilingSampler> endSamples;
@@ -81,6 +82,7 @@ namespace InfinityTech.Rendering.RenderGraph
             mergeGroup = -1;
             subpass = 0;
             mergeFirst = mergeLast = false;
+            useNativeInputAttachments = false;
             cullReason = null;
             if (beginSamples == null)
             {
@@ -170,15 +172,22 @@ namespace InfinityTech.Rendering.RenderGraph
         RGRendererListContext m_RendererListRecords = new RGRendererListContext();
 
         readonly bool m_AsyncComputeSupported;
+        readonly bool m_DepthInputAttachmentSupported;
+        readonly bool m_ColorInputAttachmentSupported;
 
         public RGBuilder(string name, ResourcePool resourcePool = null)
-            : this(name, resourcePool, SystemInfo.supportsAsyncCompute) { }
+            : this(name, resourcePool, SystemInfo.supportsAsyncCompute, SystemInfo.supportsDepthAttachmentAsInputAttachment, true) { }
 
-        // The capability is frozen for this graph. Tests can compile both topologies
-        // without submitting unsupported queue work on the host device.
+        // The capabilities are frozen for this graph. Tests can compile every topology
+        // without submitting unsupported work on the host device.
         internal RGBuilder(string name, ResourcePool resourcePool, bool asyncComputeSupported)
+            : this(name, resourcePool, asyncComputeSupported, SystemInfo.supportsDepthAttachmentAsInputAttachment, true) { }
+
+        internal RGBuilder(string name, ResourcePool resourcePool, bool asyncComputeSupported, bool depthInputAttachmentSupported, bool colorInputAttachmentSupported = true)
         {
             m_AsyncComputeSupported = asyncComputeSupported;
+            m_DepthInputAttachmentSupported = depthInputAttachmentSupported;
+            m_ColorInputAttachmentSupported = colorInputAttachmentSupported;
             this.name = name;
             this.m_Resources = new RGResourceFactory(resourcePool);
             this.m_PassCompileInfos = new DynamicArray<RGPassCompileInfo>();
@@ -354,6 +363,12 @@ namespace InfinityTech.Rendering.RenderGraph
 
         internal RGPassCompileInfo CompiledPass(int index) => m_PassCompileInfos[index];
 
+        internal int NativeGroupCount => m_NativeGroups.Count;
+
+        internal RGNativePassGroup NativeGroup(int index) => m_NativeGroups[index];
+
+        internal RenderBufferStoreAction CompiledGroupAttachmentStore(int groupIndex, int attachmentIndex) => StoreOfGroupAttachment(m_NativeGroups[groupIndex], attachmentIndex);
+
         // The compiled graph for the RenderGraph Viewer; valid between CompilePass and ClearPass.
         internal RGGraphSnapshot CaptureDebugSnapshot()
         {
@@ -384,6 +399,18 @@ namespace InfinityTech.Rendering.RenderGraph
                 ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
                 IRGPass pass = info.pass;
                 int[] reads = FlattenHandles(pass.resourceReadLists, offsets, scratch);
+                int[] inputAttachments = Array.Empty<int>();
+                if (pass.inputAttachmentMaxIndex >= 0)
+                {
+                    int inputCount = pass.inputAttachmentMaxIndex + 1;
+                    inputAttachments = new int[inputCount];
+                    int textureOffset = offsets[(int)ERGResourceType.Texture];
+                    for (int slot = 0; slot < inputCount; ++slot)
+                    {
+                        RGTextureHandle inputHandle = pass.inputAttachmentsHandle[slot];
+                        inputAttachments[slot] = inputHandle.IsValid() ? textureOffset + inputHandle.handle.index : -1;
+                    }
+                }
                 int[] writes = FlattenHandles(pass.resourceWriteLists, offsets, scratch);
                 int[] creates = FlattenIndices(info.resourceCreateList, offsets, scratch);
                 int[] releases = FlattenIndices(info.resourceReleaseList, offsets, scratch);
@@ -392,7 +419,8 @@ namespace InfinityTech.Rendering.RenderGraph
                     name = pass.name, type = pass.passType, asyncCompute = info.enableAsyncCompute, culled = info.culled,
                     allowCulling = !info.hasSideEffect, waitsForPass = info.syncToPassIndex, signalsToPass = info.syncFromPassIndex,
                     graphicsFence = info.needGraphicsFence, segment = info.segment, mergeGroup = info.mergeGroup, subpass = info.subpass,
-                    cullReason = info.cullReason, reads = reads, writes = writes, creates = creates, releases = releases
+                    cullReason = info.cullReason, reads = reads, inputAttachments = inputAttachments,
+                    nativeInputAttachments = info.useNativeInputAttachments, writes = writes, creates = creates, releases = releases
                 });
                 if (info.segment >= snapshot.segmentCount)
                 {

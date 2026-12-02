@@ -9,7 +9,6 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class MotionPassUtilityData
     {
         internal static readonly string MotionTextureName = "MotionTexture";
-        internal static readonly string DepthTextureName = "MotionDepthTexture";
     }
 
     internal sealed class MotionPass
@@ -35,7 +34,6 @@ namespace InfinityTech.Rendering.Pipeline
 
         struct CameraMotionPassData
         {
-            public RGTextureHandle depthTextureHandle;
             public int shaderPass;
         }
 
@@ -91,17 +89,16 @@ namespace InfinityTech.Rendering.Pipeline
                 passHandle.EnablePassCulling(false);
                 passHandle.SetColorAttachment(motionTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                 passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+                passHandle.SetInputAttachment(depthTextureHandle, 0);
 
                 ref CameraMotionPassData passData = ref passHandle.GetPassData();
                 {
-                    passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
                     passData.shaderPass = m_Resources.blitPasses.cameraMotion;
                 }
 
                 //Execute Phase
                 passHandle.SetExecuteFunc((in CameraMotionPassData passData, in RGRasterEncoder cmdEncoder) =>
                 {
-                    cmdEncoder.SetGlobalTexture(InfinityShaderIDs.MainTexture, passData.depthTextureHandle);
                     cmdEncoder.DrawProcedural(Matrix4x4.identity, GraphicsUtility.BlitMaterial, passData.shaderPass, MeshTopology.Triangles, 3);
                 });
             }

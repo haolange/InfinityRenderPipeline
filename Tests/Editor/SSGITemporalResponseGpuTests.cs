@@ -65,6 +65,298 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [UnityTest]
         public IEnumerator Spatial_ContinuousSlopePreservesConstantSignal() => Check(Signal.SpatialSlopeConstant);
 
+        [Test]
+        public void SVGF_SecondMomentVarianceAndPass0Feedback_PreserveHardEdgeWithoutRunawayBlur()
+        {
+            if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback ||
+                SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Compute/readback device required.");
+
+            const int width = 16, height = 16;
+            const string shaderPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_ScreenSpaceIndirectDiffuse.compute";
+            var owned = new List<Object>();
+            var shader = Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(shaderPath));
+            owned.Add(shader);
+            int temporalKernel = shader.FindKernel("SSGITemporal");
+            int spatialKernel = shader.FindKernel("SSGISpatial");
+
+            Texture2D MakeTex(Func<int, int, Color> fill)
+            {
+                var t = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true)
+                    { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                owned.Add(t);
+                var pixels = new Color[width * height];
+                for (int y = 0; y < height; ++y)
+                    for (int x = 0; x < width; ++x)
+                        pixels[y * width + x] = fill(x, y);
+                t.SetPixels(pixels);
+                t.Apply(false, false);
+                return t;
+            }
+            RenderTexture MakeRT(GraphicsFormat fmt)
+            {
+                var rt = new RenderTexture(width, height, 0, fmt)
+                    { enableRandomWrite = true, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                owned.Add(rt);
+                Assert.IsTrue(rt.Create());
+                return rt;
+            }
+
+            try
+            {
+                Matrix4x4 proj = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60f, 1f, 0.1f, 100f), false);
+                float rawDepth = (proj * new Vector4(0, 0, -5f, 1f)).z / (proj * new Vector4(0, 0, -5f, 1f)).w;
+                Texture2D depth = MakeTex((_, _) => new Color(rawDepth, 0, 0, 0));
+                Texture2D gbufferB = MakeTex((_, _) => new Color(0.5f, 0.5f, 0, 0.5f));
+                Texture2D motion = MakeTex((_, _) => Color.clear);
+
+                RenderTexture temporalColor = MakeRT(GraphicsFormat.R32G32B32A32_SFloat);
+                RenderTexture temporalConf = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture temporalVar = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture histColorA = MakeRT(GraphicsFormat.R32G32B32A32_SFloat);
+                RenderTexture histConfA = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture histVarA = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture histColorB = MakeRT(GraphicsFormat.R32G32B32A32_SFloat);
+                RenderTexture histConfB = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture histVarB = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture scratchColor = MakeRT(GraphicsFormat.R32G32B32A32_SFloat);
+                RenderTexture scratchConf = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture scratchVar = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture finalColor = MakeRT(GraphicsFormat.R32G32B32A32_SFloat);
+                RenderTexture finalConf = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture finalVar = MakeRT(GraphicsFormat.R8_UNorm);
+
+                using var view = new UniformBinding<ViewUniform>(new ViewUniform
+                {
+                    matrix_FlipYJitterProj = proj,
+                    matrix_InvFlipYJitterProj = proj.inverse,
+                    matrix_InvViewFlipYJitterProj = proj.inverse,
+                    matrix_WorldToView = Matrix4x4.identity,
+                    matrix_LastViewFlipYJitterProj = proj,
+                    matrix_ViewFlipYProj = proj,
+                    matrix_LastViewFlipYProj = proj,
+                    view_DepthParameters = new Vector4(0.1f, 100f, 0f, SystemInfo.usesReversedZBuffer ? 1f : 0f)
+                });
+
+                shader.SetVector("SSGI_Resolution", new Vector4(width, height, 1f / width, 1f / height));
+                shader.SetVector("SSGI_TraceResolution", new Vector4(width, height, 1f / width, 1f / height));
+                shader.SetInt("SSGI_TraceScale", 1);
+                shader.SetFloat("SSGI_TemporalWeight", 0.9f);
+                shader.SetFloat("SSGI_TemporalClampScale", 2.0f);
+                foreach (string name in new[] { "SRV_HistoryDepthTexture", "SRV_HistoryGBufferTextureB", "SRV_HistoryRadiance", "SRV_HistoryRadianceConfidence", "SRV_HistoryVariance" })
+                    shader.SetVector(name + "_InfinityView", new Vector4(width, height, width, height));
+
+                RenderTexture readColor = histColorA, readConf = histConfA, readVar = histVarA;
+                RenderTexture writeColor = histColorB, writeConf = histConfB, writeVar = histVarB;
+
+                for (int frame = 1; frame <= 6; ++frame)
+                {
+                    float osc = (frame & 1) == 0 ? 0.1f : -0.1f;
+                    Texture2D curColor = MakeTex((x, y) =>
+                    {
+                        float r = x < 8 ? 0.05f : Mathf.Max(0.05f, 0.85f + (((x + y) & 1) == 0 ? osc : -osc));
+                        return new Color(r, r * 0.5f, r * 0.25f, 1f);
+                    });
+                    Texture2D curConf = MakeTex((_, _) => new Color(1f, 0, 0, 0));
+
+                    shader.SetInt("SSGI_FrameIndex", frame);
+                    shader.SetFloat("SSGI_HistoryValid", frame > 1 ? 1f : 0f);
+                    shader.SetTexture(temporalKernel, "SRV_DepthTexture", depth);
+                    shader.SetTexture(temporalKernel, "SRV_GBufferB", gbufferB);
+                    shader.SetTexture(temporalKernel, "SRV_Current", curColor);
+                    shader.SetTexture(temporalKernel, "SRV_CurrentConfidence", curConf);
+                    shader.SetTexture(temporalKernel, "SRV_MotionTexture", motion);
+                    shader.SetTexture(temporalKernel, "SRV_HistoryDepthTexture", depth);
+                    shader.SetTexture(temporalKernel, "SRV_HistoryGBufferTextureB", gbufferB);
+                    shader.SetTexture(temporalKernel, "SRV_HistoryRadiance", readColor);
+                    shader.SetTexture(temporalKernel, "SRV_HistoryRadianceConfidence", readConf);
+                    shader.SetTexture(temporalKernel, "SRV_HistoryVariance", readVar);
+                    shader.SetTexture(temporalKernel, "UAV_Temporal", temporalColor);
+                    shader.SetTexture(temporalKernel, "UAV_TemporalConfidence", temporalConf);
+                    shader.SetTexture(temporalKernel, "UAV_Variance", temporalVar);
+                    shader.Dispatch(temporalKernel, 2, 2, 1);
+
+                    // 5-pass SVGF A-trous: Pass 0 writes pending history (write*); Passes 1..4 ping-pong in scratch/final.
+                    shader.SetTexture(spatialKernel, "SRV_DepthTexture", depth);
+                    shader.SetTexture(spatialKernel, "SRV_GBufferB", gbufferB);
+                    for (int pass = 0; pass < 5; ++pass)
+                    {
+                        RenderTexture inC = pass == 0 ? temporalColor : (pass == 1 ? writeColor : ((pass & 1) == 1 ? finalColor : scratchColor));
+                        RenderTexture inA = pass == 0 ? temporalConf : (pass == 1 ? writeConf : ((pass & 1) == 1 ? finalConf : scratchConf));
+                        RenderTexture inV = pass == 0 ? temporalVar : (pass == 1 ? writeVar : ((pass & 1) == 1 ? finalVar : scratchVar));
+                        bool toHistory = pass == 0;
+                        bool toScratch = !toHistory && (pass & 1) == 1;
+                        RenderTexture outC = toHistory ? writeColor : (toScratch ? scratchColor : finalColor);
+                        RenderTexture outA = toHistory ? writeConf : (toScratch ? scratchConf : finalConf);
+                        RenderTexture outV = toHistory ? writeVar : (toScratch ? scratchVar : finalVar);
+
+                        shader.SetInt("SSGI_SpatialStep", 1 << pass);
+                        shader.SetTexture(spatialKernel, "SRV_Temporal", inC);
+                        shader.SetTexture(spatialKernel, "SRV_TemporalConfidence", inA);
+                        shader.SetTexture(spatialKernel, "SRV_Variance", inV);
+                        shader.SetTexture(spatialKernel, "UAV_Filtered", outC);
+                        shader.SetTexture(spatialKernel, "UAV_FilteredConfidence", outA);
+                        shader.SetTexture(spatialKernel, "UAV_Variance", outV);
+                        shader.Dispatch(spatialKernel, 2, 2, 1);
+                    }
+
+                    (readColor, writeColor) = (writeColor, readColor);
+                    (readConf, writeConf) = (writeConf, readConf);
+                    (readVar, writeVar) = (writeVar, readVar);
+                }
+
+                float[] temporalVarData = ReadSingleChannel(temporalVar, width * height);
+                float[] histRgb = ScreenSpaceRadianceTestUtility.Read(readColor);
+                float maxOscVar = 0f;
+                double darkSum = 0, brightSum = 0;
+                int darkCount = 0, brightCount = 0;
+                for (int y = 2; y < height - 2; ++y)
+                {
+                    for (int x = 0; x < width; ++x)
+                    {
+                        if (x >= 10 && x <= 14) maxOscVar = Mathf.Max(maxOscVar, temporalVarData[y * width + x]);
+                        if (x <= 5) { darkSum += histRgb[(y * width + x) * 4]; darkCount++; }
+                        if (x >= 10) { brightSum += histRgb[(y * width + x) * 4]; brightCount++; }
+                    }
+                }
+                Assert.Greater(maxOscVar, 0.01f, "Second-moment temporal variance must remain positive on oscillating radiance.");
+                Assert.Greater(brightSum / brightCount - darkSum / darkCount, 0.65f, "Pass-0 history feedback must preserve sharp step contrast across frames.");
+            }
+            finally
+            {
+                foreach (Object obj in owned) { if (obj is RenderTexture rt) rt.Release(); Object.DestroyImmediate(obj); }
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TwoPhase_SpatialPoisson_AttenuatesNoiseAndModulatesByAO(bool useAO)
+        {
+            if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback ||
+                SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Compute/readback device required.");
+
+            const int width = 16, height = 16;
+            const string shaderPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_ScreenSpaceIndirectDiffuse.compute";
+            var owned = new List<Object>();
+            var shader = Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(shaderPath));
+            owned.Add(shader);
+            int kernel = shader.FindKernel("SSGISpatialPoisson");
+
+            Texture2D MakeTex(Func<int, int, Color> fill)
+            {
+                var t = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true)
+                    { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                owned.Add(t);
+                var pixels = new Color[width * height];
+                for (int y = 0; y < height; ++y)
+                    for (int x = 0; x < width; ++x)
+                        pixels[y * width + x] = fill(x, y);
+                t.SetPixels(pixels);
+                t.Apply(false, false);
+                return t;
+            }
+            RenderTexture MakeRT(GraphicsFormat fmt)
+            {
+                var rt = new RenderTexture(width, height, 0, fmt)
+                    { enableRandomWrite = true, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                owned.Add(rt);
+                Assert.IsTrue(rt.Create());
+                return rt;
+            }
+
+            try
+            {
+                Matrix4x4 proj = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60f, 1f, 0.1f, 100f), false);
+                float rawDepth = (proj * new Vector4(0, 0, -5f, 1f)).z / (proj * new Vector4(0, 0, -5f, 1f)).w;
+                Texture2D depth = MakeTex((_, _) => new Color(rawDepth, 0, 0, 0));
+                Texture2D gbufferB = MakeTex((_, _) => new Color(0.5f, 0.5f, 0, 0.5f));
+                Texture2D inputColor = MakeTex((x, y) =>
+                {
+                    float v = 0.25f + 0.1f * Mathf.Sin(Mathf.PI * y * 0.5f) * (((x & 1) == 0) ? 1f : -1f);
+                    return new Color(v, v * 0.5f, v * 0.25f, 0.6f);
+                });
+                Texture2D inputConf = MakeTex((_, _) => new Color(0.6f, 0, 0, 0));
+                Texture2D variance = MakeTex((_, _) => new Color(0.35f, 0, 0, 0));
+                Texture2D occ = MakeTex((_, _) => new Color(0.25f, 0, 0, 0));
+                RenderTexture wideOut = MakeRT(GraphicsFormat.R32G32B32A32_SFloat);
+                RenderTexture wideConf = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture narrowOut = MakeRT(GraphicsFormat.R32G32B32A32_SFloat);
+                RenderTexture narrowConf = MakeRT(GraphicsFormat.R8_UNorm);
+
+                using var view = new UniformBinding<ViewUniform>(new ViewUniform
+                {
+                    matrix_FlipYJitterProj = proj,
+                    matrix_InvFlipYJitterProj = proj.inverse,
+                    matrix_InvViewFlipYJitterProj = proj.inverse,
+                    matrix_WorldToView = Matrix4x4.identity,
+                    view_DepthParameters = new Vector4(0.1f, 100f, 0f, SystemInfo.usesReversedZBuffer ? 1f : 0f)
+                });
+
+                shader.SetVector("SSGI_Resolution", new Vector4(width, height, 1f / width, 1f / height));
+                shader.SetVector("SSGI_TraceResolution", new Vector4(width, height, 1f / width, 1f / height));
+                shader.SetInt("SSGI_TraceScale", 1);
+                shader.SetInt("SSGI_FrameIndex", 1);
+                shader.SetFloat("SSGI_FrameAngle", 0.3f);
+                if (useAO) shader.EnableKeyword("SSGI_AMBIENT_OCCLUSION");
+                else shader.DisableKeyword("SSGI_AMBIENT_OCCLUSION");
+
+                shader.SetTexture(kernel, "SRV_DepthTexture", depth);
+                shader.SetTexture(kernel, "SRV_GBufferB", gbufferB);
+                if (useAO) shader.SetTexture(kernel, "SRV_Occlusion", occ);
+
+                shader.SetInt("SSGI_SpatialPass", 0);
+                shader.SetTexture(kernel, "SRV_Temporal", inputColor);
+                shader.SetTexture(kernel, "SRV_TemporalConfidence", inputConf);
+                shader.SetTexture(kernel, "SRV_Variance", variance);
+                shader.SetTexture(kernel, "UAV_Filtered", wideOut);
+                shader.SetTexture(kernel, "UAV_FilteredConfidence", wideConf);
+                shader.Dispatch(kernel, 2, 2, 1);
+
+                shader.SetInt("SSGI_SpatialPass", 1);
+                shader.SetTexture(kernel, "SRV_Temporal", wideOut);
+                shader.SetTexture(kernel, "SRV_TemporalConfidence", wideConf);
+                shader.SetTexture(kernel, "UAV_Filtered", narrowOut);
+                shader.SetTexture(kernel, "UAV_FilteredConfidence", narrowConf);
+                shader.Dispatch(kernel, 2, 2, 1);
+
+                float[] result = ScreenSpaceRadianceTestUtility.Read(narrowOut, narrowConf);
+                double sq = 0;
+                int count = 0;
+                for (int y = 3; y < height - 3; ++y)
+                {
+                    for (int x = 3; x < width - 3; ++x)
+                    {
+                        int i = (y * width + x) * 4;
+                        Assert.IsFalse(float.IsNaN(result[i]) || float.IsInfinity(result[i]));
+                        sq += Math.Pow(result[i] - 0.25, 2);
+                        count++;
+                    }
+                }
+                Assert.Less(Math.Sqrt(sq / count), 0.045, "TwoPhase Poisson Wide->Narrow must attenuate 1x front-plane noise.");
+            }
+            finally
+            {
+                foreach (Object obj in owned) { if (obj is RenderTexture rt) rt.Release(); Object.DestroyImmediate(obj); }
+            }
+        }
+
+        static float[] ReadSingleChannel(RenderTexture rt, int expectedCount)
+        {
+            var req = AsyncGPUReadback.Request(rt);
+            req.WaitForCompletion();
+            Assert.IsFalse(req.hasError);
+            if (rt.graphicsFormat == GraphicsFormat.R8_UNorm)
+            {
+                var bytes = req.GetData<byte>();
+                var values = new float[bytes.Length];
+                for (int i = 0; i < bytes.Length; ++i) values[i] = bytes[i] / 255f;
+                Assert.AreEqual(expectedCount, values.Length);
+                return values;
+            }
+            var floats = req.GetData<float>().ToArray();
+            Assert.AreEqual(expectedCount, floats.Length);
+            return floats;
+        }
+
         static readonly int[] s_Pattern = { 1, -1, 1, 1, -1, -1, 1, -1, 1, 1, -1, -1, -1, 1, -1, 1 };
         static int Pattern(int x, int y, int phase) => s_Pattern[((y + phase / 4) % 4) * 4 + (x + phase) % 4];
 
@@ -79,9 +371,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             using (var run = new Run(signal))
             {
                 run.Submit();
-                double deadline = EditorApplication.timeSinceStartup + 15;
+                double deadline = EditorApplication.timeSinceStartup + 30;
                 while (run.pending != 0 && EditorApplication.timeSinceStartup < deadline)
                 {
+                    GL.Flush();
                     SceneView.RepaintAll();
                     EditorApplication.QueuePlayerLoopUpdate();
                     yield return null;
@@ -94,13 +387,23 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 {
                     if (signal == Signal.SpatialSlopeConstant)
                     {
+                        const float ditherTol = 0.51f / 255f + 2e-5f;
+                        double sumR = 0;
+                        int pixelCount = 0;
                         for (int i = 0; i < run.color.Length; i += 4)
                         {
-                            Assert.AreEqual(.25f, run.color[i], 1e-5f);
-                            Assert.AreEqual(.125f, run.color[i + 1], 1e-5f);
-                            Assert.AreEqual(.0625f, run.color[i + 2], 1e-5f);
-                            Assert.AreEqual(.5f, run.color[i + 3], 1e-5f);
+                            float a = run.color[i + 3];
+                            Assert.AreEqual(.5f, a, ditherTol);
+                            Assert.AreEqual(.5f, run.color[i] / a, 1e-5f);
+                            Assert.AreEqual(.25f, run.color[i + 1] / a, 1e-5f);
+                            Assert.AreEqual(.125f, run.color[i + 2] / a, 1e-5f);
+                            Assert.AreEqual(.25f, run.color[i], 0.5f * ditherTol);
+                            Assert.AreEqual(.125f, run.color[i + 1], 0.25f * ditherTol);
+                            Assert.AreEqual(.0625f, run.color[i + 2], 0.125f * ditherTol);
+                            sumR += run.color[i];
+                            pixelCount++;
                         }
+                        Assert.AreEqual(.25, sumR / pixelCount, 1e-3, "Pass-0 IGN dither must stay zero-mean across the constant slope.");
                     }
                     else
                     {
@@ -112,10 +415,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                                 squared += Math.Pow(run.color[i] - .25, 2); count++;
                                 Assert.AreEqual(run.color[i] * .5f, run.color[i + 1], 1e-5f);
                                 Assert.AreEqual(run.color[i] * .25f, run.color[i + 2], 1e-5f);
-                                Assert.AreEqual(.5f, run.color[i + 3], 1e-5f);
+                                Assert.AreEqual(.5f, run.color[i + 3], 0.51f / 255f + 2e-5f);
                             }
-                        // World-space Poisson filter must meaningfully attenuate the front-plane sine wave (unfiltered RMS ~0.071).
-                        Assert.Less(Math.Sqrt(squared / count), .04, "The world-space kernel must strongly attenuate front-plane noise.");
+                        // 5-pass SVGF A-trous filter must strongly attenuate the front-plane sine wave (unfiltered RMS ~0.071).
+                        Assert.Less(Math.Sqrt(squared / count), .04, "5-pass SVGF A-trous must strongly attenuate front-plane noise.");
                     }
                 }
                 else if (signal == Signal.MatureNoise || signal == Signal.NoisyStep)
@@ -379,11 +682,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         Texture inputConfidence = CurrentConfidence(0);
                         Texture inputVariance = previousVariance;
                         int finalTarget = 0;
-                        for (int pass = 0; pass < 3; ++pass)
+                        for (int pass = 0; pass < 5; ++pass)
                         {
                             int target = pass % 2;
                             m_Commands.SetComputeIntParam(shader, "SSGI_SpatialStep", 1 << pass);
-                            m_Commands.SetComputeFloatParam(shader, "SSGI_FrameAngle", 0);
                             Bind("SRV_Temporal", inputColor);
                             Bind("SRV_TemporalConfidence", inputConfidence);
                             Bind("SRV_Variance", inputVariance);
@@ -439,7 +741,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 m_SubmissionAttempted = true;
                 // Recording failures are handled in the constructor before any submission.
                 // Execute failure is uncertain; retain this owner until every real callback drains.
-                try { Graphics.ExecuteCommandBuffer(m_Commands); }
+                try { Graphics.ExecuteCommandBuffer(m_Commands); GL.Flush(); }
                 catch { m_DisposeRequested = true; if (pending == 0) Release(); throw; }
             }
 

@@ -49,6 +49,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
     internal abstract class IRGPass
     {
+        internal const int kMaxInputAttachments = 8;
         internal abstract bool hasExecuteAction { get; }
         public int index;
         public string name;
@@ -67,6 +68,11 @@ namespace InfinityTech.Rendering.RenderGraph
             internal set;
         }
         public int colorBufferMaxIndex
+        {
+            get;
+            protected set;
+        }
+        public int inputAttachmentMaxIndex
         {
             get;
             protected set;
@@ -111,6 +117,11 @@ namespace InfinityTech.Rendering.RenderGraph
             get;
             protected set;
         }
+        public RGTextureHandle[] inputAttachmentsHandle
+        {
+            get;
+            protected set;
+        }
 
         public List<RGResourceHandle>[] resourceReadLists;
         public List<RGResourceHandle>[] resourceWriteLists;
@@ -126,9 +137,11 @@ namespace InfinityTech.Rendering.RenderGraph
         {
             int resourceTypeCount = (int)ERGResourceType.Max;
             colorBufferMaxIndex = -1;
+            inputAttachmentMaxIndex = -1;
             enableNativeRenderPass = true;
             colorBuffersHandle = new RGTextureHandle[8];
             colorBufferActions = new RGAttachmentAction[8];
+            inputAttachmentsHandle = new RGTextureHandle[kMaxInputAttachments];
             resourceReadLists = new List<RGResourceHandle>[resourceTypeCount];
             resourceWriteLists = new List<RGResourceHandle>[resourceTypeCount];
             temporalResourceList = new List<RGResourceHandle>[resourceTypeCount];
@@ -190,6 +203,18 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void SetInputAttachment(in RGTextureHandle resourceHandle, in int index)
+        {
+            if (index < 0 || index >= kMaxInputAttachments)
+            {
+                throw new ArgumentOutOfRangeException(nameof(index), index, $"Input attachment index must be in [0, {kMaxInputAttachments - 1}].");
+            }
+            inputAttachmentMaxIndex = Math.Max(inputAttachmentMaxIndex, index);
+            inputAttachmentsHandle[index] = resourceHandle;
+            AddResourceRead(resourceHandle.handle);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void EnableAsyncCompute(in bool value)
         {
             enableAsyncCompute = value;
@@ -228,13 +253,15 @@ namespace InfinityTech.Rendering.RenderGraph
             enableNativeRenderPass = true;
 
             colorBufferMaxIndex = -1;
+            inputAttachmentMaxIndex = -1;
             depthBufferHandle = new RGTextureHandle();
             depthBufferAccess = EDepthAccess.Write;
             depthBufferAction = new RGAttachmentAction();
-            for (int i = 0; i < 8; ++i)
+            for (int i = 0; i < kMaxInputAttachments; ++i)
             {
                 colorBuffersHandle[i] = new RGTextureHandle();
                 colorBufferActions[i] = new RGAttachmentAction();
+                inputAttachmentsHandle[i] = new RGTextureHandle();
             }
         }
     }
@@ -504,6 +531,13 @@ namespace InfinityTech.Rendering.RenderGraph
         {
             RGPassGuard.RequireTexture(m_Resources, inputHandle, nameof(SetDepthStencilAttachment));
             m_Pass.SetDepthStencilAttachment(inputHandle, loadAction, storeAction, flags);
+            return inputHandle;
+        }
+
+        public RGTextureHandle SetInputAttachment(in RGTextureHandle inputHandle, int index = 0)
+        {
+            RGPassGuard.RequireTexture(m_Resources, inputHandle, nameof(SetInputAttachment));
+            m_Pass.SetInputAttachment(inputHandle, index);
             return inputHandle;
         }
 

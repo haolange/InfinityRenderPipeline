@@ -137,16 +137,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 shader.SetInt("GTAOHistoryValid", 0);
                 Texture2D depth = Solid(width, height, new Color(m_PlaneDepth, 0, 0, 0));
                 Texture2D normal = Solid(width, height, new Color(0.5f, 0.5f, 1, 0));
+                Texture2D gbufferBFull = Solid(m_Width, m_Height, new Color(0.5f, 0.5f, 0, 0));
                 Texture2D ray = Dispatch(shader, "OcclusionTrace", width, height, true,
                     new[] { "UAV_OcclusionTexture" }, ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal))[0];
                 RequireSignal(ray, "GTAO actual trace", 0.01f);
                 Texture2D spatialX = Dispatch(shader, "OcclusionSpatialX", width, height, true,
-                    new[] { "UAV_SpatialTexture" }, ("SRV_DepthTexture", depth), ("SRV_OcclusionTexture", ray))[0];
+                    new[] { "UAV_SpatialTexture" }, ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", ray))[0];
                 Texture2D spatialY = Dispatch(shader, "OcclusionSpatialY", width, height, true,
-                    new[] { "UAV_SpatialTexture" }, ("SRV_DepthTexture", depth), ("SRV_OcclusionTexture", spatialX))[0];
+                    new[] { "UAV_SpatialTexture" }, ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", spatialX))[0];
                 Texture2D temporal = Dispatch(shader, "OcclusionTemporal", width, height, true,
                     new[] { "UAV_OcclusionHistoryTexture" }, ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", spatialY),
-                    ("SRV_MotionTexture", m_Motion), ("SRV_HistoryTexture", spatialY))[0];
+                    ("SRV_MotionTexture", m_Motion), ("SRV_HistoryTexture", spatialY), ("SRV_HistoryDepthTexture", m_Depth), ("SRV_HistoryGBufferTextureB", gbufferBFull))[0];
                 Texture2D result = Dispatch(shader, "OcclusionUpsample", m_Width, m_Height, true,
                     new[] { "UAV_UpsampleTexture" }, ("SRV_HalfResDepthTexture", depth), ("SRV_HalfResNormalTexture", normal), ("SRV_DepthTexture", m_Depth),
                     ("SRV_NormalTexture", Solid(m_Width, m_Height, new Color(0.5f, 0.5f, 1, 0))), ("SRV_OcclusionTexture", temporal))[0];

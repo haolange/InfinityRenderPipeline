@@ -12,6 +12,7 @@ namespace InfinityTech.Rendering.Pipeline
         // Width of the variance clip box in standard deviations.
         public float temporalClampScale;
         // Artistic (always from the Volume). Rays end at the near/far planes and the screen edge.
+        public ESSGIDenoiseMode denoiseMode;
         public bool traceBehind;
         public bool traceToward;
         public float intensity;

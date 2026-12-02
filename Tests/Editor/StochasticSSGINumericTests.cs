@@ -75,7 +75,23 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 for (int i = 0; i < filtered.Length; i += 4)
                 {
                     Assert.AreEqual(0.25f, filtered[i], 1e-3f, "Normalized irradiance");
-                    Assert.AreEqual(0.6f, filtered[i + 3], 1e-3f, "Normalized confidence");
+                    Assert.AreEqual(0.6f, filtered[i + 3], 0.51f / 255f + 1e-3f, "Normalized confidence");
+                }
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        public void SpatialPoisson_PreservesConstantSignal(int spatialPass)
+        {
+            RequireGpu();
+            using (var run = new Run(19, 17, sky: false))
+            {
+                float[] filtered = run.SpatialPoisson(new Color(0.25f, 0.25f, 0.25f, 0.6f), spatialPass);
+                for (int i = 0; i < filtered.Length; i += 4)
+                {
+                    Assert.AreEqual(0.25f, filtered[i], 1e-3f, "Poisson normalized irradiance");
+                    Assert.AreEqual(0.6f, filtered[i + 3], 0.51f / 255f + 1e-3f, "Poisson normalized confidence");
                 }
             }
         }
@@ -467,7 +483,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 int kernel = m_Shader.FindKernel("SSGISpatial");
                 BindSurface(kernel);
                 m_Shader.SetInt("SSGI_SpatialStep", 1);
-                m_Shader.SetFloat("SSGI_FrameAngle", 0);
                 m_Shader.SetTexture(kernel, "SRV_Temporal", Radiance(m_Trace.x, m_Trace.y, input));
                 m_Shader.SetTexture(kernel, "SRV_TemporalConfidence", Weights(m_Trace.x, m_Trace.y, input.a));
                 m_Shader.SetTexture(kernel, "SRV_Variance", m_HistoryVariance);
@@ -475,6 +490,24 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 m_Shader.SetTexture(kernel, "UAV_Filtered", output);
                 m_Shader.SetTexture(kernel, "UAV_FilteredConfidence", filteredConfidence);
                 m_Shader.SetTexture(kernel, "UAV_Variance", outVariance);
+                DispatchTrace(kernel);
+                return ScreenSpaceRadianceTestUtility.Read(output, filteredConfidence);
+            }
+
+            public float[] SpatialPoisson(Color input, int spatialPass)
+            {
+                RenderTexture output = Track(ScreenSpaceRadianceTestUtility.Target(m_Trace.x, m_Trace.y));
+                RenderTexture filteredConfidence = Track(ScreenSpaceRadianceTestUtility.Confidence(m_Trace.x, m_Trace.y));
+                int kernel = m_Shader.FindKernel("SSGISpatialPoisson");
+                m_Shader.DisableKeyword("SSGI_AMBIENT_OCCLUSION");
+                BindSurface(kernel);
+                m_Shader.SetInt("SSGI_SpatialPass", spatialPass);
+                m_Shader.SetFloat("SSGI_FrameAngle", 0);
+                m_Shader.SetTexture(kernel, "SRV_Temporal", Radiance(m_Trace.x, m_Trace.y, input));
+                m_Shader.SetTexture(kernel, "SRV_TemporalConfidence", Weights(m_Trace.x, m_Trace.y, input.a));
+                m_Shader.SetTexture(kernel, "SRV_Variance", m_HistoryVariance);
+                m_Shader.SetTexture(kernel, "UAV_Filtered", output);
+                m_Shader.SetTexture(kernel, "UAV_FilteredConfidence", filteredConfidence);
                 DispatchTrace(kernel);
                 return ScreenSpaceRadianceTestUtility.Read(output, filteredConfidence);
             }

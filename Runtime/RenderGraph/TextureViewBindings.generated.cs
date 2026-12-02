@@ -66,6 +66,7 @@ namespace InfinityTech.Rendering.RenderGraph
             { Shader.PropertyToID("SRV_MotionTexture"), Shader.PropertyToID("SRV_MotionTexture_InfinityView") },
             { Shader.PropertyToID("SRV_MultiScatteringLUT"), Shader.PropertyToID("SRV_MultiScatteringLUT_InfinityView") },
             { Shader.PropertyToID("SRV_NormalTexture"), Shader.PropertyToID("SRV_NormalTexture_InfinityView") },
+            { Shader.PropertyToID("SRV_Occlusion"), Shader.PropertyToID("SRV_Occlusion_InfinityView") },
             { Shader.PropertyToID("SRV_OcclusionTexture"), Shader.PropertyToID("SRV_OcclusionTexture_InfinityView") },
             { Shader.PropertyToID("SRV_OptionalTexture"), Shader.PropertyToID("SRV_OptionalTexture_InfinityView") },
             { Shader.PropertyToID("SRV_ProbeAtlasTexture"), Shader.PropertyToID("SRV_ProbeAtlasTexture_InfinityView") },

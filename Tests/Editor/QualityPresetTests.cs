@@ -49,6 +49,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 {
                     Assert.That(p.numRays, Is.InRange(rtao.NumRays.min, rtao.NumRays.max));
                 }
+                Assert.AreEqual(0f, rtao.Intensity.min);
+                Assert.AreEqual(1f, rtao.Intensity.max);
+                Assert.AreEqual(0f, rtao.Sharpness.min);
+                Assert.AreEqual(1f, rtao.Sharpness.max);
+                Assert.AreEqual(0.5f, rtao.Sharpness.value);
             }
             finally
             {
@@ -161,13 +166,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(medium.samples, ssgi.Samples.value);
                 Assert.AreEqual(medium.temporalWeight, ssgi.TemporalWeight.value);
                 Assert.AreEqual(medium.temporalClampScale, ssgi.TemporalScale.value);
+                Assert.AreEqual(ESSGIDenoiseMode.SVGF, ssgi.DenoiseMode.value);
 
                 ssgi.IntensityScale.value = 0.5f;
+                ssgi.DenoiseMode.value = ESSGIDenoiseMode.TwoPhase;
                 ssgi.quality.value = EQualityLevel.Ultra;
                 SSGISettings ultra = ssgi.Resolve();
                 Assert.AreEqual(2, ultra.samples);
                 Assert.AreEqual(QualityPresets.SSGI[(int)EQualityLevel.Ultra].hiZSteps, ultra.hiZSteps);
                 Assert.AreEqual(0.5f, ultra.intensity, "Artistic parameters never come from a preset.");
+                Assert.AreEqual(ESSGIDenoiseMode.TwoPhase, ultra.denoiseMode, "DenoiseMode comes from the Volume regardless of Quality level.");
             }
             finally
             {

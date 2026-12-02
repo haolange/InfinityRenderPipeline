@@ -11,6 +11,9 @@ namespace InfinityTech.Rendering.Volume
     {
         public BoolParameter enable = new BoolParameter(false);
 
+        [Tooltip("SVGF runs temporal second-moment accumulation and a 5-pass variance-guided A-trous filter (feeding pass 0 back to history). TwoPhase runs Wide (6 m) + Narrow (3 m) world-space Poisson denoising with two temporal stages.")]
+        public SSGIDenoiseModeParameter DenoiseMode = new SSGIDenoiseModeParameter(ESSGIDenoiseMode.SVGF);
+
         // Artistic. Rays are clipped to the near and far planes and to the screen; there is no world-space length.
         [Tooltip("After a ray passes behind a surface, keep tracing for the next one.")]
         public BoolParameter TraceBehind = new BoolParameter(true);
@@ -44,6 +47,7 @@ namespace InfinityTech.Rendering.Volume
                     temporalClampScale = TemporalScale.value,
                 }
                 : QualityPresets.Select(QualityPresets.SSGI, quality.value);
+            settings.denoiseMode = DenoiseMode.value;
             settings.traceBehind = TraceBehind.value;
             settings.traceToward = TowardRay.value;
             settings.intensity = IntensityScale.value;

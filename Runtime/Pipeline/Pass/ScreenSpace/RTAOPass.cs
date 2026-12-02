@@ -74,6 +74,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle depthTextureHandle;
             public RGTextureHandle normalTextureHandle;
             public RGTextureHandle occlusionTextureHandle;
+            public RGTextureHandle hitDistanceHandle;
         }
 
         internal void TraceOcclusion(in ViewContext context)
@@ -107,7 +108,7 @@ namespace InfinityTech.Rendering.Pipeline
             RTAOSettings resolved = settings.Resolve();
             bool fullRes = !resolved.halfResolution;
             AmbientOcclusionDenoiseTargets targets = AmbientOcclusionDenoise.PrepareTargets(
-                m_RGBuilder, in context, EFrameFeature.RTAO, fullRes, resolved.temporalWeight);
+                m_RGBuilder, in context, EFrameFeature.RTAO, fullRes, resolved.temporalWeight, allocateHitDistance: true);
 
             {
                 RGRayTracingPassHandle<RTAOPassData> passHandle = m_RGBuilder.AddRayTracingPass<RTAOPassData>(ProfilingSampler.Get(InfinityRayTracingEnvironment.OcclusionSampler(env.Backend)));
@@ -136,6 +137,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.depthTextureHandle = passHandle.ReadTexture(targets.traceDepthTextureHandle);
                 passData.normalTextureHandle = passHandle.ReadTexture(targets.traceNormalTextureHandle);
                 passData.occlusionTextureHandle = passHandle.WriteTexture(targets.traceOcclusionHandle);
+                passData.hitDistanceHandle = passHandle.WriteTexture(targets.hitDistanceHandle);
                 passHandle.EnablePassCulling(false);
                 passHandle.SetExecuteFunc((in RTAOPassData data, in RGRaytracingEncoder cmdEncoder) =>
                 {
@@ -161,6 +163,7 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_DepthTexture, data.depthTextureHandle);
                     cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_NormalTexture, data.normalTextureHandle);
                     cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.UAV_OcclusionTexture, data.occlusionTextureHandle);
+                    cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.UAV_HitDistance, data.hitDistanceHandle);
                     cmdEncoder.DispatchUnified(data.shader, data.traceScratch, (uint)data.traceResolution.x, (uint)data.traceResolution.y, 1u);
                 });
             }

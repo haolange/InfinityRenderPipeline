@@ -1,11 +1,14 @@
 #include "Packages/com.infinity.render-pipeline/Shaders/Library/TextureView.hlsl"
-// One 8x8 group traces valid pixels, then temporal accumulation, 3-pass SVGF variance-guided A-trous spatial denoise, and full-resolution upsample.
+// One 8x8 group traces valid pixels, then either full SVGF (temporal second-moment variance + 5-pass A-trous)
+// or TwoPhase (Wide 6m / Narrow 3m tangent-plane Poisson), followed by full-resolution upsample.
 #pragma kernel SSGITrace
 #pragma kernel SSGITemporal
 #pragma kernel SSGISpatial
+#pragma kernel SSGISpatialPoisson
 #pragma kernel SSGIUpsample
 #pragma kernel SSGITraceDebug SSGI_DIAGNOSTICS
 #pragma multi_compile_local _ SSGI_CAPTURE_DISTANCE
+#pragma multi_compile_local _ SSGI_AMBIENT_OCCLUSION
 
 #include "../../Library/Common.hlsl"
 #include "../../Library/Random.hlsl"
@@ -40,9 +43,10 @@ cbuffer CBV_SSGIParameters
     float SSGI_TemporalClampScale;
     float SSGI_HistoryValid;
     float SSGI_PreviousIntensity;
-    uint SSGI_Padding1;
+    float SSGI_FrameAngle;
 };
 uint SSGI_SpatialStep;
+uint SSGI_SpatialPass;
 // xyz = world position, w = 1 for orthographic cameras.
 #include "../../Library/ViewUniform.hlsl"
 
@@ -63,6 +67,9 @@ Texture2D<float> SRV_TemporalConfidence;
 Texture2D<float> SRV_Variance;
 Texture2D<float4> SRV_Filtered;
 Texture2D<float> SRV_FilteredConfidence;
+#if defined(SSGI_AMBIENT_OCCLUSION)
+Texture2D<float> SRV_Occlusion;
+#endif
 
 RWTexture2D<float4> UAV_RayHit;
 RWTexture2D<float4> UAV_TraceRadiance;
@@ -316,8 +323,12 @@ void SSGITemporal(uint3 id : SV_DispatchThreadID)
             float3 filteredRadiance = max(0, DecompressRadianceYCoCg(filteredCompressed));
             float storedConfidence = filteredConfidence > 0.0 ? DitherUNorm8(filteredConfidence, pixel, SSGI_FrameIndex) : 0.0;
             temporalOut = float4(filteredRadiance * filteredConfidence, storedConfidence);
-            float temporalVar = (currentCompressed.x - historyCompressed.x) * (currentCompressed.x - historyCompressed.x);
-            varianceOut = lerp(historyVariance, temporalVar, currentWeight);
+            float historyM1 = historyCompressed.x;
+            float historyM2 = historyM1 * historyM1 + historyVariance;
+            float momentAlpha = max(currentWeight, 0.2);
+            float newM1 = lerp(historyM1, currentCompressed.x, momentAlpha);
+            float newM2 = lerp(historyM2, currentCompressed.x * currentCompressed.x, momentAlpha);
+            varianceOut = max(0.0, newM2 - newM1 * newM1);
         }
         else
         {
@@ -338,7 +349,8 @@ void SSGITemporal(uint3 id : SV_DispatchThreadID)
     }
 
     StoreScreenSpaceRadiance(UAV_Temporal, UAV_TemporalConfidence, pixel, temporalOut);
-    UAV_Variance[pixel] = EncodeCompressedVariance(varianceOut);
+    float encodedVariance = EncodeCompressedVariance(varianceOut);
+    UAV_Variance[pixel] = encodedVariance > 0.0 ? DitherUNorm8(encodedVariance, pixel, SSGI_FrameIndex) : 0.0;
 }
 
 float PrefilterSSGIVariance(uint2 pixel, int2 maxPixel)
@@ -363,7 +375,7 @@ float PrefilterSSGIVariance(uint2 pixel, int2 maxPixel)
     return sum;
 }
 
-// Variance-guided 5x5 A-trous spatial denoise using bilateral depth, normal and luminance edge stopping.
+// Variance-guided 5x5 A-trous spatial denoise using tangent-plane depth, normal and luminance edge stopping.
 [numthreads(8, 8, 1)]
 void SSGISpatial(uint3 id : SV_DispatchThreadID)
 {
@@ -408,8 +420,8 @@ void SSGISpatial(uint3 id : SV_DispatchThreadID)
             }
             uint2 samplePixel = (uint2)tapOffset;
             uint2 sampleFullPixel = TraceToFullPixel(samplePixel);
-            float sampleDepth = SRV_DepthTexture[sampleFullPixel];
-            if (ScreenSpaceIsFarDepth(sampleDepth))
+            SSGISurface sampleSurface;
+            if (!LoadSurface(sampleFullPixel, sampleSurface))
             {
                 continue;
             }
@@ -420,9 +432,11 @@ void SSGISpatial(uint3 id : SV_DispatchThreadID)
             float edgeW = 1.0;
             if (x != 0 || y != 0)
             {
-                float3 sampleNormal = DecodeGBufferNormal(SRV_GBufferB[sampleFullPixel]);
-                edgeW = AtrousDepthWeight(centerEye, ScreenSpaceLinearEyeDepth(sampleDepth), 0.05)
-                    * AtrousNormalWeight(surface.normalWS, sampleNormal, 12.0);
+                float sampleEye = ScreenSpaceLinearEyeDepth(sampleSurface.rawDepth);
+                float planeDist = abs(dot(sampleSurface.positionWS - surface.positionWS, surface.normalWS));
+                float depthW = exp(-planeDist / max(centerEye * 0.025, 0.04))
+                    * exp(-abs(sampleEye - centerEye) / max(centerEye * (0.08 * step), 0.05));
+                edgeW = depthW * AtrousNormalWeight(surface.normalWS, sampleSurface.normalWS, 8.0);
                 if (center.a > 1e-5 && sampleVal.a > 1e-5)
                 {
                     float sampleLuma = CompressRadianceLuma(sampleUnpremul);
@@ -444,8 +458,194 @@ void SSGISpatial(uint3 id : SV_DispatchThreadID)
 
     float outConf = confWeightSum > 0 ? saturate(confSum / confWeightSum) : center.a;
     float3 outRad = radWeightSum > 0 ? radSum / radWeightSum : centerUnpremul;
-    StoreScreenSpaceRadiance(UAV_Filtered, UAV_FilteredConfidence, pixel, float4(max(0, outRad) * outConf, outConf));
-    UAV_Variance[pixel] = EncodeCompressedVariance(confWeightSum > 0 ? varSum / (confWeightSum * confWeightSum) : filteredVariance);
+    float outVar = confWeightSum > 0 ? varSum / (confWeightSum * confWeightSum) : filteredVariance;
+    float storedConf = (step == 1 && outConf > 0.0) ? DitherUNorm8(outConf, pixel, SSGI_FrameIndex) : outConf;
+    float encodedOutVar = EncodeCompressedVariance(outVar);
+    float storedVar = (step == 1 && encodedOutVar > 0.0) ? DitherUNorm8(encodedOutVar, pixel, SSGI_FrameIndex) : encodedOutVar;
+    StoreScreenSpaceRadiance(UAV_Filtered, UAV_FilteredConfidence, pixel, float4(max(0, outRad) * storedConf, storedConf));
+    UAV_Variance[pixel] = storedVar;
+}
+
+float3 ReconstructMacroNormalWS(uint2 pixel, int2 maxPixel, SSGISurface center)
+{
+    float centerEye = ScreenSpaceLinearEyeDepth(center.rawDepth);
+    float3 dX = 0;
+    float bestDx = 1e9;
+    [unroll]
+    for (int sx = -1; sx <= 1; sx += 2)
+    {
+        int2 px = clamp(int2(pixel) + int2(sx, 0), 0, maxPixel);
+        SSGISurface s;
+        if (px.x != (int)pixel.x && LoadSurface(TraceToFullPixel((uint2)px), s))
+        {
+            float err = abs(ScreenSpaceLinearEyeDepth(s.rawDepth) - centerEye);
+            if (err < bestDx)
+            {
+                bestDx = err;
+                dX = (s.positionWS - center.positionWS) * (float)sx;
+            }
+        }
+    }
+    float3 dY = 0;
+    float bestDy = 1e9;
+    [unroll]
+    for (int sy = -1; sy <= 1; sy += 2)
+    {
+        int2 py = clamp(int2(pixel) + int2(0, sy), 0, maxPixel);
+        SSGISurface s;
+        if (py.y != (int)pixel.y && LoadSurface(TraceToFullPixel((uint2)py), s))
+        {
+            float err = abs(ScreenSpaceLinearEyeDepth(s.rawDepth) - centerEye);
+            if (err < bestDy)
+            {
+                bestDy = err;
+                dY = (s.positionWS - center.positionWS) * (float)sy;
+            }
+        }
+    }
+    float3 outNormal = center.normalWS;
+    float3 geoN = cross(dX, dY);
+    float lenSq = dot(geoN, geoN);
+    if (lenSq > 1e-10)
+    {
+        geoN *= rsqrt(lenSq);
+        if (dot(geoN, center.normalWS) < 0.0)
+        {
+            geoN = -geoN;
+        }
+        outNormal = geoN;
+    }
+    return outNormal;
+}
+
+// World-space macro tangent-plane golden-angle Poisson filter for TwoPhase mode (Wide 6m -> Narrow 3m).
+[numthreads(8, 8, 1)]
+void SSGISpatialPoisson(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= (uint2)SSGI_TraceResolution.xy))
+    {
+        return;
+    }
+    uint2 pixel = id.xy;
+    SSGISurface surface;
+    if (!LoadSurface(TraceToFullPixel(pixel), surface))
+    {
+        StoreScreenSpaceRadiance(UAV_Filtered, UAV_FilteredConfidence, pixel, 0);
+        return;
+    }
+
+    float4 current = LoadScreenSpaceRadiance(SRV_Temporal, SRV_TemporalConfidence, pixel, 0);
+    float3 centerUnpremul = current.a > 1e-5 ? current.rgb / current.a : 0.0;
+    float centerLuma = CompressRadianceLuma(centerUnpremul);
+    float lumaSum = 0.0;
+    float lumaSqSum = 0.0;
+    int2 maxPixel = int2(SSGI_TraceResolution.xy) - 1;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            float4 value = LoadScreenSpaceRadiance(SRV_Temporal, SRV_TemporalConfidence, clamp(int2(pixel) + int2(x, y), 0, maxPixel), 0);
+            float3 sampleUnpremul = value.a > 1e-5 ? value.rgb / value.a : 0.0;
+            float luma = CompressRadianceLuma(sampleUnpremul);
+            lumaSum += luma;
+            lumaSqSum += luma * luma;
+        }
+    }
+    float meanLuma = lumaSum / 9.0;
+    float spatialStdDev = sqrt(max(0.0, lumaSqSum / 9.0 - meanLuma * meanLuma));
+    float temporalStdDev = DecodeCompressedStdDev(SRV_Variance[pixel]);
+    float combinedStdDev = max(spatialStdDev, temporalStdDev);
+    float relNoise = combinedStdDev / max(meanLuma, 0.02);
+    float fVariance = lerp(0.25, 1.0, saturate(relNoise));
+
+    float viewZ = max(ScreenSpaceLinearEyeDepth(surface.rawDepth), 0.0);
+    float fView = lerp(0.10, 0.35, saturate(viewZ / 20.0));
+    float ao = 1.0;
+#if defined(SSGI_AMBIENT_OCCLUSION)
+    uint2 fullPixel = min(TraceToFullPixel(pixel), (uint2)SSGI_Resolution.xy - 1);
+    ao = saturate(SRV_Occlusion[fullPixel].x);
+#endif
+    float fAo = max(ao, 0.25);
+    float baseRadius = SSGI_SpatialPass == 0 ? 6.0 : 3.0;
+    float pixelWorldSize = max(viewZ / max(0.5 * SSGI_TraceResolution.y * abs(Matrix_FlipYJitterProj[1][1]), 1.0), 1e-4);
+    float minRadius = pixelWorldSize * (SSGI_SpatialPass == 0 ? 4.0 : 2.0);
+    float maxRadius = pixelWorldSize * (SSGI_SpatialPass == 0 ? 48.0 : 24.0);
+    float radius = clamp(baseRadius * fView * fVariance * fAo, minRadius, maxRadius);
+    uint stepN = radius < pixelWorldSize * 6.0 ? 2u : 1u;
+    float3 geoNormalWS = ReconstructMacroNormalWS(pixel, maxPixel, surface);
+    float3x3 basis = GetTangentBasis(geoNormalWS);
+
+    float confSum = current.a;
+    float confWeightSum = 1.0;
+    float centerKarisW = current.a * rcp(1.0 + ScreenSpaceKarisLuma(centerUnpremul));
+    float3 radSum = centerUnpremul * centerKarisW;
+    float radWeightSum = centerKarisW;
+
+    [loop]
+    for (uint i = 0; i < 32; ++i)
+    {
+        if ((i % stepN) != 0)
+        {
+            continue;
+        }
+        float r = ((i + 0.5) / 32.0) * radius;
+        float theta = i * 2.39996323 + SSGI_FrameAngle;
+        float3 targetWS = surface.positionWS + mul(float3(cos(theta), sin(theta), 0), basis) * r;
+        float4 projected = mul(Matrix_FlipYJitterProj, mul(Matrix_WorldToView, float4(targetWS, 1)));
+        if (projected.w <= 0)
+        {
+            continue;
+        }
+        float2 uv = projected.xy / projected.w * 0.5 + 0.5;
+        if (any(uv < 0) || any(uv >= 1))
+        {
+            continue;
+        }
+        uint2 samplePixel = FullToTracePixel((uint2)(uv * SSGI_Resolution.xy));
+        SSGISurface neighbor;
+        if (!LoadSurface(TraceToFullPixel(samplePixel), neighbor))
+        {
+            continue;
+        }
+        float planeDistance = abs(dot(neighbor.positionWS - surface.positionWS, geoNormalWS));
+        float planeLimit = max(radius * 0.08, 0.06);
+        if (planeDistance > planeLimit * 3.0)
+        {
+            continue;
+        }
+        float planeWeight = exp(-planeDistance / max(planeLimit * 0.5, 0.03));
+        float neighborEye = ScreenSpaceLinearEyeDepth(neighbor.rawDepth);
+        float depthWeight = exp(-abs(neighborEye - viewZ) / max(viewZ * 0.08, 0.08));
+        float normalDot = saturate(dot(surface.normalWS, neighbor.normalWS));
+        float normalWeight = SSGI_SpatialPass == 0 ? lerp(0.15, 1.0, pow2(normalDot)) : pow2(normalDot);
+        float tapWeight = planeWeight * depthWeight * normalWeight;
+
+        float4 sampleVal = LoadScreenSpaceRadiance(SRV_Temporal, SRV_TemporalConfidence, samplePixel, 0);
+        float3 sampleUnpremul = sampleVal.a > 1e-5 ? sampleVal.rgb / sampleVal.a : 0.0;
+        if (SSGI_SpatialPass == 1 && current.a > 1e-5 && sampleVal.a > 1e-5)
+        {
+            tapWeight *= exp(-abs(CompressRadianceLuma(sampleUnpremul) - centerLuma) / (4.0 * max(combinedStdDev, 0.02) + 0.01));
+        }
+        if (tapWeight <= 1e-3)
+        {
+            continue;
+        }
+        confSum += sampleVal.a * tapWeight;
+        confWeightSum += tapWeight;
+        float radW = tapWeight * sampleVal.a * rcp(1.0 + ScreenSpaceKarisLuma(sampleUnpremul));
+        radSum += sampleUnpremul * radW;
+        radWeightSum += radW;
+    }
+
+    float filteredConf = confSum / confWeightSum;
+    float3 filteredRad = radWeightSum > 0.0 ? radSum / radWeightSum : centerUnpremul;
+    float currentBlend = SSGI_SpatialPass == 0 ? 0.0 : 0.2 * (1.0 - saturate(relNoise * 2.5));
+    float outConf = saturate(lerp(filteredConf, current.a, currentBlend));
+    float3 outRad = max(0.0, lerp(filteredRad, centerUnpremul, currentBlend));
+    float storedConf = outConf > 0.0 ? DitherUNorm8(outConf, pixel, SSGI_FrameIndex + SSGI_SpatialPass) : 0.0;
+    StoreScreenSpaceRadiance(UAV_Filtered, UAV_FilteredConfidence, pixel, float4(outRad * storedConf, storedConf));
 }
 
 // Full-resolution reconstruction of the recurrent diffuse working signal.

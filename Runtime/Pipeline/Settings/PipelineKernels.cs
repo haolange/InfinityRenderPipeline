@@ -46,6 +46,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel ssgiTrace;
         internal readonly ComputeKernel ssgiTemporal;
         internal readonly ComputeKernel ssgiSpatial;
+        internal readonly ComputeKernel ssgiSpatialPoisson;
         internal readonly ComputeKernel ssgiUpsample;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         internal readonly ComputeKernel ssgiTraceDebug;
@@ -118,11 +119,13 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly LocalKeyword sgsrReactiveMask;
         internal readonly LocalKeyword shadowMomentRg;
         internal readonly LocalKeyword occlusionFullRes;
+        internal readonly LocalKeyword occlusionHitDistance;
         internal readonly LocalKeyword contactSun;
         internal readonly LocalKeyword contactMask;
         internal readonly LocalKeyword ssrDirectResolve;
         internal readonly LocalKeyword ssrCaptureHit;
         internal readonly LocalKeyword ssgiCaptureDistance;
+        internal readonly LocalKeyword ssgiOcclusion;
         internal readonly LocalKeyword fogCompositeFog;
         internal readonly LocalKeyword fogCompositeCloud;
 
@@ -173,6 +176,7 @@ namespace InfinityTech.Rendering.Pipeline
             ssgiTrace = ComputeKernel.Resolve(shaders.ssgiShader, ssgi, "SSGITrace");
             ssgiTemporal = ComputeKernel.Resolve(shaders.ssgiShader, ssgi, "SSGITemporal");
             ssgiSpatial = ComputeKernel.Resolve(shaders.ssgiShader, ssgi, "SSGISpatial");
+            ssgiSpatialPoisson = ComputeKernel.Resolve(shaders.ssgiShader, ssgi, "SSGISpatialPoisson");
             ssgiUpsample = ComputeKernel.Resolve(shaders.ssgiShader, ssgi, "SSGIUpsample");
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             ssgiTraceDebug = ComputeKernel.Resolve(shaders.ssgiShader, ssgi, "SSGITraceDebug");
@@ -266,11 +270,13 @@ namespace InfinityTech.Rendering.Pipeline
             sgsrReactiveMask = Keyword(shaders.temporalSgsrShader, "SGSR_REACTIVE_MASK");
             shadowMomentRg = Keyword(shaders.shadowMomentShader, "MOMENT_RG");
             occlusionFullRes = Keyword(shaders.ssaoShader, "AO_FULL_RES");
+            occlusionHitDistance = Keyword(shaders.ssaoShader, "AO_HIT_DISTANCE");
             contactSun = Keyword(shaders.contactShadowShader, "CONTACT_SUN");
             contactMask = Keyword(shaders.contactShadowShader, "CONTACT_MASK");
             ssrDirectResolve = Keyword(shaders.ssrShader, "SSR_DIRECT_RESOLVE");
             ssrCaptureHit = Keyword(shaders.ssrShader, "SSR_CAPTURE_HIT");
             ssgiCaptureDistance = Keyword(shaders.ssgiShader, "SSGI_CAPTURE_DISTANCE");
+            ssgiOcclusion = Keyword(shaders.ssgiShader, "SSGI_AMBIENT_OCCLUSION");
             fogCompositeFog = Keyword(shaders.fogCompositeShader, "FOG_COMPOSITE_FOG");
             fogCompositeCloud = Keyword(shaders.fogCompositeShader, "FOG_COMPOSITE_CLOUD");
         }

@@ -37,6 +37,9 @@ Texture2D<float> SRV_HistoryTexture;
 Texture2D<float> SRV_HistoryDepthTexture;
 Texture2D SRV_HistoryGBufferTextureB;
 Texture2D SRV_MotionTexture;
+#if defined(AO_HIT_DISTANCE)
+Texture2D<float> SRV_HitDistance;
+#endif
 
 float3 DecodeAONormalSample(float4 sampleValue)
 {

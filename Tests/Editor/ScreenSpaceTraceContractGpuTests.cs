@@ -242,9 +242,181 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             AssertHit(linearHit[1], tiltedDepth[RampIndex(linearHit[1])]);
         }
 
-        static float ProjectedDepth(Vector3 view)
+        [Test]
+        public void LongGrazingWithForegroundOccluders_LowAndHighBudgetHitSameFarWall()
         {
-            Matrix4x4 projection = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, 1, 0.1f, 100), false);
+            const int width = 1024;
+            const int height = 64;
+            float aspect = (float)width / height;
+            float nearFloor = ProjectedDepth(new Vector3(0, 0, -2.5f), aspect);
+            float farFloor = ProjectedDepth(new Vector3(0, 0, -16.0f), aspect);
+            float pillar = ProjectedDepth(new Vector3(0, 0, -2.0f), aspect);
+            float farWall = ProjectedDepth(new Vector3(0, 0, -14.0f), aspect);
+            float[] depth = new float[width * height];
+            for (int x = 0; x < width; ++x)
+            {
+                float d;
+                if (x >= 875)
+                    d = farWall;
+                else if ((x >= 150 && x < 190) || (x >= 375 && x < 420) || (x >= 600 && x < 645))
+                    d = pillar;
+                else
+                    d = Mathf.Lerp(nearFloor, farFloor, x / 875f);
+                for (int y = 0; y < height; ++y)
+                    depth[y * width + x] = d;
+            }
+
+            Vector3 origin = ViewAtRaw(20, RawCloser(Mathf.Lerp(nearFloor, farFloor, 20f / 875f), 0.96f), width, height);
+            Vector3 target = ViewAtRaw(1023, ProjectedDepth(new Vector3(0, 0, -16.5f), aspect), width, height);
+            Vector3 direction = (target - origin).normalized;
+
+            foreach (float thickness in new[] { 0.06f, 0.025f })
+            foreach (float jitter in new[] { 0.0f, 0.37f, 0.73f })
+            {
+                Vector4[] hit8 = TraceSized(depth, width, height, origin, direction, 3, jitter, budget: 8, relativeThickness: thickness);
+                Vector4[] hit12 = TraceSized(depth, width, height, origin, direction, 3, jitter, budget: 12, relativeThickness: thickness);
+                Vector4[] hit41 = TraceSized(depth, width, height, origin, direction, 3, jitter, budget: 41, relativeThickness: thickness);
+
+                AssertHitSized(hit8[0], farWall, width, height);
+                AssertHitSized(hit12[0], farWall, width, height);
+                AssertHitSized(hit41[0], farWall, width, height);
+                Assert.AreEqual(0f, hit8[2].x, 0.1f, $"budget=8 thickness={thickness} jitter={jitter} must exit with HIT.");
+                Assert.AreEqual(0f, hit12[2].x, 0.1f, $"budget=12 thickness={thickness} jitter={jitter} must exit with HIT.");
+                Assert.AreEqual(0f, hit41[2].x, 0.1f, $"budget=41 thickness={thickness} jitter={jitter} must exit with HIT.");
+                Assert.GreaterOrEqual(hit12[0].x, 875f / width);
+                Assert.That(hit12[0].x, Is.EqualTo(hit41[0].x).Within(2f / width),
+                    $"Macro far-wall hit must align between budget=12 and budget=41 (thickness={thickness} jitter={jitter}).");
+            }
+        }
+
+        [Test]
+        public void LongGrazingFloorToSky_LowBudgetReachesScreenEdgeWithoutFalseSelfHit()
+        {
+            const int width = 1024;
+            const int height = 64;
+            float aspect = (float)width / height;
+
+            // Away grazing floor across 1000+ pixels with no wall.
+            float nearFloor = ProjectedDepth(new Vector3(0, 0, -2.5f), aspect);
+            float farFloor = ProjectedDepth(new Vector3(0, 0, -16.0f), aspect);
+            float[] awayDepth = new float[width * height];
+            for (int x = 0; x < width; ++x)
+            {
+                float d = Mathf.Lerp(nearFloor, farFloor, x / (float)(width - 1));
+                for (int y = 0; y < height; ++y) awayDepth[y * width + x] = d;
+            }
+            Vector3 awayOrigin = ViewAtRaw(20, RawCloser(awayDepth[20], 0.96f), width, height);
+            Vector3 awayTarget = ViewAtRaw(1023, RawCloser(awayDepth[1023], 0.96f), width, height);
+            Vector3 awayDir = (awayTarget - awayOrigin).normalized;
+
+            foreach (int budget in new[] { 12, 41 })
+            {
+                Vector4[] res = TraceSized(awayDepth, width, height, awayOrigin, awayDir, 3, 0.37f, budget: budget, relativeThickness: 0.06f);
+                Assert.AreEqual(0f, res[0].w, $"Away grazing floor must not self-hit at budget={budget}.");
+                Assert.AreEqual(1f, res[2].x, 0.1f, $"Away grazing floor must reach screen edge (CLIP=1, not BUDGET=3) at budget={budget}.");
+            }
+
+            // Toward uphill floor across 1000+ pixels with no wall.
+            float uphillFar = ProjectedDepth(new Vector3(0, 0, -10.0f), aspect);
+            float uphillNear = ProjectedDepth(new Vector3(0, 0, -3.0f), aspect);
+            float[] towardDepth = new float[width * height];
+            for (int x = 0; x < width; ++x)
+            {
+                float d = Mathf.Lerp(uphillFar, uphillNear, x / (float)(width - 1));
+                for (int y = 0; y < height; ++y) towardDepth[y * width + x] = d;
+            }
+            Vector3 towardOrigin = ViewAtRaw(20, RawCloser(towardDepth[20], 0.95f), width, height);
+            Vector3 towardTarget = ViewAtRaw(1023, RawCloser(towardDepth[1023], 0.95f), width, height);
+            Vector3 towardDir = (towardTarget - towardOrigin).normalized;
+
+            foreach (int budget in new[] { 12, 41 })
+            {
+                Vector4[] res = TraceSized(towardDepth, width, height, towardOrigin, towardDir, 3, 0.37f, budget: budget, relativeThickness: 0.06f);
+                Assert.AreEqual(0f, res[0].w, $"Toward uphill grazing floor must not self-hit at budget={budget}.");
+                Assert.AreEqual(1f, res[2].x, 0.1f, $"Toward uphill grazing floor must reach screen edge (CLIP=1) at budget={budget}.");
+            }
+        }
+
+        [Test]
+        public void LongForegroundOccluder_TraceBehindOffStillStopsAtLowBudget()
+        {
+            const int width = 1024;
+            const int height = 64;
+            float aspect = (float)width / height;
+            float sky = SystemInfo.usesReversedZBuffer ? 0f : 1f;
+            float occluder = ProjectedDepth(new Vector3(0, 0, -2.0f), aspect);
+            float farWall = ProjectedDepth(new Vector3(0, 0, -14.0f), aspect);
+            float[] depth = new float[width * height];
+            for (int x = 0; x < width; ++x)
+            {
+                float d = x >= 875 ? farWall : (x >= 400 && x < 464 ? occluder : sky);
+                for (int y = 0; y < height; ++y) depth[y * width + x] = d;
+            }
+
+            Vector3 origin = ViewAtRaw(20, ProjectedDepth(new Vector3(0, 0, -4.0f), aspect), width, height);
+            Vector3 target = ViewAtRaw(960, farWall, width, height);
+            Vector3 dir = (target - origin).normalized;
+
+            foreach (int budget in new[] { 12, 41 })
+            {
+                Vector4[] closed = TraceSized(depth, width, height, origin, dir, 0, 0.0f, budget: budget, relativeThickness: 0.06f);
+                Assert.AreEqual(0f, closed[0].w, $"TraceBehind off must stop behind foreground occluder at budget={budget}.");
+
+                Vector4[] open = TraceSized(depth, width, height, origin, dir, 3, 0.0f, budget: budget, relativeThickness: 0.06f);
+                AssertHitSized(open[0], farWall, width, height);
+                Assert.GreaterOrEqual(open[0].x, 875f / width, $"TraceBehind on must pass foreground occluder and hit far wall at budget={budget}.");
+            }
+        }
+
+        [Test]
+        public void LongTowardRay_HitsFrontFacingSideWallPastForegroundPillarAtLowBudget()
+        {
+            const int width = 1024;
+            const int height = 64;
+            float aspect = (float)width / height;
+            float wallNear = ProjectedDepth(new Vector3(0, 0, -3.0f), aspect);
+            float wallFar = ProjectedDepth(new Vector3(0, 0, -12.0f), aspect);
+            float pillar = ProjectedDepth(new Vector3(0, 0, -2.0f), aspect);
+            float backWall = ProjectedDepth(new Vector3(0, 0, -18.0f), aspect);
+            float[] depth = new float[width * height];
+            for (int x = 0; x < width; ++x)
+            {
+                float d;
+                if (x <= 350)
+                    d = Mathf.Lerp(wallNear, wallFar, x / 350f);
+                else if (x >= 600 && x < 635)
+                    d = pillar;
+                else
+                    d = backWall;
+                for (int y = 0; y < height; ++y)
+                    depth[y * width + x] = d;
+            }
+
+            Vector3 origin = ViewAtRaw(950, ProjectedDepth(new Vector3(0, 0, -10.0f), aspect), width, height);
+            Vector3 target = ViewAtRaw(50, ProjectedDepth(new Vector3(0, 0, -4.5f), aspect), width, height);
+            Vector3 dir = (target - origin).normalized;
+
+            foreach (float thickness in new[] { 0.06f, 0.025f })
+            foreach (float jitter in new[] { 0.0f, 0.37f, 0.73f })
+            {
+                Vector4[] hit8 = TraceSized(depth, width, height, origin, dir, 3, jitter, budget: 8, relativeThickness: thickness);
+                Vector4[] hit12 = TraceSized(depth, width, height, origin, dir, 3, jitter, budget: 12, relativeThickness: thickness);
+                Vector4[] hit41 = TraceSized(depth, width, height, origin, dir, 3, jitter, budget: 41, relativeThickness: thickness);
+
+                Assert.AreEqual(1f, hit8[0].w, $"budget=8 thickness={thickness} jitter={jitter} must hit front-facing left wall.");
+                Assert.AreEqual(1f, hit12[0].w, $"budget=12 thickness={thickness} jitter={jitter} must hit front-facing left wall.");
+                Assert.AreEqual(1f, hit41[0].w, $"budget=41 thickness={thickness} jitter={jitter} must hit front-facing left wall.");
+                Assert.AreEqual(0f, hit12[2].x, 0.1f);
+                Assert.AreEqual(0f, hit41[2].x, 0.1f);
+                Assert.LessOrEqual(hit12[0].x, 350f / width);
+                Assert.That(hit12[0].x, Is.EqualTo(hit41[0].x).Within(2f / width),
+                    $"Front-facing toward wall hit must align between budget=12 and budget=41 (thickness={thickness} jitter={jitter}).");
+            }
+        }
+
+        static float ProjectedDepth(Vector3 view, float aspect = 1f)
+        {
+            Matrix4x4 projection = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, aspect, 0.1f, 100), false);
             Vector4 clip = projection * new Vector4(view.x, view.y, view.z, 1);
             return clip.z / clip.w;
         }
@@ -256,12 +428,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return depth;
         }
 
-        static void AssertHit(Vector4 hit, float depth)
+        static void AssertHit(Vector4 hit, float depth) => AssertHitSized(hit, depth, Size, Size);
+
+        static void AssertHitSized(Vector4 hit, float depth, int width, int height)
         {
             Assert.AreEqual(1, hit.w);
             Assert.That(hit.z, Is.EqualTo(depth).Within(1e-4f));
-            Assert.That(hit.x * Size - 0.5f, Is.EqualTo(Mathf.Round(hit.x * Size - 0.5f)).Within(1e-4f));
-            Assert.That(hit.y * Size - 0.5f, Is.EqualTo(Mathf.Round(hit.y * Size - 0.5f)).Within(1e-4f));
+            Assert.That(hit.x * width - 0.5f, Is.EqualTo(Mathf.Round(hit.x * width - 0.5f)).Within(1e-4f));
+            Assert.That(hit.y * height - 0.5f, Is.EqualTo(Mathf.Round(hit.y * height - 0.5f)).Within(1e-4f));
         }
 
         static float EyeDepth(float raw)
@@ -279,10 +453,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return SystemInfo.usesReversedZBuffer ? (denominator - near) / (far - near) : (far - denominator) / (far - near);
         }
 
-        static Vector3 ViewAtRaw(int x, float raw)
+        static Vector3 ViewAtRaw(int x, float raw, int width = Size, int height = Size)
         {
-            float u = ((x + 0.5f) / Size) * 2f - 1f;
-            Matrix4x4 projection = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, 1, 0.1f, 100), false);
+            float u = ((x + 0.5f) / width) * 2f - 1f;
+            Matrix4x4 projection = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, (float)width / height, 0.1f, 100), false);
             Vector4 view = projection.inverse * new Vector4(u, 0f, raw, 1f);
             view /= view.w;
             return new Vector3(view.x, view.y, view.z);
@@ -296,22 +470,25 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         static Vector4[] Trace(float[] depth, Vector3 origin, Vector3 direction, int flags, bool relative = false, int budget = 32, float? relativeThickness = null, int steps = 48)
+            => TraceSized(depth, Size, Size, origin, direction, flags, 0f, budget, relativeThickness ?? (relative ? 0.02f : 0f), steps);
+
+        static Vector4[] TraceSized(float[] depth, int width, int height, Vector3 origin, Vector3 direction, int flags, float jitter, int budget, float relativeThickness, int steps = 48)
         {
             if (!SystemInfo.supportsComputeShaders || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("A compute device is required.");
             bool reversed = SystemInfo.usesReversedZBuffer;
-            var surface = new Texture2D(Size, Size, TextureFormat.RFloat, false, true);
-            var closest = new Texture2D(Size / 2, Size / 2, TextureFormat.RFloat, true, true);
-            var furthest = new Texture2D(Size / 2, Size / 2, TextureFormat.RFloat, true, true);
+            var surface = new Texture2D(width, height, TextureFormat.RFloat, false, true);
+            var closest = new Texture2D((width + 1) / 2, (height + 1) / 2, TextureFormat.RFloat, true, true);
+            var furthest = new Texture2D((width + 1) / 2, (height + 1) / 2, TextureFormat.RFloat, true, true);
             var shader = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath));
             try
             {
                 surface.SetPixelData(depth, 0);
                 surface.Apply(false, false);
-                BuildPyramid(depth, Size, reversed, true, closest);
-                BuildPyramid(depth, Size, reversed, false, furthest);
+                BuildPyramid(depth, width, height, reversed, true, closest);
+                BuildPyramid(depth, width, height, reversed, false, furthest);
                 int kernel = shader.FindKernel("TracePair");
-                shader.SetMatrix("Projection", GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, 1, 0.1f, 100), false));
+                shader.SetMatrix("Projection", GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, (float)width / height, 0.1f, 100), false));
                 using var view = new UniformBinding<ViewUniform>(new ViewUniform { view_DepthParameters = new Vector4(0.1f, 100, 0, reversed ? 1 : 0) });
                 shader.SetVector("Origin", origin);
                 shader.SetVector("Direction", direction.normalized);
@@ -319,11 +496,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 shader.SetInt("Steps", steps);
                 shader.SetInt("BinarySteps", 6);
                 shader.SetInt("Flags", flags);
-                shader.SetFloat("RelativeThickness", relativeThickness ?? (relative ? 0.02f : 0f));
+                shader.SetFloat("RelativeThickness", relativeThickness);
+                shader.SetFloat("Jitter", jitter);
                 shader.SetTexture(kernel, "SurfaceDepth", surface);
                 shader.SetTexture(kernel, "ClosestPyramid", closest);
                 shader.SetTexture(kernel, "FurthestPyramid", furthest);
-                using (var output = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 2, 16))
+                using (var output = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 3, 16))
                 {
                     shader.SetBuffer(kernel, "Results", output);
                     shader.Dispatch(kernel, 1, 1, 1);
@@ -342,33 +520,36 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void BuildPyramid(float[] full, int size, bool reversed, bool closestPyramid, Texture2D texture)
+        static void BuildPyramid(float[] full, int width, int height, bool reversed, bool closestPyramid, Texture2D texture)
         {
             float[] source = full;
-            int sourceSize = size;
+            int sourceWidth = width;
+            int sourceHeight = height;
             int mip = 0;
-            while (sourceSize > 1)
+            while (sourceWidth > 1 || sourceHeight > 1)
             {
-                int destSize = Math.Max(1, sourceSize / 2);
-                var dest = new float[destSize * destSize];
-                for (int y = 0; y < destSize; ++y)
-                for (int x = 0; x < destSize; ++x)
+                int destWidth = Math.Max(1, sourceWidth / 2);
+                int destHeight = Math.Max(1, sourceHeight / 2);
+                var dest = new float[destWidth * destHeight];
+                for (int y = 0; y < destHeight; ++y)
+                for (int x = 0; x < destWidth; ++x)
                 {
                     float value = closestPyramid ? (reversed ? 0 : 1) : (reversed ? 1 : 0);
                     for (int oy = 0; oy < 2; ++oy)
                     for (int ox = 0; ox < 2; ++ox)
                     {
-                        int sx = Math.Min(sourceSize - 1, x * 2 + ox);
-                        int sy = Math.Min(sourceSize - 1, y * 2 + oy);
-                        float sample = source[sy * sourceSize + sx];
+                        int sx = Math.Min(sourceWidth - 1, x * 2 + ox);
+                        int sy = Math.Min(sourceHeight - 1, y * 2 + oy);
+                        float sample = source[sy * sourceWidth + sx];
                         if (closestPyramid) value = reversed ? Math.Max(value, sample) : Math.Min(value, sample);
                         else value = reversed ? Math.Min(value, sample) : Math.Max(value, sample);
                     }
-                    dest[y * destSize + x] = value;
+                    dest[y * destWidth + x] = value;
                 }
                 texture.SetPixelData(dest, mip);
                 source = dest;
-                sourceSize = destSize;
+                sourceWidth = destWidth;
+                sourceHeight = destHeight;
                 mip++;
                 if (mip >= texture.mipmapCount) break;
             }
