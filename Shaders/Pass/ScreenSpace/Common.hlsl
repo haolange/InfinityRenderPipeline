@@ -27,18 +27,21 @@ cbuffer CBV_OcclusionParameters
     uint OcclusionPadding1;
     uint OcclusionPadding2;
 };
+uint AO_SpatialStep;
+uint AO_HitDistChannel;
 
 Texture2D SRV_HalfResDepthTexture;
 Texture2D SRV_HalfResNormalTexture;
 Texture2D SRV_DepthTexture;
 Texture2D SRV_NormalTexture;
 Texture2D SRV_OcclusionTexture;
-Texture2D<float> SRV_HistoryTexture;
+Texture2D<float2> SRV_OcclusionPackedTexture;
+Texture2D SRV_HistoryTexture;
 Texture2D<float> SRV_HistoryDepthTexture;
 Texture2D SRV_HistoryGBufferTextureB;
 Texture2D SRV_MotionTexture;
 #if defined(AO_HIT_DISTANCE)
-Texture2D<float> SRV_HitDistance;
+Texture2D SRV_HitDistance;
 #endif
 
 float3 DecodeAONormalSample(float4 sampleValue)

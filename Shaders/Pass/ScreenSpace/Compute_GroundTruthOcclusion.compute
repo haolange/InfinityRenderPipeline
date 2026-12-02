@@ -2,11 +2,14 @@
 #include "Common.hlsl"
 #include "Occlusion.hlsl"
 #include "SpatialFilter.hlsl"
+#include "AtrousOcclusion.hlsl"
 #include "../../Library/Random.hlsl"
 
 #pragma kernel OcclusionTrace
 #pragma kernel OcclusionSpatialX
 #pragma kernel OcclusionSpatialY
+#pragma kernel OcclusionSpatialAtrousHistory
+#pragma kernel OcclusionSpatialAtrous
 #pragma kernel OcclusionTemporal
 #pragma kernel OcclusionUpsample
 #pragma kernel OcclusionFinalize
@@ -70,6 +73,27 @@ void OcclusionSpatialY(uint3 id : SV_DispatchThreadID)
     UAV_SpatialTexture[id.xy] = BilateralBlurOcclusion(id.xy, ScreenUV, float2(0, Resolution.w));
 }
 
+RWTexture2D<float2> UAV_OcclusionPackedTexture;
+[numthreads(16, 16, 1)]
+void OcclusionSpatialAtrousHistory(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= (uint2)Resolution.xy))
+    {
+        return;
+    }
+    UAV_OcclusionPackedTexture[id.xy] = EvaluateAtrousOcclusionHistory(id.xy);
+}
+
+[numthreads(16, 16, 1)]
+void OcclusionSpatialAtrous(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= (uint2)Resolution.xy))
+    {
+        return;
+    }
+    UAV_SpatialTexture[id.xy] = EvaluateAtrousOcclusionPass(id.xy, AO_SpatialStep);
+}
+
 RWTexture2D<float> UAV_OcclusionHistoryTexture;
 [numthreads(16, 16, 1)]
 void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
@@ -82,6 +106,9 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
     float2 sourceUV = HalfResSourceUV(uv);
     float currentDepth = SRV_DepthTexture.Load(int3(id.xy, 0)).r;
     float visibility = saturate(SRV_OcclusionTexture.Load(int3(id.xy, 0)).r);
+#if defined(AO_HIT_DISTANCE)
+    float hitDist = saturate(SRV_HitDistance.Load(int3(id.xy, 0)).r);
+#endif
     float3 normal = DecodeAONormalSample(SRV_NormalTexture.Load(int3(id.xy, 0)));
     float normalLength = dot(normal, normal);
     bool surfaceValid = isfinite(currentDepth) && currentDepth >= 0 && currentDepth <= 1
@@ -94,6 +121,12 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
         float count = 1.0;
         float minVis = visibility;
         float maxVis = visibility;
+#if defined(AO_HIT_DISTANCE)
+        float hitSum = hitDist;
+        float hitSumSq = hitDist * hitDist;
+        float minHit = hitDist;
+        float maxHit = hitDist;
+#endif
         float centerEyeDepth = ScreenSpaceLinearEyeDepth(currentDepth);
         [unroll]
         for (int y = -1; y <= 1; ++y)
@@ -119,6 +152,13 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
                     count += 1.0;
                     minVis = min(minVis, value);
                     maxVis = max(maxVis, value);
+#if defined(AO_HIT_DISTANCE)
+                    float neighborHit = saturate(SRV_HitDistance.Load(int3(pixel, 0)).r);
+                    hitSum += neighborHit;
+                    hitSumSq += neighborHit * neighborHit;
+                    minHit = min(minHit, neighborHit);
+                    maxHit = max(maxHit, neighborHit);
+#endif
                 }
             }
         }
@@ -129,6 +169,13 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
         float margin = min(0.02, 0.5 * stddev);
         float low = max(0.0, min(minVis, mean - scale * stddev) - margin);
         float high = min(1.0, max(maxVis, mean + scale * stddev) + margin);
+#if defined(AO_HIT_DISTANCE)
+        float hitMean = hitSum / count;
+        float hitStddev = sqrt(max(0.0, hitSumSq / count - hitMean * hitMean));
+        float hitMargin = min(0.02, 0.5 * hitStddev);
+        float hitLow = max(0.0, min(minHit, hitMean - scale * hitStddev) - hitMargin);
+        float hitHigh = min(1.0, max(maxHit, hitMean + scale * hitStddev) + hitMargin);
+#endif
 
         bool historyAccepted = false;
         float2 motion = InfinitySampleLevel(SRV_MotionTexture, Global_point_clamp_sampler, sourceUV, 0).xy;
@@ -151,6 +198,20 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
                 bool normalMatch = all(isfinite(historyGBufferB)) && dot(normal, historySurfaceNormal) > 0.7;
                 if (depthMatch && normalMatch)
                 {
+#if defined(AO_HIT_DISTANCE)
+                    float2 previousPacked = InfinitySampleLevel(SRV_HistoryTexture, Global_bilinear_clamp_sampler, historyHalfUV, 0).rg;
+                    if (isfinite(previousPacked.r))
+                    {
+                        float oldVisibility = clamp(saturate(previousPacked.r), low, high);
+                        visibility = lerp(oldVisibility, visibility, 1.0 - TemporalWeight);
+                        historyAccepted = true;
+                    }
+                    if (isfinite(previousPacked.g))
+                    {
+                        float oldHitDist = clamp(saturate(previousPacked.g), hitLow, hitHigh);
+                        hitDist = lerp(oldHitDist, hitDist, 1.0 - TemporalWeight);
+                    }
+#else
                     float previous = InfinitySampleLevel(SRV_HistoryTexture, Global_bilinear_clamp_sampler, historyHalfUV, 0).r;
                     if (isfinite(previous))
                     {
@@ -158,19 +219,30 @@ void OcclusionTemporal(uint3 id : SV_DispatchThreadID)
                         visibility = lerp(oldVisibility, visibility, 1.0 - TemporalWeight);
                         historyAccepted = true;
                     }
+#endif
                 }
             }
         }
         if (historyAccepted)
         {
             visibility = DitherUNorm8(visibility, id.xy, FrameIndex);
+#if defined(AO_HIT_DISTANCE)
+            hitDist = DitherUNorm8(hitDist, id.xy, FrameIndex + 17u);
+#endif
         }
     }
     else
     {
         visibility = 1.0;
+#if defined(AO_HIT_DISTANCE)
+        hitDist = 1.0;
+#endif
     }
+#if defined(AO_HIT_DISTANCE)
+    UAV_OcclusionPackedTexture[id.xy] = saturate(float2(visibility, hitDist));
+#else
     UAV_OcclusionHistoryTexture[id.xy] = saturate(visibility);
+#endif
 }
 
 RWTexture2D<float> UAV_UpsampleTexture;

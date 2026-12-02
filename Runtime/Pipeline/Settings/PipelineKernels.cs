@@ -29,6 +29,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel occlusionTrace;
         internal readonly ComputeKernel occlusionSpatialX;
         internal readonly ComputeKernel occlusionSpatialY;
+        internal readonly ComputeKernel occlusionSpatialAtrousHistory;
+        internal readonly ComputeKernel occlusionSpatialAtrous;
         internal readonly ComputeKernel occlusionTemporal;
         internal readonly ComputeKernel occlusionUpsample;
         internal readonly ComputeKernel occlusionFinalize;
@@ -157,6 +159,8 @@ namespace InfinityTech.Rendering.Pipeline
             occlusionTrace = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionTrace");
             occlusionSpatialX = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionSpatialX");
             occlusionSpatialY = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionSpatialY");
+            occlusionSpatialAtrousHistory = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionSpatialAtrousHistory");
+            occlusionSpatialAtrous = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionSpatialAtrous");
             occlusionTemporal = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionTemporal");
             occlusionUpsample = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionUpsample");
             occlusionFinalize = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionFinalize");

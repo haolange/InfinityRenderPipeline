@@ -66,7 +66,7 @@ void RTAOTrace(UnifiedRT::DispatchInfo dispatchInfo)
     if (abs(depth - RTAO_FarDepth) <= 1e-6 || !isfinite(depth))
     {
         UAV_OcclusionTexture[id] = 1.0;
-        UAV_HitDistance[id] = RTAO_Radius;
+        UAV_HitDistance[id] = 1.0;
         return;
     }
 
@@ -89,7 +89,7 @@ void RTAOTrace(UnifiedRT::DispatchInfo dispatchInfo)
     if (!all(isfinite(normal)) || normalLenSq <= 1e-8)
     {
         UAV_OcclusionTexture[id] = 1.0;
-        UAV_HitDistance[id] = RTAO_Radius;
+        UAV_HitDistance[id] = 1.0;
         return;
     }
     normal *= rsqrt(normalLenSq);
@@ -100,6 +100,8 @@ void RTAOTrace(UnifiedRT::DispatchInfo dispatchInfo)
 
     UnifiedRT::RayTracingAccelStruct accel = UNIFIED_RT_GET_ACCEL_STRUCT(g_SceneAccelStruct);
     int rays = max(1, RTAO_NumRays);
+    float maxRadius = max(RTAO_Radius, 1e-4);
+    float invRadius = rcp(maxRadius);
     float occluded = 0.0;
     float hitDistSum = 0.0;
     float hitCount = 0.0;
@@ -116,12 +118,15 @@ void RTAOTrace(UnifiedRT::DispatchInfo dispatchInfo)
         UnifiedRT::Hit hit = UnifiedRT::TraceRayClosestHit(dispatchInfo, accel, 0xFFu, ray, 0u);
         if (hit.IsValid())
         {
-            occluded += 1.0;
-            hitDistSum += clamp(hit.hitDistance, 0.0, RTAO_Radius);
+            float hitDist = clamp(hit.hitDistance, 0.0, maxRadius);
+            float normalizedDist = saturate(hitDist * invRadius);
+            float falloff = 1.0 - normalizedDist * normalizedDist * (3.0 - 2.0 * normalizedDist);
+            occluded += falloff;
+            hitDistSum += normalizedDist;
             hitCount += 1.0;
         }
     }
 
-    UAV_OcclusionTexture[id] = 1.0 - (occluded / (float)rays);
-    UAV_HitDistance[id] = hitCount > 0.0 ? (hitDistSum / hitCount) : RTAO_Radius;
+    UAV_OcclusionTexture[id] = saturate(1.0 - (occluded / (float)rays));
+    UAV_HitDistance[id] = hitCount > 0.0 ? saturate(hitDistSum / hitCount) : 1.0;
 }

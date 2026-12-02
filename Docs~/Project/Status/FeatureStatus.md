@@ -2,6 +2,28 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### RTAO Hermite falloff, normalized `R8_UNorm` `HitDistance`, packed `R8G8_UNorm` history & 4-pass 2D À-Trous — 2026-12-03
+
+Converged `VisibilityRTAO.urtshader` (`1 - smoothstep(0, R, d)` Hermite falloff + `[0, 1]` `R8_UNorm` `HitDistance`), `AmbientOcclusionDenoise` / `Compute_GroundTruthOcclusion.compute` / `AtrousOcclusion.hlsl` (packed `R8G8_UNorm` RTAO `HistoryOcclusionTexture`, 4-pass 3×3 2D À-Trous `step = 1, 2, 4, 8` with Pass-0 `(vis, hitDist)` history feedback, 2D continuous signed depth gradient, and `HitDistance`-modulated normal relaxation with 90° corner guard), and stripped `AO_HIT_DISTANCE` overhead from GTAO's `R8_UNorm` 1-pass separable `SpatialFilter.hlsl`.
+
+1. **Static & shader gates (`2026-12-03`, Unity `6000.6.11f1`, Editor PID `45936`, Windows D3D12, NVIDIA GeForce RTX 5090)**:
+   - `python -B Tools/TextureViews.py --write` & `python -B Tools/StaticCheck/static_check.py --repo .`: `0 error(s), 0 warning(s)` (verified again after final doc edits).
+   - `pwsh -File Tools/RefreshUnityEditor.ps1`: `ASSEMBLIES_CURRENT=1`, `REFRESH_STABLE=1` across all 5 assemblies (`Cli.Editor`, `Editor`, `Runtime`, `Tests`, `Validation`).
+   - `ShaderUtil.GetComputeShaderMessages`: `0` diagnostics on `Compute_GroundTruthOcclusion.compute` (`OcclusionSpatialAtrousHistory`, `OcclusionSpatialAtrous` resolved) and `VisibilityRTAO.urtshader` valid.
+2. **EditMode & GPU NUnit suites (`infinity_tests_start`, Windows D3D12) — 6 fixtures/methods, `81/81 passed, 0 failed, 0 skipped`**:
+   - `GtaoTemporalGpuTests`: `23/23` (including `Atrous_HitDistance_NarrowsNearContactAndWidensOpenWall`, `Temporal_HitDistancePackedR8G8_StabilizesBothVisibilityAndHitDistance`, and `Atrous_4PassWithPass0History_SmoothsMasonryBumpsWithoutSilhouetteOrCornerLeak`)
+   - `RayTracingInputContractTests`: `4/4` (including `R8_UNorm` `UAV_HitDistance` `[0.1, 0.99]` + Hermite falloff verification)
+   - `FeatureRegistryTests`: `8/8`
+   - `ScreenSpaceDenoiseTests`: `5/5`
+   - `GpuRecordLayout`: `38/38`
+   - `GBufferContractTests.ScreenSpaceNumericContract_ProductionKernels`: `3/3`
+3. **PlayMode RenderGraph captures (`Scene_Spazon_Dynamic`, `MainCamera` `2098×1870` display / `1235×1100` internal / `617×550` half-res, locked pose `(8.00, -1.25, 0.60)` Euler `(344.00, 260.00, 0.00)`, `warmupFrames=60`, `frameCount=1`, `nonFinite=0` across all buffers)**:
+   - **`rtao_2p5m_2spp`** (`Radius=2.5`, `NumRays=2`, `HalfResolution=true`, `Sharpness=0.5`, `Intensity=1.0`, `TemporalWeight=0.93`): `AOTrace` (`R8_UNorm`, `hfRms=0.2421`) → `AOTemporal` (`R8G8_UNorm`, `vis hfRms=0.0757`, `hit hfRms=0.0976`) → `AOSpatialX` (`R8G8_UNorm`, `vis hfRms=0.0420`, `hit hfRms=0.0349`) → `AOSpatialY` (`R8_UNorm`, `hfRms=0.0343`) → `Occlusion` (`R8_UNorm`, `mean=0.8220`, `hfRms=0.0223`).
+   - **`rtao_7p1m_2spp`** (`Radius=7.1`, `NumRays=2`, `HalfResolution=true`): `AOTrace` (`hfRms=0.2754`) → `AOTemporal` (`vis hfRms=0.0625`, `hit hfRms=0.0572`) → `AOSpatialX` (`vis hfRms=0.0328`, `hit hfRms=0.0206`) → `AOSpatialY` (`hfRms=0.0267`) → `Occlusion` (`R8_UNorm`, `mean=0.5482`, `hfRms=0.0173`).
+   - **`gtao_regression`** (`GTAO`, `Sharpness=0.5`, `Intensity=1.0`): `AOTemporal` stays `R8_UNorm` (`hfRms=0.0360`), `AOSpatialY` (`R8_UNorm`, `hfRms=0.0119`), `Occlusion` (`R8_UNorm`, `mean=0.8986`, `hfRms=0.0118`) with zero `RTAOHitDistance` allocation.
+   - **Visual PNG inspection & safety**: Decoded `DisplayColor`, `Occlusion`, `AOTrace`, `AOSpatialX` (`_vis` & `_hitDist`), `AOSpatialY`, and `RTAOHitDistance` PNGs confirm smooth masonry walls/vaults at `2 spp` for both `2.5 m` and `7.1 m`, stabilized Pass-0 `HitDistance`, crisp contact creases, zero foreground/background silhouette haloing, and sharp 90° corners. All scenes stayed `dirty=false`, fresh `Logs/Editor.log` reported `0` InfinityRP errors, and `intermediate/rtao-plan-a/` was deleted after inspection.
+   - Unverified (`TODO(UNVERIFIED)`): macOS Metal runtime, Vulkan runtime, and standalone Player builds.
+
 ### Screen-space Hi-Z trace range vs `NumSteps` precision decoupling — 2026-12-03
 
 Decoupled macro screen traversal from `NumSteps` (`budget`) geometric precision in `Shaders/Library/RayTracing/ScreenSpaceRayTrace/SSRTRayCast.hlsl` (`ComputeHiZMinLevel`, `ResolveCoarseHiZCrossing`, symmetric `away`/`toward` front-face crossing refinement in `RefineTraceCrossing` / `AcceptDepthRiser`, non-ascending coarse grazing advance in `AdvanceHiZCell`, and non-sticky `!prevInFront` `cls == 2` skip with grandparent acceleration), preserving `SSR` `SSR_CLASS_HIZ` / `SSR_CLASS_LINEAR` dispatch and `TraceScreenSpaceLinear` + `BinarySteps` intact.

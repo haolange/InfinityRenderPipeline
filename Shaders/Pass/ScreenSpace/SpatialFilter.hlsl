@@ -36,13 +36,10 @@ void AccumulateSpatialSample(float2 sampleUV, float tapRadius, float blurFalloff
     totalOcclusion += weight * occlusion;
 }
 
-void ProcessSpatialDirection(float2 screenUV, float2 deltaUV, float kernelScale, float blurFalloff, float sceneDepth, float depthSlope, float3 centerNormal,
+void ProcessSpatialDirection(float2 screenUV, float2 deltaUV, float blurFalloff, float sceneDepth, float depthSlope, float3 centerNormal,
     inout float totalOcclusion, inout float totalWeight)
 {
-    float stride = max(1.0, kernelScale);
-    int tap5 = (int)floor(2.5 * stride) * 2 + 1;
-    int tap6 = (int)round(4.0 * stride) * 2;
-    int taps[6] = { 1, 2, 3, 4, tap5, tap6 };
+    static const int taps[6] = { 1, 2, 3, 4, 5, 8 };
 
     [unroll]
     for (int i = 0; i < 6; ++i)
@@ -75,46 +72,12 @@ float BilateralBlurOcclusion(uint2 pixel, float2 screenUV, float2 deltaUV)
         // Zero out slope across discontinuities or isolated ridges so silhouettes never leak.
         float depthSlope = (validPos && validNeg && dPos * dNeg > 0.0) ? min(abs(dPos), abs(dNeg)) : 0.0;
 
-        float kernelScale = 1.0;
-#if defined(AO_HIT_DISTANCE)
-        float maxRadius = max(Radius, 1e-4);
-        float centerHitDist = clamp(SRV_HitDistance.Load(int3(pixel, 0)).r, 0.0, maxRadius);
-        float hitDistSum = centerHitDist;
-        float minHitDist = centerHitDist;
-        float hitDistCount = 1.0;
-        [unroll]
-        for (int hy = -1; hy <= 1; ++hy)
-        [unroll]
-        for (int hx = -1; hx <= 1; ++hx)
-        {
-            if (hx == 0 && hy == 0)
-            {
-                continue;
-            }
-            int2 hp = clamp(int2(pixel) + int2(hx, hy), 0, maxPixel);
-            float hRaw = SRV_DepthTexture.Load(int3(hp, 0)).r;
-            if (!ScreenSpaceIsFarDepth(hRaw) && isfinite(hRaw))
-            {
-                float hEye = ScreenSpaceLinearEyeDepth(hRaw);
-                if (abs(hEye - sceneDepth) <= max(0.05 * sceneDepth, 0.01))
-                {
-                    float hDist = clamp(SRV_HitDistance.Load(int3(hp, 0)).r, 0.0, maxRadius);
-                    hitDistSum += hDist;
-                    minHitDist = min(minHitDist, hDist);
-                    hitDistCount += 1.0;
-                }
-            }
-        }
-        float effectiveHitDist = lerp(minHitDist, hitDistSum / hitDistCount, 0.5);
-        kernelScale = lerp(0.15, 1.5, pow(saturate(effectiveHitDist / maxRadius), 0.75));
-#endif
-
-        float blurSigma = max(0.5, (float)BLUR_RADIUS * 0.5 * kernelScale);
+        float blurSigma = (float)BLUR_RADIUS * 0.5;
         float blurFalloff = 1.0 / (2.0 * blurSigma * blurSigma);
         float totalWeight = 1.0;
         float totalOcclusion = SRV_OcclusionTexture.Load(int3(pixel, 0)).r;
-        ProcessSpatialDirection(screenUV, -deltaUV, kernelScale, blurFalloff, sceneDepth, depthSlope, centerNormal, totalOcclusion, totalWeight);
-        ProcessSpatialDirection(screenUV, deltaUV, kernelScale, blurFalloff, sceneDepth, depthSlope, centerNormal, totalOcclusion, totalWeight);
+        ProcessSpatialDirection(screenUV, -deltaUV, blurFalloff, sceneDepth, depthSlope, centerNormal, totalOcclusion, totalWeight);
+        ProcessSpatialDirection(screenUV, deltaUV, blurFalloff, sceneDepth, depthSlope, centerNormal, totalOcclusion, totalWeight);
         outOcclusion = saturate(totalOcclusion / totalWeight);
     }
     return outOcclusion;

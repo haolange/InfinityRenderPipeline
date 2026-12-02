@@ -105,7 +105,7 @@ namespace InfinityTech.Rendering.Pipeline
             Add(new FeatureDescriptor
             {
                 id = EFrameFeature.RTAO,
-                kernels = k => new[] { k.occlusionSpatialX, k.occlusionSpatialY, k.occlusionTemporal, k.occlusionUpsample, k.occlusionFinalize, k.halfResDownsample },
+                kernels = k => new[] { k.occlusionSpatialAtrousHistory, k.occlusionSpatialAtrous, k.occlusionTemporal, k.occlusionUpsample, k.occlusionFinalize, k.halfResDownsample },
                 textures = BlueNoiseSupport,
                 cameraSupport = c => c.rayTracedOcclusionReady ? null : (string.IsNullOrEmpty(c.rayTracedOcclusionReason) ? "UnifiedRayTracing is not ready." : c.rayTracedOcclusionReason)
             });

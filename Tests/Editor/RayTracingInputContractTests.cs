@@ -219,7 +219,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var depthRt = new RenderTexture(4, 4, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = false };
             var normalRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8G8B8A8_UNorm) { enableRandomWrite = false };
             var occlusionRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8_UNorm) { enableRandomWrite = true };
-            var hitDistanceRt = new RenderTexture(4, 4, 0, GraphicsFormat.R16_SFloat) { enableRandomWrite = true };
+            var hitDistanceRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8_UNorm) { enableRandomWrite = true };
             Assert.IsTrue(depthRt.Create());
             Assert.IsTrue(normalRt.Create());
             Assert.IsTrue(occlusionRt.Create());
@@ -240,7 +240,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 clear.SetRenderTarget(occlusionRt);
                 clear.ClearRenderTarget(false, true, Color.white);
                 clear.SetRenderTarget(hitDistanceRt);
-                clear.ClearRenderTarget(false, true, new Color(5.0f, 0, 0, 0));
+                clear.ClearRenderTarget(false, true, Color.white);
                 Graphics.ExecuteCommandBuffer(clear);
             }
 
@@ -330,12 +330,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 int center = 2 * 4 + 2;
                 Assert.Less(data[center], (byte)255, "RTAO ray must hit the overhead canopy and reduce occlusion.");
 
-                AsyncGPUReadbackRequest hitReadback = AsyncGPUReadback.Request(hitDistanceRt);
+                AsyncGPUReadbackRequest hitReadback = AsyncGPUReadback.Request(hitDistanceRt, 0, TextureFormat.R8);
                 while (!hitReadback.done) yield return null;
                 Assert.IsFalse(hitReadback.hasError);
-                var hitData = hitReadback.GetData<half>();
-                float centerHitDist = (float)hitData[center];
-                Assert.That(centerHitDist, Is.InRange(0.5f, 4.99f), "ClosestHit HitDistance must record the canopy intersection distance.");
+                var hitData = hitReadback.GetData<byte>();
+                float centerHitDist = hitData[center] / 255.0f;
+                Assert.That(centerHitDist, Is.InRange(0.1f, 0.99f), "ClosestHit HitDistance must record the normalized canopy intersection distance in R8_UNorm.");
             }
             finally
             {
