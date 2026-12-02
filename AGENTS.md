@@ -46,10 +46,11 @@ On conflict: P1–P4, then P5–P6, then P7, then local readability. P8 decides 
 | R12 | Diagnostics are observers installed at construction, outside the success path and the measured scope, produced at failure or request rate. | Validation or capture calls in the core loop; a query that writes debug state. |
 | R13 | Code duplicated per kind becomes one generic or one core. | Two or more method bodies identical line for line. |
 | R14 | Setup-time facts (kernel index, property ID, keyword, sampler, pass index) are resolved once into a table when resources change. | A string lookup in record or execute. |
-| R15 | Classify code without callers before acting: an in-development feature, a domain type's own query or a mechanism's API completeness: keep, off other hot paths; a remnant of a replaced design, a duplicate of a dependency or unowned vendored code: delete (R9); a write-only field or meaningful unwired code: wire it; read only by tests: test the real path; diagnostics: R16. | Code deleted only because nothing calls it today. |
+| R15 | Classify uncalled code before acting: in-development feature, domain query, or mechanism API completeness: keep off hot paths; replaced design remnant, dependency duplicate, or unowned vendored code: delete (R9); write-only/unwired meaningful code: wire it; test-only read: test the real path; diagnostics: R16. | Code deleted only because nothing calls it today. |
 | R16 | Diagnostics and validation exist only in Editor and Development builds; a release build has no branch to them. | A validation, capture or debug symbol reachable in a release build. |
-| R17 | Scratch lives as long as its last reader (P4) and never touches the managed heap at evaluation rate. Use the shortest class covering the last reader: none (write the target); `stackalloc` or a fixed list when small and bounded; `Allocator.Temp`; `TempJob` across scheduled jobs; the graph arena across record and execute; across frames, a persistent container on a named owner, cleared by count, its high water bounded by a named quantity. A managed API that needs a managed array gets one array owned by its caller (R6). | At evaluation rate: a managed `new`, a capturing lambda, boxing, string building or `ArrayPool.Shared`; a persistent scratch field whose last reader is in the same call. |
+| R17 | Scratch lives as long as its last reader (P4) and avoids the managed heap at evaluation rate. Use the shortest class covering the last reader: none (direct write), `stackalloc`/fixed list, `Allocator.Temp`, `TempJob`, the graph arena, or a persistent owner container cleared by count with named high water. Managed APIs use one caller-owned array (R6). | At evaluation rate: managed `new`, capturing lambda, boxing, string building, `ArrayPool.Shared`, or same-call persistent scratch. |
 | R18 | Order is derived. A dependency is a parameter or a declared read; a call means the same whatever ran before it. | A registry where the latest entry wins, a second identical call that changes meaning, or a key whose referent changes with record order. |
+| R19 | Format matches physical domain: `[0, 1]` coverage, confidence, occlusion and compressed-luma spread use `UNorm` (`R8`/`R8G8_UNorm`, `±0.5/255` IGN dither before recurrent EMA store); HDR radiance uses `B10G11R11_UFloatPack32`; `16/32-bit Float` is only for motion, unbounded distance or depth. Validity comes from `HistoryDepthBuffer` + `HistoryGBufferB`, never per-effect age textures. | An `SFloat` target storing `[0, 1]` weight, mask or variance, or a per-effect history-age texture. |
 
 ## 3. Conventions
 
@@ -90,11 +91,11 @@ Verification: a check must be able to fail for a meaningful error; cover a mecha
 
 A format capability uses one usage mask on every graphics API. No scripting define or `graphicsDeviceType` selects it. An OS this machine cannot run is `TODO(UNVERIFIED)` in FeatureStatus, cited from that API's format contract; one OS does not prove another.
 
-Living documents: after a change, update `AGENTS.md` and `ARCHITECTURE.md`: add what became true, delete what is no longer true, rewrite what changed. No iteration log; a fact appears in one document only; `AGENTS.md` stays the shortest. `DESIGN.md` is absent on purpose (no visual design system).
+Living documents: update `AGENTS.md` and `ARCHITECTURE.md` after changes (truth in, obsolete out, no log, single source per fact; `AGENTS.md` shortest; no `DESIGN.md`).
 
-Intermediate data lives only in `<Unity project root>/intermediate/<task-id>/<run-id>/` (git-ignored, never committed). Bound captures and check free space first. Afterwards stop producers, drain readbacks and delete that task's recorded paths; keep failure evidence while diagnosis needs it. Never delete a shared `intermediate/`, user source, baked data, `Library`, caches, logs or another task's files. State removed paths, reclaimed space and blockers.
+Intermediate data lives only in `<Unity project root>/intermediate/<task-id>/<run-id>/` (git-ignored). Bound captures, check space, stop producers, drain readbacks, and delete that task's files when done (keep failure evidence while diagnosing). Never delete shared `intermediate/`, sources, baked data, `Library`, caches, logs or other tasks' files. State removed paths, reclaimed space and blockers.
 
-Track active work in the conversation task list, not a repository ledger. Branch only when asked or prescribed; History authorizes no work.
+Track active work in the conversation task list, not a repo ledger. Branch only when prescribed; History authorizes no work.
 
 ## 5. Repository safety
 

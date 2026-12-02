@@ -228,6 +228,26 @@ namespace InfinityTech.Rendering.Pipeline
                 Request(EFrameFeature.VolumetricCloud);
             }
             FeatureRegistry.Resolve(this, inputs.support);
+            if (ShouldRecord(EFrameFeature.RTAO))
+            {
+                RTAOSettings rtao = volumes.rayTracingAmbientOcclusion.Resolve();
+                bool addedDependency = false;
+                if (rtao.halfResolution)
+                {
+                    Request(EFrameFeature.HalfResDownsample);
+                    addedDependency = true;
+                }
+                if (rtao.temporalWeight > 0.0f && inputs.support.temporal)
+                {
+                    Request(EFrameFeature.Motion);
+                    Request(EFrameFeature.HiZ);
+                    addedDependency = true;
+                }
+                if (addedDependency)
+                {
+                    FeatureRegistry.Resolve(this, inputs.support);
+                }
+            }
         }
 
         // The content phase: what the visible lights add, resolved again with the frame phase's support.

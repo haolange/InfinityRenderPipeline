@@ -118,6 +118,7 @@ namespace InfinityTech.Rendering.RenderGraph
         public void SetRayTracingConstantBufferParam(RayTracingShader rayTracingShader, int nameID, GraphicsBuffer buffer, int offset, int size) => m_Core.commands.SetRayTracingConstantBufferParam(rayTracingShader, nameID, buffer, offset, size);
         public void SetRayTracingTextureParam(RayTracingShader rayTracingShader, int nameID, RGTextureHandle textureHandle) => m_Core.SetRayTracingTexture(rayTracingShader, nameID, textureHandle);
         public void SetRayTracingTextureParam(RayTracingShader rayTracingShader, int nameID, RenderTargetIdentifier rt) => m_Core.SetRayTracingTexture(rayTracingShader, nameID, rt);
+        public void SetRayTracingTextureParam(RayTracingShader rayTracingShader, int nameID, RenderTargetIdentifier rt, in TextureView view) => m_Core.SetRayTracingTexture(rayTracingShader, nameID, rt, in view);
         public void SetRayTracingFloatParam(RayTracingShader rayTracingShader, int nameID, float val) => m_Core.commands.SetRayTracingFloatParam(rayTracingShader, nameID, val);
         public void SetRayTracingFloatParams(RayTracingShader rayTracingShader, int nameID, float[] values) => m_Core.commands.SetRayTracingFloatParams(rayTracingShader, nameID, values);
         public void SetRayTracingIntParam(RayTracingShader rayTracingShader, int nameID, int val) => m_Core.commands.SetRayTracingIntParam(rayTracingShader, nameID, val);
@@ -141,6 +142,7 @@ namespace InfinityTech.Rendering.RenderGraph
         public void SetUnifiedMatrix(IRayTracingShader shader, int nameID, Matrix4x4 val) => shader.SetMatrixParam(m_Core.commands, nameID, val);
         public void SetUnifiedTexture(IRayTracingShader shader, int nameID, RGTextureHandle textureHandle) => m_Core.SetUnifiedTexture(shader, nameID, textureHandle);
         public void SetUnifiedTexture(IRayTracingShader shader, int nameID, RenderTargetIdentifier rt) => m_Core.SetUnifiedTexture(shader, nameID, rt);
+        public void SetUnifiedTexture(IRayTracingShader shader, int nameID, RenderTargetIdentifier rt, in TextureView view) => m_Core.SetUnifiedTexture(shader, nameID, rt, in view);
         public void DispatchUnified(IRayTracingShader shader, GraphicsBuffer scratch, uint width, uint height, uint depth) => shader.Dispatch(m_Core.commands, scratch, width, height, depth);
     }
 

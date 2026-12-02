@@ -89,7 +89,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void AtmosphereConstants_MatchesHlslByteSize()
         {
             // CBV_AtmosphereParameters in Shaders/Pass/Volumetric/Compute_AtmosphericLUT.compute
-            Assert.AreEqual(160, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.AtmosphereConstants>());
+            Assert.AreEqual(176, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.AtmosphereConstants>());
         }
 
         [Test]
@@ -166,7 +166,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void OcclusionParameters_MatchesHlslByteSize()
         {
             // CBV_OcclusionParameters in Shaders/Pass/ScreenSpace/Common.hlsl
-            Assert.AreEqual(80, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.OcclusionParameters>());
+            Assert.AreEqual(96, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.OcclusionParameters>());
         }
 
         [Test]
@@ -243,7 +243,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void ViewUniform_MatchesHlslByteSize()
         {
             // ViewUniform in Shaders/Library/ViewUniform.hlsl
-            Assert.AreEqual(1008, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.ViewUniform>());
+            Assert.AreEqual(1040, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.ViewUniform>());
         }
 
         [Test]

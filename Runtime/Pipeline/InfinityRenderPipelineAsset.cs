@@ -36,7 +36,7 @@ namespace InfinityTech.Rendering.Pipeline
         // Cascade split positions as fractions of shadowDistance (the last cascade ends at shadowDistance).
         [SerializeField] Vector3 cascadeSplitRatios = new Vector3(0.067f, 0.2f, 0.467f);
         // Upper bound on local lights considered for the shadow atlas before tile budgeting.
-        [Range(1, 64)]
+        [Range(1, 128)]
         [SerializeField] int maxShadowedLocalLights = 16;
         // Width of the cached shadow atlas for OnEnable / OnDemand local lights (its height is the local atlas
         // resolution); 0 disables caching and every light renders every frame.
@@ -53,6 +53,7 @@ namespace InfinityTech.Rendering.Pipeline
         [SerializeField] bool supportProbeVolumeScenarioBlending;
 
         public bool supportProbeVolume => lightProbeSystem == ELightProbeSystem.ProbeVolumes;
+        internal bool isRayTracingEnabled => enableRayTrace;
         public ProbeVolumeSHBands maxSHBands => supportProbeVolume ? probeVolumeSHBands : ProbeVolumeSHBands.SphericalHarmonicsL1;
         [System.Obsolete("This property is no longer necessary. #from(2023.3)")]
         public ProbeVolumeSceneData probeVolumeSceneData => null;
@@ -66,7 +67,7 @@ namespace InfinityTech.Rendering.Pipeline
         // probes (the sky reflects everything).
         [Min(0)]
         [SerializeField] int reflectionProbeResolution = 128;
-        [Range(0, 128)]
+        [Range(0, 340)]
         [SerializeField] int maxReflectionProbes = 32;
 
         // Light cookie / IES atlas (power of two, RGBA8 with mips); 0 disables cookies.

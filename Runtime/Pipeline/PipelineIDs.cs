@@ -32,6 +32,7 @@ namespace InfinityTech.Rendering.Pipeline
         ComputeGroundTruthOcclusion,
         ComputeRayTracedOcclusion,
         RayTracingOcclusion,
+        ComputeAmbientOcclusionDenoise,
         ComputeContactShadow,
         ComputeScreenSpaceReflection,
         ComputeScreenSpaceIndirect,
@@ -108,15 +109,14 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly RGResourceKey PreviewEnvironmentCubemap = new RGResourceKey("_PreviewEnvironmentCubemap");
         public static readonly RGResourceKey PreviewSkySH = new RGResourceKey("_PreviewSkySH");
         public static readonly RGResourceKey PreviewGGXPrefilter = new RGResourceKey("_PreviewGGXPrefilter");
+        public static readonly RGResourceKey CustomSkyCubemap = new RGResourceKey("_CustomSkyCubemap");
+        public static readonly RGResourceKey CustomSkySH = new RGResourceKey("_CustomSkySH");
+        public static readonly RGResourceKey CustomSkyGGXPrefilter = new RGResourceKey("_CustomSkyGGXPrefilter");
         public static readonly int AtmosphereIBLMaxMip = Shader.PropertyToID("_AtmosphereIBLMaxMip");
         public static readonly RGResourceKey OcclusionBuffer = new RGResourceKey("_OcclusionTexture");
         public static readonly RGResourceKey OcclusionHalfBuffer = new RGResourceKey("_OcclusionHalfTexture");
         public static readonly RGResourceKey SpatialTempBuffer = new RGResourceKey("_SpatialTempTexture");
         public static readonly RGResourceKey HistoryOcclusionBuffer = new RGResourceKey("_HistoryOcclusionTexture");
-        public static readonly RGResourceKey BentNormalBuffer = new RGResourceKey("_BentNormalTexture");
-        public static readonly RGResourceKey BentNormalHalfBuffer = new RGResourceKey("_BentNormalHalfTexture");
-        public static readonly RGResourceKey BentNormalSpatialTempBuffer = new RGResourceKey("_BentNormalSpatialTempTexture");
-        public static readonly RGResourceKey HistoryBentNormalBuffer = new RGResourceKey("_HistoryBentNormalTexture");
         public static readonly RGResourceKey ContactShadowBuffer = new RGResourceKey("_ContactShadowTexture");
         public static readonly RGResourceKey ContactShadowMaskBuffer = new RGResourceKey("_ContactShadowMaskTexture");
         public static readonly RGResourceKey LightTileMaskBuffer = new RGResourceKey("_LightTileMaskBuffer");
@@ -131,11 +131,9 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly RGResourceKey SSRHitDistanceBuffer = new RGResourceKey("_SSRHitDistanceTexture");
         public static readonly RGResourceKey SSRFilteredBuffer = new RGResourceKey("_SSRFilteredTexture");
         public static readonly RGResourceKey SSRTemporalBuffer = new RGResourceKey("_SSRTemporalTexture");
-        public static readonly RGResourceKey SSRAgeBuffer = new RGResourceKey("_SSRAgeTexture");
         public static readonly RGResourceKey SSRDebugBuffer = new RGResourceKey("_SSRDebugTexture");
         public static readonly RGResourceKey SSRVarianceBuffer = new RGResourceKey("_SSRVarianceTexture");
         public static readonly RGResourceKey HistorySSRRadianceBuffer = new RGResourceKey("_HistorySSRRadianceTexture");
-        public static readonly RGResourceKey HistorySSRAgeBuffer = new RGResourceKey("_HistorySSRAgeTexture");
         public static readonly RGResourceKey HistorySSRVarianceBuffer = new RGResourceKey("_HistorySSRVarianceTexture");
         public static readonly RGResourceKey SSGIBuffer = new RGResourceKey("_SSGITexture");
         public static readonly RGResourceKey SSGIConfidenceBuffer = new RGResourceKey("_SSGIConfidenceTexture");
@@ -149,10 +147,8 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly RGResourceKey SSGIHitDistanceBuffer = new RGResourceKey("_SSGIHitDistanceTexture");
         public static readonly RGResourceKey SSGIFilteredBuffer = new RGResourceKey("_SSGIFilteredTexture");
         public static readonly RGResourceKey SSGITemporalBuffer = new RGResourceKey("_SSGITemporalTexture");
-        public static readonly RGResourceKey SSGIAgeBuffer = new RGResourceKey("_SSGIAgeTexture");
         public static readonly RGResourceKey SSGIVarianceBuffer = new RGResourceKey("_SSGIVarianceTexture");
         public static readonly RGResourceKey HistorySSGIRadianceBuffer = new RGResourceKey("_HistorySSGIRadianceTexture");
-        public static readonly RGResourceKey HistorySSGIAgeBuffer = new RGResourceKey("_HistorySSGIAgeTexture");
         public static readonly RGResourceKey HistorySSGIVarianceBuffer = new RGResourceKey("_HistorySSGIVarianceTexture");
         public static readonly RGResourceKey LightingBuffer = new RGResourceKey("_LightingTexture");
         public static readonly RGResourceKey TemporalColorMipBuffer = new RGResourceKey("_TemporalColorMipTexture");

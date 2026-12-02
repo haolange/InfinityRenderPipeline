@@ -94,9 +94,21 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             var features = new FrameFeatureSet();
             features.Request(EFrameFeature.RTAO);
-            FeatureRegistry.Resolve(features, NoShaders(true));
+            FeatureSupportContext support = NoShaders(true);
+            support.resourceReasons[(int)EFrameFeature.RTAO] = null;
+            FeatureRegistry.Resolve(features, support);
             Assert.IsFalse(features.ShouldRecord(EFrameFeature.RTAO));
             Assert.AreEqual("test", features.GetUnsupportedReason(EFrameFeature.RTAO));
+        }
+
+        [Test]
+        public void MissingAOShader_BlocksRTAOWithReason()
+        {
+            var features = new FrameFeatureSet();
+            features.Request(EFrameFeature.RTAO);
+            FeatureRegistry.Resolve(features, NoShaders(true));
+            Assert.IsFalse(features.ShouldRecord(EFrameFeature.RTAO));
+            StringAssert.Contains("ssaoShader", features.GetUnsupportedReason(EFrameFeature.RTAO));
         }
     }
 }

@@ -13,4 +13,6 @@ void ReadView(uint3 id : SV_DispatchThreadID)
     ContractResults[2] = float4(ViewIsOrthographic() ? 1 : 0, View_DepthParameters.x, View_DepthParameters.y, View_DepthParameters.w);
     ContractResults[3] = mul(Matrix_ViewToWorld, float4(0, 0, 0, 1));
     ContractResults[4] = float4(mul((float3x3)Matrix_ViewToWorld, float3(0, 0, -1)), 0);
+    ContractResults[5] = float4(RotateSkyDirection(float3(1, 0, 0)), 1);
+    ContractResults[6] = float4(SkyLightDiffuseScale(), SkyLightSpecularScale().x);
 }

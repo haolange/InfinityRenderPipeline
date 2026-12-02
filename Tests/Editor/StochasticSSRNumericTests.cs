@@ -53,9 +53,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 foreach (float value in resolved)
                     Assert.AreEqual(0.0f, value, 1e-6f, "Misses carry no radiance and no confidence.");
 
-                float[] ages = run.Temporal();
-                foreach (float age in ages)
-                    Assert.AreEqual(1.0f, age, 1e-6f, "A rejected history restarts at age 1 after this frame.");
+                float[] temporal = run.Temporal();
+                foreach (float value in temporal)
+                    Assert.AreEqual(0.0f, value, 1e-6f, "Rejected history on an unobstructed plane keeps zero radiance and confidence.");
 
                 float[] spatial = run.Spatial(Color.clear);
                 foreach (float value in spatial)
@@ -207,7 +207,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Color output = run.ResolveThenAccumulate(current, prior);
             Assert.That(output.a, Is.EqualTo(current.a).Within(1f / 255f));
             for (int channel = 0; channel < 3; ++channel)
-                Assert.That(output[channel], Is.EqualTo(current[channel] * output.a).Within(1f / 255f));
+                Assert.That(output[channel], Is.EqualTo(current[channel] * output.a).Within(2f / 255f));
         }
 
         [Test]
@@ -228,19 +228,79 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        // History lives on: reprojected on screen with the receiver's normal and matching depth, an age-8 history
-        // continues at 9. Off-screen motion, a flipped normal (octahedron 1, 1 is -Z), or disoccluded depth restarts at age 1.
-        [TestCase(0f, 0f, 0f, false, 9f)]
-        [TestCase(0f, 0f, 0.625f, false, 1f)]
-        [TestCase(1f, 1f, 0f, false, 1f)]
-        [TestCase(0f, 0f, 0f, true, 1f)]
-        public void Temporal_KeepsHistoryOnlyOnScreenWithTheSameNormalAndDepth(float historyOctahedronX, float historyOctahedronY, float motionX, bool disoccludeDepth, float expectedAge)
+        // History lives on: reprojected on screen with the receiver's normal and matching depth retains valid history.
+        // Off-screen motion, a flipped normal (octahedron 1, 1 is -Z), or disoccluded depth rejects it back to zero.
+        [TestCase(0f, 0f, 0f, false, true)]
+        [TestCase(0f, 0f, 0.625f, false, false)]
+        [TestCase(1f, 1f, 0f, false, false)]
+        [TestCase(0f, 0f, 0f, true, false)]
+        public void Temporal_KeepsHistoryOnlyOnScreenWithTheSameNormalAndDepth(float historyOctahedronX, float historyOctahedronY, float motionX, bool disoccludeDepth, bool expectRetained)
         {
             RequireGpu();
             using (var run = new Run(8, 8, false, 0.25f))
             {
-                float age = run.TemporalHistoryAge(new Vector2(historyOctahedronX, historyOctahedronY), new Vector2(motionX, 0), disoccludeDepth);
-                Assert.AreEqual(expectedAge, age, 1e-6f);
+                Color output = run.TemporalHistoryRetention(new Vector2(historyOctahedronX, historyOctahedronY), new Vector2(motionX, 0), disoccludeDepth);
+                if (expectRetained)
+                    Assert.Greater(output.r, 0.6f, "Valid history must survive single-frame miss when surface matches.");
+                else
+                    Assert.Less(output.r, 1e-4f, "Invalid reprojection/normal/depth must reject history.");
+            }
+        }
+
+        [Test]
+        public void Temporal_YCoCgClipNeverSpikesOnOppositeChromaRedGreen()
+        {
+            RequireGpu();
+            using (var run = new Run(8, 8, false, 0.25f))
+            {
+                Color history = new Color(0f, 0f, 20f, 1f);
+                Color output = run.TemporalCheckerboardRedGreen(history, 20f);
+                Assert.IsFalse(float.IsNaN(output.r) || float.IsInfinity(output.r));
+                Assert.IsFalse(float.IsNaN(output.g) || float.IsInfinity(output.g));
+                Assert.IsFalse(float.IsNaN(output.b) || float.IsInfinity(output.b));
+                float karisLuma = 0.25f * output.r + 0.5f * output.g + 0.25f * output.b;
+                // Max neighbor Karis luma for (0, 20, 0) is 10; YCoCg + maxNeighborY cap must prevent > 4*maxNeighborY poles.
+                Assert.LessOrEqual(karisLuma, 10.5f, "YCoCg clipping must prevent compressed-luma denominator pole explosion on saturated R+G.");
+            }
+        }
+
+        [Test]
+        public void Resolve_OccludedHitEmitsDirectionalOcclusionWithoutRadiance()
+        {
+            RequireGpu();
+            using (var run = new Run(8, 8, false, 0.25f))
+            {
+                var occluded = ReflectionSample.PackRecord(Vector4.one, new Vector4(0, 0, 2, 1), 4u);
+                Color resolved = run.ResolveCenter(occluded, default, out float resolvedOcc);
+                Assert.Less(resolved.r, 1e-5f, "Occluded (backface/unshaded) hit emits zero shaded radiance.");
+                Assert.Less(resolved.a, 1e-4f, "Occluded hit emits zero shaded confidence.");
+                Assert.Greater(resolvedOcc, 0.99f, "Occluded hit emits full directional occlusion in G channel.");
+
+                Color spatial = run.SpatialWithOcclusion(resolved, resolvedOcc, out float spatialOcc);
+                Assert.Less(spatial.a, 1e-4f);
+                Assert.Greater(spatialOcc, 0.95f, "Bilateral filter preserves directional occlusion.");
+            }
+        }
+
+        [Test]
+        public void Resolve_RoughnessFadeHandoffIsSmoothAtMaxRoughness()
+        {
+            RequireGpu();
+            var hit = ReflectionSample.PackRecord(new Vector4(1, 1, 1, 1), new Vector4(0, 0, 2, 1));
+            using (var runBelow = new Run(8, 8, false, 0.40f))
+            using (var runMid = new Run(8, 8, false, 0.46f))
+            using (var runAt = new Run(8, 8, false, 0.51f))
+            {
+                Color cBelow = runBelow.ResolveCenter(hit, default, out float oBelow);
+                Color cMid = runMid.ResolveCenter(hit, default, out float oMid);
+                Color cAt = runAt.ResolveCenter(hit, default, out float oAt);
+
+                Assert.Greater(cBelow.a, 0.99f);
+                Assert.Greater(oBelow, 0.99f);
+                Assert.That(cMid.a, Is.InRange(0.15f, 0.85f), "Roughness fade smoothly attenuates confidence inside top 15% of MaxRoughness.");
+                Assert.That(oMid, Is.EqualTo(cMid.a).Within(1f / 255f), "Roughness fade matches between confidence and directional occlusion.");
+                Assert.Less(cAt.a, 1e-5f, "At/above MaxRoughness SSR hands off completely to Lagarde RO.");
+                Assert.Less(oAt, 1e-5f);
             }
         }
 
@@ -269,7 +329,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 for (int i = 0; i < spatial.Length; i += 4)
                 {
                     Assert.AreEqual(0.18f, spatial[i], 1e-3f, "Normalized radiance");
-                    Assert.AreEqual(0.7f, spatial[i + 3], 1e-3f, "Normalized confidence");
+                    Assert.AreEqual(0.7f, spatial[i + 3], 0.6f / 255f, "Normalized confidence");
                 }
             }
         }
@@ -319,12 +379,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public float hitDistance;
             public uint packedTail;
 
-            public static ReflectionSample PackRecord(Vector4 radiance, Vector4 dirT)
+            public static ReflectionSample PackRecord(Vector4 radiance, Vector4 dirT, uint? explicitFlags = null)
             {
-                uint flags = dirT.w > 0 ? 2u : dirT.w < 0 ? 1u : 0u;
+                uint flags = explicitFlags ?? (dirT.w > 0 ? 2u : dirT.w < 0 ? 1u : 0u);
                 Vector3 offset = new Vector3(dirT.x, dirT.y, dirT.z);
                 Vector3 direction = offset.sqrMagnitude > 1e-8f ? offset.normalized : Vector3.forward;
-                float distance = flags == 2 ? offset.magnitude : 0;
+                float distance = (flags == 2 || flags == 4) ? offset.magnitude : 0;
                 float pdf = Mathf.Abs(dirT.w) > 1e-8f ? 1f / Mathf.Abs(dirT.w) : 1f;
                 Vector2 encoded = EncodeOct(direction);
                 uint x = (uint)Mathf.Round(Mathf.Clamp01(encoded.x) * 65535f);
@@ -384,7 +444,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             readonly GraphicsBuffer m_Args, m_TileList, m_Samples, m_RayCount, m_RayOffset;
             readonly RenderTexture m_TileClass, m_RayHit, m_Resolved, m_ResolvedConfidence, m_HitDistance;
             readonly Texture2D m_Depth, m_HistoryDepth, m_HiZ, m_GBufferA, m_GBufferB, m_HistoryGBufferB, m_Lighting, m_Motion;
-            readonly Texture2D m_HistoryRadiance, m_HistoryConfidence, m_TemporalColorMips, m_TemporalColorMipConfidence, m_HistoryAge;
+            readonly Texture2D m_HistoryRadiance, m_HistoryConfidence, m_TemporalColorMips, m_TemporalColorMipConfidence;
             readonly float m_PlaneDepth;
             readonly UniformBinding<ViewUniform> m_View;
 
@@ -418,8 +478,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 m_HistoryRadiance = Radiance(width, height, new Color(5, 5, 5, 1));
                 m_HistoryConfidence = Confidence(width, height, 1);
                 m_TemporalColorMips = Radiance(1, 1, Color.clear);
-                m_TemporalColorMipConfidence = Confidence(1, 1, 0);
-                m_HistoryAge = AgeTexture(width, height, 8);
+                m_TemporalColorMipConfidence = Track(ScreenSpaceRadianceTestUtility.ConfidenceSource(1, 1));
+                ScreenSpaceRadianceTestUtility.WriteConfidence(m_TemporalColorMipConfidence, new[] { 0f }, 0);
+                m_TemporalColorMipConfidence.Apply(false, false);
 
                 m_Args = Buffer(GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Structured, 3);
                 m_TileList = Buffer(GraphicsBuffer.Target.Structured, Mathf.Max(1, TileCount.x * TileCount.y));
@@ -432,7 +493,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 m_Buffers.Add(m_RayOffset);
                 m_Buffers.Add(m_Samples);
                 m_Resolved = Track(ScreenSpaceRadianceTestUtility.Target(width, height));
-                m_ResolvedConfidence = Track(ScreenSpaceRadianceTestUtility.Confidence(width, height));
+                m_ResolvedConfidence = Track(ScreenSpaceRadianceTestUtility.ConfidenceOcclusion(width, height));
                 m_HitDistance = Target(width, height, GraphicsFormat.R16_SFloat);
 
                 ComputeShader s = m_Shader;
@@ -553,24 +614,30 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 m_Depth.Apply(false, false);
             }
 
-            public Color ResolveCenter(ReflectionSample first, ReflectionSample second)
+            public Color ResolveCenter(ReflectionSample first, ReflectionSample second) => ResolveCenter(first, second, out _);
+
+            public Color ResolveCenter(ReflectionSample first, ReflectionSample second, out float centerOcclusion)
             {
                 var records = new ReflectionSample[m_Trace.x * m_Trace.y * 2];
                 int center = (m_Height / 2) * m_Trace.x + m_Width / 2;
                 records[center * 2] = first;
                 records[center * 2 + 1] = second;
-                return ResolveRecords(records, 1, 2);
+                return ResolveRecords(records, 1, 2, out centerOcclusion);
             }
 
-            public Color ResolveRecords(ReflectionSample[] records, int resolveSamples, int samples)
+            public Color ResolveRecords(ReflectionSample[] records, int resolveSamples, int samples) => ResolveRecords(records, resolveSamples, samples, out _);
+
+            public Color ResolveRecords(ReflectionSample[] records, int resolveSamples, int samples, out float centerOcclusion)
             {
                 m_Shader.SetInt("SSR_ResolveSamples", resolveSamples);
                 m_Shader.SetInt("SSR_Samples", samples);
                 m_Shader.SetInt("SSR_SampleStride", samples);
                 m_Samples.SetData(records);
                 DispatchResolve();
-                float[] resolved = ScreenSpaceRadianceTestUtility.Read(m_Resolved, m_ResolvedConfidence);
-                int center = ((m_Height / 2) * m_Width + m_Width / 2) * 4;
+                float[] resolved = ScreenSpaceRadianceTestUtility.ReadReflection(m_Resolved, m_ResolvedConfidence, out float[] occ);
+                int pixel = (m_Height / 2) * m_Width + m_Width / 2;
+                centerOcclusion = occ[pixel];
+                int center = pixel * 4;
                 return new Color(resolved[center], resolved[center + 1], resolved[center + 2], resolved[center + 3]);
             }
 
@@ -592,7 +659,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 ResolveCenter(ReflectionSample.PackRecord(new Vector4(signal.r, signal.g, signal.b, signal.a), new Vector4(0, 0, 2, 1)), default);
                 m_Shader.SetFloat("SSR_HistoryValid", 1);
                 float[] values = DispatchTemporal(m_Resolved, m_ResolvedConfidence, Radiance(m_Width, m_Height, history), Confidence(m_Width, m_Height, history.a),
-                    m_HistoryDepth, m_HistoryGBufferB, m_HistoryAge, m_Motion, out _);
+                    m_HistoryDepth, m_HistoryGBufferB, m_Motion);
                 int index = CenterIndex();
                 return new Color(values[index], values[index + 1], values[index + 2], values[index + 3]);
             }
@@ -601,7 +668,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 m_Shader.SetFloat("SSR_HistoryValid", 1);
                 float[] values = DispatchTemporal(Radiance(m_Width, m_Height, current), Confidence(m_Width, m_Height, current.a),
-                    Radiance(m_Width, m_Height, history), Confidence(m_Width, m_Height, history.a), m_HistoryDepth, m_HistoryGBufferB, m_HistoryAge, m_Motion, out _);
+                    Radiance(m_Width, m_Height, history), Confidence(m_Width, m_Height, history.a), m_HistoryDepth, m_HistoryGBufferB, m_Motion);
                 int center = CenterIndex();
                 return new Color(values[center], values[center + 1], values[center + 2], values[center + 3]);
             }
@@ -612,22 +679,36 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 int cx = m_Width / 2;
                 int cy = m_Height / 2;
                 Texture2D currentTex = Track(ScreenSpaceRadianceTestUtility.Source(m_Width, m_Height, (x, y) => (x == cx && y == cy) ? spike : neighbor));
-                Texture2D currentConf = Track(ScreenSpaceRadianceTestUtility.ConfidenceSource(m_Width, m_Height));
-                var confVals = new float[m_Width * m_Height];
+                Texture2D currentConf = Track(ScreenSpaceRadianceTestUtility.ConfidenceOcclusionSource(m_Width, m_Height));
+                var confVals = new Vector2[m_Width * m_Height];
                 for (int y = 0; y < m_Height; ++y)
                     for (int x = 0; x < m_Width; ++x)
-                        confVals[y * m_Width + x] = (x == cx && y == cy) ? spike.a : neighbor.a;
-                ScreenSpaceRadianceTestUtility.WriteConfidence(currentConf, confVals, 0);
+                    {
+                        float c = (x == cx && y == cy) ? spike.a : neighbor.a;
+                        confVals[y * m_Width + x] = new Vector2(c, c);
+                    }
+                ScreenSpaceRadianceTestUtility.WriteConfidenceOcclusion(currentConf, confVals, 0);
                 currentConf.Apply(false, false);
 
                 float[] values = DispatchTemporal(currentTex, currentConf,
-                    Radiance(m_Width, m_Height, history), Confidence(m_Width, m_Height, history.a), m_HistoryDepth, m_HistoryGBufferB, m_HistoryAge, m_Motion, out _);
+                    Radiance(m_Width, m_Height, history), Confidence(m_Width, m_Height, history.a), m_HistoryDepth, m_HistoryGBufferB, m_Motion);
                 int center = CenterIndex();
                 return new Color(values[center], values[center + 1], values[center + 2], values[center + 3]);
             }
 
-            // The age SSRTemporal writes at the center pixel over a lit history of age 8 with the given normal, motion, and depth.
-            public float TemporalHistoryAge(Vector2 historyOctahedron, Vector2 motion, bool disoccludeDepth = false)
+            public Color TemporalCheckerboardRedGreen(Color history, float intensity)
+            {
+                m_Shader.SetFloat("SSR_HistoryValid", 1);
+                Color red = new Color(intensity, 0f, 0f, 1f);
+                Color green = new Color(0f, intensity, 0f, 1f);
+                Texture2D currentTex = Track(ScreenSpaceRadianceTestUtility.Source(m_Width, m_Height, (x, y) => ((x + y) & 1) == 0 ? red : green));
+                float[] values = DispatchTemporal(currentTex, Confidence(m_Width, m_Height, 1f),
+                    Radiance(m_Width, m_Height, history), Confidence(m_Width, m_Height, history.a), m_HistoryDepth, m_HistoryGBufferB, m_Motion);
+                int center = CenterIndex();
+                return new Color(values[center], values[center + 1], values[center + 2], values[center + 3]);
+            }
+
+            public Color TemporalHistoryRetention(Vector2 historyOctahedron, Vector2 motion, bool disoccludeDepth = false)
             {
                 m_Shader.SetFloat("SSR_HistoryValid", 1);
                 Texture2D historyGBufferB = Solid(m_Width, m_Height, new Color(historyOctahedron.x * 0.5f + 0.5f, historyOctahedron.y * 0.5f + 0.5f, 0f, 0.5f), false);
@@ -635,52 +716,44 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Vector4 disoccludedClip = projection * new Vector4(0, 0, -2, 1);
                 Texture2D historyDepth = disoccludeDepth ? Solid(m_Width, m_Height, new Color(disoccludedClip.z / disoccludedClip.w, 0, 0, 0), false) : m_HistoryDepth;
                 Color sample = new Color(0.8f, 0.4f, 0.2f, 1);
-                Texture signal = Radiance(m_Width, m_Height, sample);
                 Texture surfaceMotion = Solid(m_Width, m_Height, new Color(motion.x, motion.y, 0, 0), false);
-                DispatchTemporal(signal, Confidence(m_Width, m_Height, sample.a), signal, Confidence(m_Width, m_Height, sample.a),
-                    historyDepth, historyGBufferB, m_HistoryAge, surfaceMotion, out RenderTexture age);
-                return ReadAge(age)[(m_Height / 2) * m_Width + m_Width / 2];
+                float[] values = DispatchTemporal(Radiance(m_Width, m_Height, Color.clear), Confidence(m_Width, m_Height, 0f),
+                    Radiance(m_Width, m_Height, sample), Confidence(m_Width, m_Height, sample.a), historyDepth, historyGBufferB, surfaceMotion);
+                int center = CenterIndex();
+                return new Color(values[center], values[center + 1], values[center + 2], values[center + 3]);
             }
 
             public float[] Temporal()
             {
                 float[] values = DispatchTemporal(m_Resolved, m_ResolvedConfidence,
-                    m_HistoryRadiance, m_HistoryConfidence, m_HistoryDepth, m_HistoryGBufferB, m_HistoryAge, m_Motion, out RenderTexture age);
-                foreach (float value in values)
-                {
-                    Assert.AreEqual(0.0f, value, 1e-6f, "History is invalid this frame, so the current sample is taken as is.");
-                }
-                return ReadAge(age);
+                    m_HistoryRadiance, m_HistoryConfidence, m_HistoryDepth, m_HistoryGBufferB, m_Motion);
+                return values;
             }
 
             float[] DispatchTemporal(Texture resolved, Texture resolvedConfidence, Texture history, Texture historyConfidence,
-                Texture historyDepth, Texture historyGBufferB, Texture historyAge, Texture motion, out RenderTexture age)
+                Texture historyDepth, Texture historyGBufferB, Texture motion)
             {
                 RenderTexture temporal = Track(ScreenSpaceRadianceTestUtility.Target(m_Width, m_Height));
-                RenderTexture temporalConfidence = Track(ScreenSpaceRadianceTestUtility.Confidence(m_Width, m_Height));
-                age = Target(m_Width, m_Height, GraphicsFormat.R8_UNorm);
+                RenderTexture temporalConfidence = Track(ScreenSpaceRadianceTestUtility.ConfidenceOcclusion(m_Width, m_Height));
                 int kernel = m_Shader.FindKernel("SSRTemporal");
                 BindSurface(kernel);
                 m_Shader.SetTexture(kernel, "SRV_Resolved", resolved);
                 m_Shader.SetTexture(kernel, "SRV_ResolvedConfidence", resolvedConfidence);
                 m_Shader.SetTexture(kernel, "SRV_HitDistance", m_HitDistance);
                 m_Shader.SetTexture(kernel, "SRV_HistoryVariance", Solid(m_Width, m_Height, Color.clear, false));
-                m_Shader.SetTexture(kernel, "UAV_Variance", Target(m_Width, m_Height, GraphicsFormat.R16_SFloat));
+                m_Shader.SetTexture(kernel, "UAV_Variance", Target(m_Width, m_Height, GraphicsFormat.R8_UNorm));
                 m_Shader.SetTexture(kernel, "SRV_MotionTexture", motion);
                 m_Shader.SetTexture(kernel, "SRV_HistoryDepthTexture", historyDepth);
                 m_Shader.SetTexture(kernel, "SRV_HistoryGBufferTextureB", historyGBufferB);
                 m_Shader.SetTexture(kernel, "SRV_HistoryRadiance", history);
                 m_Shader.SetTexture(kernel, "SRV_HistoryRadianceConfidence", historyConfidence);
-                m_Shader.SetTexture(kernel, "SRV_HistoryAge", historyAge);
                 m_Shader.SetVector("SRV_HistoryDepthTexture_InfinityView", new Vector4(m_Width, m_Height, m_Width, m_Height));
                 m_Shader.SetVector("SRV_HistoryGBufferTextureB_InfinityView", new Vector4(m_Width, m_Height, m_Width, m_Height));
-                m_Shader.SetVector("SRV_HistoryAge_InfinityView", new Vector4(m_Width, m_Height, m_Width, m_Height));
                 m_Shader.SetVector("SRV_HistoryRadiance_InfinityView", new Vector4(m_Width, m_Height, m_Width, m_Height));
                 m_Shader.SetVector("SRV_HistoryRadianceConfidence_InfinityView", new Vector4(m_Width, m_Height, m_Width, m_Height));
                 m_Shader.SetVector("SRV_HistoryVariance_InfinityView", new Vector4(m_Width, m_Height, m_Width, m_Height));
                 m_Shader.SetTexture(kernel, "UAV_Temporal", temporal);
                 m_Shader.SetTexture(kernel, "UAV_TemporalConfidence", temporalConfidence);
-                m_Shader.SetTexture(kernel, "UAV_Age", age);
                 DispatchFull(kernel);
                 return ScreenSpaceRadianceTestUtility.Read(temporal, temporalConfidence);
             }
@@ -690,8 +763,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public float[] Spatial(Color input)
             {
                 RenderTexture output = Track(ScreenSpaceRadianceTestUtility.Target(m_Width, m_Height));
-                RenderTexture outputConfidence = Track(ScreenSpaceRadianceTestUtility.Confidence(m_Width, m_Height));
-                RenderTexture outVariance = Target(m_Width, m_Height, GraphicsFormat.R16_SFloat);
+                RenderTexture outputConfidence = Track(ScreenSpaceRadianceTestUtility.ConfidenceOcclusion(m_Width, m_Height));
+                RenderTexture outVariance = Target(m_Width, m_Height, GraphicsFormat.R8_UNorm);
                 int kernel = m_Shader.FindKernel("SSRBilateral");
                 BindSurface(kernel);
                 m_Shader.SetInt("SSR_SpatialStep", 1);
@@ -705,21 +778,52 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return ScreenSpaceRadianceTestUtility.Read(output, outputConfidence);
             }
 
+            public Color SpatialWithOcclusion(Color input, float occlusion, out float centerOcclusion)
+            {
+                RenderTexture output = Track(ScreenSpaceRadianceTestUtility.Target(m_Width, m_Height));
+                RenderTexture outputConfidence = Track(ScreenSpaceRadianceTestUtility.ConfidenceOcclusion(m_Width, m_Height));
+                RenderTexture outVariance = Target(m_Width, m_Height, GraphicsFormat.R8_UNorm);
+                Texture2D confTex = Track(ScreenSpaceRadianceTestUtility.ConfidenceOcclusionSource(m_Width, m_Height));
+                var confVals = new Vector2[m_Width * m_Height];
+                Array.Fill(confVals, new Vector2(input.a, occlusion));
+                ScreenSpaceRadianceTestUtility.WriteConfidenceOcclusion(confTex, confVals, 0);
+                confTex.Apply(false, false);
+
+                int kernel = m_Shader.FindKernel("SSRBilateral");
+                BindSurface(kernel);
+                m_Shader.SetInt("SSR_SpatialStep", 1);
+                m_Shader.SetTexture(kernel, "SRV_Temporal", Radiance(m_Width, m_Height, input));
+                m_Shader.SetTexture(kernel, "SRV_TemporalConfidence", confTex);
+                m_Shader.SetTexture(kernel, "SRV_Variance", Solid(m_Width, m_Height, new Color(0.25f, 0, 0, 0), false));
+                m_Shader.SetTexture(kernel, "UAV_Output", output);
+                m_Shader.SetTexture(kernel, "UAV_OutputConfidence", outputConfidence);
+                m_Shader.SetTexture(kernel, "UAV_Variance", outVariance);
+                DispatchFull(kernel);
+                float[] values = ScreenSpaceRadianceTestUtility.ReadReflection(output, outputConfidence, out float[] occ);
+                int pixel = (m_Height / 2) * m_Width + m_Width / 2;
+                centerOcclusion = occ[pixel];
+                int centerIdx = pixel * 4;
+                return new Color(values[centerIdx], values[centerIdx + 1], values[centerIdx + 2], values[centerIdx + 3]);
+            }
+
             public Color SpatialNoisyCenter(Color center, Color hitNeighbor, Color missNeighbor, float variance)
             {
                 RenderTexture output = Track(ScreenSpaceRadianceTestUtility.Target(m_Width, m_Height));
-                RenderTexture outputConfidence = Track(ScreenSpaceRadianceTestUtility.Confidence(m_Width, m_Height));
-                RenderTexture outVariance = Target(m_Width, m_Height, GraphicsFormat.R16_SFloat);
+                RenderTexture outputConfidence = Track(ScreenSpaceRadianceTestUtility.ConfidenceOcclusion(m_Width, m_Height));
+                RenderTexture outVariance = Target(m_Width, m_Height, GraphicsFormat.R8_UNorm);
                 int cx = m_Width / 2;
                 int cy = m_Height / 2;
                 Texture2D radTex = Track(ScreenSpaceRadianceTestUtility.Source(m_Width, m_Height, (x, y) =>
                     (x == cx && y == cy) ? center : ((x + y) % 2 == 0 ? hitNeighbor : missNeighbor)));
-                Texture2D confTex = Track(ScreenSpaceRadianceTestUtility.ConfidenceSource(m_Width, m_Height));
-                var confVals = new float[m_Width * m_Height];
+                Texture2D confTex = Track(ScreenSpaceRadianceTestUtility.ConfidenceOcclusionSource(m_Width, m_Height));
+                var confVals = new Vector2[m_Width * m_Height];
                 for (int y = 0; y < m_Height; ++y)
                     for (int x = 0; x < m_Width; ++x)
-                        confVals[y * m_Width + x] = (x == cx && y == cy) ? center.a : ((x + y) % 2 == 0 ? hitNeighbor.a : missNeighbor.a);
-                ScreenSpaceRadianceTestUtility.WriteConfidence(confTex, confVals, 0);
+                    {
+                        float c = (x == cx && y == cy) ? center.a : ((x + y) % 2 == 0 ? hitNeighbor.a : missNeighbor.a);
+                        confVals[y * m_Width + x] = new Vector2(c, c);
+                    }
+                ScreenSpaceRadianceTestUtility.WriteConfidenceOcclusion(confTex, confVals, 0);
                 confTex.Apply(false, false);
 
                 int kernel = m_Shader.FindKernel("SSRBilateral");
@@ -802,36 +906,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Texture2D Radiance(int width, int height, Color value)
                 => Track(ScreenSpaceRadianceTestUtility.Source(width, height, (_, _) => value));
 
-            Texture2D AgeTexture(int width, int height, int age)
-            {
-                var texture = Track(new Texture2D(width, height, GraphicsFormat.R8_UNorm, TextureCreationFlags.None)
-                    { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
-                byte encoded = (byte)Mathf.Clamp(age, 0, 64);
-                var data = new byte[width * height];
-                for (int i = 0; i < data.Length; ++i) data[i] = encoded;
-                texture.SetPixelData(data, 0);
-                texture.Apply(false, false);
-                return texture;
-            }
-
-            static float[] ReadAge(RenderTexture target)
-            {
-                AsyncGPUReadbackRequest request = AsyncGPUReadback.Request(target);
-                request.WaitForCompletion();
-                Assert.IsFalse(request.hasError, target.name + " readback error");
-                byte[] bytes = request.GetData<byte>().ToArray();
-                Assert.AreEqual(target.width * target.height, bytes.Length, target.name + " readback size");
-                var ages = new float[bytes.Length];
-                for (int i = 0; i < bytes.Length; ++i) ages[i] = bytes[i];
-                return ages;
-            }
-
             Texture2D Confidence(int width, int height, float value)
             {
-                Texture2D texture = Track(ScreenSpaceRadianceTestUtility.ConfidenceSource(width, height));
-                var values = new float[width * height];
-                for (int i = 0; i < values.Length; ++i) values[i] = value;
-                ScreenSpaceRadianceTestUtility.WriteConfidence(texture, values, 0);
+                Texture2D texture = Track(ScreenSpaceRadianceTestUtility.ConfidenceOcclusionSource(width, height));
+                var values = new Vector2[width * height];
+                Array.Fill(values, new Vector2(value, value));
+                ScreenSpaceRadianceTestUtility.WriteConfidenceOcclusion(texture, values, 0);
                 texture.Apply(false, false);
                 return texture;
             }

@@ -368,5 +368,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(0f, m_Cache.Occupancy, 1e-6f, "ReleasePendingGroup must free slots of aborted group faces.");
             Assert.AreEqual(0, m_Cache.EntryCount);
         }
+
+        [Test]
+        public void EvictLight_ImmediatelyFreesCommittedSlots()
+        {
+            m_Cache.Configure(1024, 512, 128, 512);
+            ProduceGroup(1, 0, 1, 10, queued: true, tileResolution: 512);
+            m_Cache.CommitFrame();
+            Assert.Greater(m_Cache.Occupancy, 0f);
+            Assert.AreEqual(1, m_Cache.EvictLight(1));
+            Assert.AreEqual(0f, m_Cache.Occupancy, 1e-6f);
+            Assert.AreEqual(0, m_Cache.EntryCount);
+        }
     }
 }

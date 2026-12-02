@@ -91,7 +91,7 @@ namespace InfinityTech.Rendering.Pipeline
             descriptor.autoGenerateMips = false;
             descriptor.filterMode = FilterMode.Bilinear;
             TextureDescriptor confidenceDescriptor = TextureDescriptor.Create2D("TemporalColorMipConfidence", baseSize.x, baseSize.y,
-                GraphicsFormat.R16_SFloat, domain, 2);
+                GraphicsFormat.R8_UNorm, domain, 2);
             confidenceDescriptor.useMipMap = true;
             confidenceDescriptor.autoGenerateMips = false;
             confidenceDescriptor.filterMode = FilterMode.Bilinear;

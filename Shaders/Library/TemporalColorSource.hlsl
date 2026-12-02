@@ -33,14 +33,15 @@ float4 SampleTemporalColorMip(float2 uv, uint level)
 }
 // The previous frame's color at a hit, found by reprojecting the hit with its motion and rejecting disoccluded
 // pixels against the previous frame's depth buffer.
-float3 SampleTemporalHitColor(float2 hitUV, float hitDepth, float2 motion, float mip,
-    float4x4 inverseVP, float4x4 previousVP, float4x4 motionVP, float4x4 previousMotionVP, out float confidence)
+float3 SampleTemporalHitColorWithReprojection(float2 hitUV, float hitDepth, float2 motion, float mip,
+    float4x4 inverseVP, float4x4 previousVP, float4x4 motionVP, float4x4 previousMotionVP,
+    out float confidence, out float2 previousUV)
 {
     float3 color = 0;
     confidence = 0;
+    previousUV = 0;
     if (TemporalColorValid != 0 && all(isfinite(motion)))
     {
-        float2 previousUV;
         float previousDepth;
         ReprojectSurface(hitUV,hitDepth,motion,inverseVP,previousVP,motionVP,previousMotionVP,previousUV,previousDepth);
         // Unified temporal color is reconstructed on the unjittered display grid.
@@ -67,5 +68,13 @@ float3 SampleTemporalHitColor(float2 hitUV, float hitDepth, float2 motion, float
         }
     }
     return color;
+}
+
+float3 SampleTemporalHitColor(float2 hitUV, float hitDepth, float2 motion, float mip,
+    float4x4 inverseVP, float4x4 previousVP, float4x4 motionVP, float4x4 previousMotionVP, out float confidence)
+{
+    float2 previousUV;
+    return SampleTemporalHitColorWithReprojection(hitUV, hitDepth, motion, mip,
+        inverseVP, previousVP, motionVP, previousMotionVP, confidence, previousUV);
 }
 #endif

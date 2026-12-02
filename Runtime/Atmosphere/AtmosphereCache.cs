@@ -15,12 +15,16 @@ namespace InfinityTech.Rendering.Pipeline
         AtmosphereIBLKey m_PendingIBLKey;
         PreviewIBLKey m_PreviewIBLKey;
         PreviewIBLKey m_PendingPreviewIBLKey;
+        CustomSkyIBLKey m_CustomSkyIBLKey;
+        CustomSkyIBLKey m_PendingCustomSkyIBLKey;
         bool m_HasShared;
         bool m_HasIBL;
         bool m_HasPreviewIBL;
+        bool m_HasCustomSkyIBL;
         bool m_SharedProducedThisFrame;
         bool m_IBLProducedThisFrame;
         bool m_PreviewIBLProducedThisFrame;
+        bool m_CustomSkyIBLProducedThisFrame;
 
         public AtmosphereSharedCache(ResourcePool pool)
         {
@@ -35,6 +39,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_SharedProducedThisFrame = false;
             m_IBLProducedThisFrame = false;
             m_PreviewIBLProducedThisFrame = false;
+            m_CustomSkyIBLProducedThisFrame = false;
         }
 
         public void ResolveShared(
@@ -169,6 +174,52 @@ namespace InfinityTech.Rendering.Pipeline
             m_PreviewIBLProducedThisFrame = true;
         }
 
+        public void ResolveCustomSkyIBL(
+            in CustomSkyIBLKey key,
+            in TextureDescriptor cubemapDescriptor,
+            in TextureDescriptor prefilterDescriptor,
+            in BufferDescriptor shDescriptor,
+            out TextureHandle cubemapHandle,
+            out TextureHandle prefilterHandle,
+            out BufferHandle shCoefficientsHandle,
+            out bool hit)
+        {
+            bool committedHit = m_HasCustomSkyIBL && m_CustomSkyIBLKey.Equals(key);
+            bool pendingHit = m_CustomSkyIBLProducedThisFrame && m_PendingCustomSkyIBLKey.Equals(key);
+            if (m_CustomSkyIBLProducedThisFrame && !pendingHit)
+            {
+                m_History.DiscardPending(InfinityShaderIDs.CustomSkyCubemap);
+                m_History.DiscardPending(InfinityShaderIDs.CustomSkyGGXPrefilter);
+                m_History.DiscardPending(InfinityShaderIDs.CustomSkySH);
+                m_CustomSkyIBLProducedThisFrame = false;
+            }
+            hit = committedHit || pendingHit;
+
+            if (committedHit && !pendingHit)
+            {
+                cubemapHandle = m_History.GetTexture(InfinityShaderIDs.CustomSkyCubemap, cubemapDescriptor);
+                prefilterHandle = m_History.GetTexture(InfinityShaderIDs.CustomSkyGGXPrefilter, prefilterDescriptor);
+                shCoefficientsHandle = m_History.GetBuffer(InfinityShaderIDs.CustomSkySH, shDescriptor);
+                return;
+            }
+
+            cubemapHandle = m_History.GetWriteTexture(InfinityShaderIDs.CustomSkyCubemap, cubemapDescriptor);
+            prefilterHandle = m_History.GetWriteTexture(InfinityShaderIDs.CustomSkyGGXPrefilter, prefilterDescriptor);
+            shCoefficientsHandle = m_History.GetWriteBuffer(InfinityShaderIDs.CustomSkySH, shDescriptor);
+            if (!pendingHit)
+            {
+                m_PendingCustomSkyIBLKey = key;
+            }
+        }
+
+        public void MarkCustomSkyIBLProduced()
+        {
+            m_History.MarkProduced(InfinityShaderIDs.CustomSkyCubemap);
+            m_History.MarkProduced(InfinityShaderIDs.CustomSkyGGXPrefilter);
+            m_History.MarkProduced(InfinityShaderIDs.CustomSkySH);
+            m_CustomSkyIBLProducedThisFrame = true;
+        }
+
         public void CommitFrame()
         {
             m_History.CommitFrame();
@@ -190,9 +241,16 @@ namespace InfinityTech.Rendering.Pipeline
                 m_HasPreviewIBL = true;
             }
 
+            if (m_CustomSkyIBLProducedThisFrame)
+            {
+                m_CustomSkyIBLKey = m_PendingCustomSkyIBLKey;
+                m_HasCustomSkyIBL = true;
+            }
+
             m_SharedProducedThisFrame = false;
             m_IBLProducedThisFrame = false;
             m_PreviewIBLProducedThisFrame = false;
+            m_CustomSkyIBLProducedThisFrame = false;
         }
 
         // Writes land in pending ping-pong targets, never in committed ones, so dropping what no queued pass produced
@@ -217,6 +275,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_SharedProducedThisFrame = false;
             m_IBLProducedThisFrame = false;
             m_PreviewIBLProducedThisFrame = false;
+            m_CustomSkyIBLProducedThisFrame = false;
         }
 
         public void FlushRetired(ResourceReuseFence fence)

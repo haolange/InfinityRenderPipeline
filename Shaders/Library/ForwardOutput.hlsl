@@ -23,20 +23,16 @@ struct ForwardFragmentOutput
 #if defined(INFINITY_FORWARD_AO)
 Texture2D<float> SRV_ForwardOcclusion;
 #endif
-#if defined(INFINITY_FORWARD_BENT_NORMAL)
-Texture2D<float2> SRV_BentNormalTexture;
-#endif
-int _InfinitySpecularOcclusionMode;
 #if defined(INFINITY_FORWARD_SSGI)
 // Premultiplied indirect irradiance, alpha = confidence.
 Texture2D<float4> SRV_SSGITexture;
 Texture2D<float> SRV_SSGIConfidenceTexture;
 #endif
 #if defined(INFINITY_FORWARD_SSR)
-// Premultiplied reflected radiance, alpha = edge fade.
+// Premultiplied reflected radiance; SRV_SSRConfidence stores (shadedConfidence, directionalOcclusion).
 #include "ScreenSpaceRadiance.hlsl"
 Texture2D<float4> SRV_SSRTexture;
-Texture2D<float> SRV_SSRConfidence;
+Texture2D<float2> SRV_SSRConfidence;
 #endif
 
 // Indirect occlusion of a forward pixel: screen-space occlusion times analytic indirect occlusion. It scales indirect diffuse
@@ -69,15 +65,13 @@ float3 ForwardIndirectDiffuse(uint2 positionSS, float3 diffuseColor, float3 irra
 float3 ForwardEnvironmentSpecular(uint2 positionSS, float3 environment, float3 environmentBRDF, float occlusion, float roughness, float3 normalWS, float3 viewDir, float3 reflectionWS)
 {
     float NdotV = saturate(dot(normalWS, viewDir));
-#if defined(INFINITY_FORWARD_BENT_NORMAL)
-    float3 bentNormalWS = DecodeOctahedralNormal(SRV_BentNormalTexture.Load(int3(positionSS, 0)));
-    float specularOcclusion = ComputeSpecularOcclusion(_InfinitySpecularOcclusionMode, occlusion, roughness, NdotV, normalWS, bentNormalWS, reflectionWS, true);
-#else
-    float specularOcclusion = ComputeSpecularOcclusion(_InfinitySpecularOcclusionMode, occlusion, roughness, NdotV, normalWS, normalWS, reflectionWS, false);
-#endif
+    float specularOcclusion = ComputeSpecularOcclusionLagarde(occlusion, roughness, NdotV);
     float3 environmentSpecular = environment * environmentBRDF * specularOcclusion;
 #if defined(INFINITY_FORWARD_SSR)
-    environmentSpecular = ReplaceEnvironmentSpecular(environmentSpecular, environmentBRDF, LoadScreenSpaceRadiance(SRV_SSRTexture, SRV_SSRConfidence, positionSS, 0));
+    float3 ssrRadiance;
+    float2 ssrConfOcc;
+    LoadScreenSpaceReflection(SRV_SSRTexture, SRV_SSRConfidence, positionSS, 0, ssrRadiance, ssrConfOcc);
+    environmentSpecular = ReplaceEnvironmentSpecular(environmentSpecular, environmentBRDF, ssrRadiance, ssrConfOcc);
 #endif
     return environmentSpecular;
 }

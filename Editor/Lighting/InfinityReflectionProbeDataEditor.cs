@@ -20,6 +20,10 @@ namespace InfinityTech.Component.Editor
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("sphereRadius"), new GUIContent("Sphere Radius", "0 uses the largest half extent of the probe box."));
                 EditorGUILayout.HelpBox("Unity culls probes by their box; keep the sphere inside the box so the probe is not culled while visible.", MessageType.None);
             }
+            EditorGUILayout.Space(4.0f);
+            EditorGUILayout.LabelField("Distance Culling", EditorStyles.miniBoldLabel);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("maxDrawDistance"), new GUIContent("Max Draw Distance (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("maxDrawDistanceFade"), new GUIContent("Fade Distance (m)"));
             serializedObject.ApplyModifiedProperties();
         }
 

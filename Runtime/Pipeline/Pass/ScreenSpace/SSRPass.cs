@@ -94,16 +94,14 @@ namespace InfinityTech.Rendering.Pipeline
         internal const string ResolvedName = "SSRResolved";
         internal const string HitDistanceName = "SSRHitDistance";
         internal const string TemporalName = "SSRTemporal";
-        internal const string AgeName = "SSRAge";
         internal const string OutputName = "SSRTexture";
         internal const string HistoryRadianceName = "HistorySSRRadiance";
-        internal const string HistoryAgeName = "HistorySSRAge";
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         internal const string DebugName = "SSRDebug";
 
         internal static bool IsDebugView(EDebugView view) =>
-            view == EDebugView.SSRTileClass || view == EDebugView.SSRRayHit || view == EDebugView.SSRConfidence || view == EDebugView.SSRHistoryAge;
+            view == EDebugView.SSRTileClass || view == EDebugView.SSRRayHit || view == EDebugView.SSRConfidence;
 #endif
 
         internal static TextureDescriptor CreateDescriptor(int width, int height, string name, GraphicsFormat format, FilterMode filter, int divisor = 1)
@@ -150,7 +148,6 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle historyDepthHandle;
             public RGTextureHandle historyGBufferBHandle;
             public RGTextureHandle historyRadianceHandle;
-            public RGTextureHandle historyAgeHandle;
             public RGTextureHandle historyVarianceHandle;
             public RGBufferHandle tileArgsHandle;
             public RGBufferHandle tileListHandle;
@@ -171,7 +168,6 @@ namespace InfinityTech.Rendering.Pipeline
             public LocalKeyword captureHitKeyword;
             public RGTextureHandle varianceHandle;
             public RGTextureHandle temporalHandle;
-            public RGTextureHandle ageHandle;
             public RGTextureHandle outputHandle;
             public RGTextureHandle filteredHandle;
             public RGTextureHandle spatialScratchHandle;
@@ -227,7 +223,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle resolvedHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSRResolvedBuffer,
                 ScreenSpaceRadiance.CreateDescriptor(workWidth, workHeight, SSRPassUtilityData.ResolvedName, divisor));
             RGTextureHandle resolvedConfidenceHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSRResolvedConfidenceBuffer,
-                ScreenSpaceRadiance.CreateConfidenceDescriptor(workWidth, workHeight, "SSRResolvedConfidence", divisor));
+                ScreenSpaceRadiance.CreateConfidenceOcclusionDescriptor(workWidth, workHeight, "SSRResolvedConfidence", divisor));
             RGTextureHandle hitDistanceHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSRHitDistanceBuffer,
                 SSRPassUtilityData.CreateDescriptor(workWidth, workHeight, "SSRHitDistance", GraphicsFormat.R16_SFloat, FilterMode.Point, divisor));
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -240,28 +236,22 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
 
             TextureDescriptor historyRadianceDsc = ScreenSpaceRadiance.CreateDescriptor(workWidth, workHeight, SSRPassUtilityData.HistoryRadianceName, divisor);
-            TextureDescriptor historyConfidenceDsc = ScreenSpaceRadiance.CreateConfidenceDescriptor(workWidth, workHeight, "HistorySSRConfidence", divisor);
-            TextureDescriptor historyAgeDsc = SSRPassUtilityData.CreateDescriptor(workWidth, workHeight, SSRPassUtilityData.HistoryAgeName, GraphicsFormat.R8_UNorm, FilterMode.Point, divisor);
-            TextureDescriptor historyVarianceDsc = SSRPassUtilityData.CreateDescriptor(workWidth, workHeight, "HistorySSRVariance", GraphicsFormat.R16_SFloat, FilterMode.Bilinear, divisor);
+            TextureDescriptor historyConfidenceDsc = ScreenSpaceRadiance.CreateConfidenceOcclusionDescriptor(workWidth, workHeight, "HistorySSRConfidence", divisor);
+            TextureDescriptor historyVarianceDsc = ScreenSpaceRadiance.CreateVarianceDescriptor(workWidth, workHeight, "HistorySSRVariance", FilterMode.Bilinear, divisor);
             HistoryRead radianceRead = context.historyCache.Read(InfinityShaderIDs.HistorySSRRadianceBuffer, historyRadianceDsc, context.resetsHistory);
             HistoryRead confidenceRead = context.historyCache.Read(InfinityShaderIDs.HistorySSRConfidenceBuffer, historyConfidenceDsc, context.resetsHistory);
-            HistoryRead ageRead = context.historyCache.Read(InfinityShaderIDs.HistorySSRAgeBuffer, historyAgeDsc, context.resetsHistory);
             HistoryRead varianceRead = context.historyCache.Read(InfinityShaderIDs.HistorySSRVarianceBuffer, historyVarianceDsc, context.resetsHistory);
             RGTextureHandle historyRadianceHandle = m_RGBuilder.ImportTexture(radianceRead.textureHandle);
             RGTextureHandle historyConfidenceHandle = m_RGBuilder.ImportTexture(confidenceRead.textureHandle);
-            RGTextureHandle historyAgeHandle = m_RGBuilder.ImportTexture(ageRead.textureHandle);
             RGTextureHandle historyVarianceHandle = m_RGBuilder.ImportTexture(varianceRead.textureHandle);
             RGTextureHandle temporalHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistorySSRRadianceBuffer, historyRadianceDsc));
             RGTextureHandle temporalConfidenceHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistorySSRConfidenceBuffer, historyConfidenceDsc));
-            RGTextureHandle ageHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistorySSRAgeBuffer, historyAgeDsc));
             RGTextureHandle varianceHandle = m_RGBuilder.ImportTexture(context.historyCache.GetWriteTexture(InfinityShaderIDs.HistorySSRVarianceBuffer, historyVarianceDsc));
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSRTemporalBuffer, temporalHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSRTemporalConfidenceBuffer, temporalConfidenceHandle);
-            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSRAgeBuffer, ageHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSRVarianceBuffer, varianceHandle);
             context.historyCache.MarkProduced(InfinityShaderIDs.HistorySSRRadianceBuffer);
             context.historyCache.MarkProduced(InfinityShaderIDs.HistorySSRConfidenceBuffer);
-            context.historyCache.MarkProduced(InfinityShaderIDs.HistorySSRAgeBuffer);
             context.historyCache.MarkProduced(InfinityShaderIDs.HistorySSRVarianceBuffer);
             RGTextureHandle filteredHandle = temporalHandle;
             RGTextureHandle filteredConfidenceHandle = temporalConfidenceHandle;
@@ -270,7 +260,7 @@ namespace InfinityTech.Rendering.Pipeline
                 filteredHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSRFilteredBuffer,
                     ScreenSpaceRadiance.CreateDescriptor(workWidth, workHeight, "SSRFiltered", divisor));
                 filteredConfidenceHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSRFilteredConfidenceBuffer,
-                    ScreenSpaceRadiance.CreateConfidenceDescriptor(workWidth, workHeight, "SSRFilteredConfidence", divisor));
+                    ScreenSpaceRadiance.CreateConfidenceOcclusionDescriptor(workWidth, workHeight, "SSRFilteredConfidence", divisor));
             }
             else
             {
@@ -280,11 +270,10 @@ namespace InfinityTech.Rendering.Pipeline
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSRBuffer, filteredHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.SSRConfidenceBuffer, filteredConfidenceHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistorySSRRadianceBuffer, historyRadianceHandle);
-            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistorySSRAgeBuffer, historyAgeHandle);
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.HistorySSRVarianceBuffer, historyVarianceHandle);
             ScreenSpaceCameraState ssState = context.state.GetScreenSpaceState();
             bool historyValid = ssState.acceptedSSR && ssState.historyDepthValid && ssState.historyGBufferBValid
-                && radianceRead.valid && confidenceRead.valid && ageRead.valid && varianceRead.valid;
+                && radianceRead.valid && confidenceRead.valid && varianceRead.valid;
             RGTextureHandle historyDepthHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.HistoryDepthBuffer);
             RGTextureHandle historyGBufferBHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.HistoryGBufferB);
 
@@ -343,7 +332,6 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.historyGBufferBHandle = passHandle.ReadTexture(historyGBufferBHandle);
                 passData.motionTextureHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.MotionBuffer));
                 passData.historyRadianceHandle = passHandle.ReadTexture(historyRadianceHandle);
-                passData.historyAgeHandle = passHandle.ReadTexture(historyAgeHandle);
                 passData.historyVarianceHandle = passHandle.ReadTexture(historyVarianceHandle);
 
                 passData.tileArgsHandle = passHandle.CreatePassLocalBuffer(new BufferDescriptor(3, sizeof(uint), GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Structured) { name = "SSRTileArgs" });
@@ -382,21 +370,20 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.hitDistanceHandle = passHandle.WriteTexture(hitDistanceHandle);
                 passData.varianceHandle = passHandle.WriteTexture(varianceHandle);
                 passData.temporalHandle = passHandle.WriteTexture(temporalHandle);
-                passData.ageHandle = passHandle.WriteTexture(ageHandle);
                 passData.spatialPasses = spatialPasses;
                 passData.filteredHandle = runSpatial ? passHandle.WriteTexture(filteredHandle) : passData.temporalHandle;
                 passData.spatialVarianceAHandle = runSpatial
-                    ? passHandle.CreatePassLocalTexture(SSRPassUtilityData.CreateDescriptor(workWidth, workHeight, "SSRVarianceScratchA", GraphicsFormat.R16_SFloat, FilterMode.Point, divisor))
+                    ? passHandle.CreatePassLocalTexture(ScreenSpaceRadiance.CreateVarianceDescriptor(workWidth, workHeight, "SSRVarianceScratchA", FilterMode.Point, divisor))
                     : default;
                 bool multiSpatial = spatialPasses > 1;
                 passData.spatialScratchHandle = multiSpatial
                     ? passHandle.CreatePassLocalTexture(ScreenSpaceRadiance.CreateDescriptor(workWidth, workHeight, "SSRFilteredScratch", divisor))
                     : default;
                 passData.spatialScratchConfidenceHandle = multiSpatial
-                    ? passHandle.CreatePassLocalTexture(ScreenSpaceRadiance.CreateConfidenceDescriptor(workWidth, workHeight, "SSRFilteredScratchConfidence", divisor))
+                    ? passHandle.CreatePassLocalTexture(ScreenSpaceRadiance.CreateConfidenceOcclusionDescriptor(workWidth, workHeight, "SSRFilteredScratchConfidence", divisor))
                     : default;
                 passData.spatialVarianceBHandle = multiSpatial
-                    ? passHandle.CreatePassLocalTexture(SSRPassUtilityData.CreateDescriptor(workWidth, workHeight, "SSRVarianceScratchB", GraphicsFormat.R16_SFloat, FilterMode.Point, divisor))
+                    ? passHandle.CreatePassLocalTexture(ScreenSpaceRadiance.CreateVarianceDescriptor(workWidth, workHeight, "SSRVarianceScratchB", FilterMode.Point, divisor))
                     : default;
                 passData.outputHandle = passData.filteredHandle;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -471,10 +458,8 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryGBufferTextureB, passData.historyGBufferBHandle);
                     cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryRadiance, passData.historyRadianceHandle);
                     cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.SRV_HistoryRadianceConfidenceID, passData.historyConfidenceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryAge, passData.historyAgeHandle);
                     cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.UAV_Temporal, passData.temporalHandle);
                     cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.UAV_TemporalConfidenceID, passData.temporalConfidenceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.UAV_Age, passData.ageHandle);
                     cmdEncoder.DispatchCompute(shader, temporalKernel, groupsX, groupsY, 1);
                     cmdEncoder.EndSample(SSRPassUtilityData.SSRTemporalSampler);
 
@@ -527,7 +512,7 @@ namespace InfinityTech.Rendering.Pipeline
                             cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_RayHitID, passData.rayHitHandle);
                         }
                         cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_ResolvedID, passData.resolvedHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, debugKernel, PassShaderIDs.SRV_Age, passData.ageHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_ResolvedConfidenceID, passData.resolvedConfidenceHandle);
                         cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.UAV_DebugID, passData.debugHandle);
                         cmdEncoder.DispatchCompute(shader, debugKernel, passData.debugGroups.x, passData.debugGroups.y, 1);
                         cmdEncoder.EndSample(SSRPassUtilityData.SSRDebugSampler);

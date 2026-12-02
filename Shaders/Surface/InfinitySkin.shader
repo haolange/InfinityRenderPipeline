@@ -305,7 +305,6 @@ Shader "InfinityPipeline/InfinitySkin"
 			#pragma fragment frag
 			#pragma multi_compile _ INFINITY_SIDEBAND
 			#pragma multi_compile _ INFINITY_FORWARD_AO
-			#pragma multi_compile _ INFINITY_FORWARD_BENT_NORMAL
 			#pragma multi_compile _ INFINITY_FORWARD_SSGI
 			#pragma multi_compile _ INFINITY_FORWARD_SSR
 			#pragma multi_compile _ INFINITY_FORWARD_CONTACT_SUN
@@ -399,7 +398,7 @@ Shader "InfinityPipeline/InfinitySkin"
 				float3 indirectDiffuse = ForwardIndirectDiffuse(positionSS, microfaceContext.AlbedoColor, IndirectIrradiance(baked, normalWS, _AtmosphereSkySH),
 					occlusion * skin.occlusion);
 				float3 reflectionWS = reflect(-viewDir, normalWS);
-				float3 sky = SampleGGXCubemapArray(_AtmosphereGGXPrefilter, reflectionWS, microfaceContext.RoughnessClamp, _AtmosphereIBLMaxMip);
+				float3 sky = EvaluateSkySpecular(_AtmosphereGGXPrefilter, reflectionWS, microfaceContext.RoughnessClamp, _AtmosphereIBLMaxMip);
 				float3 environmentBRDF = EnvBRDFApprox(microfaceContext.SpecularColor, microfaceContext.RoughnessClamp, saturate(dot(normalWS, viewDir))).rgb;
 				float3 environmentSpecular = ForwardEnvironmentSpecular(positionSS,
 					BlendReflectionProbesWithSky(positionWS, reflectionWS, microfaceContext.RoughnessClamp, positionSS, viewDepth, sky),

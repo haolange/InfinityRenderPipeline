@@ -11,22 +11,23 @@ void CaptureTexture(uint3 id : SV_DispatchThreadID)
 #pragma kernel CaptureRadiance
 #include "../Library/ScreenSpaceRadiance.hlsl"
 Texture2D<float4> SRV_CaptureRadiance;
-Texture2D<float> SRV_CaptureRadianceConfidence;
+Texture2D SRV_CaptureRadianceConfidence;
 int CaptureSourceMip;
 
 [numthreads(8, 8, 1)]
 void CaptureRadiance(uint3 id : SV_DispatchThreadID)
 {
     if (all(id.xy < (uint2)CaptureSize.xy))
-        UAV_Capture[id.xy] = LoadScreenSpaceRadiance(SRV_CaptureRadiance, SRV_CaptureRadianceConfidence, id.xy, CaptureSourceMip);
+        UAV_Capture[id.xy] = float4(SRV_CaptureRadiance.Load(int3(id.xy, CaptureSourceMip)).rgb,
+            SRV_CaptureRadianceConfidence.Load(int3(id.xy, CaptureSourceMip)).r);
 }
 
 #pragma kernel CaptureIrradiance
-Texture2D<float> SRV_CaptureConfidence;
+Texture2D SRV_CaptureConfidence;
 
 [numthreads(8, 8, 1)]
 void CaptureIrradiance(uint3 id : SV_DispatchThreadID)
 {
     if (all(id.xy < (uint2)CaptureSize.xy))
-        UAV_Capture[id.xy] = float4(SRV_Capture.Load(int3(id.xy, 0)).rgb, SRV_CaptureConfidence.Load(int3(id.xy, 0)));
+        UAV_Capture[id.xy] = float4(SRV_Capture.Load(int3(id.xy, 0)).rgb, SRV_CaptureConfidence.Load(int3(id.xy, 0)).r);
 }

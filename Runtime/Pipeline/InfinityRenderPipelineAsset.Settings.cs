@@ -59,7 +59,7 @@ namespace InfinityTech.Rendering.Pipeline
                 localShadowMapResolution = asset.localShadowMapResolution;
                 shadowDistance = Mathf.Max(0.0f, asset.shadowDistance);
                 cascadeSplitRatios = ShadowAllocator.ValidateCascadeRatios(asset.cascadeSplitRatios);
-                maxShadowedLocalLights = Mathf.Clamp(asset.maxShadowedLocalLights, 1, 64);
+                maxShadowedLocalLights = Mathf.Clamp(asset.maxShadowedLocalLights, 1, 128);
                 cachedShadowAtlasWidth = Mathf.Max(0, asset.cachedShadowAtlasWidth);
                 cascadeCount = Mathf.Clamp(asset.cascadeCount, 1, ShadowAllocator.CascadeCount);
                 cascadeBlendWidth = asset.cascadeBlendWidth;

@@ -32,7 +32,15 @@ namespace InfinityTech.Rendering.LightPipeline
 
         public void Prepare() => table.Prepare(InfinityAdditionalLightData.s_Registry);
 
-        public void Commit() => table.Commit();
+        public void Commit()
+        {
+            table.Commit();
+            var removedLights = table.removedIds;
+            for (int i = 0; i < removedLights.Count; ++i)
+            {
+                shadowCache.EvictLight(removedLights[i]);
+            }
+        }
 
         public void Rollback() => table.Rollback();
 

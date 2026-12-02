@@ -204,6 +204,44 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(1, hit[1].w, "Linear catches non-colinear stepped surface within relative thickness.");
         }
 
+        [Test]
+        public void LowStepBudget_LongOpenHiZAndCoarseLinearTiltedWallStillHit()
+        {
+            float farWall = ProjectedDepth(new Vector3(0, 0, -18f));
+            float sideWall = ProjectedDepth(new Vector3(0, 0, -6f));
+            float[] openDepth = new float[Size * Size];
+            for (int y = 0; y < Size; ++y)
+            {
+                for (int x = 0; x < Size; ++x)
+                {
+                    openDepth[y * Size + x] = x >= 56 ? sideWall : farWall;
+                }
+            }
+            Vector3 openOrigin = new Vector3(-2.5f, 0, -6.0f);
+            Vector3 openTarget = ViewAtRaw(59, sideWall);
+            Vector4[] openHit = Trace(openDepth, openOrigin, (openTarget - openOrigin).normalized, 3, relative: true, budget: 8, steps: 8, relativeThickness: 0.025f);
+            AssertHit(openHit[0], sideWall);
+            Assert.Greater(openHit[0].x, 55f / Size, "Hi-Z must cross the open room within budget=8.");
+
+            // Tilted wall facing the camera: a large linear stride crosses from cls==0 to cls==2 without landing on cls==1.
+            float nearWall = ProjectedDepth(new Vector3(0, 0, -3.5f));
+            float backWall = ProjectedDepth(new Vector3(0, 0, -7.5f));
+            float[] tiltedDepth = new float[Size * Size];
+            for (int x = 0; x < Size; ++x)
+            {
+                float d = Mathf.Lerp(backWall, nearWall, x / (float)(Size - 1));
+                for (int y = 0; y < Size; ++y)
+                {
+                    tiltedDepth[y * Size + x] = d;
+                }
+            }
+            Vector3 wallOrigin = ViewAtRaw(8, ProjectedDepth(new Vector3(0, 0, -4.0f)));
+            Vector3 wallTarget = ViewAtRaw(50, ProjectedDepth(new Vector3(0, 0, -5.2f)));
+            Vector4[] linearHit = Trace(tiltedDepth, wallOrigin, (wallTarget - wallOrigin).normalized, 0, relative: true, budget: 8, steps: 8, relativeThickness: 0.025f);
+            Assert.AreEqual(1, linearHit[1].w, "Low-step Linear march must refine crossing onto camera-facing tilted wall.");
+            AssertHit(linearHit[1], tiltedDepth[RampIndex(linearHit[1])]);
+        }
+
         static float ProjectedDepth(Vector3 view)
         {
             Matrix4x4 projection = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, 1, 0.1f, 100), false);
@@ -257,7 +295,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return y * Size + x;
         }
 
-        static Vector4[] Trace(float[] depth, Vector3 origin, Vector3 direction, int flags, bool relative = false, int budget = 32, float? relativeThickness = null)
+        static Vector4[] Trace(float[] depth, Vector3 origin, Vector3 direction, int flags, bool relative = false, int budget = 32, float? relativeThickness = null, int steps = 48)
         {
             if (!SystemInfo.supportsComputeShaders || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("A compute device is required.");
@@ -278,7 +316,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 shader.SetVector("Origin", origin);
                 shader.SetVector("Direction", direction.normalized);
                 shader.SetInt("Budget", budget);
-                shader.SetInt("Steps", 48);
+                shader.SetInt("Steps", steps);
                 shader.SetInt("BinarySteps", 6);
                 shader.SetInt("Flags", flags);
                 shader.SetFloat("RelativeThickness", relativeThickness ?? (relative ? 0.02f : 0f));

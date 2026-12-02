@@ -5,6 +5,7 @@
 #include "ShadingModel.hlsl"
 #include "SphericalHarmonic.hlsl"
 #include "AtmosphereCommon.hlsl"
+#include "ViewUniform.hlsl"
 
 // Environment LUT 
 float IBL_Default_DiffuseIntegrated(float Roughness, float NoV) 
@@ -203,6 +204,11 @@ float3 PreintegratedGF_ClothCharlie(float3 SpecularColor, float Roughness, float
 float3 SampleGGXCubemapArray(Texture2DArray<float4> cubemap, float3 direction, float roughness, float maxMip)
 {
     return SampleCubemapArraySeamless(cubemap, 0, direction, saturate(roughness) * maxMip);
+}
+
+float3 EvaluateSkySpecular(Texture2DArray<float4> prefilter, float3 directionWS, float roughness, float maxMip)
+{
+    return SampleGGXCubemapArray(prefilter, RotateSkyDirection(directionWS), roughness, maxMip) * SkyLightSpecularScale();
 }
 
 float3 EvaluateSplitSumIBL(float3 albedo, float3 specular, float roughness, float3 normal, float3 view, StructuredBuffer<float4> shCoefficients, Texture2DArray<float4> ggxPrefilter, float maxMip)

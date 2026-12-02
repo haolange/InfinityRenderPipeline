@@ -31,12 +31,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     matrix_ViewToWorld = viewToWorld,
                     view_DepthParameters = new Vector4(camera.nearClipPlane, camera.farClipPlane, orthographic ? 1 : 0, 1)
                 });
-                using var results = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 5, 16);
-                results.SetData(new Vector4[5]);
+                using var results = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 7, 16);
+                results.SetData(new Vector4[7]);
                 int kernel = shader.FindKernel("ReadView");
                 shader.SetBuffer(kernel, "ContractResults", results);
                 shader.Dispatch(kernel, 1, 1, 1);
-                var values = new Vector4[5];
+                var values = new Vector4[7];
                 results.GetData(values);
 
                 Vector3 position = cameraObject.transform.position, forward = cameraObject.transform.forward;

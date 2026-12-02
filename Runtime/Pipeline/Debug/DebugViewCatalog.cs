@@ -63,7 +63,6 @@ namespace InfinityTech.Rendering.Pipeline
                 case EDebugView.SSRTileClass:
                 case EDebugView.SSRRayHit:
                 case EDebugView.SSRConfidence:
-                case EDebugView.SSRHistoryAge:
                     return EDebugViewPanel.ScreenSpace;
                 case EDebugView.MotionMagnitude:
                 case EDebugView.TAAConfidence:

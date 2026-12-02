@@ -41,7 +41,7 @@ float3 InfinityBakedGI(float3 positionWS, float3 normalWS, uint2 positionSS, flo
 float3 InfinityReflectionProbe(float3 viewDir, float3 normalOS, float lod)
 {
     float3 reflection = reflect(-viewDir, normalOS);
-    return SampleGGXCubemapArray(_AtmosphereGGXPrefilter, reflection, saturate(lod / max(_AtmosphereIBLMaxMip, 1)), _AtmosphereIBLMaxMip);
+    return EvaluateSkySpecular(_AtmosphereGGXPrefilter, reflection, saturate(lod / max(_AtmosphereIBLMaxMip, 1)), _AtmosphereIBLMaxMip);
 }
 #define SHADERGRAPH_REFLECTION_PROBE(viewDir, normalOS, lod) InfinityReflectionProbe(viewDir, normalOS, lod)
 #endif

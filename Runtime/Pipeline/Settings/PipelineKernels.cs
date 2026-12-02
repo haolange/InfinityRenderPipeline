@@ -31,6 +31,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel occlusionSpatialY;
         internal readonly ComputeKernel occlusionTemporal;
         internal readonly ComputeKernel occlusionUpsample;
+        internal readonly ComputeKernel occlusionFinalize;
 
         internal readonly ComputeKernel ssrClearArgs;
         internal readonly ComputeKernel ssrClassify;
@@ -87,6 +88,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel atmosphereSHReduce;
         internal readonly ComputeKernel previewStudioCubemap;
         internal readonly ComputeKernel previewSkyComposite;
+        internal readonly ComputeKernel clearAtmosphereCubemap;
 
         internal readonly ComputeKernel fogScatterDensity;
         internal readonly ComputeKernel fogIntegrate;
@@ -115,7 +117,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly LocalKeyword fsrSharpen;
         internal readonly LocalKeyword sgsrReactiveMask;
         internal readonly LocalKeyword shadowMomentRg;
-        internal readonly LocalKeyword occlusionBentNormal;
+        internal readonly LocalKeyword occlusionFullRes;
         internal readonly LocalKeyword contactSun;
         internal readonly LocalKeyword contactMask;
         internal readonly LocalKeyword ssrDirectResolve;
@@ -154,6 +156,7 @@ namespace InfinityTech.Rendering.Pipeline
             occlusionSpatialY = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionSpatialY");
             occlusionTemporal = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionTemporal");
             occlusionUpsample = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionUpsample");
+            occlusionFinalize = ComputeKernel.Resolve(shaders.ssaoShader, occlusion, "OcclusionFinalize");
 
             const string ssr = Source + nameof(InfinityRenderPipelineRuntimeShaders.ssrShader);
             ssrClearArgs = ComputeKernel.Resolve(shaders.ssrShader, ssr, "SSRClearArgs");
@@ -221,6 +224,7 @@ namespace InfinityTech.Rendering.Pipeline
             atmosphereSHReduce = ComputeKernel.Resolve(shaders.atmosphericLUTShader, atmosphere, "AtmosphereSHReduce");
             previewStudioCubemap = ComputeKernel.Resolve(shaders.atmosphericLUTShader, atmosphere, "PreviewStudioCubemap");
             previewSkyComposite = ComputeKernel.Resolve(shaders.atmosphericLUTShader, atmosphere, "PreviewSkyComposite");
+            clearAtmosphereCubemap = ComputeKernel.Resolve(shaders.atmosphericLUTShader, atmosphere, "ClearAtmosphereCubemap");
 
             const string fog = Source + nameof(InfinityRenderPipelineRuntimeShaders.volumetricFogShader);
             fogScatterDensity = ComputeKernel.Resolve(shaders.volumetricFogShader, fog, "ScatterDensity");
@@ -261,7 +265,7 @@ namespace InfinityTech.Rendering.Pipeline
             fsrSharpen = Keyword(shaders.temporalFsrShader, "FSR_SHARPEN");
             sgsrReactiveMask = Keyword(shaders.temporalSgsrShader, "SGSR_REACTIVE_MASK");
             shadowMomentRg = Keyword(shaders.shadowMomentShader, "MOMENT_RG");
-            occlusionBentNormal = Keyword(shaders.ssaoShader, "AO_BENT_NORMAL");
+            occlusionFullRes = Keyword(shaders.ssaoShader, "AO_FULL_RES");
             contactSun = Keyword(shaders.contactShadowShader, "CONTACT_SUN");
             contactMask = Keyword(shaders.contactShadowShader, "CONTACT_MASK");
             ssrDirectResolve = Keyword(shaders.ssrShader, "SSR_DIRECT_RESOLVE");

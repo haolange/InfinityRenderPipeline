@@ -2,6 +2,62 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Screen-space & RTAO convergence, SSGI 1x multi-bounce, SSR firefly/RO & specular occlusion — 2026-12-02
+
+Static gate (`Tools/TextureViews.py --write`, `Tools/StaticCheck/static_check.py --repo .`), Editor assembly verification, binary Volume migration, 12 EditMode/GPU NUnit suites, and PlayMode RenderGraph captures executed on Windows Direct3D 12 (Unity `6000.6.11f1`, Editor PID `42860`):
+
+1. **Static gate & compilation (`2026-12-02`)**:
+   - `python -B Tools/StaticCheck/static_check.py --repo .`: `0 error(s), 0 warning(s)` (re-run after final doc updates).
+   - `Tools/VerifyScriptAssemblies.py`: `ASSEMBLIES_CURRENT=1` across all 5 assemblies (`Cli.Editor`, `Editor`, `Runtime`, `Tests`, `Validation`), `0` errors in `Logs/Editor.log`.
+   - Binary Volume profile migration (`Assets/Profile/PostProcessProfile.asset` and `Packages/com.infinity.render-pipeline/Runtime/Resources/InfinityDefaultVolumeProfile.asset`): set `SSGI.IntensityScale = 1.0` (`overrideState = False`), preserved asset GUIDs (`6120dfbb55a89ad41877ce889bb04749`, `e77d64fcc9cb7485f9bb15b70c38f851`) and all component `fileID`s, and verified byte-identical second saves (SHA-256 `cbd20b6707d6bed48ac6939ec3feaf4d884fd97e84d27d17e0d72acba6147b31` and `5b1de757e67796f37d7456a047bedbb4b534687ec672e1123320ed8a6c7b529a`).
+2. **EditMode & GPU NUnit suites (`infinity_tests_start`) — 12 fixtures, `163/163 passed, 0 failed, 0 skipped`**:
+   - `DebugViewModeTests`: `1/1`
+   - `ScreenSpaceDenoiseTests`: `5/5`
+   - `PipelineConfigurationResolverTests`: `15/15`
+   - `RayTracingInputContractTests`: `4/4`
+   - `GtaoTemporalGpuTests`: `18/18` (including `R8UNormHistory_ConvergesPastSingleLSBStallWithIGNDither` and `TemporalThenSpatial_SmoothsSpeckledInputWithoutBlotches`)
+   - `DeferredLightLoopGpuTests`: `22/22` (including `RasterDeferred_SpecularOcclusion_UsesLagardeAndSSRDirectionalOcclusion`)
+   - `StochasticSSGINumericTests`: `18/18` (including `Trace_HighIntensityScaleStripsExcessPriorGain`)
+   - `SSGITemporalResponseGpuTests`: `22/22`
+   - `StochasticSSRNumericTests`: `22/22`
+   - `TemporalColorSourceGpuTests`: `10/10`
+   - `TemporalColorMipGpuTests`: `7/7`
+   - `RenderGraphCompileTests`: `19/19`
+3. **PlayMode RenderGraph captures (`Scene_Spazon`, `MainCamera` `2098x1870` display / `1235x1100` internal / `617x550` half-res)**:
+   - **Default (`SSGI 1x` + `GTAO`)**: `status=Completed`, `frames=1/61`, `retired=9`, `outstanding=0`, `nonFinite=0` across `DisplayColor` (`B10G11R11_UFloatPack32`, `mean=0.0220`, `max=0.6172`), `Lighting` (`B10G11R11_UFloatPack32`, `mean=0.0344`, `max=3.5312`), `Occlusion` (`R8_UNorm`, `mean=0.9022`), `AOTrace` (`R8_UNorm`, `mean=0.9471`), `AOTemporal` (`R8_UNorm`, `mean=0.9471`), `SSR` (`R32G32B32A32_SFloat`, `max=0.5156`), `SSRConfidence` (`R8G8_UNorm`, `R(conf)_mean=0.3578`, `G(RO)_mean=0.4066`), `SSGI` (`R32G32B32A32_SFloat`, `max=0.1641`), and `SSGIConfidence` (`R8_UNorm`, `mean=0.1933`). Decoded PNG inspection confirmed zero neon SSR fireflies, distinct inline SSR Directional RO in `SSRConfidence.g`, natural diffuse bounce in `SSGI`, and clean `Temporal -> Spatial -> Upsample` AO denoising.
+   - **Runtime `SSGI.IntensityScale = 10` (in-memory only)**: `status=Completed`, `frames=1/61`, `retired=3`, `outstanding=0`, `nonFinite=0` across `DisplayColor` (`mean=0.0292`, `max=0.7734`), `Lighting` (`mean=0.0436`, `max=3.4375`), `SSGI` (`max=3.6250`). Decoded PNG inspection confirmed clean proportional bounce scaling with zero orange runaway.
+   - **Runtime `RayTracingAmbientOcclusion` (`Radius=20`, `NumRays=8`, `TemporalWeight=0.99`, in-memory only)**: `status=Completed`, `frames=1/61`, `retired=4`, `outstanding=0`, `nonFinite=0` across `DisplayColor` (`mean=0.0097`, `max=0.6094`), `AOTrace` (`R8_UNorm`, `mean=0.0680`), `AOTemporal` (`R8_UNorm`, `mean=0.0579`), `Occlusion` (`R8_UNorm`, `mean=0.0578`). Decoded PNG inspection confirmed IGN-dithered `R8_UNorm` convergence (`AOTrace` -> `AOTemporal`) and smooth, blotch-free `Occlusion`.
+   - Post-PlayMode checks confirmed both `.asset` SHA-256 hashes unchanged, `Scene_Spazon.unity` `dirty=false`, and `0` InfinityRP errors/warnings in `Logs/Editor.log` lines `38103..38188`.
+   - Unverified (`TODO(UNVERIFIED)`): macOS Metal runtime, Vulkan runtime, and standalone Player builds.
+
+### Architecture convergence, AO/SSRT stability, SkyLight, RTAO unified denoise & incremental BVH — 2026-12-01
+
+Static gate (`Tools/StaticCheck/static_check.py --repo .`, `Tools/TextureViews.py --write`), D3D12 shader checks, targeted EditMode/GPU NUnit suites, transient Editor checks and Play-mode RenderGraph capture executed on Windows 11 PC Direct3D 12 (`NVIDIA GeForce RTX 5090`, Unity `6000.6.11f1`, Editor PID `42860`):
+
+1. **Static & offline checks (`2026-12-01`)**:
+   - `python -B Tools/StaticCheck/static_check.py --repo .`: `0 error(s), 0 warning(s)` (run again after doc updates).
+   - `ShaderUtil` validation across all 9 touched shaders (`Compute_GroundTruthOcclusion.compute`, `Compute_ScreenSpaceReflection.compute`, `Compute_ScreenSpaceIndirectDiffuse.compute`, `Compute_AtmosphericLUT.compute`, `VisibilityRTAO.urtshader`, `DeferredShading.shader`, `InfinityLit.shader`, `InfinitySkin.shader`, `DrawSystemLUT.shader`): `ERRORS=0`.
+2. **Targeted EditMode & GPU NUnit fixtures (`infinity_tests_start`) — 14 fixtures, `178/178 passed, 0 failed, 0 skipped`**:
+   - `GtaoTemporalGpuTests`: `19/19`
+   - `ScreenSpaceTraceContractGpuTests`: `10/10` (after updating the coarse linear test ray in `LowStepBudget_LongOpenHiZAndCoarseLinearTiltedWallStillHit` to trace away from the camera matching `flags = 0`)
+   - `ScreenSpaceDenoiseTests`: `5/5`
+   - `DeferredLightLoopGpuTests`: `22/22`
+   - `FeatureRegistryTests`: `8/8`
+   - `ViewUniformAccessorGpuTests`: `2/2`
+   - `SkyLightTests`: `4/4`
+   - `RayTracingInputContractTests`: `4/4` (including live RenderGraph + URT dispatch with `TextureView.Whole` blue-noise bindings in `UnifiedRayTracingPass_BindsBlueNoiseTextureViewsAndDispatchesWithoutError`)
+   - `MaterialRouteTests`: `21/21`
+   - `ReflectionProbeTests`: `8/8`
+   - `ReflectionProbeTransactionTests`: `11/11`
+   - `LocalShadowCacheTests`: `23/23`
+   - `ShadowResolutionHistoryTests`: `3/3`
+   - `GpuRecordLayout`: `38/38`
+3. **Runtime & RenderGraph captures (`Scene_Spazon_Dynamic`, Play-mode `MainCamera`)**:
+   - **GTAO capture**: `infinity_capture_start` on `MainCamera` (`2098x1870`, internal `1235x1100`, `includeConfidence: false`) completed (`successfulFrames=9`, `capturedFrames=1`, `retired=3`, `outstanding=0`, `nonFinite=0` across `DisplayColor`, `Lighting`, `Occlusion`). Visual inspection of `DisplayColor.png` and `Occlusion.png` (`R8_UNorm`) confirmed clean contact shadowing and silhouettes across arches, columns, banners and floor props with no white bilateral edge halo.
+   - **RTAO live fix & capture**: Added `in TextureView` overloads on `RGCommandCore` / `IRaytracingCommands` / `RGRaytracingEncoder`, bound `TextureView.Whole` on `_Ranking_Tile` / `_Scrambled_Tile` / `_ScrambledOwen_Noise` in `RTAOPass`, gated RTAO temporal history on `inputs.support.temporal` and `ShouldRecord(EFrameFeature.Motion)`, and added `!mesh.HasVertexAttribute(VertexAttribute.Position)` guards in `InfinityRayTracingEnvironment`. After Editor reload on active RTAO, SceneView/GameView repaints and Play-mode `MainCamera` `infinity_capture_start` (`status=Completed`, `successfulFrames=11`, `capturedFrames=1`, `nonFinite=0` across `DisplayColor` `2098x1870`, `Lighting` `1235x1100`, `Occlusion` `1235x1100` via `ComputeAmbientOcclusionDenoise`, `AOTrace` `617x550`, `compiled-graph` executing `RayTracingOcclusion` -> `ComputeAmbientOcclusionDenoise`) produced `badCount=0` in `get_console_logs` and clean occlusion silhouettes/denoising in `AOTrace.png`, `Occlusion.png`, and `DisplayColor.png`.
+   - Transient `HideAndDontSave` `SkyLight` (`ESkyLightSource.Cubemap`, `rotation = 45`, `tint`, `overrideSkyBackground = true`, `enableAerialPerspective = true`) and `Editor.CreateEditor` checks for `InfinityRenderPipelineAssetEditor` and `SkyLightEditor` ran with `sceneDirty=False->False`, `rpDirty=False->False` and zero post-fix errors in `D:/Projects/Unity/InfinityExample/Logs/Editor.log`.
+   - Unverified (`TODO(UNVERIFIED)`): OS-composited desktop window & visual Inspector screenshot (`Tools/CaptureUnityWindow.ps1` returned `WINDOW=0,0 0x0` because the non-interactive Windows runner exposes `MainWindowHandle == 0`), Metal runtime, Vulkan runtime, and Player builds.
+
 ### RenderGraph native group fences, Preview/Reflection policies, Material Preview & SSGI/Hi-Z stability — 2026-12-01
 
 Unity `6000.6.11f1`, Direct3D 12 (NVIDIA GeForce RTX 5090), Editor pid 3660. `static_check.py` reported 0 errors and 0 warnings (`VerifyScriptAssemblies.py` `ASSEMBLIES_CURRENT=1`). Full `Logs/Editor.log` recorded 0 occurrences of `Render Passes is corrupted`, `m_CmdState == kEmpty`, `Device removed`, or shader errors across `Scene_Spazon` rendering, 6-face `CameraType.Reflection` cubemap capture (`RenderToCubemap`), `ReflectionProbeEditor` selection/tracker rebuild, and `CameraType.Preview` static material previews (`InfinityLit` Deferred & Translucent, `InfinitySkin`, `InfinityUnlit`, and `MeshComponentEditor` active preview for `MeshEntity_34824` / `M_BoxB_Instance`). EditMode tests executed in the live Editor after final edits: `RenderGraphCompileTests` 17/17, `RenderGraphQueueGpuTests` 3/3, `SceneViewOutputTests` 10/10, `SSGITemporalResponseGpuTests` 22/22, `FrameSettingsTests` 3/3, and `FeatureRegistryTests` 7/7 (total 62/62 passed, 0 failed, 0 skipped). Viewed rendered close-up captures on `Scene_Spazon` (`Sponza_34`/`Sponza_35` pillar and red/blue curtains at 1280×720): SSR and SSGI debug views showed smooth fabric/column shading without coarse Hi-Z grid bands, and consecutive SSGI debug frames stayed stable (`meanA=0.03055`, `meanB=0.03073`, `deltaGlobalMean=0.000179`, `meanPerPixelDiff=0.00837`; SceneView `meanA=0.00441`, `meanB=0.00445`, `deltaGlobalMean=0.000040`, `meanPerPixelDiff=0.00041`). Vulkan and Metal were not run (`TODO(UNVERIFIED)`).

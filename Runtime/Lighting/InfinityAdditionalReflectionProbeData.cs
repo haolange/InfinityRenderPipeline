@@ -41,6 +41,12 @@ namespace InfinityTech.Component
         [Tooltip("Capture origin offset relative to the influence volume center in local probe space.")]
         public Vector3 captureOriginOffset;
 
+        [Header("Distance Culling")]
+        [Tooltip("Maximum distance from camera in meters (0 = unlimited).")]
+        [Min(0)] public float maxDrawDistance;
+        [Tooltip("Fade distance in meters before Max Draw Distance.")]
+        [Min(0)] public float maxDrawDistanceFade = 2.0f;
+
         // The live set of probe extensions by ReflectionProbe entity id: the authority the scene world's probe table derives from.
         internal static readonly ComponentRegistry<InfinityAdditionalReflectionProbeData> s_Registry = new ComponentRegistry<InfinityAdditionalReflectionProbeData>();
         ulong m_RegisteredProbeId;

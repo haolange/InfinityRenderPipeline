@@ -21,6 +21,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly RGBuilder graph;
         internal readonly AtmosphereSharedCache atmosphereCache;
         internal readonly ProbeVolumeIntegration probeVolumes;
+        internal readonly InfinityRayTracingEnvironment rayTracing;
         internal readonly CameraStateTable cameras;
         // Pipeline-wide frame transactions in completion order; camera-owned ones live in CameraFrameState.
         internal readonly IFrameTransaction[] frameTransactions;
@@ -37,6 +38,7 @@ namespace InfinityTech.Rendering.Pipeline
                 graph.SetMeshWorld(sceneWorld.meshes);
                 atmosphereCache = new AtmosphereSharedCache(resourcePool);
                 probeVolumes = new ProbeVolumeIntegration(settings);
+                rayTracing = settings.enableRayTrace ? new InfinityRayTracingEnvironment(resourcePool) : null;
                 cameras = new CameraStateTable(resourcePool);
                 frameTransactions = new IFrameTransaction[]
                 {
@@ -63,6 +65,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             if (graph != null) Release(graph.ClearRecordedGraph);
             if (cameras != null) Release(cameras.Dispose);
+            if (rayTracing != null) Release(rayTracing.Dispose);
             if (probeVolumes != null) Release(probeVolumes.Dispose);
             if (atmosphereCache != null) Release(atmosphereCache.Dispose);
             if (graph != null) Release(graph.Dispose);

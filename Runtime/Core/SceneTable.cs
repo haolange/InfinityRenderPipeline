@@ -12,6 +12,7 @@ namespace InfinityTech.Core
     {
         Dictionary<ulong, T> m_Committed = new Dictionary<ulong, T>(64);
         Dictionary<ulong, T> m_Staged = new Dictionary<ulong, T>(64);
+        readonly List<ulong> m_RemovedIds = new List<ulong>(32);
         int m_CommittedVersion = -1;
         int m_StagedVersion;
         bool m_HasStaged;
@@ -21,6 +22,8 @@ namespace InfinityTech.Core
         public int revision { get; private set; }
 
         public int count => m_Committed.Count;
+
+        public IReadOnlyList<ulong> removedIds => m_RemovedIds;
 
         public bool TryGet(ulong id, out T component) => m_Committed.TryGetValue(id, out component);
 
@@ -54,9 +57,17 @@ namespace InfinityTech.Core
                 throw new InvalidOperationException("Commit needs a prepared scene table.");
             }
             m_Preparing = false;
+            m_RemovedIds.Clear();
             if (!m_HasStaged)
             {
                 return;
+            }
+            foreach (ulong committedId in m_Committed.Keys)
+            {
+                if (!m_Staged.ContainsKey(committedId))
+                {
+                    m_RemovedIds.Add(committedId);
+                }
             }
             (m_Committed, m_Staged) = (m_Staged, m_Committed);
             m_CommittedVersion = m_StagedVersion;

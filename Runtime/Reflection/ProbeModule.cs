@@ -31,6 +31,11 @@ namespace InfinityTech.Rendering.Reflection
         public void Commit()
         {
             table.Commit();
+            var removedProbes = table.removedIds;
+            for (int i = 0; i < removedProbes.Count; ++i)
+            {
+                atlas.EvictProbe(removedProbes[i]);
+            }
             rasterTable.Commit();
         }
 

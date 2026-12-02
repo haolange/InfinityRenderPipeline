@@ -115,6 +115,15 @@ namespace InfinityTech.Rendering.RenderGraph
             commands.SetRayTracingTextureParam(shader, nameID, texture);
         }
 
+        internal void SetRayTracingTexture(RayTracingShader shader, int nameID, in RenderTargetIdentifier texture, in TextureView view)
+        {
+            if (TextureViewBindings.TryGetViewID(nameID, out int viewID))
+            {
+                commands.SetRayTracingVectorParam(shader, viewID, view.shaderValue);
+            }
+            commands.SetRayTracingTextureParam(shader, nameID, texture);
+        }
+
         internal void SetUnifiedTexture(IRayTracingShader shader, int nameID, in RGTextureHandle textureHandle)
         {
             if (ResolveTexture(nameID, textureHandle, 0, out RenderTargetIdentifier identifier, out int viewID, out Vector4 view))
@@ -127,6 +136,15 @@ namespace InfinityTech.Rendering.RenderGraph
         internal void SetUnifiedTexture(IRayTracingShader shader, int nameID, in RenderTargetIdentifier texture)
         {
             RejectViewProperty(nameID);
+            shader.SetTextureParam(commands, nameID, texture);
+        }
+
+        internal void SetUnifiedTexture(IRayTracingShader shader, int nameID, in RenderTargetIdentifier texture, in TextureView view)
+        {
+            if (TextureViewBindings.TryGetViewID(nameID, out int viewID))
+            {
+                shader.SetVectorParam(commands, viewID, view.shaderValue);
+            }
             shader.SetTextureParam(commands, nameID, texture);
         }
 

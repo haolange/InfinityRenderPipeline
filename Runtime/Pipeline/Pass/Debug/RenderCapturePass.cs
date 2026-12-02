@@ -287,11 +287,11 @@ namespace InfinityTech.Rendering.Pipeline
                     case "Occlusion":
                         id = InfinityShaderIDs.OcclusionBuffer;
                         break;
-                    case "BentNormal":
-                        id = InfinityShaderIDs.BentNormalBuffer;
-                        break;
                     case "SSR":
                         id = InfinityShaderIDs.SSRBuffer;
+                        break;
+                    case "SSRConfidence":
+                        id = InfinityShaderIDs.SSRConfidenceBuffer;
                         break;
                     case "SSGI":
                         id = InfinityShaderIDs.SSGIBuffer;

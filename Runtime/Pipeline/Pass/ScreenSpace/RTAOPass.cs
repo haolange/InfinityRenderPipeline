@@ -1,21 +1,28 @@
-using UnityEngine;
+using System;
 using Unity.Mathematics;
-using UnityEngine.Rendering;
+using UnityEngine;
 using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.UnifiedRayTracing;
-using InfinityTech.Rendering.RenderGraph;
+using InfinityTech.Core;
 using InfinityTech.Rendering.GPUResource;
+using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.Volume;
 
 namespace InfinityTech.Rendering.Pipeline
 {
     internal static class RTAOPassUtilityData
     {
-        internal static readonly string OcclusionTextureName = "RTAOOcclusionTexture";
         internal static readonly int NumRaysID = Shader.PropertyToID("RTAO_NumRays");
         internal static readonly int RadiusID = Shader.PropertyToID("RTAO_Radius");
         internal static readonly int ResolutionID = Shader.PropertyToID("RTAO_Resolution");
-        internal static readonly int WriteBentNormalID = Shader.PropertyToID("RTAO_WriteBentNormal");
+        internal static readonly int FullResolutionID = Shader.PropertyToID("RTAO_FullResolution");
+        internal static readonly int HalfResID = Shader.PropertyToID("RTAO_HalfRes");
+        internal static readonly int FrameIndexID = Shader.PropertyToID("RTAO_FrameIndex");
+        internal static readonly int FarDepthID = Shader.PropertyToID("RTAO_FarDepth");
+        internal static readonly int RankingTileID = Shader.PropertyToID("_Ranking_Tile");
+        internal static readonly int ScramblingTileID = Shader.PropertyToID("_Scrambled_Tile");
+        internal static readonly int OwenScrambledSobolID = Shader.PropertyToID("_ScrambledOwen_Noise");
         // The UnifiedRayTracing shader takes its inputs through the backend's own binding calls, not the global ViewUniform buffer.
         internal static readonly int InvViewFlipYJitterProjID = Shader.PropertyToID("Matrix_InvViewFlipYJitterProj");
     }
@@ -23,30 +30,50 @@ namespace InfinityTech.Rendering.Pipeline
     internal sealed class RTAOPass
     {
         readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        readonly InfinityRenderPipelineResources m_Resources;
+        readonly InfinityRayTracingEnvironment m_RayTracing;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        readonly RenderCapturePass m_RenderCapturePass;
+#endif
 
-        internal RTAOPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings)
+        internal RTAOPass(
+            RGBuilder graph,
+            InfinityRenderPipelineResources resources,
+            InfinityRayTracingEnvironment rayTracing
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            , RenderCapturePass renderCapturePass
+#endif
+            )
         {
             m_RGBuilder = graph;
-            m_Settings = settings;
+            m_Resources = resources;
+            m_RayTracing = rayTracing;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            m_RenderCapturePass = renderCapturePass;
+#endif
         }
 
         struct RTAOPassData
         {
-            public int2 resolution;
+            public int2 traceResolution;
+            public int2 fullResolution;
             public int numRays;
             public float radius;
-            public bool writeBentNormal;
+            public bool halfRes;
             public bool buildAccel;
+            public int frameIndex;
+            public float farDepth;
             public Matrix4x4 invView;
             public IRayTracingShader shader;
             public IRayTracingAccelStruct accel;
             public GraphicsBuffer buildScratch;
             public GraphicsBuffer traceScratch;
+            public Texture2D rankingTile;
+            public Texture2D scramblingTile;
+            public Texture2D owenScrambledSobol;
             public RGTextureHandle depthTextureHandle;
             public RGTextureHandle normalTextureHandle;
             public RGTextureHandle occlusionTextureHandle;
-            public RGTextureHandle bentNormalTextureHandle;
         }
 
         internal void TraceOcclusion(in ViewContext context)
@@ -54,8 +81,8 @@ namespace InfinityTech.Rendering.Pipeline
             if (!context.features.ShouldRecord(EFrameFeature.RTAO))
             {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                InfinityDebugDisplaySettings.current.lighting.rayTracingBackend = InfinityRayTracingEnvironment.lastBackend;
-                InfinityDebugDisplaySettings.current.lighting.rtaoBlockReason = InfinityRayTracingEnvironment.lastBlockReason;
+                InfinityDebugDisplaySettings.current.lighting.rayTracingBackend = m_RayTracing != null ? m_RayTracing.BackendKind : ERayTracingBackend.Unavailable;
+                InfinityDebugDisplaySettings.current.lighting.rtaoBlockReason = m_RayTracing != null ? m_RayTracing.BlockReason : string.Empty;
 #endif
                 return;
             }
@@ -63,100 +90,105 @@ namespace InfinityTech.Rendering.Pipeline
             RayTracingAmbientOcclusion settings = context.volumes.rayTracingAmbientOcclusion;
             if (!GraphicsUtility.VolumeComponentActive(settings))
             {
-                throw new System.InvalidOperationException("InfinityRP: RTAO is marked to produce but the Volume is inactive.");
+                throw new InvalidOperationException("InfinityRP: RTAO is marked to produce but the Volume is inactive.");
             }
 
-            InfinityRayTracingEnvironment env = InfinityRayTracingEnvironment.EnsureOwned();
-            env.SyncGeometry(context.meshes);
+            InfinityRayTracingEnvironment env = m_RayTracing;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            InfinityDebugDisplaySettings.current.lighting.rayTracingBackend = InfinityRayTracingEnvironment.lastBackend;
-            InfinityDebugDisplaySettings.current.lighting.rtaoBlockReason = InfinityRayTracingEnvironment.lastBlockReason;
+            InfinityDebugDisplaySettings.current.lighting.rayTracingBackend = env != null ? env.BackendKind : ERayTracingBackend.Unavailable;
+            InfinityDebugDisplaySettings.current.lighting.rtaoBlockReason = env != null ? env.BlockReason : string.Empty;
 #endif
-            if (!env.IsReady || env.InstanceCount == 0 || env.Shader == null || env.Accel == null)
+            if (env == null || !env.IsReady || env.InstanceCount == 0 || env.Shader == null || env.Accel == null)
             {
-                throw new System.InvalidOperationException("InfinityRP: RTAO is active but UnifiedRayTracing accel/shader is not ready: " + InfinityRayTracingEnvironment.lastBlockReason);
+                string reason = env != null ? env.BlockReason : "URT environment is missing.";
+                throw new InvalidOperationException("InfinityRP: RTAO is active but UnifiedRayTracing accel/shader is not ready: " + reason);
             }
-
-            TextureDescriptor occlusionDsc = new TextureDescriptor(context.dimensions.internalSize.x, context.dimensions.internalSize.y, ETextureSizingDomain.Internal);
-            occlusionDsc.name = RTAOPassUtilityData.OcclusionTextureName;
-            occlusionDsc.dimension = TextureDimension.Tex2D;
-            occlusionDsc.colorFormat = GraphicsFormat.R8_UNorm;
-            occlusionDsc.enableRandomWrite = true;
-            occlusionDsc.filterMode = FilterMode.Bilinear;
-            occlusionDsc.wrapMode = TextureWrapMode.Clamp;
-            RGTextureHandle occlusionHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.OcclusionBuffer, occlusionDsc);
 
             RTAOSettings resolved = settings.Resolve();
-            ScreenSpaceCameraState ssState = context.state.GetScreenSpaceState();
-            ESpecularOcclusionMode effectiveMode = resolved.specularOcclusionMode;
-            if (effectiveMode == ESpecularOcclusionMode.BentNormal && !m_Settings.config.supportsRG8LoadStore)
-            {
-                effectiveMode = ESpecularOcclusionMode.RoughnessAware;
-            }
-            bool hasBentNormal = effectiveMode == ESpecularOcclusionMode.BentNormal;
-            ssState.specularOcclusionMode = effectiveMode;
-            ssState.hasBentNormal = hasBentNormal;
-
-            RGTextureHandle bentNormalHandle = default;
-            if (hasBentNormal)
-            {
-                TextureDescriptor bentDsc = TextureDescriptor.Create2D("RTAOBentNormalTexture", context.dimensions.internalSize.x, context.dimensions.internalSize.y,
-                    GraphicsFormat.R8G8_UNorm, ETextureSizingDomain.Internal);
-                bentDsc.filterMode = FilterMode.Point;
-                bentNormalHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.BentNormalBuffer, bentDsc);
-            }
+            bool fullRes = !resolved.halfResolution;
+            AmbientOcclusionDenoiseTargets targets = AmbientOcclusionDenoise.PrepareTargets(
+                m_RGBuilder, in context, EFrameFeature.RTAO, fullRes, resolved.temporalWeight);
 
             {
                 RGRayTracingPassHandle<RTAOPassData> passHandle = m_RGBuilder.AddRayTracingPass<RTAOPassData>(ProfilingSampler.Get(InfinityRayTracingEnvironment.OcclusionSampler(env.Backend)));
                 ref RTAOPassData passData = ref passHandle.GetPassData();
-                passData.resolution = new int2(context.dimensions.internalSize.x, context.dimensions.internalSize.y);
+                passData = default;
+                passData.traceResolution = new int2(targets.traceWidth, targets.traceHeight);
+                passData.fullResolution = new int2(targets.fullWidth, targets.fullHeight);
                 passData.numRays = resolved.numRays;
                 passData.radius = resolved.radius;
-                passData.writeBentNormal = hasBentNormal;
+                passData.halfRes = !fullRes;
                 passData.buildAccel = env.NeedsBuild;
                 if (passData.buildAccel)
                 {
                     passHandle.SetQueueObserver(env);
                 }
+                passData.frameIndex = context.cameraUniform.rawFrameIndex;
+                passData.farDepth = GraphicsConventions.SampledFarDepth;
                 passData.invView = context.cameraUniform.matrix_InvViewFlipYJitterProj;
                 passData.shader = env.Shader;
                 passData.accel = env.Accel;
-                passData.buildScratch = env.PrepareBuildScratch();
-                passData.traceScratch = env.PrepareTraceScratch((uint)context.dimensions.internalSize.x, (uint)context.dimensions.internalSize.y);
-                passData.depthTextureHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer));
-                passData.normalTextureHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferB));
-                passData.occlusionTextureHandle = passHandle.WriteTexture(occlusionHandle);
-                if (hasBentNormal)
-                {
-                    passData.bentNormalTextureHandle = passHandle.WriteTexture(bentNormalHandle);
-                }
-                else
-                {
-                    GraphicsFormat dummyFormat = m_Settings.config.supportsRG8LoadStore ? GraphicsFormat.R8G8_UNorm : GraphicsFormat.R16G16_SFloat;
-                    TextureDescriptor dummyDsc = TextureDescriptor.Create2D("RTAOBentNormalDummy", 1, 1, dummyFormat, ETextureSizingDomain.Exact);
-                    passData.bentNormalTextureHandle = passHandle.CreatePassLocalTexture(dummyDsc);
-                }
+                passData.buildScratch = passData.buildAccel ? env.PrepareBuildScratch() : null;
+                passData.traceScratch = env.PrepareTraceScratch((uint)targets.traceWidth, (uint)targets.traceHeight);
+                passData.rankingTile = m_Resources.textures.blueNoiseRankingTile;
+                passData.scramblingTile = m_Resources.textures.blueNoiseScramblingTile;
+                passData.owenScrambledSobol = m_Resources.textures.blueNoiseOwenScrambledSobol;
+                passData.depthTextureHandle = passHandle.ReadTexture(targets.traceDepthTextureHandle);
+                passData.normalTextureHandle = passHandle.ReadTexture(targets.traceNormalTextureHandle);
+                passData.occlusionTextureHandle = passHandle.WriteTexture(targets.traceOcclusionHandle);
                 passHandle.EnablePassCulling(false);
-                passHandle.SetExecuteFunc((in RTAOPassData passData, in RGRaytracingEncoder cmdEncoder) =>
+                passHandle.SetExecuteFunc((in RTAOPassData data, in RGRaytracingEncoder cmdEncoder) =>
                 {
-                    if (passData.buildAccel)
+                    if (data.buildAccel)
                     {
-                        cmdEncoder.BuildUnifiedAccel(passData.accel, passData.buildScratch);
+                        cmdEncoder.BuildUnifiedAccel(data.accel, data.buildScratch);
                     }
 
-                    cmdEncoder.SetUnifiedAccelerationStructure(passData.shader, "g_SceneAccelStruct", passData.accel);
-                    cmdEncoder.SetUnifiedInt(passData.shader, RTAOPassUtilityData.NumRaysID, passData.numRays);
-                    cmdEncoder.SetUnifiedFloat(passData.shader, RTAOPassUtilityData.RadiusID, passData.radius);
-                    cmdEncoder.SetUnifiedInt(passData.shader, RTAOPassUtilityData.WriteBentNormalID, passData.writeBentNormal ? 1 : 0);
-                    cmdEncoder.SetUnifiedVector(passData.shader, RTAOPassUtilityData.ResolutionID, new Vector4(passData.resolution.x, passData.resolution.y, 1.0f / passData.resolution.x, 1.0f / passData.resolution.y));
-                    cmdEncoder.SetUnifiedMatrix(passData.shader, RTAOPassUtilityData.InvViewFlipYJitterProjID, passData.invView);
-                    cmdEncoder.SetUnifiedTexture(passData.shader, PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
-                    cmdEncoder.SetUnifiedTexture(passData.shader, PassShaderIDs.SRV_NormalTexture, passData.normalTextureHandle);
-                    cmdEncoder.SetUnifiedTexture(passData.shader, PassShaderIDs.UAV_OcclusionTexture, passData.occlusionTextureHandle);
-                    cmdEncoder.SetUnifiedTexture(passData.shader, PassShaderIDs.UAV_BentNormalTexture, passData.bentNormalTextureHandle);
-                    cmdEncoder.DispatchUnified(passData.shader, passData.traceScratch, (uint)passData.resolution.x, (uint)passData.resolution.y, 1u);
+                    cmdEncoder.SetUnifiedAccelerationStructure(data.shader, "g_SceneAccelStruct", data.accel);
+                    cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.NumRaysID, data.numRays);
+                    cmdEncoder.SetUnifiedFloat(data.shader, RTAOPassUtilityData.RadiusID, data.radius);
+                    cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.HalfResID, data.halfRes ? 1 : 0);
+                    cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.FrameIndexID, data.frameIndex);
+                    cmdEncoder.SetUnifiedFloat(data.shader, RTAOPassUtilityData.FarDepthID, data.farDepth);
+                    cmdEncoder.SetUnifiedVector(data.shader, RTAOPassUtilityData.ResolutionID,
+                        new Vector4(data.traceResolution.x, data.traceResolution.y, 1.0f / data.traceResolution.x, 1.0f / data.traceResolution.y));
+                    cmdEncoder.SetUnifiedVector(data.shader, RTAOPassUtilityData.FullResolutionID,
+                        new Vector4(data.fullResolution.x, data.fullResolution.y, 1.0f / data.fullResolution.x, 1.0f / data.fullResolution.y));
+                    cmdEncoder.SetUnifiedMatrix(data.shader, RTAOPassUtilityData.InvViewFlipYJitterProjID, data.invView);
+                    cmdEncoder.SetUnifiedTexture(data.shader, RTAOPassUtilityData.RankingTileID, data.rankingTile, TextureView.Whole(data.rankingTile));
+                    cmdEncoder.SetUnifiedTexture(data.shader, RTAOPassUtilityData.ScramblingTileID, data.scramblingTile, TextureView.Whole(data.scramblingTile));
+                    cmdEncoder.SetUnifiedTexture(data.shader, RTAOPassUtilityData.OwenScrambledSobolID, data.owenScrambledSobol, TextureView.Whole(data.owenScrambledSobol));
+                    cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_DepthTexture, data.depthTextureHandle);
+                    cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_NormalTexture, data.normalTextureHandle);
+                    cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.UAV_OcclusionTexture, data.occlusionTextureHandle);
+                    cmdEncoder.DispatchUnified(data.shader, data.traceScratch, (uint)data.traceResolution.x, (uint)data.traceResolution.y, 1u);
                 });
             }
+
+            var denoiseParameters = new OcclusionParameters
+            {
+                numRays = resolved.numRays,
+                numSteps = 1,
+                power = 1.0f,
+                radius = resolved.radius,
+                intensity = resolved.intensity,
+                sharpness = resolved.sharpness,
+                halfProjScale = context.cameraUniform.matrix_FlipYJitterProj.m11 * targets.traceHeight * 0.5f,
+                temporalOffset = 0.0f,
+                temporalDirection = 0.0f,
+                temporalScale = resolved.temporalScale,
+                temporalWeight = resolved.temporalWeight,
+                historyValid = targets.historyValid,
+                resolution = new Vector4(targets.traceWidth, targets.traceHeight, 1.0f / targets.traceWidth, 1.0f / targets.traceHeight),
+                upsampleSize = new Vector4(targets.fullWidth, targets.fullHeight, 1.0f / targets.fullWidth, 1.0f / targets.fullHeight),
+                frameIndex = (uint)context.cameraUniform.rawFrameIndex
+            };
+
+            AmbientOcclusionDenoise.RecordStandalonePass(m_RGBuilder, m_Resources, in targets, in denoiseParameters
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                , m_RenderCapturePass
+#endif
+                );
 
             context.features.MarkProduced(EFrameFeature.RTAO);
         }

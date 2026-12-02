@@ -3,6 +3,7 @@ using UnityEngine.Rendering;
 using UnityEditor;
 using InfinityTech.Rendering;
 using InfinityTech.Rendering.Editor;
+using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.Temporal;
 
 namespace InfinityTech.Rendering.Pipeline.Editor
@@ -12,6 +13,36 @@ namespace InfinityTech.Rendering.Pipeline.Editor
     public class InfinityRenderPipelineAssetEditor : UnityEditor.Editor
     {
         const string FoldoutPrefix = "InfinityRP.Asset.Foldout.";
+
+        static readonly int[] s_ShadowResolutionValues = { 512, 1024, 2048, 4096 };
+        static readonly GUIContent[] s_ShadowResolutionLabels =
+        {
+            new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px")
+        };
+
+        static readonly int[] s_CachedShadowWidthValues = { 0, 1024, 2048, 4096, 8192 };
+        static readonly GUIContent[] s_CachedShadowWidthLabels =
+        {
+            new GUIContent("Disabled"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px"), new GUIContent("8192 px")
+        };
+
+        static readonly int[] s_CookieAtlasValues = { 0, 256, 512, 1024, 2048, 4096 };
+        static readonly GUIContent[] s_CookieAtlasLabels =
+        {
+            new GUIContent("Disabled"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px")
+        };
+
+        static readonly int[] s_CookieMaxSizeValues = { 64, 128, 256, 512, 1024 };
+        static readonly GUIContent[] s_CookieMaxSizeLabels =
+        {
+            new GUIContent("64 px"), new GUIContent("128 px"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px")
+        };
+
+        static readonly int[] s_ReflectionProbeResolutionValues = { 0, 32, 64, 128, 256, 512, 1024 };
+        static readonly GUIContent[] s_ReflectionProbeResolutionLabels =
+        {
+            new GUIContent("Disabled"), new GUIContent("32 px"), new GUIContent("64 px"), new GUIContent("128 px"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px")
+        };
 
         SerializedProperty m_RayTrace;
         SerializedProperty m_SRPBatch;
@@ -259,6 +290,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             // 3. Lighting & Shadows
             if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "Lighting", "Lighting & Shadows"))
             {
+                InfinityInspectorGUI.DrawSectionSubheader("Atmosphere & Subsurface");
                 EditorGUILayout.PropertyField(m_AtmosphericalProfile, new GUIContent("Atmospherical Profile"));
                 EditorGUILayout.PropertyField(m_DiffusionProfiles, new GUIContent("Diffusion Profiles", "Skin materials pick a profile by index 0..14; at most 15 profiles fit the sideband."), true);
                 DrawStatusLine("Subsurface Scattering", resolvedConfig.subsurfaceState);
@@ -270,20 +302,56 @@ namespace InfinityTech.Rendering.Pipeline.Editor
                             EditorGUILayout.HelpBox("Diffusion profile slot " + i + " is empty.", MessageType.Warning);
                     }
                 }
-                EditorGUILayout.PropertyField(m_CascadeShadowMapResolution, new GUIContent("Cascade Shadow Map Resolution"));
-                EditorGUILayout.PropertyField(m_LocalShadowMapResolution, new GUIContent("Local Shadow Map Resolution"));
-                EditorGUILayout.PropertyField(m_ShadowDistance, new GUIContent("Shadow Distance"));
+
+                InfinityInspectorGUI.DrawSectionSubheader("Directional Shadows");
+                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_CascadeShadowMapResolution,
+                    new GUIContent("Cascade Shadow Map Resolution", "2x2 directional cascade atlas resolution (D32F)."),
+                    s_ShadowResolutionValues, s_ShadowResolutionLabels);
+                InfinityInspectorGUI.DrawFloatFieldWithUnit(m_ShadowDistance,
+                    new GUIContent("Shadow Distance", "Maximum shadow rendering distance from camera in meters."), "m", 0.0f);
                 EditorGUILayout.PropertyField(m_CascadeCount, new GUIContent("Cascade Count", "Directional shadow cascades (1-4)."));
-                EditorGUILayout.PropertyField(m_CascadeSplitRatios, new GUIContent("Cascade Splits", "Split positions as fractions of Shadow Distance; strictly increasing inside (0, 1). Only the first Cascade Count - 1 splits are used."));
-                Vector3 ratios = m_CascadeSplitRatios.vector3Value;
-                if (!(ratios.x > 0.0f && ratios.y > ratios.x && ratios.z > ratios.y && ratios.z < 1.0f))
-                    EditorGUILayout.HelpBox("Cascade splits must be strictly increasing inside (0, 1). Rendering fails until this is fixed.", MessageType.Error);
-                EditorGUILayout.PropertyField(m_CascadeBlendWidth, new GUIContent("Cascade Blend Width", "Fraction of each cascade's depth range blended into the next cascade."));
+                EditorGUILayout.LabelField(new GUIContent("Cascade Splits", "Split positions as fractions of Shadow Distance; drag handles or edit ratios directly."));
+                InfinityInspectorGUI.DrawCascadeSplitBar(m_CascadeSplitRatios, m_CascadeCount.intValue, m_ShadowDistance.floatValue, ShadowAllocator.DefaultCascadeRatios);
+                InfinityInspectorGUI.DrawPercentSlider(m_CascadeBlendWidth,
+                    new GUIContent("Cascade Blend Width", "Fraction of each cascade's depth range blended into the next cascade."), 0.0f, 0.5f);
+
+                InfinityInspectorGUI.DrawSectionSubheader("Local Shadows & Caching");
+                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_LocalShadowMapResolution,
+                    new GUIContent("Local Shadow Map Resolution", "Per-frame local shadow atlas resolution (D32F)."),
+                    s_ShadowResolutionValues, s_ShadowResolutionLabels);
                 EditorGUILayout.PropertyField(m_MaxShadowedLocalLights, new GUIContent("Max Shadowed Local Lights"));
-                EditorGUILayout.PropertyField(m_CachedShadowAtlasWidth, new GUIContent("Cached Shadow Atlas Width", "Atlas for local lights whose Shadow Update Mode is OnEnable or OnDemand; its height is the Local Shadow Map Resolution. 0 disables caching."));
+                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_CachedShadowAtlasWidth,
+                    new GUIContent("Cached Shadow Atlas Width", "Atlas for local lights whose Shadow Update Mode is OnEnable or OnDemand; height equals Local Shadow Map Resolution."),
+                    s_CachedShadowWidthValues, s_CachedShadowWidthLabels);
+
+                if (!m_CascadeShadowMapResolution.hasMultipleDifferentValues && !m_LocalShadowMapResolution.hasMultipleDifferentValues && !m_CachedShadowAtlasWidth.hasMultipleDifferentValues)
+                {
+                    const double bytesToMiB = 1.0 / (1024.0 * 1024.0);
+                    double cRes = Mathf.Max(0, m_CascadeShadowMapResolution.intValue);
+                    double lRes = Mathf.Max(0, m_LocalShadowMapResolution.intValue);
+                    double cachedW = Mathf.Max(0, m_CachedShadowAtlasWidth.intValue);
+                    double shadowMiB = (cRes * cRes + lRes * lRes + cachedW * lRes) * 4.0 * bytesToMiB;
+                    InfinityInspectorGUI.DrawMemoryReadout("Estimated Shadow Atlas VRAM", shadowMiB, "D32F");
+                }
+
+                InfinityInspectorGUI.DrawSectionSubheader("Shadow Filtering");
                 DrawShadowFilter();
-                EditorGUILayout.PropertyField(m_CookieAtlasResolution, new GUIContent("Cookie Atlas Resolution", "Power-of-two atlas for light cookies and IES profiles (RGBA8 with mips). 0 disables cookies."));
-                EditorGUILayout.PropertyField(m_CookieMaxSize, new GUIContent("Cookie Max Size", "Largest atlas block of one cookie; larger textures are minified."));
+
+                InfinityInspectorGUI.DrawSectionSubheader("Cookies & IES");
+                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_CookieAtlasResolution,
+                    new GUIContent("Cookie Atlas Resolution", "Power-of-two atlas for light cookies and IES profiles (RGBA8 with mips). 0 disables cookies."),
+                    s_CookieAtlasValues, s_CookieAtlasLabels);
+                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_CookieMaxSize,
+                    new GUIContent("Cookie Max Size", "Largest atlas block of one cookie; larger textures are minified."),
+                    s_CookieMaxSizeValues, s_CookieMaxSizeLabels);
+                if (!m_CookieAtlasResolution.hasMultipleDifferentValues)
+                {
+                    double cookieRes = Mathf.Max(0, m_CookieAtlasResolution.intValue);
+                    double cookieMiB = cookieRes * cookieRes * 4.0 * (4.0 / 3.0) / (1024.0 * 1024.0);
+                    InfinityInspectorGUI.DrawMemoryReadout("Estimated Cookie Atlas VRAM", cookieMiB, cookieRes > 0 ? "RGBA8 + Mips" : "Disabled");
+                }
+
+                InfinityInspectorGUI.DrawSectionSubheader("Light Probes");
                 EditorGUILayout.PropertyField(m_LightProbeSystem, new GUIContent("Light Probe System", "Light Probe Groups (with Light Probe Proxy Volumes) or Adaptive Probe Volumes. Changing it recreates the pipeline."));
                 if (m_LightProbeSystem.enumValueIndex == (int)ELightProbeSystem.ProbeVolumes || m_LightProbeSystem.hasMultipleDifferentValues)
                 {
@@ -306,8 +374,18 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             // 4. Reflection
             if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "Reflection", "Reflection"))
             {
-                EditorGUILayout.PropertyField(m_ReflectionProbeResolution, new GUIContent("Reflection Probe Resolution", "Face size of each probe in the probe atlas (GGX-prefiltered mips). 0 disables probes."));
-                EditorGUILayout.PropertyField(m_MaxReflectionProbes, new GUIContent("Max Reflection Probes", "Probe slots in the atlas (6 slices each)."));
+                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_ReflectionProbeResolution,
+                    new GUIContent("Reflection Probe Resolution", "Face size of each probe in the probe atlas (GGX-prefiltered mips). 0 disables probes."),
+                    s_ReflectionProbeResolutionValues, s_ReflectionProbeResolutionLabels);
+                EditorGUILayout.PropertyField(m_MaxReflectionProbes, new GUIContent("Max Reflection Probes", "Probe slots in the atlas (6 slices each, up to 340)."));
+                if (!m_ReflectionProbeResolution.hasMultipleDifferentValues && !m_MaxReflectionProbes.hasMultipleDifferentValues)
+                {
+                    double probeRes = Mathf.Max(0, m_ReflectionProbeResolution.intValue);
+                    int probeSlots = Mathf.Max(0, m_MaxReflectionProbes.intValue);
+                    double probeMiB = probeRes * probeRes * 8.0 * 6.0 * probeSlots * (4.0 / 3.0) / (1024.0 * 1024.0);
+                    InfinityInspectorGUI.DrawMemoryReadout("Estimated Probe Atlas VRAM", probeMiB,
+                        probeRes > 0 && probeSlots > 0 ? $"{probeSlots * 6} slices, RGBA16F + Mips" : "Disabled");
+                }
                 DrawStatusLine("Clustered Reflection Atlas", resolvedConfig.reflectionState);
                 EditorGUILayout.HelpBox("Dual execution active: Spatially Indexed Reflection Probes (Box / OrientedBox / Sphere) + Raster Reflection Volumes compose into specular IBL before Sky.", MessageType.None);
             }
@@ -340,7 +418,8 @@ namespace InfinityTech.Rendering.Pipeline.Editor
                 DrawResolvedField(m_TemporalQuality, new GUIContent("Upscale Quality", "Fixed quality preset scale factor active in Upscaling mode."), resolvedConfig.temporalQualityState);
                 using (new EditorGUI.DisabledScope(true))
                 {
-                    EditorGUILayout.FloatField(new GUIContent("Effective Scale", "Resolved internal resolution scale for the active backend, mode, and quality preset."), resolvedConfig.effectiveRenderScale);
+                    EditorGUILayout.TextField(new GUIContent("Effective Scale", "Resolved internal resolution scale for the active backend, mode, and quality preset."),
+                        $"{resolvedConfig.effectiveRenderScale * 100.0f:0.#}% ({resolvedConfig.effectiveRenderScale:0.00}x)");
                     EditorGUILayout.FloatField(new GUIContent("Texture Mip Bias", "O(1) per-camera surface mip bias applied in ViewUniform."), resolvedConfig.effectiveTemporalMipBias);
                 }
                 DrawResolvedField(m_TemporalSharpness, new GUIContent("Output Sharpness", "Display-only sharpening strength (never fed back into temporal history)."), resolvedConfig.temporalSharpnessState);

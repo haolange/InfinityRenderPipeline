@@ -58,6 +58,7 @@ namespace InfinityTech.Rendering.RenderGraph
         void SetRayTracingMatrixParam(RayTracingShader rayTracingShader, int nameID, Matrix4x4 val);
         void SetRayTracingTextureParam(RayTracingShader rayTracingShader, int nameID, RGTextureHandle textureHandle);
         void SetRayTracingTextureParam(RayTracingShader rayTracingShader, int nameID, RenderTargetIdentifier rt);
+        void SetRayTracingTextureParam(RayTracingShader rayTracingShader, int nameID, RenderTargetIdentifier rt, in TextureView view);
         void DispatchRays(RayTracingShader rayTracingShader, string rayGenName, in uint width, in uint height, in uint depth, Camera camera);
         void BuildUnifiedAccel(IRayTracingAccelStruct accel, GraphicsBuffer scratch);
         // Unity's unified ray tracing shader has no int variant of the acceleration-structure binding.
@@ -68,6 +69,7 @@ namespace InfinityTech.Rendering.RenderGraph
         void SetUnifiedMatrix(IRayTracingShader shader, int nameID, Matrix4x4 val);
         void SetUnifiedTexture(IRayTracingShader shader, int nameID, RGTextureHandle textureHandle);
         void SetUnifiedTexture(IRayTracingShader shader, int nameID, RenderTargetIdentifier rt);
+        void SetUnifiedTexture(IRayTracingShader shader, int nameID, RenderTargetIdentifier rt, in TextureView view);
         void DispatchUnified(IRayTracingShader shader, GraphicsBuffer scratch, uint width, uint height, uint depth);
     }
 

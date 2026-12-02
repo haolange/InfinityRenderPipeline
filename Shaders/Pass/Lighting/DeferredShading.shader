@@ -26,7 +26,6 @@ Shader "InfinityPipeline/DeferredShading"
             #pragma fragment frag
             #pragma multi_compile _ INFINITY_SIDEBAND
             #pragma multi_compile _ DEFERRED_AO
-            #pragma multi_compile _ DEFERRED_BENT_NORMAL
             #pragma multi_compile _ DEFERRED_SSGI
             #pragma multi_compile _ DEFERRED_SSR
             #pragma multi_compile _ DEFERRED_CONTACT_SUN
@@ -60,7 +59,7 @@ Shader "InfinityPipeline/DeferredShading"
                 float4 DeferredShading_Resolution;
                 float _AtmosphereIBLMaxMip;
                 int DeferredShading_HasRenderingLayers;
-                int DeferredShading_SpecularOcclusionMode;
+                int DeferredShading_Padding0;
                 int DeferredShading_Padding1;
             };
 
@@ -73,9 +72,6 @@ Shader "InfinityPipeline/DeferredShading"
 #if defined(DEFERRED_AO)
             Texture2D<float> SRV_OcclusionTexture;
 #endif
-#if defined(DEFERRED_BENT_NORMAL)
-            Texture2D<float2> SRV_BentNormalTexture;
-#endif
 #if defined(DEFERRED_SSGI)
             Texture2D<float4> SRV_SSGITexture;
             Texture2D<float> SRV_SSGIConfidenceTexture;
@@ -83,7 +79,7 @@ Shader "InfinityPipeline/DeferredShading"
 #if defined(DEFERRED_SSR)
             #include "../../Library/ScreenSpaceRadiance.hlsl"
             Texture2D<float4> SRV_SSRTexture;
-            Texture2D<float> SRV_SSRConfidence;
+            Texture2D<float2> SRV_SSRConfidence;
 #endif
 #if defined(DEFERRED_RASTER_REFLECTION)
             Texture2D<float4> SRV_RasterReflection;
@@ -135,7 +131,7 @@ Shader "InfinityPipeline/DeferredShading"
                 float3 directDiffuse;
                 float3 direct = EvaluateSurfaceLights(worldPos, surface.Normal, viewDir, microfaceCtx, sideband.BakedVisibility, viewDepth, lightChannels, pixelCoord, directDiffuse);
                 float3 reflectionWS = reflect(-viewDir, surface.Normal);
-                float3 sky = SampleGGXCubemapArray(_AtmosphereGGXPrefilter, reflectionWS, microfaceCtx.RoughnessClamp, _AtmosphereIBLMaxMip);
+                float3 sky = EvaluateSkySpecular(_AtmosphereGGXPrefilter, reflectionWS, microfaceCtx.RoughnessClamp, _AtmosphereIBLMaxMip);
 #if defined(DEFERRED_RASTER_REFLECTION)
                 float4 rasterReflection = SRV_RasterReflection[pixelCoord];
 #else
@@ -148,17 +144,15 @@ Shader "InfinityPipeline/DeferredShading"
                 float4 ssgi = 0;
 #endif
                 float NdotV = saturate(dot(surface.Normal, viewDir));
-#if defined(DEFERRED_BENT_NORMAL)
-                float3 bentNormalWS = DecodeOctahedralNormal(SRV_BentNormalTexture[pixelCoord]);
-                float specularOcclusion = ComputeSpecularOcclusion(DeferredShading_SpecularOcclusionMode, occlusion, microfaceCtx.RoughnessClamp, NdotV, surface.Normal, bentNormalWS, reflectionWS, true);
-#else
-                float specularOcclusion = ComputeSpecularOcclusion(DeferredShading_SpecularOcclusionMode, occlusion, microfaceCtx.RoughnessClamp, NdotV, surface.Normal, surface.Normal, reflectionWS, false);
-#endif
+                float specularOcclusion = ComputeSpecularOcclusionLagarde(occlusion, microfaceCtx.RoughnessClamp, NdotV);
                 float alpha = occlusion * (1.0 - saturate(ssgi.a));
                 float3 environment = ComposeSpecularEnvironment(rasterReflection, worldPos, reflectionWS, microfaceCtx.RoughnessClamp, pixelCoord, viewDepth, sky)
                     * environmentBRDF * specularOcclusion;
 #if defined(DEFERRED_SSR)
-                environment = ReplaceEnvironmentSpecular(environment, environmentBRDF, LoadScreenSpaceRadiance(SRV_SSRTexture, SRV_SSRConfidence, pixelCoord, 0));
+                float3 ssrRadiance;
+                float2 ssrConfOcc;
+                LoadScreenSpaceReflection(SRV_SSRTexture, SRV_SSRConfidence, pixelCoord, 0, ssrRadiance, ssrConfOcc);
+                environment = ReplaceEnvironmentSpecular(environment, environmentBRDF, ssrRadiance, ssrConfOcc);
 #endif
                 float3 rgb = max(0, direct + environment + microfaceCtx.AlbedoColor * ssgi.rgb);
                 return float4(rgb, alpha);

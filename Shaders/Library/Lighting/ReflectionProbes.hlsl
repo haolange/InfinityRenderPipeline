@@ -20,7 +20,7 @@ struct ReflectionProbeRecord
     float4 extents;
     // xyz = capture position in box space (projection origin); w = 1 parallax projection, 0 infinite.
     float4 capture;
-    // xyz = projection box half extents or sphere radius in x; w unused.
+    // xyz = projection box half extents or sphere radius in x; w = distance fade-out [0..1), 0 = full visibility.
     float4 projection;
     // x = intensity (HDR decode included); y = first atlas slice; z = atlas mip count - 1; w = 1 sphere influence.
     float4 parameters;
@@ -116,7 +116,7 @@ float3 EvaluateReflectionProbes(float3 positionWS, float3 reflectionWS, float ro
     {
         ReflectionProbeRecord probe = SRV_ReflectionProbes[probeIndex];
         float3 boxPosition = ProbeBoxPosition(probe, positionWS);
-        float influence = ProbeInfluenceWeight(probe, boxPosition);
+        float influence = ProbeInfluenceWeight(probe, boxPosition) * (1.0 - saturate(probe.projection.w));
         if (influence <= 0) continue;
         float3 direction = ProbeSampleDirection(probe, boxPosition, ProbeBoxDirection(probe, reflectionWS));
         float contribution = influence * (1.0 - weight);

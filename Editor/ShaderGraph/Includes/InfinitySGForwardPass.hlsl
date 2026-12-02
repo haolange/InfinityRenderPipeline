@@ -38,7 +38,7 @@ ForwardFragmentOutput frag(PackedVaryings packedInput)
     float3 indirectDiffuse = ForwardIndirectDiffuse(positionSS, microface.AlbedoColor, IndirectIrradiance(baked, normalWS, _AtmosphereSkySH),
         occlusion * surface.occlusion);
     float3 reflectionWS = reflect(-viewDir, normalWS);
-    float3 sky = SampleGGXCubemapArray(_AtmosphereGGXPrefilter, reflectionWS, microface.RoughnessClamp, _AtmosphereIBLMaxMip);
+    float3 sky = EvaluateSkySpecular(_AtmosphereGGXPrefilter, reflectionWS, microface.RoughnessClamp, _AtmosphereIBLMaxMip);
     float3 environmentBRDF = EnvBRDFApprox(microface.SpecularColor, microface.RoughnessClamp, saturate(dot(normalWS, viewDir))).rgb;
     float3 environmentSpecular = ForwardEnvironmentSpecular(positionSS,
         BlendReflectionProbesWithSky(positionWS, reflectionWS, microface.RoughnessClamp, positionSS, viewDepth, sky), environmentBRDF, occlusion,

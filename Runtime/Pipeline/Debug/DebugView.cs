@@ -19,7 +19,6 @@ namespace InfinityTech.Rendering.Pipeline
         SSRTileClass,
         SSRRayHit,
         SSRConfidence,
-        SSRHistoryAge,
         // Shadow atlases, letterboxed to a square (near = bright).
         CascadeShadowAtlas,
         LocalShadowAtlas,

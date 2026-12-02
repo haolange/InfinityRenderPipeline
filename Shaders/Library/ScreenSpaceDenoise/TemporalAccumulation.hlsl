@@ -1,9 +1,7 @@
 #ifndef INFINITY_SCREEN_SPACE_TEMPORAL_ACCUMULATION
 #define INFINITY_SCREEN_SPACE_TEMPORAL_ACCUMULATION
 // Temporal accumulation shared by the screen-space signals (SSR, SSGI).
-// History is stored with its age in frames. A pixel blends the current sample with weight
-// max(1 - maxHistoryWeight, 1 / (age + 1)): a running mean right after a reset, then the configured exponential
-// weight. A rejected history restarts at age 0, so the current sample is taken as is.
+// Validity comes from shared HistoryDepthBuffer and HistoryGBufferB rather than per-effect history-age textures.
 
 struct NeighborhoodMoments
 {
@@ -43,27 +41,59 @@ float NeighborhoodDistance(float4 value, NeighborhoodMoments moments)
     return max(max(unit.x, unit.y), max(unit.z, unit.w));
 }
 
-float TemporalCurrentWeight(float historyAge, float maxHistoryWeight)
+float ScreenSpaceKarisLuma(float3 rgb)
 {
-    return max(1.0 - maxHistoryWeight, rcp(historyAge + 1.0));
+    return dot(max(rgb, 0.0), float3(0.25, 0.5, 0.25));
 }
 
-#define SCREEN_SPACE_MAX_HISTORY_AGE 64.0
-
-float NextHistoryAge(float historyAge)
+float ScreenSpaceLuma(float3 rgb)
 {
-    return min(historyAge + 1.0, SCREEN_SPACE_MAX_HISTORY_AGE);
+    return dot(max(rgb, 0.0), float3(0.2126, 0.7152, 0.0722));
 }
 
-// Encodes integer frame age [0..64] into an R8_UNorm texel (0..255).
-float EncodeHistoryAge(float age)
+float CompressRadianceLuma(float3 rgb)
 {
-    return saturate(round(clamp(age, 0.0, SCREEN_SPACE_MAX_HISTORY_AGE)) / 255.0);
+    float y = ScreenSpaceKarisLuma(rgb);
+    return y * rcp(1.0 + y);
 }
 
-// Decodes an R8_UNorm age sample back into exact integer frame count.
-float DecodeHistoryAge(float normalizedAge)
+// Karis-compressed YCoCg: Yc = Y/(1+Y) stays in [0, 1) and bijects valid non-negative RGB.
+float3 CompressRadianceYCoCg(float3 rgb)
 {
-    return round(saturate(normalizedAge) * 255.0);
+    float3 c = max(rgb, 0.0);
+    float y = ScreenSpaceKarisLuma(c);
+    float scale = rcp(1.0 + y);
+    float co = 0.5 * (c.r - c.b);
+    float cg = 0.5 * c.g - 0.25 * (c.r + c.b);
+    return float3(y, co, cg) * scale;
+}
+
+// Inverse Karis-compressed YCoCg: clamps negative gamut corners and rescales if clamping raised luma above Y.
+float3 DecompressRadianceYCoCg(float3 ycocg)
+{
+    float yc = clamp(ycocg.x, 0.0, 1.0 - 1e-4);
+    float invScale = rcp(1.0 - yc);
+    float y = yc * invScale;
+    float co = ycocg.y * invScale;
+    float cg = ycocg.z * invScale;
+    float tmp = y - cg;
+    float3 rgb = max(float3(tmp + co, y + cg, tmp - co), 0.0);
+    float reconY = ScreenSpaceKarisLuma(rgb);
+    if (reconY > 1e-6 && reconY > y)
+    {
+        rgb *= (y / reconY);
+    }
+    return rgb;
+}
+
+// Compressed luma lives in [0, 1), so variance <= 0.25 and stddev <= 0.5; encode stddev * 2 into R8_UNorm.
+float EncodeCompressedVariance(float compressedVariance)
+{
+    return saturate(sqrt(max(compressedVariance, 0.0)) * 2.0);
+}
+
+float DecodeCompressedStdDev(float encoded)
+{
+    return saturate(encoded) * 0.5;
 }
 #endif

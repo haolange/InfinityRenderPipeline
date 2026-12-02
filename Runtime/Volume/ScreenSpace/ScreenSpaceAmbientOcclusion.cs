@@ -21,7 +21,6 @@ namespace InfinityTech.Rendering.Volume
         [Tooltip("Sampling uncertainty margin for a weak geometry-compatible visibility guard; temporal accumulation stays in linear visibility.")]
         public ClampedFloatParameter TemporalScale = new ClampedFloatParameter(1.25f, 0.0f, 8.0f);
         public ClampedFloatParameter TemporalWeight = new ClampedFloatParameter(0.93f, 0.0f, 0.97f);
-        public SpecularOcclusionModeParameter specularOcclusionMode = new SpecularOcclusionModeParameter(ESpecularOcclusionMode.None);
 
         public bool IsActive() => active && enable.value;
 
@@ -40,7 +39,6 @@ namespace InfinityTech.Rendering.Volume
             settings.power = Power.value;
             settings.radius = Radius.value;
             settings.intensity = Intensity.value;
-            settings.specularOcclusionMode = specularOcclusionMode.value;
             return settings;
         }
     }

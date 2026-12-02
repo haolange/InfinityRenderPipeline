@@ -89,6 +89,26 @@ namespace InfinityTech.Rendering.Pipeline
             return true;
         }
 
+        internal bool AddMissingRayTracingShaders()
+        {
+            if (TryGet(typeof(InfinityRenderPipelineRayTracingShaders), out _))
+                return false;
+            string assetPath = PackagePath + "/" + InfinityRenderPipelineRayTracingShaders.VisibilityRTAOPath;
+            var rtShaders = new InfinityRenderPipelineRayTracingShaders
+            {
+                visibilityRTAOComputeShader = AssetDatabase.LoadAssetAtPath<ComputeShader>(assetPath),
+                visibilityRTAORayTracingShader = AssetDatabase.LoadAssetAtPath<RayTracingShader>(assetPath),
+            };
+            if (rtShaders.visibilityRTAOComputeShader == null && rtShaders.visibilityRTAORayTracingShader == null)
+                throw new InvalidOperationException("InfinityRP: the package ray tracing shaders are missing; reimport the package.");
+            Undo.RecordObject(this, "Add Infinity Ray Tracing Shaders");
+            m_Settings.settingsList.Add(rtShaders);
+            if (this is ISerializationCallbackReceiver receiver)
+                receiver.OnAfterDeserialize();
+            EditorUtility.SetDirty(this);
+            return true;
+        }
+
         public override void Initialize(RenderPipelineGlobalSettings source = null)
         {
             // Unity calls Initialize from its explicit asset creation flow, after populating resources.

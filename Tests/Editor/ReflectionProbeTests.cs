@@ -230,5 +230,68 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 pool.Dispose();
             }
         }
+
+        [Test]
+        public void StaticCubemapDeduplication_SharesSingleSlotAndSkipsProbeEviction()
+        {
+            var pool = new ResourcePool();
+            var atlas = new ReflectionProbeAtlas(pool);
+            Cubemap cube = CreateCube();
+            try
+            {
+                atlas.Configure(64, 4);
+                var sharedKey = new ProbeCubeKey(0ul, 999ul);
+                atlas.BeginFrame();
+                Assert.IsTrue(atlas.Acquire(sharedKey, cube, 1, false, 1, out int slotA));
+                Assert.IsTrue(atlas.Acquire(sharedKey, cube, 1, false, 1, out int slotB));
+                Assert.AreEqual(slotA, slotB);
+                Assert.AreEqual(1, atlas.Uploads.Count);
+                atlas.MarkProduced(new[] { sharedKey }, 1);
+                atlas.CommitFrame();
+
+                var dynamicKey = new ProbeCubeKey(42ul, 999ul);
+                atlas.BeginFrame();
+                Assert.IsTrue(atlas.Acquire(dynamicKey, cube, 1, true, 2, out int dynamicSlot));
+                Assert.AreNotEqual(slotA, dynamicSlot);
+                atlas.MarkProduced(new[] { dynamicKey }, 1);
+                atlas.CommitFrame();
+
+                Assert.AreEqual(0, atlas.EvictProbe(0ul));
+                Assert.IsTrue(atlas.IsValid(sharedKey));
+                Assert.AreEqual(1, atlas.EvictProbe(42ul));
+                Assert.IsFalse(atlas.IsValid(dynamicKey));
+                Assert.IsTrue(atlas.IsValid(sharedKey));
+
+                var table = new InfinityTech.Core.SceneTable<GameObject>();
+                var reg = new InfinityTech.Core.ComponentRegistry<GameObject>();
+                var go = new GameObject("ProbeTableTest");
+                try
+                {
+                    ulong id = InfinityTech.Core.UnityEntityId.ToUInt64(go);
+                    reg.Register(id, go);
+                    table.Prepare(reg);
+                    table.Commit();
+                    Assert.AreEqual(1, table.count);
+                    Assert.AreEqual(0, table.removedIds.Count);
+
+                    reg.Unregister(id);
+                    table.Prepare(reg);
+                    table.Commit();
+                    Assert.AreEqual(0, table.count);
+                    Assert.AreEqual(1, table.removedIds.Count);
+                    Assert.AreEqual(id, table.removedIds[0]);
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(go);
+                }
+            }
+            finally
+            {
+                atlas.Dispose();
+                pool.Dispose();
+                UnityEngine.Object.DestroyImmediate(cube);
+            }
+        }
     }
 }

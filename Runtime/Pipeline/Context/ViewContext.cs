@@ -28,6 +28,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly OutputTransformDecision outputDecision;
         internal readonly VolumeSnapshot volumes;
         internal readonly AtmosphereParameter atmosphere;
+        internal readonly SkyLightState skyLight;
         internal readonly FeatureSupportContext featureSupport;
 
         internal bool resetsHistory => historyReset != EHistoryReset.None;
@@ -40,7 +41,8 @@ namespace InfinityTech.Rendering.Pipeline
             EDebugView debugView,
 #endif
             in OutputTransformDecision outputDecision, in VolumeSnapshot volumes, in AtmosphereParameter atmosphere,
-            in FeatureSupportContext featureSupport, in TemporalFrameRequirements temporalRequirements = default)
+            in FeatureSupportContext featureSupport, in TemporalFrameRequirements temporalRequirements = default,
+            in SkyLightState skyLight = default)
         {
             this.camera = camera;
             this.state = state;
@@ -56,6 +58,7 @@ namespace InfinityTech.Rendering.Pipeline
             this.outputDecision = outputDecision;
             this.volumes = volumes;
             this.atmosphere = atmosphere;
+            this.skyLight = skyLight.hasSkyLight || skyLight.usesCubemapSource ? skyLight : SkyLightState.Default;
             this.featureSupport = featureSupport;
             this.temporalRequirements = temporalRequirements.displaySize.x > 0
                 ? temporalRequirements
@@ -120,6 +123,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly OutputTransformDecision outputDecision;
         internal readonly VolumeSnapshot volumes;
         internal readonly AtmosphereParameter atmosphere;
+        internal readonly SkyLightState skyLight;
         internal readonly FrameFeatureSet features;
         internal readonly SceneColorKeys sceneColor;
         // The geometry draw allocates the sideband because one of its readers records this camera.
@@ -159,6 +163,7 @@ namespace InfinityTech.Rendering.Pipeline
             outputDecision = setup.outputDecision;
             volumes = setup.volumes;
             atmosphere = setup.atmosphere;
+            skyLight = setup.skyLight;
             features = setup.state.features;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             sceneColor = new SceneColorKeys(setup.state.features, setup.temporalActive, setup.debugView != EDebugView.None);

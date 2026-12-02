@@ -73,6 +73,8 @@ namespace InfinityTech.Rendering.Pipeline
         public Vector2 previousJitterUV;
         private Vector4 m_DepthParameters;
         private Vector4 m_TemporalParameters;
+        private Vector4 m_SkyLightDiffuse;
+        private Vector4 m_SkyLightSpecular;
         private Vector3 m_PreparedPosition;
         private Quaternion m_PreparedRotation;
         private Matrix4x4 m_PreparedProjection, m_LastProjection;
@@ -156,6 +158,16 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
+        internal void SetSkyLight(in SkyLightState skyLight)
+        {
+            Color diffuseScale = skyLight.ResolveDiffuseScale();
+            Color specularScale = skyLight.ResolveSpecularScale();
+            float sinYaw = Mathf.Sin(skyLight.rotationRadians);
+            float cosYaw = Mathf.Cos(skyLight.rotationRadians);
+            m_SkyLightDiffuse = new Vector4(diffuseScale.r - 1.0f, diffuseScale.g - 1.0f, diffuseScale.b - 1.0f, sinYaw);
+            m_SkyLightSpecular = new Vector4(specularScale.r - 1.0f, specularScale.g - 1.0f, specularScale.b - 1.0f, cosYaw - 1.0f);
+        }
+
         internal void Commit()
         {
             if (!m_HasPreparedView) return;
@@ -201,7 +213,9 @@ namespace InfinityTech.Rendering.Pipeline
                 matrix_LastViewFlipYJitterProj = matrix_LastViewFlipYJitterProj,
                 view_DepthParameters = m_DepthParameters,
                 view_JitterUV = new Vector4(currentJitterUV.x, currentJitterUV.y, previousJitterUV.x, previousJitterUV.y),
-                view_TemporalParameters = m_TemporalParameters
+                view_TemporalParameters = m_TemporalParameters,
+                view_SkyLightDiffuse = m_SkyLightDiffuse,
+                view_SkyLightSpecular = m_SkyLightSpecular
             });
         }
     }
@@ -318,8 +332,13 @@ namespace InfinityTech.Rendering.Pipeline
                 renderContext.graph.RecoverUnjoinedAsync(scriptableRenderContext, renderContext.resourcePool.requiresQueueDrain);
                 renderContext.resourcePool.QueueDrainAccepted();
 
-                InvokeProxyUpdate();
-                renderContext.sceneWorld.meshes.UpdateResidency();
+                    InvokeProxyUpdate();
+                    renderContext.sceneWorld.meshes.UpdateResidency();
+                    if (m_Settings.enableRayTrace && renderContext.rayTracing != null)
+                    {
+                        renderContext.rayTracing.TryInitialize();
+                        renderContext.rayTracing.SyncGeometry(renderContext.sceneWorld.meshes);
+                    }
                 CommandBuffer cmdBuffer = CommandBufferPool.Get();
                 cmdBuffer.SetExecutionFlags(CommandBufferExecutionFlags.None);
                 cmdBuffer.Clear();
@@ -400,7 +419,7 @@ namespace InfinityTech.Rendering.Pipeline
                 if (!nativeSubmitted) resourcePool.SubmissionUncertain(true);
                 else if (!fenceCommandsQueued || !graph.CanRetireSubmittedResources) resourcePool.SubmissionNeedsJoin();
                 frameValid &= graph.CanRetireSubmittedResources;
-                InfinityRayTracingEnvironment.current?.CompleteFrame(frameValid);
+                renderContext.rayTracing?.CompleteFrame(frameValid);
                 CompleteFrameTransaction(renderContext.frameTransactions, renderContext.cameras.states, frameValid);
                 if (nativeSubmitted && fenceCommandsQueued && graph.CanRetireSubmittedResources)
                 {
@@ -524,7 +543,13 @@ namespace InfinityTech.Rendering.Pipeline
             VolumeSnapshot volumes = VolumeSnapshot.Capture(state.volumeStack);
             AtmosphereParameter atmosphere = AtmosphereParameter.FromProfile(m_Settings.atmosphericalProfile);
             atmosphere.ThrowIfInvalid();
+            SkyLightState skyLight = SkyLightState.Default;
+            if (policy.physicalAtmosphere && renderContext.sceneWorld.skyLights.ResolveActive(out SkyLight activeSkyLight))
+            {
+                skyLight = SkyLightState.FromComponent(activeSkyLight);
+            }
             state.cameraUniform.UpdateCurrFrameData(camera, dimensions.internalSize, historyReset, in temporalRequirements, Time.unscaledDeltaTime);
+            state.cameraUniform.SetSkyLight(in skyLight);
 
             FeatureSupportContext featureSupport = ResolveFeatureSupport(policy, frameSettings, volumes);
             bool requiresMotion = policy.temporal;
@@ -570,7 +595,7 @@ namespace InfinityTech.Rendering.Pipeline
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 debugView,
 #endif
-                ResolveOutputDecision(camera, state), volumes, atmosphere, featureSupport, temporalRequirements);
+                ResolveOutputDecision(camera, state), volumes, atmosphere, featureSupport, temporalRequirements, skyLight);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             PipelineDiagnostics.BeforeCamera(frameContext, setup);
 #endif
@@ -711,7 +736,7 @@ namespace InfinityTech.Rendering.Pipeline
                             contactShadowVolume = VolumeComponentActive(setup.volumes.contactShadow),
                             contactShadowCasters = lightContext.SunHasContactShadow || lightContext.ContactLightCount > 0,
                             lightCookies = lightContext.CookieCount > 0,
-                            reflectionProbes = sceneWorld.probes.context.ProbeCount > 0,
+                            reflectionProbes = sceneWorld.probes.context.ProbeCount > 0 || sceneWorld.probes.context.RasterReflectionCount > 0,
                             shadowMoments = setup.policy.shadows && (shadowAllocator.CascadeUsesMoments || shadowAllocator.LocalMomentSliceCount > 0),
                         }, setup.featureSupport);
                     }
@@ -811,6 +836,7 @@ namespace InfinityTech.Rendering.Pipeline
         void FlushFrameRetirement(ResourceReuseFence reuseFence)
         {
             renderContext.graph.FlushRetiredResources(reuseFence);
+            renderContext.rayTracing?.FlushRetired(reuseFence);
             renderContext.sceneWorld.lights.context.FlushRetiredBuffers();
             renderContext.sceneWorld.probes.context.FlushRetiredBuffers();
             renderContext.sceneWorld.decals.context.FlushRetiredBuffers();
@@ -1048,7 +1074,6 @@ namespace InfinityTech.Rendering.Pipeline
                 ReferenceEquals(VolumeManager.instance.globalDefaultProfile, resources.defaultVolumeProfile) &&
                 ReferenceEquals(VolumeManager.instance.qualityDefaultProfile, m_InstalledQualityProfile)) Release(VolumeManager.instance.Deinitialize);
             m_OwnsVolumeManager = false;
-            if (ownsSharedResources) Release(() => InfinityRayTracingEnvironment.current?.Dispose());
             Release(RestoreGraphicsState);
             if (failures.Count > 0) throw new AggregateException("InfinityRP resource disposal failed.", failures);
         }
@@ -1065,6 +1090,7 @@ namespace InfinityTech.Rendering.Pipeline
         FeatureSupportContext ResolveFeatureSupport(CameraRenderPolicy policy, in ResolvedFrameSettings frameSettings, in VolumeSnapshot volumes)
         {
             string rtaoReason = null;
+            InfinityRayTracingEnvironment rayEnv = renderContext.rayTracing;
             if (!m_Capabilities.Records(EFrameFeature.RTAO))
                 rtaoReason = FeatureRegistry.NotRecordedReason;
             else if (!m_Settings.enableRayTrace)
@@ -1073,15 +1099,11 @@ namespace InfinityTech.Rendering.Pipeline
                 rtaoReason = RtaoFrameSettings;
             else if (!VolumeComponentActive(volumes.rayTracingAmbientOcclusion))
                 rtaoReason = RtaoVolumeInactive;
-            else if (!InfinityRayTracingEnvironment.CanRecord(shaders))
-                rtaoReason = string.IsNullOrEmpty(InfinityRayTracingEnvironment.lastBlockReason) ? RtaoNotReady : InfinityRayTracingEnvironment.lastBlockReason;
-            else
-            {
-                var rayEnv = InfinityRayTracingEnvironment.current;
-                rayEnv.SyncGeometry(renderContext.sceneWorld.meshes);
-                if (rayEnv.InstanceCount == 0) rtaoReason = RtaoNoInstances;
-            }
-            InfinityRayTracingEnvironment.ReportBlockReason(rtaoReason ?? string.Empty);
+            else if (rayEnv == null || !rayEnv.IsReady)
+                rtaoReason = rayEnv != null && !string.IsNullOrEmpty(rayEnv.BlockReason) ? rayEnv.BlockReason : RtaoNotReady;
+            else if (rayEnv.InstanceCount == 0)
+                rtaoReason = RtaoNoInstances;
+            rayEnv?.SetBlockReason(rtaoReason ?? string.Empty);
             return new FeatureSupportContext
             {
                 pipelineFeatures = m_Capabilities.featureMask,

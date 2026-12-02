@@ -1,11 +1,21 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.UnifiedRayTracing;
+using UnityEngine.TestTools;
 using InfinityTech.Core;
+using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.MeshPipeline.Tests;
 using InfinityTech.Rendering.RenderGraph;
 using Unity.Mathematics;
+using Object = UnityEngine.Object;
 
 namespace InfinityTech.Rendering.Pipeline.Tests
 {
@@ -36,16 +46,28 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     env.CollectGeometry(world);
                     Assert.AreEqual(2, env.Geometry.Count(x => x.mesh == mesh && x.native));
                     Assert.AreEqual(2, env.Geometry.Count(x => x.mesh == mesh && !x.native));
+                    Assert.AreEqual(0, env.ClearCount);
+
                     rendererA.enabled = false;
                     env.CollectGeometry(world);
                     Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == mesh && x.native));
+                    Assert.AreEqual(1, env.IncrementalRemoveCount);
+                    Assert.AreEqual(0, env.ClearCount);
+
                     rendererA.enabled = true; rendererA.forceRenderingOff = true;
                     env.CollectGeometry(world);
                     Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == mesh && x.native));
+
                     b.SetActive(false);
                     env.CollectGeometry(world);
                     Assert.AreEqual(0, env.Geometry.Count(x => x.mesh == mesh && x.native));
                     Assert.AreEqual(2, env.Geometry.Count(x => x.mesh == mesh && !x.native), "Custom entities do not follow native renderer state.");
+
+                    b.SetActive(true);
+                    env.CollectGeometry(world);
+                    Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == mesh && x.native));
+                    Assert.AreEqual(1, env.IncrementalAddCount);
+                    Assert.AreEqual(0, env.ClearCount);
                 }
             }
             finally { env.Dispose(); Object.DestroyImmediate(a); Object.DestroyImmediate(b); Object.DestroyImmediate(mesh); }
@@ -66,6 +88,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     go.transform.position = new Vector3(3, 2, 1);
                     env.CollectGeometry(fixture.world);
                     Assert.AreNotEqual(previous, env.Geometry.Single(x => x.mesh == mesh).matrix);
+                    Assert.AreEqual(0, env.IncrementalAddCount);
+                    Assert.AreEqual(0, env.IncrementalRemoveCount);
+                    Assert.AreEqual(1, env.IncrementalUpdateCount);
+                    Assert.AreEqual(0, env.ClearCount);
+
+                    // Idle sync triggers zero acceleration-structure mutations or builds.
+                    env.CollectGeometry(fixture.world);
+                    Assert.AreEqual(0, env.IncrementalAddCount);
+                    Assert.AreEqual(0, env.IncrementalRemoveCount);
+                    Assert.AreEqual(0, env.IncrementalUpdateCount);
                 }
             }
             finally { env.Dispose(); Object.DestroyImmediate(go); Object.DestroyImmediate(mesh); }
@@ -89,6 +121,220 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsFalse(env.NeedsBuild);
             }
             finally { env.Dispose(); }
+        }
+
+        struct RTAOBlueNoisePassData
+        {
+            public IRayTracingShader shader;
+            public IRayTracingAccelStruct accel;
+            public GraphicsBuffer buildScratch;
+            public GraphicsBuffer traceScratch;
+            public Matrix4x4 invViewProj;
+            public Texture2D rankingTile;
+            public Texture2D scramblingTile;
+            public Texture2D owenScrambledSobol;
+            public RGTextureHandle depthHandle;
+            public RGTextureHandle normalHandle;
+            public RGTextureHandle occlusionHandle;
+            public RGTextureHandle bentNormalHandle;
+        }
+
+        static void RecordBlueNoiseRTAOPass(
+            RGBuilder graph,
+            InfinityRayTracingEnvironment env,
+            in Matrix4x4 invViewProj,
+            Texture2D blueNoise,
+            RGTextureHandle depthHandle,
+            RGTextureHandle normalHandle,
+            RGTextureHandle occlusionHandle)
+        {
+            RGRayTracingPassHandle<RTAOBlueNoisePassData> passHandle = graph.AddRayTracingPass<RTAOBlueNoisePassData>(new ProfilingSampler("RTAOBlueNoiseContract"));
+            ref RTAOBlueNoisePassData passData = ref passHandle.GetPassData();
+            passData.shader = env.Shader;
+            passData.accel = env.Accel;
+            passData.buildScratch = env.PrepareBuildScratch();
+            passData.traceScratch = env.PrepareTraceScratch(4u, 4u);
+            passData.invViewProj = invViewProj;
+            passData.rankingTile = blueNoise;
+            passData.scramblingTile = blueNoise;
+            passData.owenScrambledSobol = blueNoise;
+            passData.depthHandle = passHandle.ReadTexture(depthHandle);
+            passData.normalHandle = passHandle.ReadTexture(normalHandle);
+            passData.occlusionHandle = passHandle.WriteTexture(occlusionHandle);
+            passHandle.SetQueueObserver(env);
+            passHandle.EnablePassCulling(false);
+            passHandle.SetExecuteFunc((in RTAOBlueNoisePassData data, in RGRaytracingEncoder cmdEncoder) =>
+            {
+                cmdEncoder.BuildUnifiedAccel(data.accel, data.buildScratch);
+                cmdEncoder.SetUnifiedAccelerationStructure(data.shader, "g_SceneAccelStruct", data.accel);
+                cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.NumRaysID, 2);
+                cmdEncoder.SetUnifiedFloat(data.shader, RTAOPassUtilityData.RadiusID, 5.0f);
+                cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.HalfResID, 0);
+                cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.FrameIndexID, 0);
+                cmdEncoder.SetUnifiedFloat(data.shader, RTAOPassUtilityData.FarDepthID, SystemInfo.usesReversedZBuffer ? 0.0f : 1.0f);
+                cmdEncoder.SetUnifiedVector(data.shader, RTAOPassUtilityData.ResolutionID, new Vector4(4, 4, 0.25f, 0.25f));
+                cmdEncoder.SetUnifiedVector(data.shader, RTAOPassUtilityData.FullResolutionID, new Vector4(4, 4, 0.25f, 0.25f));
+                cmdEncoder.SetUnifiedMatrix(data.shader, RTAOPassUtilityData.InvViewFlipYJitterProjID, data.invViewProj);
+                cmdEncoder.SetUnifiedTexture(data.shader, RTAOPassUtilityData.RankingTileID, data.rankingTile, TextureView.Whole(data.rankingTile));
+                cmdEncoder.SetUnifiedTexture(data.shader, RTAOPassUtilityData.ScramblingTileID, data.scramblingTile, TextureView.Whole(data.scramblingTile));
+                cmdEncoder.SetUnifiedTexture(data.shader, RTAOPassUtilityData.OwenScrambledSobolID, data.owenScrambledSobol, TextureView.Whole(data.owenScrambledSobol));
+                cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_DepthTexture, data.depthHandle);
+                cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_NormalTexture, data.normalHandle);
+                cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.UAV_OcclusionTexture, data.occlusionHandle);
+                cmdEncoder.DispatchUnified(data.shader, data.traceScratch, 4u, 4u, 1u);
+            });
+        }
+
+        [UnityTest]
+        public IEnumerator UnifiedRayTracingPass_BindsBlueNoiseTextureViewsAndDispatchesWithoutError()
+        {
+            if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("Compute shaders and GPU readback are required.");
+
+            // Two-sided canopy well above reconstructed view-frustum points blocks upward hemisphere rays.
+            var canopyMesh = new Mesh
+            {
+                vertices = new[]
+                {
+                    new Vector3(-20f, 2.0f, -20f),
+                    new Vector3(20f, 2.0f, -20f),
+                    new Vector3(20f, 2.0f, 20f),
+                    new Vector3(-20f, 2.0f, 20f)
+                },
+                triangles = new[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 }
+            };
+            var blocker = new GameObject("RTAOBlocker");
+            blocker.AddComponent<MeshFilter>().sharedMesh = canopyMesh;
+            blocker.AddComponent<MeshRenderer>();
+
+            var blueNoise = new Texture2D(128, 128, TextureFormat.R8, false, true);
+            var noisePixels = new byte[128 * 128];
+            Array.Fill(noisePixels, (byte)64);
+            blueNoise.LoadRawTextureData(noisePixels);
+            blueNoise.Apply(false, false);
+
+            var depthRt = new RenderTexture(4, 4, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = false };
+            var normalRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8G8B8A8_UNorm) { enableRandomWrite = false };
+            var occlusionRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8_UNorm) { enableRandomWrite = true };
+            Assert.IsTrue(depthRt.Create());
+            Assert.IsTrue(normalRt.Create());
+            Assert.IsTrue(occlusionRt.Create());
+
+            Matrix4x4 viewMatrix = Matrix4x4.Scale(new Vector3(1, 1, -1)) * Matrix4x4.LookAt(new Vector3(0, 1, -3), Vector3.zero, Vector3.up).inverse;
+            Matrix4x4 projMatrix = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60f, 1f, 0.1f, 100f), false);
+            Matrix4x4 viewProj = projMatrix * viewMatrix;
+            Vector4 clipOrigin = viewProj * new Vector4(0, 0, 0, 1);
+            float rawDepth = clipOrigin.z / clipOrigin.w;
+
+            using (var clear = new CommandBuffer())
+            {
+                clear.SetRenderTarget(depthRt);
+                clear.ClearRenderTarget(false, true, new Color(rawDepth, 0, 0, 0));
+                clear.SetRenderTarget(normalRt);
+                clear.ClearRenderTarget(false, true, new Color(0.5f, 1.0f, 0.0f, 1.0f));
+                clear.SetRenderTarget(occlusionRt);
+                clear.ClearRenderTarget(false, true, Color.white);
+                Graphics.ExecuteCommandBuffer(clear);
+            }
+
+            RTHandle depthRTHandle = RTHandles.Alloc(depthRt);
+            RTHandle normalRTHandle = RTHandles.Alloc(normalRt);
+            RTHandle occlusionRTHandle = RTHandles.Alloc(occlusionRt);
+
+            var pool = new ResourcePool();
+            var env = new InfinityRayTracingEnvironment(pool);
+            env.TryInitialize();
+            if (!env.IsReady)
+            {
+                RTHandles.Release(depthRTHandle);
+                RTHandles.Release(normalRTHandle);
+                RTHandles.Release(occlusionRTHandle);
+                env.Dispose();
+                pool.Dispose();
+                Object.DestroyImmediate(depthRt);
+                Object.DestroyImmediate(normalRt);
+                Object.DestroyImmediate(occlusionRt);
+                Object.DestroyImmediate(blueNoise);
+                Object.DestroyImmediate(blocker);
+                Object.DestroyImmediate(canopyMesh);
+                Assert.Ignore("UnifiedRayTracing is unavailable: " + env.BlockReason);
+            }
+            env.SyncGeometry(null);
+            Assert.Greater(env.InstanceCount, 0);
+
+            var graph = new RGBuilder("RTAOBlueNoiseContract", pool);
+            RecordBlueNoiseRTAOPass(
+                graph,
+                env,
+                viewProj.inverse,
+                blueNoise,
+                graph.ImportTexture(depthRTHandle),
+                graph.ImportTexture(normalRTHandle),
+                graph.ImportTexture(occlusionRTHandle));
+
+            bool executed = false;
+            Exception failure = null;
+            Action<ScriptableRenderContext, List<Camera>> render = (context, cameras) =>
+            {
+                if (executed) return;
+                executed = true;
+                try
+                {
+                    using var commands = new CommandBuffer();
+                    graph.Execute(context, commands);
+                    context.Submit();
+                    env.CompleteFrame(true);
+                }
+                catch (Exception error)
+                {
+                    env.CompleteFrame(false);
+                    failure = error;
+                }
+            };
+
+            EditorWindow gameView = null;
+            foreach (var window in Resources.FindObjectsOfTypeAll<EditorWindow>())
+                if (window.GetType().FullName == "UnityEditor.GameView") { gameView = window; break; }
+            gameView?.Focus();
+            RenderPipelineManager.beginContextRendering += render;
+            try
+            {
+                double deadline = EditorApplication.timeSinceStartup + 15;
+                while (!executed && EditorApplication.timeSinceStartup < deadline)
+                {
+                    gameView?.Repaint();
+                    SceneView.RepaintAll();
+                    EditorApplication.QueuePlayerLoopUpdate();
+                    yield return null;
+                }
+                Assert.IsTrue(executed, "No render callback executed the RTAO graph.");
+                if (failure != null) throw failure;
+
+                AsyncGPUReadbackRequest readback = AsyncGPUReadback.Request(occlusionRt, 0, TextureFormat.R8);
+                while (!readback.done) yield return null;
+                Assert.IsFalse(readback.hasError);
+                var data = readback.GetData<byte>();
+                Assert.Greater(data.Length, 0);
+                // Center pixel ((2,2) near uv=(0.625,0.625)) sits under the overhead canopy -> occluded (< 255).
+                int center = 2 * 4 + 2;
+                Assert.Less(data[center], (byte)255, "RTAO ray must hit the overhead canopy and reduce occlusion.");
+            }
+            finally
+            {
+                RenderPipelineManager.beginContextRendering -= render;
+                graph.Dispose();
+                RTHandles.Release(depthRTHandle);
+                RTHandles.Release(normalRTHandle);
+                RTHandles.Release(occlusionRTHandle);
+                env.Dispose();
+                pool.Dispose();
+                Object.DestroyImmediate(depthRt);
+                Object.DestroyImmediate(normalRt);
+                Object.DestroyImmediate(occlusionRt);
+                Object.DestroyImmediate(blueNoise);
+                Object.DestroyImmediate(blocker);
+                Object.DestroyImmediate(canopyMesh);
+            }
         }
     }
 }

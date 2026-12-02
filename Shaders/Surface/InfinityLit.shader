@@ -402,7 +402,6 @@
 			#pragma vertex vert
 			#pragma fragment frag
             #pragma multi_compile _ INFINITY_FORWARD_AO
-            #pragma multi_compile _ INFINITY_FORWARD_BENT_NORMAL
             #pragma multi_compile _ INFINITY_FORWARD_CONTACT_SUN
             #pragma multi_compile _ INFINITY_FORWARD_CONTACT_MASK
             #pragma multi_compile _ INFINITY_FORWARD_ANALYTIC_SHADOW
@@ -537,7 +536,7 @@
                 float occlusion = ForwardIndirectOcclusion(positionSS, viewDepth, positionWS, pnormalWS, lightChannels);
                 float3 indirectDiffuse = ForwardIndirectDiffuse(positionSS, microfaceContext.AlbedoColor, IndirectIrradiance(baked, pnormalWS, _AtmosphereSkySH), occlusion);
                 float3 reflectionWS = reflect(-cameraDirWS, pnormalWS);
-                float3 sky = SampleGGXCubemapArray(_AtmosphereGGXPrefilter, reflectionWS, microfaceContext.RoughnessClamp, _AtmosphereIBLMaxMip);
+                float3 sky = EvaluateSkySpecular(_AtmosphereGGXPrefilter, reflectionWS, microfaceContext.RoughnessClamp, _AtmosphereIBLMaxMip);
                 float3 environmentBRDF = EnvBRDFApprox(microfaceContext.SpecularColor, microfaceContext.RoughnessClamp, saturate(dot(pnormalWS, cameraDirWS))).rgb;
                 float3 environmentSpecular = ForwardEnvironmentSpecular(positionSS,
                     BlendReflectionProbesWithSky(positionWS, reflectionWS, microfaceContext.RoughnessClamp, positionSS, viewDepth, sky),

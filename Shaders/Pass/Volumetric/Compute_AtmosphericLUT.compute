@@ -10,6 +10,7 @@
 #pragma kernel AtmosphereSHReduce
 #pragma kernel PreviewStudioCubemap
 #pragma kernel PreviewSkyComposite
+#pragma kernel ClearAtmosphereCubemap
 
 #include "../../Library/Common.hlsl"
 #include "../../Library/Montcalo.hlsl"
@@ -42,9 +43,10 @@ cbuffer CBV_AtmosphereParameters
     int Atmo_CubemapSize;
     // Partial sums of the SH projection; the sky-and-fog pass leaves it 0.
     int Atmo_SHPartialCount;
+    int Atmo_SkyBackgroundMode;
+    int Atmo_EnableAerialPerspective;
     int Atmo_Padding0;
-    int Atmo_Padding1;
-    int Atmo_Padding2;
+    float4 Atmo_SkyBackgroundTint;
 };
 #include "../../Library/ViewUniform.hlsl"
 
@@ -662,9 +664,22 @@ void AtmosphereComposite(uint3 id : SV_DispatchThreadID)
 
     if (isSky)
     {
-        float3 sky = SampleSkyViewLUT(viewDir);
-        sky += SunDiskRadiance(dot(viewDir, normalize(Atmo_SunDirection.xyz)));
+        float3 sky;
+        if (Atmo_SkyBackgroundMode != 0)
+        {
+            sky = SampleCubemapArraySeamless(SRV_AtmosphereCubemap, 0, RotateSkyDirection(viewDir), 0) * Atmo_SkyBackgroundTint.rgb;
+        }
+        else
+        {
+            sky = SampleSkyViewLUT(viewDir);
+            sky += SunDiskRadiance(dot(viewDir, normalize(Atmo_SunDirection.xyz)));
+        }
         UAV_LightingTexture[id.xy] = float4(sky, 1);
+        return;
+    }
+
+    if (Atmo_EnableAerialPerspective == 0)
+    {
         return;
     }
 
@@ -746,6 +761,21 @@ void PreviewSkyComposite(uint3 id : SV_DispatchThreadID)
     float backdropMip = log2((float)max(Atmo_CubemapSize, 1)) * 0.28;
     float3 sky = SampleCubemapArraySeamless(SRV_AtmosphereGGXPrefilter, 0, viewDir, backdropMip);
     UAV_LightingTexture[id.xy] = float4(sky, 1.0);
+}
+
+//--------------------------------------------------------------
+// Kernel 11: Zero-clear atmosphere cubemap when Cubemap SkyLight has no valid texture
+//--------------------------------------------------------------
+[numthreads(8, 8, 1)]
+void ClearAtmosphereCubemap(uint3 id : SV_DispatchThreadID)
+{
+    uint width, height, elements;
+    InfinityGetVolumeDimensions(UAV_AtmosphereCubemap, width, height, elements);
+    if (id.x >= width || id.y >= height || id.z >= 6)
+    {
+        return;
+    }
+    UAV_AtmosphereCubemap[uint3(id.xy, id.z)] = float4(0.0, 0.0, 0.0, 1.0);
 }
 
 //--------------------------------------------------------------

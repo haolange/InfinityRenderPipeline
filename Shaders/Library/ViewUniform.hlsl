@@ -29,6 +29,10 @@ cbuffer ViewUniform
     float4 View_JitterUV;
     // Per-view temporal constants: x = surface mipBias, y = renderScale, z = frameIndex, w = upscaling (1 or 0).
     float4 View_TemporalParameters;
+    // Dynamic sky light diffuse scale minus 1 in rgb and sin(rotation) in w.
+    float4 View_SkyLightDiffuse;
+    // Dynamic sky light specular scale minus 1 in rgb and cos(rotation) minus 1 in w.
+    float4 View_SkyLightSpecular;
 };
 
 // Camera facts the matrices already hold; they are read from there, not stored a second time.
@@ -51,6 +55,23 @@ bool ViewIsOrthographic()
 float ViewTemporalMipBias()
 {
     return View_TemporalParameters.x;
+}
+
+float3 SkyLightDiffuseScale()
+{
+    return View_SkyLightDiffuse.rgb + 1.0;
+}
+
+float3 SkyLightSpecularScale()
+{
+    return View_SkyLightSpecular.rgb + 1.0;
+}
+
+float3 RotateSkyDirection(float3 directionWS)
+{
+    float s = View_SkyLightDiffuse.w;
+    float c = View_SkyLightSpecular.w + 1.0;
+    return float3(directionWS.x * c - directionWS.z * s, directionWS.y, directionWS.x * s + directionWS.z * c);
 }
 
 #endif

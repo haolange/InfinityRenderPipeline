@@ -4,7 +4,6 @@ using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
-using InfinityTech.Rendering.Volume;
 
 namespace InfinityTech.Rendering.Pipeline
 {
@@ -16,7 +15,6 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly GlobalKeyword ContactSunKeyword = GlobalKeyword.Create("INFINITY_FORWARD_CONTACT_SUN");
         internal static readonly GlobalKeyword ContactMaskKeyword = GlobalKeyword.Create("INFINITY_FORWARD_CONTACT_MASK");
         internal static readonly GlobalKeyword OcclusionKeyword = GlobalKeyword.Create("INFINITY_FORWARD_AO");
-        internal static readonly GlobalKeyword BentNormalKeyword = GlobalKeyword.Create("INFINITY_FORWARD_BENT_NORMAL");
     }
 
     // Forward materials complete their shading in one execution: Scene Color takes the whole result with blending off,
@@ -49,9 +47,6 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle atmosphereGGXHandle;
             public RGTextureHandle occlusionHandle;
             public bool hasOcclusion;
-            public ESpecularOcclusionMode specularOcclusionMode;
-            public bool hasBentNormal;
-            public RGTextureHandle bentNormalHandle;
             public ShadowInputs shadows;
             public bool hasContactSun;
             public bool hasContactMask;
@@ -87,15 +82,9 @@ namespace InfinityTech.Rendering.Pipeline
                     commands.SetGlobalTexture(PassShaderIDs.SRV_SSRConfidence, ssrConfidenceHandle);
                 }
                 commands.SetKeyword(ForwardPassUtilityData.OcclusionKeyword, hasOcclusion);
-                commands.SetKeyword(ForwardPassUtilityData.BentNormalKeyword, hasBentNormal);
-                commands.SetGlobalInt(PassShaderIDs.InfinitySpecularOcclusionMode, (int)specularOcclusionMode);
                 if (hasOcclusion)
                 {
                     commands.SetGlobalTexture(ForwardPassUtilityData.SRV_ForwardOcclusionID, occlusionHandle);
-                }
-                if (hasBentNormal)
-                {
-                    commands.SetGlobalTexture(PassShaderIDs.SRV_BentNormalTexture, bentNormalHandle);
                 }
                 commands.SetKeyword(GBufferPassUtilityData.DirectionalLightmapKeyword, directionalLightmap);
                 commands.SetKeyword(GBufferPassUtilityData.ShadowmaskKeyword, shadowmask);
@@ -192,18 +181,11 @@ namespace InfinityTech.Rendering.Pipeline
                         passData.contactShadowMaskHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.ContactShadowMaskBuffer));
                     }
                     passData.hasProbes = LightmapSettings.lightProbes != null && LightmapSettings.lightProbes.count > 0 ? 1 : 0;
-                    ScreenSpaceCameraState ssState = context.state.GetScreenSpaceState();
                     bool hasOcclusion = context.features.ShouldRecord(EFrameFeature.GTAO) || context.features.ShouldRecord(EFrameFeature.RTAO);
                     passData.hasOcclusion = hasOcclusion;
-                    passData.specularOcclusionMode = hasOcclusion ? ssState.specularOcclusionMode : ESpecularOcclusionMode.None;
-                    passData.hasBentNormal = hasOcclusion && ssState.hasBentNormal;
                     if (hasOcclusion)
                     {
                         passData.occlusionHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.OcclusionBuffer));
-                        if (passData.hasBentNormal)
-                        {
-                            passData.bentNormalHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.BentNormalBuffer));
-                        }
                     }
                     passData.meshDrawListHandle = passHandle.UseMeshDrawList(forwardMeshDrawListHandle);
                     passData.rendererListHandle = passHandle.UseRendererList(forwardRendererListHandle);

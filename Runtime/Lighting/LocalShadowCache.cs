@@ -413,6 +413,28 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
+        // Immediately frees committed buddy slots of an unloaded or destroyed light so streaming scenes do not hold dead tiles.
+        public int EvictLight(ulong lightId)
+        {
+            m_Scratch.Clear();
+            foreach (KeyValuePair<ShadowCacheKey, Entry> pair in m_Entries)
+            {
+                if (pair.Key.lightId == lightId && !pair.Value.pending)
+                {
+                    m_Scratch.Add(pair.Key);
+                }
+            }
+            for (int i = 0; i < m_Scratch.Count; ++i)
+            {
+                ShadowCacheKey key = m_Scratch[i];
+                int slot = m_Entries[key].slot;
+                m_Entries.Remove(key);
+                m_Layout.Free(slot);
+                EvictedThisFrame++;
+            }
+            return m_Scratch.Count;
+        }
+
         int AllocateSlot(int tileResolution, int frame)
         {
             if (m_Layout.TryAllocate(tileResolution, out int handle, out _))

@@ -498,5 +498,15 @@ float ValueNoise3D_ALU(float3 v, bool bTiling, float RepeatSize)
 	return lerp(i, j, Weights.z).x;
 }
 
+// Triangular-free ±0.5 LSB IGN dither for recurrent UNorm8 accumulation targets.
+float DitherUNorm8(float value, uint2 pixel, uint frameIndex)
+{
+	if (value <= 0.0 || value >= 1.0)
+	{
+		return saturate(value);
+	}
+	float dither = (InterleavedGradientNoise(float2(pixel) + 0.5, (float)(frameIndex & 63u)) - 0.5) * (1.0 / 255.0);
+	return saturate(value + dither);
+}
 
 #endif

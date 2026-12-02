@@ -130,7 +130,6 @@ namespace InfinityTech.Rendering.Pipeline
 
             return new EffectivePipelineConfiguration(
                 enableRenderingLayers: authored.enableRenderingLayers,
-                supportsRG8LoadStore: caps.supportsRG8LoadStore,
                 depthStencilFormat: depthFormat,
                 geometryColorBitsPerPixel: geometryColorBits,
                 requestedTemporalBackend: authored.temporal.backend,

@@ -38,14 +38,15 @@ The command-line adapter under `Editor/Cli` is compiled only with `INFINITY_UNIT
 | Mesh | State (Mobility), Mesh (Mesh Asset, Materials; with no asset, Create MeshAsset from Mesh), Lighting, Rendering. Assigning a Mesh Asset copies its materials once |
 | Decal | General, Projection |
 | Volume Profile | The Core RP component list |
-| Pipeline asset | Rendering, Lighting & Shadows (including shadow-filter quality), Post-processing & Output, Frame Settings (Cameras and Reflection Probe Captures), Default Materials. Runtime shaders are named in a help box and resolve from Global Settings |
+| Pipeline asset | Rendering, Lighting & Shadows (including interactive 1–4 Cascade Split ratio bar, power-of-two resolution popups, shadow-filter quality, and VRAM budget readouts), Post-processing & Output, Frame Settings (Cameras and Reflection Probe Captures), Default Materials. Runtime shaders resolve from Global Settings |
 | Atmospherical Profile | Planet, Scatter, Quality. Reset to Earth restores the packaged physical range |
 | Diffusion Profile | Scatter (color, distance, surface albedo, maximum radius, thickness), plus the index of this profile on the pipeline asset |
 | InfinityLit | Surface Options, Surface Inputs, Baked Emission, Advanced / Render State |
 | InfinitySkin | Surface Inputs, Specular, Subsurface (profile index with an out-of-list or empty-slot warning) |
 | Shader Graph Lit | Surface Options, Advanced / Render State |
 | Terrain | General, and Rebuild Sector From Unity Terrain |
-| Additional reflection-probe data | Influence, and Sphere Radius when the influence is a sphere |
+| Additional reflection-probe data | Influence, Sphere Radius when the influence is a sphere, and Maximum Draw Distance / Fade |
+| Sky Light | Source Mode (`Atmosphere` or `Cubemap`), rotation, linear tint, diffuse/specular intensity, optional cubemap sky background with preserved Aerial Perspective, and priority |
 
 Edit all light settings in the Light inspector. Additional Light Data keeps its component header and leaves its expanded Inspector body empty. In Emission, the Color swatch and physical Intensity share one row with the supported photometric unit selector on the right (stacking cleanly on narrow inspectors); Lux display on non-box local lights exposes Lux At Distance, and Intensity Edit Mode chooses how shape or angle edits rescale canonical intensity. Turn on Use Temperature to combine the swatch with a color-temperature tint, drag the gradient bar, or enter a Kelvin value on its right. Continuous drags coalesce within one hotControl Undo group until mouse release or an intervening Undo group; switching a Mixed/Baked light to a Realtime-only combination (Line, Tube, Disk + Cone) prompts before applying both changes atomically.
 

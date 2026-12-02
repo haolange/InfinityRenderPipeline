@@ -28,6 +28,7 @@ namespace InfinityTech.Rendering.SceneModules
         public readonly ProbeModule probes;
         public readonly DecalModule decals;
         public readonly AnalyticShadowModule analyticShadows;
+        public readonly SkyLightModule skyLights;
         public readonly TerrainModule terrains;
 
         readonly List<MeshEntityId> m_PendingRemovals = new List<MeshEntityId>(64);
@@ -41,6 +42,7 @@ namespace InfinityTech.Rendering.SceneModules
             probes = new ProbeModule(resourcePool);
             decals = new DecalModule();
             analyticShadows = new AnalyticShadowModule();
+            skyLights = new SkyLightModule();
             terrains = new TerrainModule();
             // A new world knows none of the registered mesh components: every one syncs again from scratch. The tables
             // rebuild from their registries at the first Update because they start at no committed version.
@@ -57,6 +59,7 @@ namespace InfinityTech.Rendering.SceneModules
                 probes.Prepare();
                 decals.Prepare();
                 analyticShadows.Prepare();
+                skyLights.Prepare();
                 terrains.Prepare();
                 CommitMeshEdits();
             }
@@ -66,6 +69,7 @@ namespace InfinityTech.Rendering.SceneModules
                 probes.Rollback();
                 decals.Rollback();
                 analyticShadows.Rollback();
+                skyLights.Rollback();
                 terrains.Rollback();
                 throw;
             }
@@ -73,6 +77,7 @@ namespace InfinityTech.Rendering.SceneModules
             probes.Commit();
             decals.Commit();
             analyticShadows.Commit();
+            skyLights.Commit();
             terrains.Commit();
         }
 

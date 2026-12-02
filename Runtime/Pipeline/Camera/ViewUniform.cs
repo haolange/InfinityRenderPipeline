@@ -27,5 +27,9 @@ namespace InfinityTech.Rendering.Pipeline
         public Vector4 view_JitterUV;
         // Per-view temporal constants: x = surface mipBias, y = renderScale, z = frameIndex, w = upscaling (1 or 0).
         public Vector4 view_TemporalParameters;
+        // Dynamic sky light diffuse scale minus 1 in rgb (default 0 -> 1) and sin(rotation) in w.
+        public Vector4 view_SkyLightDiffuse;
+        // Dynamic sky light specular scale minus 1 in rgb (default 0 -> 1) and cos(rotation) minus 1 in w.
+        public Vector4 view_SkyLightSpecular;
     }
 }

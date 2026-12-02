@@ -59,7 +59,7 @@ namespace InfinityTech.Rendering.Pipeline
         HalfResNormal = 1UL << 51,
         VolumetricCloud = 1UL << 52,
         SSGIConfidence = 1UL << 53,
-        BentNormal = 1UL << 54
+        SSRConfidence = 1UL << 54
     }
 }
 #endif

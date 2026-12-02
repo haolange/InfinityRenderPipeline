@@ -1,5 +1,8 @@
 using System;
 using UnityEngine;
+using UnityEngine.Rendering;
+using InfinityTech.Component;
+using InfinityTech.Core;
 using InfinityTech.Rendering.Atmosphere;
 
 namespace InfinityTech.Rendering.Pipeline
@@ -400,6 +403,185 @@ namespace InfinityTech.Rendering.Pipeline
                 int hash = 17;
                 hash = hash * 23 + cubemapSize;
                 hash = hash * 23 + source.GetHashCode();
+                return hash;
+            }
+        }
+    }
+
+    // Per-camera resolved sky light snapshot derived once in PrepareCamera from the winning SkyLight component.
+    internal readonly struct SkyLightState : IEquatable<SkyLightState>
+    {
+        public readonly bool hasSkyLight;
+        public readonly ESkyLightSource sourceMode;
+        public readonly Texture cubemap;
+        public readonly ulong cubemapId;
+        public readonly uint cubemapUpdateCount;
+        public readonly float rotationRadians;
+        public readonly Color linearTint;
+        public readonly float diffuseIntensity;
+        public readonly float specularIntensity;
+        public readonly bool overrideSkyBackground;
+        public readonly float backgroundIntensity;
+        public readonly bool enableAerialPerspective;
+
+        public static SkyLightState Default => new SkyLightState(
+            false, ESkyLightSource.Atmosphere, null, 0ul, 0u, 0.0f, Color.white, 1.0f, 1.0f, false, 1.0f, true);
+
+        public bool hasValidCubemap => cubemap != null && cubemap.dimension == TextureDimension.Cube && cubemap.width >= 8;
+
+        public bool usesCubemapSource => sourceMode == ESkyLightSource.Cubemap;
+
+        public bool usesCubemapBackground => usesCubemapSource && overrideSkyBackground;
+
+        SkyLightState(
+            bool hasSkyLight,
+            ESkyLightSource sourceMode,
+            Texture cubemap,
+            ulong cubemapId,
+            uint cubemapUpdateCount,
+            float rotationRadians,
+            Color linearTint,
+            float diffuseIntensity,
+            float specularIntensity,
+            bool overrideSkyBackground,
+            float backgroundIntensity,
+            bool enableAerialPerspective)
+        {
+            this.hasSkyLight = hasSkyLight;
+            this.sourceMode = sourceMode;
+            this.cubemap = cubemap;
+            this.cubemapId = cubemapId;
+            this.cubemapUpdateCount = cubemapUpdateCount;
+            this.rotationRadians = rotationRadians;
+            this.linearTint = linearTint;
+            this.diffuseIntensity = diffuseIntensity;
+            this.specularIntensity = specularIntensity;
+            this.overrideSkyBackground = overrideSkyBackground;
+            this.backgroundIntensity = backgroundIntensity;
+            this.enableAerialPerspective = enableAerialPerspective;
+        }
+
+        public static SkyLightState FromComponent(SkyLight skyLight)
+        {
+            if (skyLight == null)
+            {
+                return Default;
+            }
+
+            Texture validCube = skyLight.HasValidCubemap() ? skyLight.cubemap : null;
+            bool isCubemapMode = skyLight.sourceMode == ESkyLightSource.Cubemap;
+            return new SkyLightState(
+                true,
+                skyLight.sourceMode,
+                validCube,
+                validCube != null ? UnityEntityId.ToUInt64(validCube) : 0ul,
+                validCube != null ? validCube.updateCount : 0u,
+                isCubemapMode ? skyLight.rotation * Mathf.Deg2Rad : 0.0f,
+                skyLight.tint.linear,
+                Mathf.Max(0.0f, skyLight.diffuseIntensity),
+                Mathf.Max(0.0f, skyLight.specularIntensity),
+                isCubemapMode && skyLight.overrideSkyBackground,
+                Mathf.Max(0.0f, skyLight.backgroundIntensity),
+                !isCubemapMode || skyLight.enableAerialPerspective);
+        }
+
+        public Color ResolveDiffuseScale()
+        {
+            if (usesCubemapSource && !hasValidCubemap)
+            {
+                return Color.black;
+            }
+            return linearTint * diffuseIntensity;
+        }
+
+        public Color ResolveSpecularScale()
+        {
+            if (usesCubemapSource && !hasValidCubemap)
+            {
+                return Color.black;
+            }
+            return linearTint * specularIntensity;
+        }
+
+        public Color ResolveBackgroundScale()
+        {
+            if (!usesCubemapBackground || !hasValidCubemap)
+            {
+                return Color.black;
+            }
+            return linearTint * backgroundIntensity;
+        }
+
+        public bool Equals(SkyLightState other)
+        {
+            return hasSkyLight == other.hasSkyLight
+                && sourceMode == other.sourceMode
+                && cubemapId == other.cubemapId
+                && cubemapUpdateCount == other.cubemapUpdateCount
+                && rotationRadians == other.rotationRadians
+                && linearTint.Equals(other.linearTint)
+                && diffuseIntensity == other.diffuseIntensity
+                && specularIntensity == other.specularIntensity
+                && overrideSkyBackground == other.overrideSkyBackground
+                && backgroundIntensity == other.backgroundIntensity
+                && enableAerialPerspective == other.enableAerialPerspective;
+        }
+
+        public override bool Equals(object obj) => obj is SkyLightState other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = 17;
+                hash = hash * 23 + (hasSkyLight ? 1 : 0);
+                hash = hash * 23 + (int)sourceMode;
+                hash = hash * 23 + cubemapId.GetHashCode();
+                hash = hash * 23 + cubemapUpdateCount.GetHashCode();
+                hash = hash * 23 + rotationRadians.GetHashCode();
+                hash = hash * 23 + linearTint.GetHashCode();
+                hash = hash * 23 + diffuseIntensity.GetHashCode();
+                hash = hash * 23 + specularIntensity.GetHashCode();
+                hash = hash * 23 + (overrideSkyBackground ? 1 : 0);
+                hash = hash * 23 + backgroundIntensity.GetHashCode();
+                hash = hash * 23 + (enableAerialPerspective ? 1 : 0);
+                return hash;
+            }
+        }
+    }
+
+    // Key for prefiltered custom SkyLight cubemap IBL. Intentionally excludes tint, intensity, and rotation so
+    // editing those properties updates ViewUniform without re-running cubemap filtering or SH projection.
+    internal struct CustomSkyIBLKey : IEquatable<CustomSkyIBLKey>
+    {
+        public int cubemapSize;
+        public ulong cubemapId;
+        public uint updateCount;
+
+        public static CustomSkyIBLKey Create(int cubemapSize, in SkyLightState skyLight)
+        {
+            return new CustomSkyIBLKey
+            {
+                cubemapSize = cubemapSize,
+                cubemapId = skyLight.cubemapId,
+                updateCount = skyLight.cubemapUpdateCount
+            };
+        }
+
+        public bool Equals(CustomSkyIBLKey other)
+            => cubemapSize == other.cubemapSize && cubemapId == other.cubemapId && updateCount == other.updateCount;
+
+        public override bool Equals(object obj)
+            => obj is CustomSkyIBLKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = 17;
+                hash = hash * 23 + cubemapSize;
+                hash = hash * 23 + cubemapId.GetHashCode();
+                hash = hash * 23 + updateCount.GetHashCode();
                 return hash;
             }
         }

@@ -11,17 +11,14 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         internal static readonly int InfinityHasProbes = Shader.PropertyToID("_InfinityHasProbes");
         internal static readonly int InfinitySourceDepth = Shader.PropertyToID("_InfinitySourceDepth");
-        internal static readonly int InfinitySpecularOcclusionMode = Shader.PropertyToID("_InfinitySpecularOcclusionMode");
         internal static readonly int SRV_AerialPerspectiveLUT = Shader.PropertyToID("SRV_AerialPerspectiveLUT");
         internal static readonly int SRV_AerialTransmittance = Shader.PropertyToID("SRV_AerialTransmittance");
-        internal static readonly int SRV_Age = Shader.PropertyToID("SRV_Age");
-        internal static readonly int SRV_BentNormalTexture = Shader.PropertyToID("SRV_BentNormalTexture");
         internal static readonly int SRV_DepthTexture = Shader.PropertyToID("SRV_DepthTexture");
+        internal static readonly int SRV_GBufferA = Shader.PropertyToID("SRV_GBufferA");
         internal static readonly int SRV_GBufferB = Shader.PropertyToID("SRV_GBufferB");
         internal static readonly int SRV_GBufferTextureA = Shader.PropertyToID("SRV_GBufferTextureA");
         internal static readonly int SRV_GBufferTextureB = Shader.PropertyToID("SRV_GBufferTextureB");
         internal static readonly int SRV_HiZClosestTexture = Shader.PropertyToID("SRV_HiZClosestTexture");
-        internal static readonly int SRV_HistoryAge = Shader.PropertyToID("SRV_HistoryAge");
         internal static readonly int SRV_HistoryColorTexture = Shader.PropertyToID("SRV_HistoryColorTexture");
         internal static readonly int SRV_HistoryDepthTexture = Shader.PropertyToID("SRV_HistoryDepthTexture");
         internal static readonly int SRV_HistoryGBufferTextureB = Shader.PropertyToID("SRV_HistoryGBufferTextureB");
@@ -46,8 +43,6 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int ShadowCasterViewProj = Shader.PropertyToID("_ShadowCasterViewProj");
         internal static readonly int ShadowCasterBias = Shader.PropertyToID("_ShadowCasterBias");
         internal static readonly int ShadowCasterLight = Shader.PropertyToID("_ShadowCasterLight");
-        internal static readonly int UAV_Age = Shader.PropertyToID("UAV_Age");
-        internal static readonly int UAV_BentNormalTexture = Shader.PropertyToID("UAV_BentNormalTexture");
         internal static readonly int UAV_HitDistance = Shader.PropertyToID("UAV_HitDistance");
         internal static readonly int UAV_LightingTexture = Shader.PropertyToID("UAV_LightingTexture");
         internal static readonly int UAV_OcclusionTexture = Shader.PropertyToID("UAV_OcclusionTexture");

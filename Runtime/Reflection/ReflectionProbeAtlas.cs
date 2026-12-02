@@ -252,6 +252,33 @@ namespace InfinityTech.Rendering.Reflection
             return true;
         }
 
+        // Immediately frees committed slots belonging to an unloaded or destroyed dynamic/realtime probe.
+        // Shared static cubemap entries (probeId == 0) remain resident until LRU pressure evicts them.
+        public int EvictProbe(ulong probeId)
+        {
+            if (probeId == 0ul || m_Entries.Count == 0)
+            {
+                return 0;
+            }
+
+            m_Scratch.Clear();
+            foreach (KeyValuePair<ProbeCubeKey, Entry> pair in m_Entries)
+            {
+                if (pair.Key.probeId == probeId && !pair.Value.pending)
+                {
+                    m_Scratch.Add(pair.Key);
+                }
+            }
+            for (int i = 0; i < m_Scratch.Count; ++i)
+            {
+                ProbeCubeKey key = m_Scratch[i];
+                int freedSlot = m_Entries[key].slot;
+                m_Entries.Remove(key);
+                m_FreeSlots.Push(freedSlot);
+            }
+            return m_Scratch.Count;
+        }
+
         // Copies this camera's pending filters into the atlas scratch and clears the list. The scratch grows by
         // doubling and is reused by the next camera after this camera's queue observer has run.
         public bool TakeUploads(out ProbeCubeUpload[] uploads, out int count)

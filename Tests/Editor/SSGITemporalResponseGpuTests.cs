@@ -18,7 +18,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         enum Signal { Constant, Noise, NoiseScrambled, SlopeNoise, Step, RejectOffscreen, RejectNonFiniteMotion, RejectNormal, DepthEdge, NormalEdge, ZeroConfidence, LowConfidence, InvalidCenter, MatureNoise, NoisyStep, RadianceNoise, NearDepthEdge, FarDepthEdge, RadianceEdge, SpatialNoise, SpatialSlopeConstant, MovingSurface }
 
         [UnityTest]
-        public IEnumerator Constant_PreservesPremultipliedEnergyAndHistoryAge() => Check(Signal.Constant);
+        public IEnumerator Constant_PreservesPremultipliedEnergy() => Check(Signal.Constant);
         [UnityTest]
         public IEnumerator Reset_PreservesCurrentResolvedSample() => Check(Signal.Noise);
         [UnityTest]
@@ -90,7 +90,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsNull(run.error);
                 Assert.AreEqual(0, Run.RetainedOwners, "Every submitted readback owner must drain.");
                 foreach (float value in run.color) Assert.IsFalse(float.IsNaN(value) || float.IsInfinity(value));
-                if (run.age != null) foreach (float value in run.age) Assert.IsFalse(float.IsNaN(value) || float.IsInfinity(value));
                 if (Spatial(signal))
                 {
                     if (signal == Signal.SpatialSlopeConstant)
@@ -159,7 +158,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                             for (int channel = 0; channel < 3; ++channel)
                                 Assert.AreEqual((.00005f + .00002f * Pattern(x, y, channel)) / (1 << channel), run.color[i + channel], 1e-8f);
                             Assert.AreEqual(.0001f, run.color[i + 3], 1e-8f, "Rejected history must not divide or multiply the current radiance by confidence again.");
-                            Assert.AreEqual(1, run.age[i / 4], 1e-5f);
                         }
                 }
                 else if (signal == Signal.RadianceEdge)
@@ -185,7 +183,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                                 float expected = channel == 3 ? .5f + .15f * sign : (.25f + .1f * sign) / (1 << channel);
                                 Assert.AreEqual(expected, run.color[i + channel], 2e-5f, "An invalid history must preserve each current channel.");
                             }
-                            Assert.AreEqual(1, run.age[i / 4], 1e-5f);
                         }
                 }
 
@@ -193,13 +190,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 {
                     int i = ((Run.Height / 2) * Run.Width + Run.Width / 2) * 4;
                     float alpha = signal == Signal.Step ? .8f : signal == Signal.ZeroConfidence ? 0 : signal == Signal.LowConfidence ? .0001f : signal == Signal.InvalidCenter ? 0 : .5f;
+                    bool ditheredHistory = signal != Signal.ZeroConfidence && signal != Signal.InvalidCenter
+                        && signal != Signal.RejectOffscreen && signal != Signal.RejectNonFiniteMotion && signal != Signal.RejectNormal;
                     Assert.AreEqual(alpha * .5f, run.color[i], 2e-5f);
                     Assert.AreEqual(alpha * .25f, run.color[i + 1], 2e-5f);
                     Assert.AreEqual(alpha * .125f, run.color[i + 2], 2e-5f);
-                    Assert.AreEqual(alpha, run.color[i + 3], 2e-5f);
-                    bool rejected = signal == Signal.RejectOffscreen || signal == Signal.RejectNonFiniteMotion || signal == Signal.RejectNormal;
-                    float age = signal == Signal.InvalidCenter ? 0 : rejected ? 1 : 64;
-                    Assert.AreEqual(age, run.age[i / 4], 1e-5f);
+                    Assert.AreEqual(alpha, run.color[i + 3], ditheredHistory ? (0.51f / 255f + 2e-5f) : 2e-5f);
                 }
             }
         }
@@ -221,7 +217,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public static int RetainedOwners => s_InFlight.Count;
             public int pending;
             public string error;
-            public float[] color, age;
+            public float[] color;
 
             public Run(Signal signal)
             {
@@ -350,18 +346,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Color PreviousColorValue() => signal == Signal.Step || signal == Signal.NoisyStep ? new Color(.05f, .025f, .0125f, .1f) : new Color(.25f, .125f, .0625f, .5f);
                     Texture previousColor = Track(ScreenSpaceRadianceTestUtility.Source(Width, Height, (_, _) => PreviousColorValue()));
                     Texture previousConfidence = ConfidenceSource((_, _) => PreviousColorValue().a);
-                    var previousAgeTex = Track(new Texture2D(Width, Height, GraphicsFormat.R8_UNorm, TextureCreationFlags.None)
-                        { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
-                    var ageBytes = new byte[Width * Height];
-                    for (int idx = 0; idx < ageBytes.Length; ++idx) ageBytes[idx] = 64;
-                    previousAgeTex.SetPixelData(ageBytes, 0);
-                    previousAgeTex.Apply(false, false);
-                    Texture previousAge = previousAgeTex;
-                    Texture previousVariance = Texture((_, _) => new Color(signal == Signal.SpatialNoise ? 0.01f : 0f, 0f, 0f, 0f));
+                    Texture previousVariance = Texture((_, _) => new Color(signal == Signal.SpatialNoise ? 0.2f : 0f, 0f, 0f, 0f));
                     var colors = new[] { Target(), Target() };
                     var confidences = new[] { Track(ScreenSpaceRadianceTestUtility.Confidence(Width, Height)), Track(ScreenSpaceRadianceTestUtility.Confidence(Width, Height)) };
-                    var ages = new[] { TargetFormat(GraphicsFormat.R8_UNorm), TargetFormat(GraphicsFormat.R8_UNorm) };
-                    var variances = new[] { TargetFormat(GraphicsFormat.R16_SFloat), TargetFormat(GraphicsFormat.R16_SFloat) };
+                    var variances = new[] { TargetFormat(GraphicsFormat.R8_UNorm), TargetFormat(GraphicsFormat.R8_UNorm) };
                     m_Commands.SetComputeVectorParam(shader, "SSGI_Resolution", new Vector4(Width, Height, 1f / Width, 1f / Height));
                     m_Commands.SetComputeVectorParam(shader, "SSGI_TraceResolution", new Vector4(Width, Height, 1f / Width, 1f / Height));
                     m_Commands.SetComputeIntParam(shader, "SSGI_TraceScale", 1);
@@ -371,7 +359,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     m_Commands.SetComputeFloatParam(shader, "SSGI_TemporalClampScale", 1.25f);
                     m_Commands.SetComputeVectorParam(shader, "SRV_HistoryDepthTexture_InfinityView", new Vector4(Width, Height, Width, Height));
                     m_Commands.SetComputeVectorParam(shader, "SRV_HistoryGBufferTextureB_InfinityView", new Vector4(Width, Height, Width, Height));
-                    m_Commands.SetComputeVectorParam(shader, "SRV_HistoryAge_InfinityView", new Vector4(Width, Height, Width, Height));
                     m_Commands.SetComputeVectorParam(shader, "SRV_HistoryRadiance_InfinityView", new Vector4(Width, Height, Width, Height));
                     m_Commands.SetComputeVectorParam(shader, "SRV_HistoryRadianceConfidence_InfinityView", new Vector4(Width, Height, Width, Height));
                     m_Commands.SetComputeVectorParam(shader, "SRV_HistoryVariance_InfinityView", new Vector4(Width, Height, Width, Height));
@@ -418,29 +405,26 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         for (int frame = 1; frame <= m_Frames; ++frame)
                         {
                             int target = (frame - 1) % 2;
+                            m_Commands.SetComputeIntParam(shader, "SSGI_FrameIndex", frame);
                             Bind("SRV_Current", Current(frame - 1));
                             Bind("SRV_CurrentConfidence", CurrentConfidence(frame - 1));
                             Bind("SRV_HistoryDepthTexture", historyDepth);
                             Bind("SRV_HistoryGBufferTextureB", historyGBufferB);
                             Bind("SRV_HistoryRadiance", previousColor);
                             Bind("SRV_HistoryRadianceConfidence", previousConfidence);
-                            Bind("SRV_HistoryAge", previousAge);
                             Bind("SRV_HistoryVariance", previousVariance);
                             Bind("UAV_Temporal", colors[target]);
                             Bind("UAV_TemporalConfidence", confidences[target]);
-                            Bind("UAV_Age", ages[target]);
                             Bind("UAV_Variance", variances[target]);
                             m_Commands.DispatchCompute(shader, kernel, (Width + 7) / 8, (Height + 7) / 8, 1);
                             previousColor = colors[target];
                             previousConfidence = confidences[target];
-                            previousAge = ages[target];
                             previousVariance = variances[target];
                             if (frame == 1 || frame == 4 || frame == m_Frames)
                             {
                                 int snapshot = frame;
                                 m_Commands.RequestAsyncReadback(colors[target], 0, request => CompleteColor(request, snapshot)); pending++;
                                 m_Commands.RequestAsyncReadback(confidences[target], 0, request => CompleteConfidence(request, snapshot)); pending++;
-                                m_Commands.RequestAsyncReadback(ages[target], 0, request => CompleteAge(request, snapshot)); pending++;
                             }
                         }
                         m_Color = colors[(m_Frames - 1) % 2];
@@ -482,24 +466,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     if (values.Length != Width * Height) throw new InvalidOperationException("Unexpected confidence readback dimensions.");
                     m_ConfidenceSamples[frame] = values;
                     TryMergeFrame(frame);
-                }
-                catch (Exception exception) { error = exception.ToString(); }
-                finally { FinishReadback(); }
-            }
-
-            void CompleteAge(AsyncGPUReadbackRequest request, int frame)
-            {
-                try
-                {
-                    if (request.hasError) throw new InvalidOperationException("Production age readback failed.");
-                    byte[] bytes = request.GetData<byte>().ToArray();
-                    if (bytes.Length != Width * Height) throw new InvalidOperationException("Unexpected age readback dimensions.");
-                    if (frame == m_Frames)
-                    {
-                        var ages = new float[bytes.Length];
-                        for (int i = 0; i < bytes.Length; ++i) ages[i] = bytes[i];
-                        age = ages;
-                    }
                 }
                 catch (Exception exception) { error = exception.ToString(); }
                 finally { FinishReadback(); }

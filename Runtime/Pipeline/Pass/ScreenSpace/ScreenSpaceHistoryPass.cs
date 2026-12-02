@@ -15,11 +15,27 @@ namespace InfinityTech.Rendering.Pipeline
             return descriptor;
         }
 
-        internal static TextureDescriptor CreateConfidenceDescriptor(int width, int height, string name, int divisor)
+        internal static TextureDescriptor CreateConfidenceDescriptor(int width, int height, string name, int divisor, FilterMode filter = FilterMode.Bilinear)
         {
-            TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, GraphicsFormat.R16_SFloat,
+            TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, GraphicsFormat.R8_UNorm,
                 ETextureSizingDomain.Internal, divisor);
-            descriptor.filterMode = FilterMode.Bilinear;
+            descriptor.filterMode = filter;
+            return descriptor;
+        }
+
+        internal static TextureDescriptor CreateConfidenceOcclusionDescriptor(int width, int height, string name, int divisor, FilterMode filter = FilterMode.Bilinear)
+        {
+            TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, GraphicsFormat.R8G8_UNorm,
+                ETextureSizingDomain.Internal, divisor);
+            descriptor.filterMode = filter;
+            return descriptor;
+        }
+
+        internal static TextureDescriptor CreateVarianceDescriptor(int width, int height, string name, FilterMode filter, int divisor)
+        {
+            TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, GraphicsFormat.R8_UNorm,
+                ETextureSizingDomain.Internal, divisor);
+            descriptor.filterMode = filter;
             return descriptor;
         }
     }

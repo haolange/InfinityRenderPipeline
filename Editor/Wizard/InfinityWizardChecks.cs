@@ -225,8 +225,10 @@ namespace InfinityTech.Rendering.Editor
             try
             {
                 InfinityRenderPipelineGlobalSettings.Require();
-                // Capture diagnostics are optional for the pipeline, but an Editor project should carry their container.
-                return GraphicsSettings.TryGetRenderPipelineSettings(out InfinityRenderPipelineCaptureShaders capture) && capture != null;
+                // Capture diagnostics and URT Player shader references should both be present on Editor GlobalSettings.
+                bool hasCapture = GraphicsSettings.TryGetRenderPipelineSettings(out InfinityRenderPipelineCaptureShaders capture) && capture != null;
+                bool hasRayTracing = GraphicsSettings.TryGetRenderPipelineSettings(out InfinityRenderPipelineRayTracingShaders rayTracing) && rayTracing != null;
+                return hasCapture && hasRayTracing;
             }
             catch (InvalidOperationException)
             {
@@ -235,16 +237,21 @@ namespace InfinityTech.Rendering.Editor
         }
 
         // Registers an existing GlobalSettings asset, or creates one; Unity completes the containers of a newly registered
-        // asset. On a registered asset this explicit Fix adds the capture container (dirty, not saved); any other missing
+        // asset. On a registered asset this explicit Fix adds missing shader containers (dirty, not saved); any other missing
         // container is reported, not rewritten.
         static void FixGlobalSettings()
         {
             var registered = GraphicsSettings.GetSettingsForRenderPipeline<InfinityRenderPipeline>() as InfinityRenderPipelineGlobalSettings;
-            if (registered != null && registered.AddMissingCaptureShaders())
+            if (registered != null)
             {
-                Selection.activeObject = registered;
-                Debug.Log($"[InfinityRP] Added InfinityRenderPipelineCaptureShaders to {AssetDatabase.GetAssetPath(registered)}; save the asset to keep it.");
-                return;
+                bool addedCapture = registered.AddMissingCaptureShaders();
+                bool addedRayTracing = registered.AddMissingRayTracingShaders();
+                if (addedCapture || addedRayTracing)
+                {
+                    Selection.activeObject = registered;
+                    Debug.Log($"[InfinityRP] Updated shader containers on {AssetDatabase.GetAssetPath(registered)}; save the asset to keep it.");
+                    return;
+                }
             }
             if (registered != null)
             {

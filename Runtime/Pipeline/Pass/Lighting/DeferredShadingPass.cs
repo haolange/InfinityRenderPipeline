@@ -5,7 +5,6 @@ using UnityEngine.Rendering;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.LightPipeline;
-using InfinityTech.Rendering.Volume;
 using InfinityTech.Core;
 
 namespace InfinityTech.Rendering.Pipeline
@@ -17,7 +16,7 @@ namespace InfinityTech.Rendering.Pipeline
         public Vector4 resolution;
         public float atmosphereIBLMaxMip;
         public int hasRenderingLayers;
-        public int specularOcclusionMode;
+        public int padding0;
         public int padding1;
     }
 
@@ -34,7 +33,6 @@ namespace InfinityTech.Rendering.Pipeline
     {
         internal static readonly GlobalKeyword SidebandKeyword = GlobalKeyword.Create("INFINITY_SIDEBAND");
         internal static readonly GlobalKeyword OcclusionKeyword = GlobalKeyword.Create("DEFERRED_AO");
-        internal static readonly GlobalKeyword BentNormalKeyword = GlobalKeyword.Create("DEFERRED_BENT_NORMAL");
         internal static readonly GlobalKeyword IndirectDiffuseKeyword = GlobalKeyword.Create("DEFERRED_SSGI");
         internal static readonly GlobalKeyword ReflectionKeyword = GlobalKeyword.Create("DEFERRED_SSR");
         internal static readonly GlobalKeyword ContactSunKeyword = GlobalKeyword.Create("DEFERRED_CONTACT_SUN");
@@ -70,7 +68,6 @@ namespace InfinityTech.Rendering.Pipeline
             public RGBufferHandle lightRecordBufferHandle;
             public bool hasSideband;
             public bool hasOcclusion;
-            public bool hasBentNormal;
             public bool hasIndirectDiffuse;
             public bool hasReflection;
             public bool hasContactSun;
@@ -83,7 +80,6 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle gBufferBHandle;
             public RGTextureHandle depthTextureHandle;
             public RGTextureHandle occlusionTextureHandle;
-            public RGTextureHandle bentNormalTextureHandle;
             public RGTextureHandle ssgiTextureHandle;
             public RGTextureHandle ssgiConfidenceHandle;
             public RGTextureHandle ssrTextureHandle;
@@ -110,9 +106,6 @@ namespace InfinityTech.Rendering.Pipeline
             // The feature set decides which optional inputs exist; a recorded producer that did not register its output throws.
             bool hasSideband = context.sideband;
             bool hasOcclusion = context.features.ShouldRecord(EFrameFeature.GTAO) || context.features.ShouldRecord(EFrameFeature.RTAO);
-            ScreenSpaceCameraState ssState = context.state.GetScreenSpaceState();
-            ESpecularOcclusionMode specularOcclusionMode = hasOcclusion ? ssState.specularOcclusionMode : ESpecularOcclusionMode.None;
-            bool hasBentNormal = hasOcclusion && ssState.hasBentNormal;
             bool hasIndirectDiffuse = context.features.ShouldRecord(EFrameFeature.SSGI);
             bool hasReflection = context.features.ShouldRecord(EFrameFeature.SSR);
             bool contact = context.features.ShouldRecord(EFrameFeature.ContactShadow);
@@ -127,8 +120,7 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 resolution = new Vector4(width, height, 1.0f / width, 1.0f / height),
                 atmosphereIBLMaxMip = AtmosphericLUTPassUtilityData.GGXMipCount(context.atmosphere.cubemapSize) - 1,
-                hasRenderingLayers = m_Settings.config.enableRenderingLayers ? 1 : 0,
-                specularOcclusionMode = (int)specularOcclusionMode
+                hasRenderingLayers = m_Settings.config.enableRenderingLayers ? 1 : 0
             });
 
             // Scene Color is the blend destination. The stencil test reads the depth attachment; the shader samples that depth.
@@ -146,14 +138,9 @@ namespace InfinityTech.Rendering.Pipeline
             passData.gBufferAHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferA));
             passData.gBufferBHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferB));
             passData.hasOcclusion = hasOcclusion;
-            passData.hasBentNormal = hasBentNormal;
             if (hasOcclusion)
             {
                 passData.occlusionTextureHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.OcclusionBuffer));
-            }
-            if (hasBentNormal)
-            {
-                passData.bentNormalTextureHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.BentNormalBuffer));
             }
             passData.hasIndirectDiffuse = hasIndirectDiffuse;
             if (hasIndirectDiffuse)
@@ -203,7 +190,6 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 cmdEncoder.SetKeyword(SidebandKeyword, passData.hasSideband);
                 cmdEncoder.SetKeyword(OcclusionKeyword, passData.hasOcclusion);
-                cmdEncoder.SetKeyword(BentNormalKeyword, passData.hasBentNormal);
                 cmdEncoder.SetKeyword(IndirectDiffuseKeyword, passData.hasIndirectDiffuse);
                 cmdEncoder.SetKeyword(ReflectionKeyword, passData.hasReflection);
                 cmdEncoder.SetKeyword(ContactSunKeyword, passData.hasContactSun);
@@ -221,10 +207,6 @@ namespace InfinityTech.Rendering.Pipeline
                 if (passData.hasOcclusion)
                 {
                     cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_OcclusionTexture, passData.occlusionTextureHandle);
-                }
-                if (passData.hasBentNormal)
-                {
-                    cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_BentNormalTexture, passData.bentNormalTextureHandle);
                 }
                 if (passData.hasIndirectDiffuse)
                 {

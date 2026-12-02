@@ -99,12 +99,14 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 id = EFrameFeature.GTAO,
                 requiresTemporal = true,
-                dependsOn = new[] { EFrameFeature.HalfResDownsample },
+                dependsOn = new[] { EFrameFeature.HalfResDownsample, EFrameFeature.HiZ },
                 kernels = k => new[] { k.occlusionTrace, k.occlusionSpatialX, k.occlusionSpatialY, k.occlusionTemporal, k.occlusionUpsample }
             });
             Add(new FeatureDescriptor
             {
                 id = EFrameFeature.RTAO,
+                kernels = k => new[] { k.occlusionSpatialX, k.occlusionSpatialY, k.occlusionTemporal, k.occlusionUpsample, k.occlusionFinalize, k.halfResDownsample },
+                textures = BlueNoiseSupport,
                 cameraSupport = c => c.rayTracedOcclusionReady ? null : (string.IsNullOrEmpty(c.rayTracedOcclusionReason) ? "UnifiedRayTracing is not ready." : c.rayTracedOcclusionReason)
             });
             Add(new FeatureDescriptor
@@ -192,7 +194,7 @@ namespace InfinityTech.Rendering.Pipeline
             Add(new FeatureDescriptor
             {
                 id = EFrameFeature.ReflectionProbes,
-                kernels = k => new[] { k.filterCubeToArray, k.lightTileMask }
+                kernels = k => new[] { k.filterCubeToArray }
             });
             Add(new FeatureDescriptor { id = EFrameFeature.Display });
 

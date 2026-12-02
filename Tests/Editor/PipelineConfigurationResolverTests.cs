@@ -41,9 +41,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Object.DestroyImmediate(asset);
         }
 
-        static DeviceCapabilitySnapshot Capabilities(bool d24s8 = true, bool d32fs8 = true, bool rgba8Srgb = true, bool rgba8LoadStore = true, bool r11g11b10LoadStore = true, bool rg16f = true, bool rg8LoadStore = true)
+        static DeviceCapabilitySnapshot Capabilities(bool d24s8 = true, bool d32fs8 = true, bool rgba8Srgb = true, bool rgba8LoadStore = true, bool r11g11b10LoadStore = true, bool rg16f = true)
         {
-            return new DeviceCapabilitySnapshot(d24s8, d32fs8, rgba8Srgb, rgba8LoadStore, r11g11b10LoadStore, rg16f, rg8LoadStore, supportsAsyncCompute: true, supportsRayTracing: true);
+            return new DeviceCapabilitySnapshot(d24s8, d32fs8, rgba8Srgb, rgba8LoadStore, r11g11b10LoadStore, rg16f, supportsAsyncCompute: true, supportsRayTracing: true);
         }
 
         [Test]

@@ -6,7 +6,6 @@ using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.Reflection;
 using InfinityTech.Rendering.Temporal;
-using InfinityTech.Rendering.Volume;
 using Unity.Mathematics;
 
 namespace InfinityTech.Rendering.Pipeline
@@ -25,20 +24,23 @@ namespace InfinityTech.Rendering.Pipeline
         internal bool acceptedSSGI;
         internal bool acceptedGTAO;
         internal bool acceptedGTAOTemporal;
+        internal EFrameFeature acceptedAOProducer;
+        internal bool acceptedAOFullRes;
+        internal bool aoFullResThisFrame;
         internal bool temporalHistoryThisFrame;
         internal bool historyGBufferBValid;
         internal bool historyDepthValid;
-        internal ESpecularOcclusionMode specularOcclusionMode;
-        internal bool hasBentNormal;
         internal int acceptedSSGIFrameIndex;
+        internal float acceptedSSGIIntensity = 1.0f;
+        internal float ssgiIntensityThisFrame = 1.0f;
 
         public void BeginFrame()
         {
             temporalHistoryThisFrame = false;
+            aoFullResThisFrame = false;
             historyGBufferBValid = false;
             historyDepthValid = false;
-            specularOcclusionMode = ESpecularOcclusionMode.None;
-            hasBentNormal = false;
+            ssgiIntensityThisFrame = 1.0f;
         }
 
         public void CommitFrame(FrameFeatureSet features, int frameCount)
@@ -46,13 +48,18 @@ namespace InfinityTech.Rendering.Pipeline
             if (features != null && features.IsProduced(EFrameFeature.SSGI))
             {
                 acceptedSSGIFrameIndex = frameCount;
+                acceptedSSGIIntensity = ssgiIntensityThisFrame;
             }
             acceptedHiZ = features != null && features.IsProduced(EFrameFeature.HiZ);
             acceptedGBuffer = features != null && features.IsProduced(EFrameFeature.GBuffer);
             acceptedSSR = features != null && features.IsProduced(EFrameFeature.SSR);
             acceptedSSGI = features != null && features.IsProduced(EFrameFeature.SSGI);
-            acceptedGTAO = features != null && features.IsProduced(EFrameFeature.GTAO);
-            acceptedGTAOTemporal = acceptedGTAO && temporalHistoryThisFrame;
+            bool producedGTAO = features != null && features.IsProduced(EFrameFeature.GTAO);
+            bool producedRTAO = features != null && features.IsProduced(EFrameFeature.RTAO);
+            acceptedGTAO = producedGTAO;
+            acceptedGTAOTemporal = (producedGTAO || producedRTAO) && temporalHistoryThisFrame;
+            acceptedAOProducer = producedRTAO ? EFrameFeature.RTAO : (producedGTAO ? EFrameFeature.GTAO : EFrameFeature.Depth);
+            acceptedAOFullRes = aoFullResThisFrame;
             temporalHistoryThisFrame = false;
         }
 

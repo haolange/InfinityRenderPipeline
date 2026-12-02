@@ -168,7 +168,7 @@ namespace InfinityTech.Rendering.Editor
     [CustomEditor(typeof(RayTracingAmbientOcclusion))]
     sealed class RayTracingAmbientOcclusionEditor : InfinityQualityVolumeEditor
     {
-        SerializedDataParameter m_Enable, m_Radius, m_Rays;
+        SerializedDataParameter m_Enable, m_Radius, m_Intensity, m_Rays, m_HalfResolution, m_Sharpness, m_TemporalScale, m_TemporalWeight;
 
         public override void OnEnable()
         {
@@ -176,7 +176,12 @@ namespace InfinityTech.Rendering.Editor
             m_Enable = Unpack(o.Find(x => x.enable));
             SetQualityParameter(Unpack(o.Find(x => x.quality)));
             m_Radius = Unpack(o.Find(x => x.Radius));
+            m_Intensity = Unpack(o.Find(x => x.Intensity));
             m_Rays = Unpack(o.Find(x => x.NumRays));
+            m_HalfResolution = Unpack(o.Find(x => x.HalfResolution));
+            m_Sharpness = Unpack(o.Find(x => x.Sharpness));
+            m_TemporalScale = Unpack(o.Find(x => x.TemporalScale));
+            m_TemporalWeight = Unpack(o.Find(x => x.TemporalWeight));
         }
 
         public override void OnInspectorGUI()
@@ -185,14 +190,24 @@ namespace InfinityTech.Rendering.Editor
             if (!SystemInfo.supportsRayTracing)
                 EditorGUILayout.HelpBox("This machine has no hardware RT. Infinity uses CoreRP UnifiedRayTracing compute on Metal.", MessageType.Info);
             PropertyField(m_Radius);
+            PropertyField(m_Intensity);
             EditorGUILayout.LabelField("Quality", EditorStyles.boldLabel);
             DrawQuality();
-            QualityField(m_Rays, l => QualityPresets.Select(QualityPresets.RTAO, l).numRays);
+            QualityField(m_Rays, l => Preset(l).numRays);
+            QualityField(m_HalfResolution, l => Preset(l).halfResolution);
+            EditorGUILayout.LabelField("Denoise", EditorStyles.boldLabel);
+            PropertyField(m_Sharpness, new GUIContent("Spatial Sharpness"));
+            PropertyField(m_TemporalScale);
+            PropertyField(m_TemporalWeight);
         }
+
+        static RTAOSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.RTAO, level);
 
         protected override void CopyPresetToCustom(EQualityLevel level)
         {
-            Set(m_Rays, QualityPresets.Select(QualityPresets.RTAO, level).numRays);
+            RTAOSettings preset = Preset(level);
+            Set(m_Rays, preset.numRays);
+            Set(m_HalfResolution, preset.halfResolution);
         }
     }
 

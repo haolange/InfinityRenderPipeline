@@ -168,7 +168,8 @@ namespace InfinityTech.Rendering.Pipeline
                     InfinityAdditionalLightData groupExt = context.lights.AdditionalData(local.visibleLightIndex);
                     bool groupExcludeStatic = ShadowCasterBounds.ExcludesStatic(groupLight, context.shadowmaskMode);
                     int groupResolution = (int)local.atlasPixelRect.z;
-                    cacheGroupActive = groupExt != null
+                    cacheGroupActive = !local.skipCacheSave
+                        && groupExt != null
                         && groupExt.shadowUpdateMode != EShadowUpdateMode.EveryFrame
                         && slice + groupFaces <= sliceCount
                         && m_LocalShadowCache.CanAcquireGroup(groupLightId, sceneMask, groupFaces, groupResolution, frame);

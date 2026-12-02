@@ -36,11 +36,11 @@ cbuffer CBV_SSGIParameters
     uint SSGI_HiZSteps;
     uint SSGI_TraceFlags;
     uint SSGI_Samples;
-    float SSGI_FrameAngle;
     float SSGI_TemporalWeight;
     float SSGI_TemporalClampScale;
     float SSGI_HistoryValid;
-    uint SSGI_Padding0;
+    float SSGI_PreviousIntensity;
+    uint SSGI_Padding1;
 };
 uint SSGI_SpatialStep;
 // xyz = world position, w = 1 for orthographic cameras.
@@ -49,12 +49,12 @@ uint SSGI_SpatialStep;
 Texture2D<float> SRV_DepthTexture;
 Texture2D<float> SRV_HiZClosestTexture;
 Texture2D<float> SRV_HiZFurthestTexture;
+Texture2D SRV_GBufferA;
 Texture2D SRV_GBufferB;
 Texture2D SRV_HistoryGBufferTextureB;
 Texture2D SRV_MotionTexture;
 Texture2D<float4> SRV_HistoryRadiance;
 Texture2D<float> SRV_HistoryRadianceConfidence;
-Texture2D<float> SRV_HistoryAge;
 Texture2D<float> SRV_HistoryVariance;
 Texture2D<float4> SRV_Current;
 Texture2D<float> SRV_CurrentConfidence;
@@ -63,7 +63,6 @@ Texture2D<float> SRV_TemporalConfidence;
 Texture2D<float> SRV_Variance;
 Texture2D<float4> SRV_Filtered;
 Texture2D<float> SRV_FilteredConfidence;
-Texture2D<float> SRV_Age;
 
 RWTexture2D<float4> UAV_RayHit;
 RWTexture2D<float4> UAV_TraceRadiance;
@@ -73,7 +72,6 @@ RWTexture2D<float> UAV_HitDistance;
 #endif
 RWTexture2D<float4> UAV_Temporal;
 RWTexture2D<float> UAV_TemporalConfidence;
-RWTexture2D<float> UAV_Age;
 RWTexture2D<float> UAV_Variance;
 RWTexture2D<float4> UAV_Filtered;
 RWTexture2D<float> UAV_FilteredConfidence;
@@ -92,21 +90,14 @@ uint2 FullToTracePixel(uint2 pixel)
     return FullToTracePixel(pixel, SSGI_TraceScale, (uint2)SSGI_TraceResolution.xy);
 }
 
-float DiffuseLuma(float3 rgb)
+float2 FullToTraceHistoryUV(float2 fullHistoryUV)
 {
-    return dot(rgb, float3(0.2126729, 0.7151522, 0.0721750));
-}
-
-float3 CompressDiffuseRadiance(float3 rgb)
-{
-    rgb = max(rgb, 0);
-    return rgb / (1.0 + DiffuseLuma(rgb));
-}
-
-float3 DecompressDiffuseRadiance(float3 compressed)
-{
-    compressed = max(compressed, 0);
-    return compressed / max(1.0 - DiffuseLuma(compressed), 1e-4);
+    if (SSGI_TraceScale <= 1)
+    {
+        return fullHistoryUV;
+    }
+    uint2 offset = TraceToFullPixel(uint2(0, 0), SSGI_TraceScale, SSGI_PreviousFrameIndex, (uint2)SSGI_Resolution.xy);
+    return ((fullHistoryUV * SSGI_Resolution.xy - offset - 0.5) / SSGI_TraceScale + 0.5) * SSGI_TraceResolution.zw;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -124,8 +115,11 @@ void TracePixel(uint2 tracePixel)
     float3 rayOriginVS = surface.positionVS + normalVS * max(0.02, -surface.positionVS.z * 0.003);
     float projectionScale = 0.5 * TemporalColorResolution.y * abs(Matrix_FlipYJitterProj[1][1]);
     float maxDiffuseMip = max(0.0, (float)TemporalColorMipCount - 2.0);
-    float4 radiance = 0;
+    float3 karisRadSum = 0;
+    float karisWeightSum = 0;
+    float confSum = 0;
     float hitDistance = 0;
+    float excessIntensity = SSGI_HistoryValid > 0 ? max(SSGI_PreviousIntensity - 1.0, 0.0) : 0.0;
     [loop]
     for (uint rayIndex = 0; rayIndex < spp; ++rayIndex)
     {
@@ -149,27 +143,47 @@ void TracePixel(uint2 tracePixel)
             float3 hitWS = GetWorldSpacePos(GetNDCPos(hit.uv, hit.rawDepth), Matrix_InvViewFlipYJitterProj);
             float distance = max(length(hitWS - surface.positionWS), 1e-3);
             uint2 hitPixel = min((uint2)(hit.uv * SSGI_Resolution.xy), (uint2)SSGI_Resolution.xy - 1);
-            float3 hitNormal = DecodeGBufferNormal(SRV_GBufferB[hitPixel]);
+            float4 hitGBufferA = SRV_GBufferA[hitPixel];
+            float4 hitGBufferB = SRV_GBufferB[hitPixel];
+            float3 hitNormal = DecodeGBufferNormal(hitGBufferB);
             float mip = min(RayConeMip(max(sampleL.w, 1e-4), spp, distance, projectionScale, ScreenSpaceLinearEyeDepth(hit.rawDepth), (uint)TemporalColorMipCount), maxDiffuseMip);
             float confidence;
-            float3 color = SampleTemporalHitColor(hit.uv, hit.rawDepth, SRV_MotionTexture[hitPixel].xy, mip,
-                Matrix_InvViewFlipYJitterProj, Matrix_LastViewFlipYJitterProj, Matrix_ViewFlipYProj, Matrix_LastViewFlipYProj, confidence);
+            float2 previousUV;
+            float3 color = SampleTemporalHitColorWithReprojection(hit.uv, hit.rawDepth, SRV_MotionTexture[hitPixel].xy, mip,
+                Matrix_InvViewFlipYJitterProj, Matrix_LastViewFlipYJitterProj, Matrix_ViewFlipYProj, Matrix_LastViewFlipYProj, confidence, previousUV);
+            // Strip any non-physical (> 1x) IntensityScale artist boost baked into TemporalColor so internal multi-bounce stays 1x.
+            if (excessIntensity > 0.0 && confidence > 0.0 && all(previousUV >= 0.0) && all(previousUV < 1.0))
+            {
+                float2 traceHistoryUV = FullToTraceHistoryUV(previousUV);
+                if (all(traceHistoryUV >= 0.0) && all(traceHistoryUV < 1.0))
+                {
+                    float4 historyGI = SampleScreenSpaceRadiance(SRV_HistoryRadiance, SRV_HistoryRadianceConfidence, Global_bilinear_clamp_sampler,
+                        InfinityTextureUV(traceHistoryUV, SRV_HistoryRadiance_InfinityView, 0), 0);
+                    float3 diffuseColor = min(hitGBufferA.rgb * (1.0 - hitGBufferB.b), 0.85);
+                    color = max(0.0, color - diffuseColor * historyGI.rgb * excessIntensity);
+                }
+            }
             // Separate hit confidence (coverage/edge validity) from emitter facing so backfaces stay valid occluders.
             float hitConfidence = saturate(confidence * GetScreenFadeBord(hit.uv, SSGI_EDGE_FADE));
             float facing = saturate(-dot(hitNormal, L) * 4.0);
-            float3 hitRadiance = max(0, color * (SSGI_Intensity * facing));
-            float hitLuma = DiffuseLuma(hitRadiance);
+            float3 hitRadiance = max(0.0, color * facing);
+            float hitLuma = ScreenSpaceKarisLuma(hitRadiance);
             if (hitLuma > SSGI_FIREFLY_THRESHOLD)
             {
                 float excess = hitLuma - SSGI_FIREFLY_THRESHOLD;
                 float clampedLuma = SSGI_FIREFLY_THRESHOLD + SSGI_FIREFLY_HEADROOM * (excess / (excess + SSGI_FIREFLY_HEADROOM));
                 hitRadiance *= clampedLuma / max(hitLuma, 1e-6);
             }
-            radiance += float4(hitRadiance * hitConfidence, hitConfidence);
+            float karisW = hitConfidence * rcp(1.0 + ScreenSpaceKarisLuma(hitRadiance));
+            karisRadSum += hitRadiance * karisW;
+            karisWeightSum += karisW;
+            confSum += hitConfidence;
             hitDistance += distance;
         }
     }
-    StoreScreenSpaceRadiance(UAV_TraceRadiance, UAV_TraceRadianceConfidence, tracePixel, radiance / spp);
+    float coverage = saturate(confSum / spp);
+    float3 meanRadiance = karisWeightSum > 1e-6 ? karisRadSum / karisWeightSum : 0.0;
+    StoreScreenSpaceRadiance(UAV_TraceRadiance, UAV_TraceRadianceConfidence, tracePixel, float4(meanRadiance * coverage, coverage));
 #if defined(SSGI_CAPTURE_DISTANCE)
     UAV_HitDistance[tracePixel] = hitDistance / spp;
 #endif
@@ -219,19 +233,17 @@ void SSGITemporal(uint3 id : SV_DispatchThreadID)
     if (!LoadSurface(TraceToFullPixel(pixel), surface))
     {
         StoreScreenSpaceRadiance(UAV_Temporal, UAV_TemporalConfidence, pixel, 0);
-        UAV_Age[pixel] = 0;
         UAV_Variance[pixel] = 0;
         return;
     }
 
     float4 current = LoadScreenSpaceRadiance(SRV_Current, SRV_CurrentConfidence, pixel, 0);
     float3 currentUnpremul = current.a > 1e-5 ? current.rgb / current.a : 0;
-    float3 currentCompressed = CompressDiffuseRadiance(currentUnpremul);
+    float3 currentCompressed = CompressRadianceYCoCg(currentUnpremul);
     float4 currentMomentSample = float4(currentCompressed, current.a);
     float4 sum = 0;
     float4 sumSquares = 0;
-    float lumaSum = 0;
-    float lumaSumSq = 0;
+    float maxNeighborY = ScreenSpaceKarisLuma(currentUnpremul);
     int2 maxPixel = int2(SSGI_TraceResolution.xy) - 1;
     [unroll]
     for (int y = -1; y <= 1; ++y)
@@ -241,18 +253,16 @@ void SSGITemporal(uint3 id : SV_DispatchThreadID)
         {
             float4 value = LoadScreenSpaceRadiance(SRV_Current, SRV_CurrentConfidence, clamp(int2(pixel) + int2(x, y), 0, maxPixel), 0);
             float3 sampleUnpremul = value.a > 1e-5 ? value.rgb / value.a : 0;
-            float3 sampleCompressed = CompressDiffuseRadiance(sampleUnpremul);
+            maxNeighborY = max(maxNeighborY, ScreenSpaceKarisLuma(sampleUnpremul));
+            float3 sampleCompressed = CompressRadianceYCoCg(sampleUnpremul);
             float4 momentSample = float4(sampleCompressed, value.a);
             sum += momentSample;
             sumSquares += momentSample * momentSample;
-            float sampleLuma = DiffuseLuma(sampleUnpremul);
-            lumaSum += sampleLuma;
-            lumaSumSq += sampleLuma * sampleLuma;
         }
     }
     NeighborhoodMoments compressedMoments = ResolveNeighborhoodMoments(sum, sumSquares, 9.0, currentMomentSample, SSGI_TemporalClampScale);
-    float meanLuma = lumaSum / 9.0;
-    float spatialVariance = min(max(0, lumaSumSq / 9.0 - meanLuma * meanLuma), 64.0);
+    compressedMoments.maximum.x = min(compressedMoments.maximum.x, maxNeighborY * rcp(1.0 + maxNeighborY));
+    float spatialVariance = max(0.0, sumSquares.x / 9.0 - compressedMoments.mean.x * compressedMoments.mean.x);
     float confidenceMin = compressedMoments.minimum.a;
     float confidenceMax = compressedMoments.maximum.a;
 
@@ -265,14 +275,8 @@ void SSGITemporal(uint3 id : SV_DispatchThreadID)
 
     // Diffuse lighting follows the surface; fullHistoryUV samples full-res depth/normals, traceHistoryUV samples half-res GI buffers.
     float2 fullHistoryUV = surfaceUV;
-    float2 traceHistoryUV = surfaceUV;
-    if (SSGI_TraceScale > 1)
-    {
-        uint2 offset = TraceToFullPixel(uint2(0, 0), SSGI_TraceScale, SSGI_PreviousFrameIndex, (uint2)SSGI_Resolution.xy);
-        traceHistoryUV = ((fullHistoryUV * SSGI_Resolution.xy - offset - 0.5) / SSGI_TraceScale + 0.5) * SSGI_TraceResolution.zw;
-    }
+    float2 traceHistoryUV = FullToTraceHistoryUV(fullHistoryUV);
 
-    float historyAge = 0;
     bool reprojected = all(isfinite(surfaceMotion)) && all(fullHistoryUV >= 0) && all(fullHistoryUV < 1) && all(traceHistoryUV >= 0) && all(traceHistoryUV < 1);
     float historyValid = reprojected ? SSGI_HistoryValid : 0;
     if (historyValid > 0)
@@ -284,9 +288,7 @@ void SSGITemporal(uint3 id : SV_DispatchThreadID)
             abs(historyEyeDepth - expectedEyeDepth) <= max(expectedEyeDepth * 0.08, 0.05);
         float3 historyNormalWS = DecodeGBufferNormal(InfinitySampleLevel(SRV_HistoryGBufferTextureB, Global_point_clamp_sampler, fullHistoryUV, 0));
         bool normalMatch = dot(surface.normalWS, historyNormalWS) > 0.9;
-        float decodedAge = DecodeHistoryAge(InfinitySampleLevel(SRV_HistoryAge, Global_point_clamp_sampler, traceHistoryUV, 0));
-        historyValid = depthMatch && normalMatch && decodedAge >= 1.0 ? 1 : 0;
-        historyAge = historyValid > 0 ? decodedAge : 0;
+        historyValid = depthMatch && normalMatch ? 1 : 0;
     }
 
     float4 temporalOut = max(0, current);
@@ -296,14 +298,14 @@ void SSGITemporal(uint3 id : SV_DispatchThreadID)
         float4 historySample = SampleScreenSpaceRadiance(SRV_HistoryRadiance, SRV_HistoryRadianceConfidence, Global_bilinear_clamp_sampler,
             InfinityTextureUV(traceHistoryUV, SRV_HistoryRadiance_InfinityView, 0), 0);
         float3 historyUnpremul = historySample.a > 1e-5 ? historySample.rgb / historySample.a : 0;
-        float3 historyCompressed = CompressDiffuseRadiance(historyUnpremul);
-        float historyVariance = InfinitySampleLevel(SRV_HistoryVariance, Global_bilinear_clamp_sampler, traceHistoryUV, 0);
-        float currentWeight = TemporalCurrentWeight(historyAge, SSGI_TemporalWeight);
+        float3 historyCompressed = CompressRadianceYCoCg(historyUnpremul);
+        float historyStdDev = DecodeCompressedStdDev(InfinitySampleLevel(SRV_HistoryVariance, Global_bilinear_clamp_sampler, traceHistoryUV, 0));
+        float historyVariance = historyStdDev * historyStdDev;
+        float currentWeight = saturate(1.0 - SSGI_TemporalWeight);
 
         if (historySample.a <= 1e-5)
         {
             historyValid = 0;
-            historyAge = 0;
         }
         else if (current.a > 1e-5)
         {
@@ -311,13 +313,11 @@ void SSGITemporal(uint3 id : SV_DispatchThreadID)
             float3 filteredCompressed = lerp(clippedHistory, currentCompressed, currentWeight);
             float clampedHistoryConf = clamp(historySample.a, confidenceMin, confidenceMax);
             float filteredConfidence = lerp(clampedHistoryConf, current.a, currentWeight);
-            float3 filteredRadiance = max(0, DecompressDiffuseRadiance(filteredCompressed));
-            temporalOut = float4(filteredRadiance * filteredConfidence, filteredConfidence);
-            float currentLuma = DiffuseLuma(currentUnpremul);
-            float historyLuma = DiffuseLuma(historyUnpremul);
-            float temporalVar = min((currentLuma - historyLuma) * (currentLuma - historyLuma), 64.0);
-            float convergedVar = lerp(historyVariance, temporalVar, currentWeight);
-            varianceOut = historyAge < 4.0 ? max(spatialVariance, convergedVar) : convergedVar;
+            float3 filteredRadiance = max(0, DecompressRadianceYCoCg(filteredCompressed));
+            float storedConfidence = filteredConfidence > 0.0 ? DitherUNorm8(filteredConfidence, pixel, SSGI_FrameIndex) : 0.0;
+            temporalOut = float4(filteredRadiance * filteredConfidence, storedConfidence);
+            float temporalVar = (currentCompressed.x - historyCompressed.x) * (currentCompressed.x - historyCompressed.x);
+            varianceOut = lerp(historyVariance, temporalVar, currentWeight);
         }
         else
         {
@@ -329,16 +329,16 @@ void SSGITemporal(uint3 id : SV_DispatchThreadID)
             }
             else
             {
-                float3 filteredRadiance = max(0, DecompressDiffuseRadiance(historyCompressed));
-                temporalOut = float4(filteredRadiance * filteredConfidence, filteredConfidence);
+                float3 filteredRadiance = max(0, DecompressRadianceYCoCg(historyCompressed));
+                float storedConfidence = DitherUNorm8(filteredConfidence, pixel, SSGI_FrameIndex);
+                temporalOut = float4(filteredRadiance * filteredConfidence, storedConfidence);
             }
-            varianceOut = min(max(historyVariance, spatialVariance), 64.0);
+            varianceOut = max(historyVariance, spatialVariance);
         }
     }
 
     StoreScreenSpaceRadiance(UAV_Temporal, UAV_TemporalConfidence, pixel, temporalOut);
-    UAV_Age[pixel] = EncodeHistoryAge(NextHistoryAge(historyAge));
-    UAV_Variance[pixel] = varianceOut;
+    UAV_Variance[pixel] = EncodeCompressedVariance(varianceOut);
 }
 
 float PrefilterSSGIVariance(uint2 pixel, int2 maxPixel)
@@ -356,7 +356,8 @@ float PrefilterSSGIVariance(uint2 pixel, int2 maxPixel)
         [unroll]
         for (int x = -1; x <= 1; ++x)
         {
-            sum += SRV_Variance[clamp(int2(pixel) + int2(x, y), 0, maxPixel)] * kGaussian[y + 1][x + 1];
+            float stdDev = DecodeCompressedStdDev(SRV_Variance[clamp(int2(pixel) + int2(x, y), 0, maxPixel)]);
+            sum += (stdDev * stdDev) * kGaussian[y + 1][x + 1];
         }
     }
     return sum;
@@ -383,7 +384,7 @@ void SSGISpatial(uint3 id : SV_DispatchThreadID)
     float4 center = LoadScreenSpaceRadiance(SRV_Temporal, SRV_TemporalConfidence, pixel, 0);
     float filteredVariance = PrefilterSSGIVariance(pixel, maxPixel);
     float3 centerUnpremul = center.a > 1e-5 ? center.rgb / center.a : 0;
-    float centerLuma = DiffuseLuma(centerUnpremul);
+    float centerLuma = CompressRadianceLuma(centerUnpremul);
     float centerEye = ScreenSpaceLinearEyeDepth(surface.rawDepth);
     float lumaPhi = 4.0 * sqrt(max(filteredVariance, 1e-6)) + 1e-3;
     int step = max((int)SSGI_SpatialStep, 1);
@@ -424,7 +425,7 @@ void SSGISpatial(uint3 id : SV_DispatchThreadID)
                     * AtrousNormalWeight(surface.normalWS, sampleNormal, 12.0);
                 if (center.a > 1e-5 && sampleVal.a > 1e-5)
                 {
-                    float sampleLuma = DiffuseLuma(sampleUnpremul);
+                    float sampleLuma = CompressRadianceLuma(sampleUnpremul);
                     edgeW *= exp(-abs(sampleLuma - centerLuma) / lumaPhi);
                 }
             }
@@ -432,9 +433,10 @@ void SSGISpatial(uint3 id : SV_DispatchThreadID)
             float w = kernelW * edgeW;
             confSum += sampleVal.a * w;
             confWeightSum += w;
-            varSum += SRV_Variance[samplePixel] * (w * w);
+            float tapStdDev = DecodeCompressedStdDev(SRV_Variance[samplePixel]);
+            varSum += (tapStdDev * tapStdDev) * (w * w);
 
-            float radW = w * sampleVal.a;
+            float radW = w * sampleVal.a * rcp(1.0 + ScreenSpaceKarisLuma(sampleUnpremul));
             radSum += sampleUnpremul * radW;
             radWeightSum += radW;
         }
@@ -443,7 +445,7 @@ void SSGISpatial(uint3 id : SV_DispatchThreadID)
     float outConf = confWeightSum > 0 ? saturate(confSum / confWeightSum) : center.a;
     float3 outRad = radWeightSum > 0 ? radSum / radWeightSum : centerUnpremul;
     StoreScreenSpaceRadiance(UAV_Filtered, UAV_FilteredConfidence, pixel, float4(max(0, outRad) * outConf, outConf));
-    UAV_Variance[pixel] = confWeightSum > 0 ? varSum / (confWeightSum * confWeightSum) : filteredVariance;
+    UAV_Variance[pixel] = EncodeCompressedVariance(confWeightSum > 0 ? varSum / (confWeightSum * confWeightSum) : filteredVariance);
 }
 
 // Full-resolution reconstruction of the recurrent diffuse working signal.
@@ -479,12 +481,15 @@ void SSGIUpsample(uint3 id : SV_DispatchThreadID)
     {
         uint2 tap = (uint2)clamp(origin+int2(x,y),0,int2(SSGI_TraceResolution.xy)-1);
         uint2 tapFullPixel = TraceToFullPixel(tap);
-        float tapAge = DecodeHistoryAge(SRV_Age[tap]);
+        float tapDepth = SRV_DepthTexture[tapFullPixel];
+        if (ScreenSpaceIsFarDepth(tapDepth))
+        {
+            continue;
+        }
         float3 tapNormal = DecodeGBufferNormal(SRV_GBufferB[tapFullPixel]);
         float agreement = dot(surface.normalWS, tapNormal);
-        float tapDepth = SRV_DepthTexture[tapFullPixel];
         float relativeDepth = abs(ScreenSpaceLinearEyeDepth(tapDepth)-ScreenSpaceLinearEyeDepth(surface.rawDepth))/max(ScreenSpaceLinearEyeDepth(surface.rawDepth),1e-4);
-        if (tapAge < 1.0 || relativeDepth > 0.05 || agreement <= 0)
+        if (relativeDepth > 0.05 || agreement <= 0)
         {
             continue;
         }
@@ -502,6 +507,6 @@ void SSGIUpsample(uint3 id : SV_DispatchThreadID)
         }
     }
     float4 result = total > 0 ? sum / total : (fallbackTotal > 0 ? fallbackSum / fallbackTotal : 0);
-    UAV_Output[id.xy] = float4(ClampPackedHDRColor(result.rgb), 0);
+    UAV_Output[id.xy] = float4(ClampPackedHDRColor(result.rgb * SSGI_Intensity), 0);
     UAV_SSGIConfidence[id.xy] = result.a;
 }

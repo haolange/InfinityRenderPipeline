@@ -41,7 +41,7 @@ void EnergyContract(uint3 id : SV_DispatchThreadID)
     float3 existing = float3(0.2, 0.4, 0.6);
     float3 replaced = id.x < 3
         ? ReplaceIndirectDiffuse(existing, 1, float4(existing * confidence, confidence))
-        : ReplaceEnvironmentSpecular(existing, 0.5, float4(existing / 0.5 * confidence, confidence));
+        : ReplaceEnvironmentSpecular(existing, 0.5, existing / 0.5 * confidence, float2(confidence, confidence));
     Results[id.x] = float4(direct + replaced, 1);
 }
 

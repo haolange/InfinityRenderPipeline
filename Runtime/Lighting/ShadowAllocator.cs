@@ -31,6 +31,7 @@ namespace InfinityTech.Rendering.LightPipeline
         public int matrixIndex;
         public bool isSpot;
         public bool cachedSampling;
+        public bool skipCacheSave;
         public BatchCullingProjectionType projectionType;
         public Vector4 atlasPixelRect;
         public Vector4 atlasUVRect;
@@ -435,7 +436,7 @@ namespace InfinityTech.Rendering.LightPipeline
                     InfinityAdditionalLightData ext = additionalData[record.visibleLightIndex];
                     if (light != null && light.shadows != LightShadows.None
                         && ext != null
-                        && ext.shadowUpdateMode == EShadowUpdateMode.OnDemand)
+                        && ext.shadowUpdateMode != EShadowUpdateMode.EveryFrame)
                         cachedFaces[i] = shadowCache.ResolveSampling(UnityEntityId.ToUInt64(light), sceneMask, ext.shadowCacheVersion, frame,
                             cachedSampling.AsSpan().Slice(i * MaxLocalFaces, MaxLocalFaces));
                 }
@@ -443,6 +444,10 @@ namespace InfinityTech.Rendering.LightPipeline
             int candidateCount = 0;
             for (int i = 0; i < records.Length; ++i)
             {
+                if (!IsWithinShadowDistance(records[i], cameraPosition, settings.shadowDistance))
+                {
+                    continue;
+                }
                 if (cachedFaces[i] != 0 || IsLocalShadowCandidate(records[i], cullingResults, camera, minTileResolution, settings.filterGuardTexels))
                 {
                     candidateCount++;
@@ -457,6 +462,10 @@ namespace InfinityTech.Rendering.LightPipeline
             for (int i = 0; i < records.Length; ++i)
             {
                 LightRecord record = records[i];
+                if (!IsWithinShadowDistance(record, cameraPosition, settings.shadowDistance))
+                {
+                    continue;
+                }
                 if (cachedFaces[i] == 0 && !IsLocalShadowCandidate(record, cullingResults, camera, minTileResolution, settings.filterGuardTexels))
                 {
                     continue;
@@ -465,9 +474,10 @@ namespace InfinityTech.Rendering.LightPipeline
                 VisibleLight visible = cullingResults.visibleLights[record.visibleLightIndex];
                 Vector3 lightPosition = visible.localToWorldMatrix.GetColumn(3);
                 float distance = math.max(0.01f, Vector3.Distance(cameraPosition, lightPosition));
-                // Strength over distance; single-tile shapes win ties against six-face shapes.
+                // Luminance-aware visual priority over distance; single-tile shapes win ties against six-face shapes.
                 int faces = FaceCount(cachedFaces[i], record);
-                float score = visible.light.shadowStrength / distance;
+                float luminance = math.max(0.1f, visible.finalColor.r * 0.2126f + visible.finalColor.g * 0.7152f + visible.finalColor.b * 0.0722f);
+                float score = visible.light.shadowStrength * math.sqrt(luminance) / distance;
                 if (faces == 1)
                 {
                     score += 1e-4f;
@@ -529,10 +539,13 @@ namespace InfinityTech.Rendering.LightPipeline
                 int visibleIndex = record.visibleLightIndex;
                 Light light = cullingResults.visibleLights[visibleIndex].light;
 
-                // If an OnDemand light was downgraded below its cached production resolution, render fresh at the smaller resolution.
+                // Only OnDemand lights reuse frozen geometry/depth directly when resolution matches; downgraded OnDemand
+                // lights render a temporary frame tile with skipCacheSave so the cached snapshot stays intact.
+                InfinityAdditionalLightData sliceExt = additionalData[visibleIndex];
+                bool isOnDemand = sliceExt != null && sliceExt.shadowUpdateMode == EShadowUpdateMode.OnDemand;
                 LocalShadowCache.SamplingState firstCached = cachedSampling[recordIndex * MaxLocalFaces];
                 int cachedProductionRes = firstCached.tileResolution > 0 ? firstCached.tileResolution : (int)firstCached.slice.atlasPixelRect.z;
-                bool useCached = cachedFaces[recordIndex] != 0 && cachedProductionRes == tileResolution;
+                bool useCached = isOnDemand && cachedFaces[recordIndex] != 0 && cachedProductionRes == tileResolution;
                 if (!useCached && cachedFaces[recordIndex] != 0)
                 {
                     faces = LightRecordPack.LocalShadowSliceCount(record);
@@ -583,6 +596,7 @@ namespace InfinityTech.Rendering.LightPipeline
                     local.face = face;
                     local.matrixIndex = slice;
                     local.isSpot = faces == 1;
+                    local.skipCacheSave = isOnDemand && cachedFaces[recordIndex] != 0 && !useCached;
                     local.shadowFilter = record.shadowFilter;
                     local.atlasPixelRect = pixelRect;
                     local.atlasUVRect = new Vector4(pixelRect.x / localRes, pixelRect.y / localRes, pixelRect.z / localRes, pixelRect.w / localRes);
@@ -670,6 +684,17 @@ namespace InfinityTech.Rendering.LightPipeline
 
         static int FaceCount(int cachedFaceCount, in LightRecord record)
             => cachedFaceCount != 0 ? cachedFaceCount : LightRecordPack.LocalShadowSliceCount(record);
+
+        static bool IsWithinShadowDistance(in LightRecord record, Vector3 cameraPosition, float shadowDistance)
+        {
+            if (shadowDistance <= 0.0f)
+            {
+                return true;
+            }
+            Vector3 lightPosition = new Vector3(record.positionRange.x, record.positionRange.y, record.positionRange.z);
+            float range = math.max(0.0f, record.positionRange.w);
+            return Vector3.Distance(cameraPosition, lightPosition) - range <= shadowDistance;
+        }
 
         bool IsLocalShadowCandidate(in LightRecord record, in CullingResults cullingResults, Camera camera, int tileResolution, float guardTexels)
         {

@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.UnifiedRayTracing;
 using UnityEngine.SceneManagement;
-using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Core;
+using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
-using Unity.Collections;
-using Unity.Mathematics;
+using InfinityTech.Rendering.RenderGraph;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
@@ -24,22 +25,9 @@ namespace InfinityTech.Rendering.Pipeline
 
     public sealed class InfinityRayTracingEnvironment : IDisposable, IRGPassQueueObserver
     {
-        const string VisibilityShaderPath = "Packages/com.infinity.render-pipeline/Shaders/RayTracing/VisibilityRTAO.urtshader";
+        const string VisibilityShaderPath = InfinityRenderPipelineGlobalSettings.PackagePath + "/" + InfinityRenderPipelineRayTracingShaders.VisibilityRTAOPath;
+        const string NoInstancesReason = "URT accel has no mesh instances.";
 
-        public static InfinityRayTracingEnvironment current
-        {
-            get;
-            private set;
-        }
-        public static ERayTracingBackend lastBackend { get; private set; } = ERayTracingBackend.Unavailable;
-        public static string lastBlockReason { get; private set; } = "URT context is not created.";
-
-        RayTracingContext m_Context;
-        RayTracingResources m_Resources;
-        IRayTracingAccelStruct m_Accel;
-        IRayTracingShader m_Shader;
-        GraphicsBuffer m_BuildScratch;
-        GraphicsBuffer m_TraceScratch;
         internal readonly struct GeometryInstance : IEquatable<GeometryInstance>
         {
             internal readonly ulong owner;
@@ -47,26 +35,157 @@ namespace InfinityTech.Rendering.Pipeline
             internal readonly Mesh mesh;
             internal readonly int section;
             internal readonly Matrix4x4 matrix;
+
             internal GeometryInstance(ulong owner, bool native, Mesh mesh, int section, Matrix4x4 matrix)
-            { this.owner = owner; this.native = native; this.mesh = mesh; this.section = section; this.matrix = matrix; }
+            {
+                this.owner = owner;
+                this.native = native;
+                this.mesh = mesh;
+                this.section = section;
+                this.matrix = matrix;
+            }
+
             public bool Equals(GeometryInstance other) => owner == other.owner && native == other.native
                 && mesh == other.mesh && section == other.section && matrix.Equals(other.matrix);
         }
-        readonly List<GeometryInstance> m_Geometry = new List<GeometryInstance>();
-        readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>();
-        readonly List<GameObject> m_Roots = new List<GameObject>();
-        readonly List<MeshRenderer> m_Renderers = new List<MeshRenderer>();
+
+        readonly struct NativeInstanceKey : IEquatable<NativeInstanceKey>
+        {
+            public readonly ulong rendererId;
+            public readonly int subMesh;
+
+            public NativeInstanceKey(ulong rendererId, int subMesh)
+            {
+                this.rendererId = rendererId;
+                this.subMesh = subMesh;
+            }
+
+            public bool Equals(NativeInstanceKey other) => rendererId == other.rendererId && subMesh == other.subMesh;
+            public override bool Equals(object obj) => obj is NativeInstanceKey other && Equals(other);
+            public override int GetHashCode() => HashCode.Combine(rendererId, subMesh);
+        }
+
+        struct TrackedCustomInstance
+        {
+            public int accelHandle;
+            public int entityIndex;
+            public ulong meshId;
+            public Mesh mesh;
+            public int section;
+            public Matrix4x4 matrix;
+        }
+
+        struct TrackedNativeInstance
+        {
+            public int accelHandle;
+            public bool active;
+            public MeshRenderer renderer;
+            public MeshFilter filter;
+            public Mesh mesh;
+            public int subMesh;
+            public Matrix4x4 matrix;
+        }
+
+        readonly struct CustomMatrixUpdate
+        {
+            public readonly ulong key;
+            public readonly Matrix4x4 matrix;
+
+            public CustomMatrixUpdate(ulong key, in Matrix4x4 matrix)
+            {
+                this.key = key;
+                this.matrix = matrix;
+            }
+        }
+
+        readonly struct NativeMatrixUpdate
+        {
+            public readonly NativeInstanceKey key;
+            public readonly Matrix4x4 matrix;
+
+            public NativeMatrixUpdate(NativeInstanceKey key, in Matrix4x4 matrix)
+            {
+                this.key = key;
+                this.matrix = matrix;
+            }
+        }
+
+        readonly ResourcePool m_ResourcePool;
+        RayTracingContext m_Context;
+        RayTracingResources m_Resources;
+        IRayTracingAccelStruct m_Accel;
+        IRayTracingShader m_Shader;
+
+        BufferHandle m_BuildScratchBufferHandle;
+        BufferHandle m_TraceScratchBufferHandle;
+        readonly List<BufferHandle> m_RetiredScratchBufferHandles = new List<BufferHandle>(4);
+        GraphicsBuffer m_FallbackBuildScratch;
+        GraphicsBuffer m_FallbackTraceScratch;
+
+        readonly Dictionary<ulong, Mesh> m_MeshCache = new Dictionary<ulong, Mesh>(128);
+        readonly Dictionary<ulong, TrackedCustomInstance> m_CustomInstances = new Dictionary<ulong, TrackedCustomInstance>(128);
+        readonly HashSet<ulong> m_SeenCustomKeys = new HashSet<ulong>();
+        readonly List<ulong> m_RemoveCustomScratch = new List<ulong>(64);
+        readonly List<CustomMatrixUpdate> m_UpdateCustomScratch = new List<CustomMatrixUpdate>(64);
+
+        readonly Dictionary<NativeInstanceKey, TrackedNativeInstance> m_NativeInstances = new Dictionary<NativeInstanceKey, TrackedNativeInstance>(256);
+        readonly HashSet<NativeInstanceKey> m_SeenNativeKeys = new HashSet<NativeInstanceKey>();
+        readonly List<NativeInstanceKey> m_RemoveNativeScratch = new List<NativeInstanceKey>(64);
+        readonly List<NativeInstanceKey> m_RefreshNativeScratch = new List<NativeInstanceKey>(64);
+        readonly List<NativeMatrixUpdate> m_UpdateNativeScratch = new List<NativeMatrixUpdate>(64);
+
+        readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>(128);
+        readonly List<GameObject> m_Roots = new List<GameObject>(64);
+        readonly List<MeshRenderer> m_Renderers = new List<MeshRenderer>(128);
         GameObject m_PersistentSceneAnchor;
+
+        int m_SyncedStructural = -1;
+        ulong m_SyncedTransform = ulong.MaxValue;
+        int m_SyncedSceneRootCount = -1;
+        int m_NextFakeHandle = 1;
+        bool m_NativeStructureDirty = true;
+        int m_InstanceCount;
+        bool m_NeedsBuild;
+        bool m_BuildQueued;
+        bool m_Disposed;
+
         internal IReadOnlyList<GeometryInstance> Geometry => m_CollectedGeometry;
         internal bool NeedsBuild => m_NeedsBuild && !m_BuildQueued;
-        int m_SyncedStructural = -1;
-        ulong m_SyncedContent = ulong.MaxValue;
-        int m_InstanceCount;
-        bool m_NeedsBuild, m_BuildQueued;
-        bool m_Disposed;
+        public ERayTracingBackend BackendKind { get; private set; } = ERayTracingBackend.Unavailable;
+        public string BlockReason { get; private set; } = "URT context is not created.";
+
+        internal int IncrementalAddCount { get; private set; }
+        internal int IncrementalUpdateCount { get; private set; }
+        internal int IncrementalRemoveCount { get; private set; }
+        internal int ClearCount { get; private set; }
+
+        public IRayTracingAccelStruct Accel => m_Accel;
+        public IRayTracingShader Shader => m_Shader;
+        public int InstanceCount => m_InstanceCount;
+        public bool IsReady => !m_Disposed && m_Context != null && m_Accel != null && m_Shader != null;
 
         internal RayTracingBackend Backend => IsReady ? m_Context.BackendType
             : throw new InvalidOperationException("URT context is not ready.");
+
+        public InfinityRayTracingEnvironment() : this(null)
+        {
+        }
+
+        internal InfinityRayTracingEnvironment(ResourcePool resourcePool)
+        {
+            m_ResourcePool = resourcePool;
+            SceneManager.sceneLoaded += OnSceneLoaded;
+            SceneManager.sceneUnloaded += OnSceneUnloaded;
+#if UNITY_EDITOR
+            ObjectChangeEvents.changesPublished += OnObjectChangesPublished;
+#endif
+        }
+
+        void OnSceneLoaded(Scene scene, LoadSceneMode mode) => m_NativeStructureDirty = true;
+        void OnSceneUnloaded(Scene scene) => m_NativeStructureDirty = true;
+#if UNITY_EDITOR
+        void OnObjectChangesPublished(ref ObjectChangeEventStream stream) => m_NativeStructureDirty = true;
+#endif
 
         internal static CustomSamplerId OcclusionSampler(RayTracingBackend backend) => backend switch
         {
@@ -75,40 +194,9 @@ namespace InfinityTech.Rendering.Pipeline
             _ => throw new ArgumentOutOfRangeException(nameof(backend))
         };
 
-        public IRayTracingAccelStruct Accel => m_Accel;
-        public IRayTracingShader Shader => m_Shader;
-        public int InstanceCount => m_InstanceCount;
-        public bool IsReady => !m_Disposed && m_Context != null && m_Accel != null && m_Shader != null;
-
-        public static InfinityRayTracingEnvironment EnsureOwned()
+        internal void SetBlockReason(string reason)
         {
-            if (current == null || current.m_Disposed)
-            {
-                current = new InfinityRayTracingEnvironment();
-            }
-
-            current.TryInitialize();
-            return current;
-        }
-
-        public static bool CanRecord(InfinityRenderPipelineRuntimeShaders shaders)
-        {
-            InfinityRayTracingEnvironment env = EnsureOwned();
-            if (!env.IsReady)
-            {
-                lastBackend = ERayTracingBackend.Unavailable;
-                lastBlockReason = env.m_Disposed
-                    ? "URT environment was disposed."
-                    : lastBlockReason;
-                return false;
-            }
-
-            return true;
-        }
-
-        public static void ReportBlockReason(string reason)
-        {
-            lastBlockReason = reason ?? string.Empty;
+            BlockReason = reason ?? string.Empty;
         }
 
         public void TryInitialize()
@@ -129,8 +217,8 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
             if (!loaded)
             {
-                lastBlockReason = "UnifiedRayTracing resources are missing (RayTracingRenderPipelineResources / CoreRP kernels).";
-                lastBackend = ERayTracingBackend.Unavailable;
+                BlockReason = "UnifiedRayTracing resources are missing (RayTracingRenderPipelineResources / CoreRP kernels).";
+                BackendKind = ERayTracingBackend.Unavailable;
                 return;
             }
 
@@ -138,17 +226,17 @@ namespace InfinityTech.Rendering.Pipeline
             if (RayTracingContext.IsBackendSupported(RayTracingBackend.Hardware))
             {
                 backend = RayTracingBackend.Hardware;
-                lastBackend = ERayTracingBackend.Hardware;
+                BackendKind = ERayTracingBackend.Hardware;
             }
             else if (RayTracingContext.IsBackendSupported(RayTracingBackend.Compute))
             {
                 backend = RayTracingBackend.Compute;
-                lastBackend = ERayTracingBackend.Compute;
+                BackendKind = ERayTracingBackend.Compute;
             }
             else
             {
-                lastBackend = ERayTracingBackend.Unavailable;
-                lastBlockReason = "No UnifiedRayTracing backend is supported on this GPU.";
+                BackendKind = ERayTracingBackend.Unavailable;
+                BlockReason = "No UnifiedRayTracing backend is supported on this GPU.";
                 return;
             }
 
@@ -159,124 +247,60 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     buildFlags = BuildFlags.PreferFastBuild
                 });
+
+                UnityEngine.Object shaderAsset = null;
+                if (GraphicsSettings.TryGetRenderPipelineSettings(out InfinityRenderPipelineRayTracingShaders rtShaders) && rtShaders != null)
+                {
+                    shaderAsset = backend == RayTracingBackend.Hardware
+                        ? (UnityEngine.Object)rtShaders.visibilityRTAORayTracingShader
+                        : rtShaders.visibilityRTAOComputeShader;
+                }
+                if (shaderAsset != null)
+                {
+                    m_Shader = m_Context.CreateRayTracingShader(shaderAsset);
+                }
 #if UNITY_EDITOR
-                m_Shader = m_Context.LoadRayTracingShader(VisibilityShaderPath);
-#else
-                lastBlockReason = "Player URT shader load is not wired (Editor LoadRayTracingShader only).";
-                lastBackend = ERayTracingBackend.Unavailable;
-                DisposeContextOnly();
-                return;
+                else
+                {
+                    m_Shader = m_Context.LoadRayTracingShader(VisibilityShaderPath);
+                }
 #endif
                 if (m_Shader == null)
                 {
-                    lastBlockReason = "VisibilityRTAO.urtshader failed to load.";
-                    lastBackend = ERayTracingBackend.Unavailable;
+                    BlockReason = "VisibilityRTAO.urtshader failed to load.";
+                    BackendKind = ERayTracingBackend.Unavailable;
                     DisposeContextOnly();
                     return;
                 }
             }
             catch (Exception error)
             {
-                lastBlockReason = "URT context create failed: " + error.Message;
-                lastBackend = ERayTracingBackend.Unavailable;
+                BlockReason = "URT context create failed: " + error.Message;
+                BackendKind = ERayTracingBackend.Unavailable;
                 DisposeContextOnly();
                 return;
             }
 
-            lastBlockReason = string.Empty;
+            BlockReason = string.Empty;
         }
 
-        // URT accepts explicit instances rather than a raster CullingResults. Its input adapter is isolated here.
-        // Reused root/component lists observe native scene changes without a second raster registry or per-frame arrays.
-        internal bool CollectGeometry(MeshWorld world)
+        internal void CollectGeometry(MeshWorld world)
         {
+            SyncInternal(world);
             m_CollectedGeometry.Clear();
-            NativeArray<MeshElement> elements = world.elements;
-            NativeArray<uint> elementGenerations = world.elementGenerations;
-            NativeArray<MeshEntity> entities = world.entities;
-            NativeArray<float4x4> transforms = world.entityTransforms;
-            NativeArray<MeshSection> sections = world.sections;
-            for (int i = 0; i < world.elementHighWater; ++i)
+            foreach (KeyValuePair<ulong, TrackedCustomInstance> pair in m_CustomInstances)
             {
-                if (!world.IsElementSlotLive(i))
+                TrackedCustomInstance inst = pair.Value;
+                m_CollectedGeometry.Add(new GeometryInstance(pair.Key, false, inst.mesh, inst.section, inst.matrix));
+            }
+            foreach (KeyValuePair<NativeInstanceKey, TrackedNativeInstance> pair in m_NativeInstances)
+            {
+                TrackedNativeInstance inst = pair.Value;
+                if (!inst.active)
                 {
                     continue;
                 }
-                MeshElement element = elements[i];
-                // The acceleration structure holds one level of detail: LOD 0 of every entity.
-                if (element.lodIndex != 0)
-                {
-                    continue;
-                }
-                int entity = (int)element.entity.Index;
-                if ((entities[entity].desc.flags & EMeshEntityFlags.Visible) == 0)
-                {
-                    continue;
-                }
-                MeshSection section = sections[(int)element.section.Index];
-                Mesh mesh = ResolveMesh(section.meshId);
-                if (mesh == null || section.submesh >= mesh.subMeshCount)
-                {
-                    continue;
-                }
-                m_CollectedGeometry.Add(new GeometryInstance(((ulong)elementGenerations[i] << 32) | (uint)i,
-                    false, mesh, section.submesh, transforms[entity]));
-            }
-            for (int i = 0; i < SceneManager.sceneCount; ++i)
-            {
-                CollectNativeScene(SceneManager.GetSceneAt(i));
-            }
-            if (Application.isPlaying)
-            {
-                // Unity excludes its persistent scene from SceneManager.sceneCount; keep one owned handle into it.
-                if (m_PersistentSceneAnchor == null)
-                {
-                    m_PersistentSceneAnchor = new GameObject("Infinity RT Scene Scope") { hideFlags = HideFlags.HideAndDontSave };
-                    UnityEngine.Object.DontDestroyOnLoad(m_PersistentSceneAnchor);
-                }
-                CollectNativeScene(m_PersistentSceneAnchor.scene);
-            }
-            bool changed = m_Geometry.Count != m_CollectedGeometry.Count;
-            if (!changed)
-                for (int i = 0; i < m_Geometry.Count; ++i)
-                    if (!m_Geometry[i].Equals(m_CollectedGeometry[i]))
-                    {
-                        changed = true;
-                        break;
-                    }
-            return changed;
-        }
-
-        void CollectNativeScene(Scene scene)
-        {
-            if (!scene.IsValid() || !scene.isLoaded)
-            {
-                return;
-            }
-            m_Roots.Clear();
-            if (m_Roots.Capacity < scene.rootCount)
-            {
-                m_Roots.Capacity = scene.rootCount;
-            }
-            scene.GetRootGameObjects(m_Roots);
-            foreach (var root in m_Roots)
-            {
-                root.GetComponentsInChildren(false, m_Renderers);
-                foreach (var renderer in m_Renderers)
-                {
-                    if (!renderer.gameObject.activeInHierarchy || !renderer.enabled || renderer.forceRenderingOff || !renderer.TryGetComponent(out MeshFilter filter))
-                    {
-                        continue;
-                    }
-                    Mesh mesh = filter.sharedMesh;
-                    if (mesh == null)
-                    {
-                        continue;
-                    }
-                    ulong owner = UnityEntityId.ToUInt64(renderer);
-                    for (int section = 0; section < mesh.subMeshCount; ++section)
-                        m_CollectedGeometry.Add(new GeometryInstance(owner, true, mesh, section, renderer.localToWorldMatrix));
-                }
+                m_CollectedGeometry.Add(new GeometryInstance(pair.Key.rendererId, true, inst.mesh, inst.subMesh, inst.matrix));
             }
         }
 
@@ -286,41 +310,526 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 return;
             }
-            bool changed = CollectGeometry(world);
-            int structural = world.structuralRevision;
-            ulong content = world.transformRevision;
-            if (!changed && structural == m_SyncedStructural && content == m_SyncedContent)
+            SyncInternal(world);
+        }
+
+        void SyncInternal(MeshWorld world)
+        {
+            IncrementalAddCount = 0;
+            IncrementalUpdateCount = 0;
+            IncrementalRemoveCount = 0;
+
+            bool anyMutation = SyncCustomInstances(world);
+            anyMutation |= SyncNativeInstances();
+
+            int activeNative = 0;
+            foreach (TrackedNativeInstance inst in m_NativeInstances.Values)
             {
-                return;
+                if (inst.active)
+                {
+                    activeNative++;
+                }
             }
-            m_Accel.ClearInstances();
-            m_BuildQueued = false;
-            m_InstanceCount = 0;
-            foreach (var instance in m_CollectedGeometry)
+            m_InstanceCount = m_CustomInstances.Count + activeNative;
+
+            if (anyMutation)
             {
-                AddMesh(instance.mesh, instance.section, instance.matrix);
+                m_BuildQueued = false;
+                m_NeedsBuild = m_InstanceCount > 0;
             }
-            m_Geometry.Clear();
-            m_Geometry.AddRange(m_CollectedGeometry);
-            m_SyncedStructural = structural;
-            m_SyncedContent = content;
-            m_NeedsBuild = m_InstanceCount > 0;
+
             if (m_InstanceCount == 0)
             {
-                lastBlockReason = "URT accel has no mesh instances.";
+                BlockReason = NoInstancesReason;
             }
-            else if (lastBlockReason.StartsWith("URT accel"))
+            else if (string.Equals(BlockReason, NoInstancesReason, StringComparison.Ordinal))
             {
-                lastBlockReason = string.Empty;
+                BlockReason = string.Empty;
+            }
+        }
+
+        bool SyncCustomInstances(MeshWorld world)
+        {
+            if (world == null)
+            {
+                return false;
+            }
+
+            bool mutated = false;
+            int structural = world.structuralRevision;
+            ulong transformRev = world.transformRevision;
+            if (structural == m_SyncedStructural && transformRev == m_SyncedTransform)
+            {
+                return false;
+            }
+
+            NativeArray<float4x4> transforms = world.entityTransforms;
+            if (structural != m_SyncedStructural)
+            {
+                m_SeenCustomKeys.Clear();
+                NativeArray<MeshElement> elements = world.elements;
+                NativeArray<uint> elementGenerations = world.elementGenerations;
+                NativeArray<MeshEntity> entities = world.entities;
+                NativeArray<MeshSection> sections = world.sections;
+
+                for (int i = 0; i < world.elementHighWater; ++i)
+                {
+                    if (!world.IsElementSlotLive(i))
+                    {
+                        continue;
+                    }
+                    MeshElement element = elements[i];
+                    if (element.lodIndex != 0)
+                    {
+                        continue;
+                    }
+                    int entity = (int)element.entity.Index;
+                    if ((entities[entity].desc.flags & EMeshEntityFlags.Visible) == 0)
+                    {
+                        continue;
+                    }
+                    MeshSection section = sections[(int)element.section.Index];
+                    Mesh mesh = ResolveCachedMesh(section.meshId);
+                    if (mesh == null || !mesh.HasVertexAttribute(VertexAttribute.Position) || section.submesh >= mesh.subMeshCount)
+                    {
+                        continue;
+                    }
+
+                    ulong key = ((ulong)elementGenerations[i] << 32) | (uint)i;
+                    Matrix4x4 matrix = transforms[entity];
+                    m_SeenCustomKeys.Add(key);
+
+                    if (m_CustomInstances.TryGetValue(key, out TrackedCustomInstance existing))
+                    {
+                        if (existing.meshId == section.meshId && existing.section == section.submesh && ReferenceEquals(existing.mesh, mesh))
+                        {
+                            existing.entityIndex = entity;
+                            if (!existing.matrix.Equals(matrix))
+                            {
+                                UpdateAccelTransform(existing.accelHandle, in matrix);
+                                existing.matrix = matrix;
+                                IncrementalUpdateCount++;
+                                mutated = true;
+                            }
+                            m_CustomInstances[key] = existing;
+                        }
+                        else
+                        {
+                            RemoveAccelInstance(existing.accelHandle);
+                            IncrementalRemoveCount++;
+                            int replacementHandle = AddAccelInstance(mesh, section.submesh, in matrix);
+                            IncrementalAddCount++;
+                            mutated = true;
+                            m_CustomInstances[key] = new TrackedCustomInstance
+                            {
+                                accelHandle = replacementHandle,
+                                entityIndex = entity,
+                                meshId = section.meshId,
+                                mesh = mesh,
+                                section = section.submesh,
+                                matrix = matrix
+                            };
+                        }
+                    }
+                    else
+                    {
+                        int newHandle = AddAccelInstance(mesh, section.submesh, in matrix);
+                        IncrementalAddCount++;
+                        mutated = true;
+                        m_CustomInstances.Add(key, new TrackedCustomInstance
+                        {
+                            accelHandle = newHandle,
+                            entityIndex = entity,
+                            meshId = section.meshId,
+                            mesh = mesh,
+                            section = section.submesh,
+                            matrix = matrix
+                        });
+                    }
+                }
+
+                m_RemoveCustomScratch.Clear();
+                foreach (ulong key in m_CustomInstances.Keys)
+                {
+                    if (!m_SeenCustomKeys.Contains(key))
+                    {
+                        m_RemoveCustomScratch.Add(key);
+                    }
+                }
+                for (int i = 0; i < m_RemoveCustomScratch.Count; ++i)
+                {
+                    ulong deadKey = m_RemoveCustomScratch[i];
+                    TrackedCustomInstance removed = m_CustomInstances[deadKey];
+                    RemoveAccelInstance(removed.accelHandle);
+                    m_CustomInstances.Remove(deadKey);
+                    IncrementalRemoveCount++;
+                    mutated = true;
+                }
+
+                m_SyncedStructural = structural;
+                m_SyncedTransform = transformRev;
+                return mutated;
+            }
+
+            m_UpdateCustomScratch.Clear();
+            foreach (KeyValuePair<ulong, TrackedCustomInstance> pair in m_CustomInstances)
+            {
+                TrackedCustomInstance inst = pair.Value;
+                Matrix4x4 nextMatrix = transforms[inst.entityIndex];
+                if (!inst.matrix.Equals(nextMatrix))
+                {
+                    m_UpdateCustomScratch.Add(new CustomMatrixUpdate(pair.Key, in nextMatrix));
+                }
+            }
+            for (int i = 0; i < m_UpdateCustomScratch.Count; ++i)
+            {
+                CustomMatrixUpdate update = m_UpdateCustomScratch[i];
+                TrackedCustomInstance inst = m_CustomInstances[update.key];
+                UpdateAccelTransform(inst.accelHandle, in update.matrix);
+                inst.matrix = update.matrix;
+                m_CustomInstances[update.key] = inst;
+                IncrementalUpdateCount++;
+                mutated = true;
+            }
+            m_SyncedTransform = transformRev;
+            return mutated;
+        }
+
+        bool SyncNativeInstances()
+        {
+            int rootCount = CountLoadedSceneRoots();
+            bool fullScan = m_NativeStructureDirty || Application.isPlaying || rootCount != m_SyncedSceneRootCount;
+            if (!fullScan)
+            {
+                m_RefreshNativeScratch.Clear();
+                m_RemoveNativeScratch.Clear();
+                m_UpdateNativeScratch.Clear();
+                bool meshChanged = false;
+
+                foreach (KeyValuePair<NativeInstanceKey, TrackedNativeInstance> pair in m_NativeInstances)
+                {
+                    TrackedNativeInstance inst = pair.Value;
+                    if (inst.renderer == null || inst.filter == null)
+                    {
+                        m_RemoveNativeScratch.Add(pair.Key);
+                        continue;
+                    }
+
+                    Mesh currentMesh = inst.filter.sharedMesh;
+                    if (!ReferenceEquals(currentMesh, inst.mesh))
+                    {
+                        meshChanged = true;
+                        break;
+                    }
+
+                    bool shouldBeActive = inst.renderer.gameObject.activeInHierarchy
+                        && inst.renderer.enabled
+                        && !inst.renderer.forceRenderingOff
+                        && currentMesh != null
+                        && inst.subMesh < currentMesh.subMeshCount;
+
+                    if (shouldBeActive != inst.active)
+                    {
+                        m_RefreshNativeScratch.Add(pair.Key);
+                        continue;
+                    }
+
+                    if (shouldBeActive)
+                    {
+                        Matrix4x4 nextMatrix = inst.renderer.localToWorldMatrix;
+                        if (!inst.matrix.Equals(nextMatrix))
+                        {
+                            m_UpdateNativeScratch.Add(new NativeMatrixUpdate(pair.Key, in nextMatrix));
+                        }
+                    }
+                }
+
+                if (!meshChanged)
+                {
+                    bool mutated = false;
+                    for (int i = 0; i < m_RemoveNativeScratch.Count; ++i)
+                    {
+                        NativeInstanceKey deadKey = m_RemoveNativeScratch[i];
+                        TrackedNativeInstance inst = m_NativeInstances[deadKey];
+                        if (inst.active)
+                        {
+                            RemoveAccelInstance(inst.accelHandle);
+                            IncrementalRemoveCount++;
+                            mutated = true;
+                        }
+                        m_NativeInstances.Remove(deadKey);
+                    }
+                    for (int i = 0; i < m_RefreshNativeScratch.Count; ++i)
+                    {
+                        NativeInstanceKey key = m_RefreshNativeScratch[i];
+                        TrackedNativeInstance inst = m_NativeInstances[key];
+                        if (inst.active)
+                        {
+                            RemoveAccelInstance(inst.accelHandle);
+                            inst.accelHandle = -1;
+                            inst.active = false;
+                            IncrementalRemoveCount++;
+                        }
+                        else
+                        {
+                            Matrix4x4 matrix = inst.renderer.localToWorldMatrix;
+                            inst.accelHandle = AddAccelInstance(inst.mesh, inst.subMesh, in matrix);
+                            inst.active = true;
+                            inst.matrix = matrix;
+                            IncrementalAddCount++;
+                        }
+                        m_NativeInstances[key] = inst;
+                        mutated = true;
+                    }
+                    for (int i = 0; i < m_UpdateNativeScratch.Count; ++i)
+                    {
+                        NativeMatrixUpdate update = m_UpdateNativeScratch[i];
+                        TrackedNativeInstance inst = m_NativeInstances[update.key];
+                        UpdateAccelTransform(inst.accelHandle, in update.matrix);
+                        inst.matrix = update.matrix;
+                        m_NativeInstances[update.key] = inst;
+                        IncrementalUpdateCount++;
+                        mutated = true;
+                    }
+                    return mutated;
+                }
+            }
+
+            m_SeenNativeKeys.Clear();
+            bool changed = false;
+            for (int i = 0; i < SceneManager.sceneCount; ++i)
+            {
+                changed |= CollectNativeSceneIncremental(SceneManager.GetSceneAt(i));
+            }
+            if (Application.isPlaying)
+            {
+                // Unity excludes its persistent scene from SceneManager.sceneCount; keep one owned handle into it.
+                if (m_PersistentSceneAnchor == null)
+                {
+                    m_PersistentSceneAnchor = new GameObject("Infinity RT Scene Scope") { hideFlags = HideFlags.HideAndDontSave };
+                    UnityEngine.Object.DontDestroyOnLoad(m_PersistentSceneAnchor);
+                }
+                changed |= CollectNativeSceneIncremental(m_PersistentSceneAnchor.scene);
+            }
+
+            m_RemoveNativeScratch.Clear();
+            foreach (NativeInstanceKey key in m_NativeInstances.Keys)
+            {
+                if (!m_SeenNativeKeys.Contains(key))
+                {
+                    m_RemoveNativeScratch.Add(key);
+                }
+            }
+            for (int i = 0; i < m_RemoveNativeScratch.Count; ++i)
+            {
+                NativeInstanceKey deadKey = m_RemoveNativeScratch[i];
+                TrackedNativeInstance removed = m_NativeInstances[deadKey];
+                if (removed.active)
+                {
+                    RemoveAccelInstance(removed.accelHandle);
+                    IncrementalRemoveCount++;
+                    changed = true;
+                }
+                m_NativeInstances.Remove(deadKey);
+            }
+
+            m_NativeStructureDirty = false;
+            m_SyncedSceneRootCount = rootCount;
+            return changed;
+        }
+
+        bool CollectNativeSceneIncremental(Scene scene)
+        {
+            if (!scene.IsValid() || !scene.isLoaded)
+            {
+                return false;
+            }
+
+            bool changed = false;
+            m_Roots.Clear();
+            if (m_Roots.Capacity < scene.rootCount)
+            {
+                m_Roots.Capacity = scene.rootCount;
+            }
+            scene.GetRootGameObjects(m_Roots);
+            for (int r = 0; r < m_Roots.Count; ++r)
+            {
+                m_Roots[r].GetComponentsInChildren(false, m_Renderers);
+                for (int j = 0; j < m_Renderers.Count; ++j)
+                {
+                    MeshRenderer renderer = m_Renderers[j];
+                    if (renderer == null || !renderer.TryGetComponent(out MeshFilter filter))
+                    {
+                        continue;
+                    }
+                    Mesh mesh = filter.sharedMesh;
+                    if (mesh == null || !mesh.HasVertexAttribute(VertexAttribute.Position))
+                    {
+                        continue;
+                    }
+
+                    bool isActiveAndVisible = renderer.gameObject.activeInHierarchy && renderer.enabled && !renderer.forceRenderingOff;
+                    ulong owner = UnityEntityId.ToUInt64(renderer);
+                    Matrix4x4 matrix = renderer.localToWorldMatrix;
+
+                    for (int section = 0; section < mesh.subMeshCount; ++section)
+                    {
+                        var key = new NativeInstanceKey(owner, section);
+                        m_SeenNativeKeys.Add(key);
+
+                        if (m_NativeInstances.TryGetValue(key, out TrackedNativeInstance existing))
+                        {
+                            if (!ReferenceEquals(existing.mesh, mesh))
+                            {
+                                if (existing.active)
+                                {
+                                    RemoveAccelInstance(existing.accelHandle);
+                                    IncrementalRemoveCount++;
+                                    changed = true;
+                                }
+                                int handle = isActiveAndVisible ? AddAccelInstance(mesh, section, in matrix) : -1;
+                                if (isActiveAndVisible)
+                                {
+                                    IncrementalAddCount++;
+                                    changed = true;
+                                }
+                                m_NativeInstances[key] = new TrackedNativeInstance
+                                {
+                                    accelHandle = handle,
+                                    active = isActiveAndVisible,
+                                    renderer = renderer,
+                                    filter = filter,
+                                    mesh = mesh,
+                                    subMesh = section,
+                                    matrix = matrix
+                                };
+                            }
+                            else if (existing.active != isActiveAndVisible)
+                            {
+                                if (isActiveAndVisible)
+                                {
+                                    existing.accelHandle = AddAccelInstance(mesh, section, in matrix);
+                                    existing.active = true;
+                                    existing.matrix = matrix;
+                                    IncrementalAddCount++;
+                                }
+                                else
+                                {
+                                    RemoveAccelInstance(existing.accelHandle);
+                                    existing.accelHandle = -1;
+                                    existing.active = false;
+                                    IncrementalRemoveCount++;
+                                }
+                                existing.renderer = renderer;
+                                existing.filter = filter;
+                                m_NativeInstances[key] = existing;
+                                changed = true;
+                            }
+                            else if (isActiveAndVisible && !existing.matrix.Equals(matrix))
+                            {
+                                UpdateAccelTransform(existing.accelHandle, in matrix);
+                                existing.matrix = matrix;
+                                m_NativeInstances[key] = existing;
+                                IncrementalUpdateCount++;
+                                changed = true;
+                            }
+                        }
+                        else
+                        {
+                            int handle = isActiveAndVisible ? AddAccelInstance(mesh, section, in matrix) : -1;
+                            if (isActiveAndVisible)
+                            {
+                                IncrementalAddCount++;
+                                changed = true;
+                            }
+                            m_NativeInstances.Add(key, new TrackedNativeInstance
+                            {
+                                accelHandle = handle,
+                                active = isActiveAndVisible,
+                                renderer = renderer,
+                                filter = filter,
+                                mesh = mesh,
+                                subMesh = section,
+                                matrix = matrix
+                            });
+                        }
+                    }
+                }
+            }
+            return changed;
+        }
+
+        static int CountLoadedSceneRoots()
+        {
+            int total = 0;
+            for (int i = 0; i < SceneManager.sceneCount; ++i)
+            {
+                Scene scene = SceneManager.GetSceneAt(i);
+                if (scene.IsValid() && scene.isLoaded)
+                {
+                    total += scene.rootCount;
+                }
+            }
+            return total;
+        }
+
+        Mesh ResolveCachedMesh(ulong meshUnityId)
+        {
+            if (meshUnityId == 0 || meshUnityId == ulong.MaxValue)
+            {
+                return null;
+            }
+            if (m_MeshCache.TryGetValue(meshUnityId, out Mesh cached) && cached != null)
+            {
+                return cached;
+            }
+            Mesh resolved = UnityEntityId.ToObject<Mesh>(meshUnityId);
+            if (resolved != null)
+            {
+                m_MeshCache[meshUnityId] = resolved;
+            }
+            return resolved;
+        }
+
+        int AddAccelInstance(Mesh mesh, int subMesh, in Matrix4x4 matrix)
+        {
+            if (m_Accel == null)
+            {
+                return m_NextFakeHandle++;
+            }
+            var desc = new MeshInstanceDesc(mesh, subMesh)
+            {
+                localToWorldMatrix = matrix,
+                mask = 0xFF,
+                opaqueGeometry = true
+            };
+            return m_Accel.AddInstance(desc);
+        }
+
+        void UpdateAccelTransform(int handle, in Matrix4x4 matrix)
+        {
+            if (m_Accel != null && handle >= 0)
+            {
+                m_Accel.UpdateInstanceTransform(handle, matrix);
+            }
+        }
+
+        void RemoveAccelInstance(int handle)
+        {
+            if (m_Accel != null && handle >= 0)
+            {
+                m_Accel.RemoveInstance(handle);
             }
         }
 
         void IRGPassQueueObserver.OnQueued() => m_BuildQueued = true;
+
         void IRGPassQueueObserver.OnQueueFailed()
         {
             m_NeedsBuild = true;
             m_BuildQueued = false;
         }
+
         internal void CompleteFrame(bool accepted)
         {
             if (m_BuildQueued)
@@ -333,15 +842,54 @@ namespace InfinityTech.Rendering.Pipeline
         public GraphicsBuffer PrepareBuildScratch()
         {
             ulong bytes = m_Accel.GetBuildScratchBufferRequiredSizeInBytes();
-            EnsureScratch(ref m_BuildScratch, bytes);
-            return m_BuildScratch;
+            return AcquireScratchBuffer(ref m_BuildScratchBufferHandle, ref m_FallbackBuildScratch, "URTBuildScratch", bytes);
         }
 
         public GraphicsBuffer PrepareTraceScratch(uint width, uint height)
         {
             ulong bytes = m_Shader.GetTraceScratchBufferRequiredSizeInBytes(width, height, 1);
-            EnsureScratch(ref m_TraceScratch, bytes);
-            return m_TraceScratch;
+            return AcquireScratchBuffer(ref m_TraceScratchBufferHandle, ref m_FallbackTraceScratch, "URTTraceScratch", bytes);
+        }
+
+        GraphicsBuffer AcquireScratchBuffer(ref BufferHandle bufferHandle, ref GraphicsBuffer fallbackBuffer, string bufferName, ulong bytes)
+        {
+            int requiredCount = Mathf.Max(1, Mathf.CeilToInt(bytes / 4.0f));
+            if (m_ResourcePool != null)
+            {
+                if (bufferHandle.buffer != null && bufferHandle.buffer.count >= requiredCount)
+                {
+                    return bufferHandle.buffer;
+                }
+                if (bufferHandle.buffer != null)
+                {
+                    m_RetiredScratchBufferHandles.Add(bufferHandle);
+                }
+                int capacity = Mathf.NextPowerOfTwo(Mathf.Max(256, requiredCount));
+                var descriptor = new BufferDescriptor(capacity, 4, GraphicsBuffer.Target.Structured) { name = bufferName };
+                bufferHandle = m_ResourcePool.GetBuffer(descriptor);
+                return bufferHandle.buffer;
+            }
+
+            if (fallbackBuffer != null && fallbackBuffer.count >= requiredCount)
+            {
+                return fallbackBuffer;
+            }
+            fallbackBuffer?.Release();
+            fallbackBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Mathf.NextPowerOfTwo(Mathf.Max(256, requiredCount)), 4);
+            return fallbackBuffer;
+        }
+
+        internal void FlushRetired(ResourceReuseFence reuseFence)
+        {
+            if (m_ResourcePool == null || m_RetiredScratchBufferHandles.Count == 0)
+            {
+                return;
+            }
+            for (int i = 0; i < m_RetiredScratchBufferHandles.Count; ++i)
+            {
+                m_ResourcePool.ReleaseBuffer(m_RetiredScratchBufferHandles[i], reuseFence);
+            }
+            m_RetiredScratchBufferHandles.Clear();
         }
 
         public void Dispose()
@@ -352,6 +900,12 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             m_Disposed = true;
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneUnloaded -= OnSceneUnloaded;
+#if UNITY_EDITOR
+            ObjectChangeEvents.changesPublished -= OnObjectChangesPublished;
+#endif
+
             if (m_PersistentSceneAnchor != null)
             {
                 if (Application.isPlaying)
@@ -364,14 +918,15 @@ namespace InfinityTech.Rendering.Pipeline
                 }
                 m_PersistentSceneAnchor = null;
             }
-            DisposeContextOnly();
-            if (current == this)
-            {
-                current = null;
-            }
 
-            lastBackend = ERayTracingBackend.Unavailable;
-            lastBlockReason = "URT environment was disposed.";
+            m_CustomInstances.Clear();
+            m_NativeInstances.Clear();
+            m_MeshCache.Clear();
+            m_CollectedGeometry.Clear();
+            DisposeContextOnly();
+
+            BackendKind = ERayTracingBackend.Unavailable;
+            BlockReason = "URT environment was disposed.";
         }
 
         void DisposeContextOnly()
@@ -381,44 +936,25 @@ namespace InfinityTech.Rendering.Pipeline
             m_Accel = null;
             m_Context?.Dispose();
             m_Context = null;
-            m_BuildScratch?.Release();
-            m_BuildScratch = null;
-            m_TraceScratch?.Release();
-            m_TraceScratch = null;
-        }
 
-        void AddMesh(Mesh mesh, int subMesh, Matrix4x4 matrix)
-        {
-            var desc = new MeshInstanceDesc(mesh, subMesh)
+            if (m_ResourcePool != null)
             {
-                localToWorldMatrix = matrix,
-                mask = 0xFF,
-                opaqueGeometry = true
-            };
-            m_Accel.AddInstance(desc);
-            m_InstanceCount++;
-        }
-
-        static Mesh ResolveMesh(ulong meshUnityId)
-        {
-            if (meshUnityId == 0 || meshUnityId == ulong.MaxValue)
-            {
-                return null;
+                if (m_BuildScratchBufferHandle.buffer != null)
+                {
+                    m_ResourcePool.ReleaseBuffer(m_BuildScratchBufferHandle, default);
+                    m_BuildScratchBufferHandle = default;
+                }
+                if (m_TraceScratchBufferHandle.buffer != null)
+                {
+                    m_ResourcePool.ReleaseBuffer(m_TraceScratchBufferHandle, default);
+                    m_TraceScratchBufferHandle = default;
+                }
+                FlushRetired(default);
             }
-
-            return UnityEntityId.ToObject<Mesh>(meshUnityId);
-        }
-
-        static void EnsureScratch(ref GraphicsBuffer buffer, ulong bytes)
-        {
-            int count = Mathf.Max(1, Mathf.CeilToInt(bytes / 4.0f));
-            if (buffer != null && buffer.count >= count)
-            {
-                return;
-            }
-
-            buffer?.Release();
-            buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, count, 4);
+            m_FallbackBuildScratch?.Release();
+            m_FallbackBuildScratch = null;
+            m_FallbackTraceScratch?.Release();
+            m_FallbackTraceScratch = null;
         }
     }
 }
