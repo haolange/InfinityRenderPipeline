@@ -980,14 +980,14 @@ namespace InfinityTech.Rendering.RenderGraph
 
         bool CanUseNativeInputAttachments(IRGPass pass)
         {
-            if (pass.inputAttachmentMaxIndex < 0 || !pass.enableNativeRenderPass)
+            if (pass.inputAttachmentMaxIndex < 0 || !pass.enableNativeRenderPass || !m_ColorInputAttachmentSupported)
             {
                 return false;
             }
             for (int i = 0; i <= pass.inputAttachmentMaxIndex; ++i)
             {
                 RGTextureHandle inputHandle = pass.inputAttachmentsHandle[i];
-                if (!inputHandle.IsValid() || ContainsResource(pass.sampledResources, inputHandle.handle))
+                if (!inputHandle.IsValid() || IsDepthTexture(inputHandle) || ContainsResource(pass.sampledResources, inputHandle.handle))
                 {
                     return false;
                 }
@@ -997,21 +997,6 @@ namespace InfinityTech.Rendering.RenderGraph
                     {
                         return false;
                     }
-                }
-                if (IsDepthTexture(inputHandle))
-                {
-                    if (!m_DepthInputAttachmentSupported || i != 0)
-                    {
-                        return false;
-                    }
-                    if (pass.depthBufferHandle.IsValid() && (!SameResource(pass.depthBufferHandle, inputHandle) || (pass.depthBufferAccess & EDepthAccess.WriteDepth) != 0))
-                    {
-                        return false;
-                    }
-                }
-                else if (!m_ColorInputAttachmentSupported)
-                {
-                    return false;
                 }
             }
             return true;
@@ -1316,7 +1301,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 for (int i = 0; i <= pass.inputAttachmentMaxIndex; ++i)
                 {
                     RGTextureHandle inputHandle = pass.inputAttachmentsHandle[i];
-                    if (!ValidateJoinAttachment(group, inputHandle, IsDepthTexture(inputHandle), ref hasSize, ref refWidth, ref refHeight, ref refSamples, ref hasDepth, ref depthCandidateHandle))
+                    if (!ValidateJoinAttachment(group, inputHandle, false, ref hasSize, ref refWidth, ref refHeight, ref refSamples, ref hasDepth, ref depthCandidateHandle))
                     {
                         return false;
                     }
@@ -1331,7 +1316,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 for (int i = 0; i <= pass.inputAttachmentMaxIndex; ++i)
                 {
                     RGTextureHandle inputHandle = pass.inputAttachmentsHandle[i];
-                    TryAddAttachment(group, inputHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, IsDepthTexture(inputHandle), out _);
+                    TryAddAttachment(group, inputHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, false, out _);
                 }
             }
             group.joinedPasses.Add(pass);
@@ -1358,10 +1343,6 @@ namespace InfinityTech.Rendering.RenderGraph
                     int attachment = FindAttachment(group, inputHandle);
                     subpass.SetInput(subpass.inputCount, attachment);
                     subpass.inputCount++;
-                    if (!pass.depthBufferHandle.IsValid() && IsDepthTexture(inputHandle))
-                    {
-                        subpass.depthAccess = EDepthAccess.ReadOnlyDepth;
-                    }
                 }
             }
             if (group.firstPass < 0)
@@ -2080,17 +2061,6 @@ namespace InfinityTech.Rendering.RenderGraph
                     {
                         throw new InvalidOperationException($"Native render-pass subpass '{info.pass.name}' input attachment {i} does not resolve inside its group.");
                     }
-                    if (IsDepthTexture(info.pass.inputAttachmentsHandle[i]))
-                    {
-                        if (group.depthAttachment != 0)
-                        {
-                            throw new InvalidOperationException($"Native render-pass subpass '{info.pass.name}' requires depth input attachment at group index 0.");
-                        }
-                        if ((subpass.depthAccess & EDepthAccess.ReadOnlyDepth) == 0 || (subpass.depthAccess & EDepthAccess.WriteDepth) != 0)
-                        {
-                            throw new InvalidOperationException($"Native render-pass subpass '{info.pass.name}' must keep depth read-only when sampling depth as an input attachment.");
-                        }
-                    }
                 }
             }
         }
@@ -2205,13 +2175,13 @@ namespace InfinityTech.Rendering.RenderGraph
                 samples = inputSamples;
                 sized = true;
                 RequireEarlierWrite(pass, passIndex, inputHandle.handle);
+                if (IsDepthTexture(inputHandle))
+                    throw new InvalidOperationException($"'{pass.name}' binds depth texture {m_Resources.GetResourceName(inputHandle.handle)} as input attachment {i}; SetInputAttachment supports color attachments only (use ReadTexture for depth).");
                 for (int c = 0; c <= pass.colorBufferMaxIndex; ++c)
                 {
                     if (SameResource(pass.colorBuffersHandle[c], inputHandle))
                         throw new InvalidOperationException($"'{pass.name}' binds {m_Resources.GetResourceName(inputHandle.handle)} as both color attachment {c} and input attachment {i}.");
                 }
-                if (SameResource(pass.depthBufferHandle, inputHandle) && (pass.depthBufferAccess & EDepthAccess.WriteDepth) != 0)
-                    throw new InvalidOperationException($"'{pass.name}' binds writable depth {m_Resources.GetResourceName(inputHandle.handle)} as input attachment {i}.");
             }
         }
 

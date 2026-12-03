@@ -191,7 +191,6 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly ShaderTagId RasterDirectDecalNormalPass = new ShaderTagId("RasterDirectDecalNormalPass");
         public static readonly ShaderTagId RasterGBufferPass = new ShaderTagId("RasterGBufferPass");
         public static readonly ShaderTagId RasterShadowPass = new ShaderTagId("RasterShadowPass");
-        public static readonly ShaderTagId RasterMotionPass = new ShaderTagId("RasterMotionPass");
         public static readonly ShaderTagId RasterEmissivePass = new ShaderTagId("RasterEmissivePass");
         public static readonly ShaderTagId RasterForwardPass = new ShaderTagId("RasterForwardPass");
         public static readonly ShaderTagId RasterReflectionPass = new ShaderTagId("RasterReflectionPass");
@@ -214,7 +213,7 @@ namespace InfinityTech.Rendering.Pipeline
             new MeshPassDesc("RasterDepthPass", "Depth", 0, OpaqueQueueMax),
             new MeshPassDesc("RasterGBufferPass", "GBuffer", 0, OpaqueQueueMax),
             new MeshPassDesc("RasterForwardPass", "Forward", 0, OpaqueQueueMax),
-            new MeshPassDesc("RasterMotionPass", "Motion", 0, OpaqueQueueMax, EMeshEntityFlags.ObjectMotion, requirePreviousTransforms: true),
+            new MeshPassDesc("MotionVectors", "Motion", 0, OpaqueQueueMax, EMeshEntityFlags.ObjectMotion, requirePreviousTransforms: true),
             new MeshPassDesc("RasterShadowPass", "Shadow", 0, OpaqueQueueMax, EMeshEntityFlags.CastShadow),
             new MeshPassDesc("RasterTranslucentDepthPass", "TranslucentDepth", TranslucentQueueMin, TranslucentQueueMax),
             new MeshPassDesc("RasterTranslucentT0Pass", "TranslucentT0", TranslucentQueueMin, TranslucentQueueMax,

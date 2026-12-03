@@ -413,8 +413,8 @@ Shader "InfinityPipeline/InfinitySkin"
 		//MotionBuffer
 		Pass
 		{
-			Name "RasterMotionPass"
-			Tags { "LightMode" = "RasterMotionPass" }
+			Name "MotionVectors"
+			Tags { "LightMode" = "MotionVectors" }
 			ZTest Equal ZWrite Off Cull Back
 			Stencil
 			{
@@ -469,8 +469,9 @@ Shader "InfinityPipeline/InfinitySkin"
 
 			MotionOutput frag(Varyings In)
 			{
+				UNITY_SETUP_INSTANCE_ID(In);
 				MotionOutput output;
-				output.velocity = SurfaceVelocity(In.clipPos, In.clipPosOld);
+				output.velocity = ObjectSurfaceVelocity(In.clipPos, In.clipPosOld, unity_MotionVectorsParams);
 				return output;
 			}
 			ENDHLSL

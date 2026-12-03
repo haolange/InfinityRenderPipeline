@@ -8,6 +8,7 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class CameraRendererLists
     {
         internal static readonly ShaderTagId UnlitPass = new ShaderTagId("SRPDefaultUnlit");
+        internal static readonly ShaderTagId MotionVectorsPass = new ShaderTagId("MotionVectors");
 
         internal static RendererListParams Create(in CullingResults cullingResults, Camera camera, ShaderTagId passTag,
             RenderQueueRange queues, SortingCriteria sorting, PerObjectData perObjectData, bool enableInstancing)

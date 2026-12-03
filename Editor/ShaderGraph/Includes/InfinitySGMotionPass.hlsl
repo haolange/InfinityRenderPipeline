@@ -9,7 +9,7 @@ MotionOutput frag(PackedVaryings packedInput)
     float4 currentClip, previousClip;
     InfinityMotionClip(input.positionWS, currentClip, previousClip);
     MotionOutput output;
-    output.velocity = SurfaceVelocity(currentClip, previousClip);
+    output.velocity = ObjectSurfaceVelocity(currentClip, previousClip, unity_MotionVectorsParams);
     return output;
 }
 #endif

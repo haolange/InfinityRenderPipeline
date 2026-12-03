@@ -34,6 +34,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         struct CameraMotionPassData
         {
+            public RGTextureHandle depthTextureHandle;
             public int shaderPass;
         }
 
@@ -56,7 +57,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             RGTextureHandle motionTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.MotionBuffer, motionTextureDsc);
 
-            RGRendererListHandle motionRendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, InfinityPassIDs.RasterMotionPass,
+            RGRendererListHandle motionRendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, CameraRendererLists.MotionVectorsPass,
                 new RenderQueueRange(0, 2999), SortingCriteria.CommonOpaque, PerObjectData.MotionVectors, m_Settings.enableInstanceBatch));
 
             //Add ObjectMotionPass
@@ -89,16 +90,17 @@ namespace InfinityTech.Rendering.Pipeline
                 passHandle.EnablePassCulling(false);
                 passHandle.SetColorAttachment(motionTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                 passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
-                passHandle.SetInputAttachment(depthTextureHandle, 0);
 
                 ref CameraMotionPassData passData = ref passHandle.GetPassData();
                 {
+                    passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
                     passData.shaderPass = m_Resources.blitPasses.cameraMotion;
                 }
 
                 //Execute Phase
                 passHandle.SetExecuteFunc((in CameraMotionPassData passData, in RGRasterEncoder cmdEncoder) =>
                 {
+                    cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
                     cmdEncoder.DrawProcedural(Matrix4x4.identity, GraphicsUtility.BlitMaterial, passData.shaderPass, MeshTopology.Triangles, 3);
                 });
             }

@@ -617,8 +617,8 @@
 		//MotionBuffer
 		Pass
 		{
-			Name "RasterMotionPass"
-			Tags { "LightMode" = "RasterMotionPass" }
+			Name "MotionVectors"
+			Tags { "LightMode" = "MotionVectors" }
 			ZTest Equal ZWrite Off Cull Back
             Stencil
 			{
@@ -683,7 +683,7 @@
                 LODDitheringTransition(uint2(In.vertex.xy), MeshInstanceFade(unity_InstanceID));
 #endif
                 MotionOutput output;
-                output.velocity = SurfaceVelocity(In.clipPos, In.clipPosOld);
+                output.velocity = ObjectSurfaceVelocity(In.clipPos, In.clipPosOld, unity_MotionVectorsParams);
                 return output;
             }
 

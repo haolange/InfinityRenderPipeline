@@ -83,6 +83,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(stage == 0 && route == 0 && m_Material.GetColor("_EmissionColor").maxColorComponent > 0f,
                 m_Material.GetShaderPassEnabled(MaterialRouteUtility.EmissivePassName));
             Assert.AreEqual(stage == 0, m_Material.GetShaderPassEnabled("RasterDepthPass"));
+            Assert.AreEqual(stage == 0, m_Material.GetShaderPassEnabled("MotionVectors"));
             Assert.AreEqual(stage != 0, m_Material.GetShaderPassEnabled("RasterTranslucentDepthPass"));
             // Only a deferred surface carries the stencil bit that admits it to deferred shading.
             Assert.AreEqual(route == 0 ? 2.0f : 0.0f, m_Material.GetFloat("_StencilRefGBuffer"));
@@ -139,7 +140,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsTrue(skin.GetShaderPassEnabled("RasterGBufferPass"));
                 Assert.IsTrue(skin.GetShaderPassEnabled("RasterForwardPass"));
                 Assert.IsTrue(skin.GetShaderPassEnabled("RasterDepthPass"));
-                Assert.IsTrue(skin.GetShaderPassEnabled("RasterMotionPass"));
+                Assert.IsTrue(skin.GetShaderPassEnabled("MotionVectors"));
                 Assert.Less(skin.FindPass("RasterTranslucentT0Pass"), 0, "Skin has no translucent stage.");
             }
             finally

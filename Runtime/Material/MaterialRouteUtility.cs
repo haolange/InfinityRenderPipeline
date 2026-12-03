@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
             internal Shader shader;
         }
         public const string EmissivePassName = "RasterEmissivePass";
-        private static readonly string[] s_RoutedPasses = { "RasterGBufferPass", "RasterForwardPass", EmissivePassName, "RasterDepthPass", "RasterShadowPass", "ShadowCaster", "RasterMotionPass",
+        private static readonly string[] s_RoutedPasses = { "RasterGBufferPass", "RasterForwardPass", EmissivePassName, "RasterDepthPass", "RasterShadowPass", "ShadowCaster", "MotionVectors",
             "RasterTranslucentDepthPass", "RasterTranslucentT0Pass", "RasterTranslucentT1Pass", "RasterTranslucentT2Pass" };
 
         /// <summary>
@@ -34,7 +34,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
                 case "RasterDepthPass":
                 case "RasterShadowPass":
                 case "ShadowCaster":
-                case "RasterMotionPass":
+                case "MotionVectors":
                     return opaque;
                 case "RasterTranslucentDepthPass":
                     return !opaque;

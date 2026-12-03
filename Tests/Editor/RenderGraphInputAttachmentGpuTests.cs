@@ -21,21 +21,27 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         const string DrawFullScreenShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Utility/DrawFullScreen.shader";
         static readonly int s_ScreenParamsID = Shader.PropertyToID("_ScreenParams");
         static readonly int s_SeedResolutionID = Shader.PropertyToID("_SeedResolution");
-        static readonly int s_FallbackInput0ID = Shader.PropertyToID("_UnityFBInput0");
+        static readonly int s_DepthTextureID = Shader.PropertyToID("SRV_DepthTexture");
         static readonly int s_TestDepthTexID = Shader.PropertyToID("_TestDepthTex");
-
-        struct SeedPassData
-        {
-            public Material material;
-            public int passIndex;
-            public RenderTexture poisonDepth;
-        }
 
         struct DrawPassData
         {
             public Material material;
             public int passIndex;
-            public RenderTexture poisonDepth;
+        }
+
+        struct GBufferStubData
+        {
+            public Material material;
+            public int deferredPass;
+            public int skinPass;
+        }
+
+        struct CameraMotionData
+        {
+            public Material material;
+            public int passIndex;
+            public RGTextureHandle depthHandle;
         }
 
         struct CopyDepthPassData
@@ -45,17 +51,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public RGTextureHandle depthHandle;
         }
 
-        struct BarrierComputeData
+        struct VerifyStencilData
         {
-            public RGTextureHandle depthHandle;
-            public RGBufferHandle dummyHandle;
+            public Material material;
+            public int bit0Pass;
+            public int bit1Pass;
+            public int bit2Pass;
         }
 
         struct MotionCaseResult
         {
             public uint[] motionBits;
             public float[] depthValues;
-            public byte[] stencilMask;
+            public Color32[] stencilBits;
         }
 
         static ViewUniform CreateViewUniform(bool orthographic, float jitterX, float jitterY)
@@ -116,28 +124,55 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             typeof(RGBuilder).GetMethod("CompilePass", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(graph, null);
         }
 
+        static void RecordPoisonDirtyStencilGraph(RGBuilder graph, Material contractMaterial, int poisonPass)
+        {
+            var depthDesc = new TextureDescriptor(Size, Size)
+            {
+                name = "TestDepth",
+                dimension = TextureDimension.Tex2D,
+                depthStencilFormat = GraphicsFormat.D32_SFloat_S8_UInt
+            };
+            RGTextureHandle depthHandle = graph.CreateTexture(depthDesc);
+            RGRasterPassHandle<DrawPassData> passHandle = graph.AddRasterPass<DrawPassData>(new ProfilingSampler("PoisonDirtyStencil"));
+            passHandle.EnablePassCulling(false);
+            passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+            ref DrawPassData data = ref passHandle.GetPassData();
+            data.material = contractMaterial;
+            data.passIndex = poisonPass;
+            passHandle.SetExecuteFunc((in DrawPassData d, in RGRasterEncoder commands) =>
+            {
+                commands.DrawProcedural(Matrix4x4.identity, d.material, d.passIndex, MeshTopology.Triangles, 3);
+            });
+        }
+
         static void RecordMotionGraph(
             RGBuilder graph,
             Material contractMaterial,
             Material blitMaterial,
             int seedPass,
+            int deferredStencilPass,
+            int skinStencilPass,
             int objectMotionPass,
             int cameraMotionPass,
             int copyDepthPass,
-            int verifyStencilPass,
-            RTHandle motionRT,
-            RTHandle depthOutRT,
-            RTHandle stencilOutRT,
-            RenderTexture poisonDepthRT,
-            bool splitBeforeCameraMotion,
-            out int cameraMotionPassIndex,
-            out int objectMotionPassIndex)
+            int verifyBit0Pass,
+            int verifyBit1Pass,
+            int verifyBit2Pass,
+            RTHandle motionRTHandle,
+            RTHandle depthOutRTHandle,
+            RTHandle stencilOutRTHandle)
         {
             TextureDescriptor depthDesc = new TextureDescriptor(Size, Size)
             {
                 name = "TestDepth",
                 dimension = TextureDimension.Tex2D,
                 depthStencilFormat = GraphicsFormat.D32_SFloat_S8_UInt
+            };
+            TextureDescriptor gbufferDesc = new TextureDescriptor(Size, Size)
+            {
+                name = "TestGBufferStub",
+                dimension = TextureDimension.Tex2D,
+                colorFormat = GraphicsFormat.R8G8B8A8_UNorm
             };
             TextureDescriptor motionDesc = new TextureDescriptor(Size, Size)
             {
@@ -155,77 +190,73 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 name = "StencilReadback",
                 dimension = TextureDimension.Tex2D,
-                colorFormat = GraphicsFormat.R8_UNorm
+                colorFormat = GraphicsFormat.R8G8B8A8_UNorm,
+                clearColor = Color.clear
             };
 
             RGTextureHandle depthHandle = graph.CreateTexture(depthDesc);
-            RGTextureHandle motionHandle = graph.ImportTexture(new TextureHandle(-1, motionDesc, motionRT));
-            RGTextureHandle depthOutHandle = graph.ImportTexture(new TextureHandle(-1, depthCopyDesc, depthOutRT));
-            RGTextureHandle stencilOutHandle = graph.ImportTexture(new TextureHandle(-1, stencilCopyDesc, stencilOutRT));
+            RGTextureHandle gbufferHandle = graph.CreateTexture(gbufferDesc);
+            RGTextureHandle motionHandle = graph.ImportTexture(new TextureHandle(-1, motionDesc, motionRTHandle));
+            RGTextureHandle depthOutHandle = graph.ImportTexture(new TextureHandle(-1, depthCopyDesc, depthOutRTHandle));
+            RGTextureHandle stencilOutHandle = graph.ImportTexture(new TextureHandle(-1, stencilCopyDesc, stencilOutRTHandle));
 
             {
-                RGRasterPassHandle<SeedPassData> passHandle = graph.AddRasterPass<SeedPassData>(new ProfilingSampler("SeedDepth"));
+                RGRasterPassHandle<DrawPassData> passHandle = graph.AddRasterPass<DrawPassData>(new ProfilingSampler("RasterDepth"));
                 passHandle.EnablePassCulling(false);
                 passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
-                ref SeedPassData data = ref passHandle.GetPassData();
+                ref DrawPassData data = ref passHandle.GetPassData();
                 data.material = contractMaterial;
                 data.passIndex = seedPass;
-                data.poisonDepth = poisonDepthRT;
-                passHandle.SetExecuteFunc((in SeedPassData d, in RGRasterEncoder commands) =>
+                passHandle.SetExecuteFunc((in DrawPassData d, in RGRasterEncoder commands) =>
                 {
                     commands.SetGlobalVector(s_ScreenParamsID, new Vector4(Size, Size, 1f + 1f / Size, 1f + 1f / Size));
                     commands.SetGlobalVector(s_SeedResolutionID, new Vector4(Size, Size, 0f, 0f));
-                    if (d.poisonDepth != null)
-                    {
-                        commands.SetGlobalTexture(s_FallbackInput0ID, d.poisonDepth);
-                    }
                     commands.DrawProcedural(Matrix4x4.identity, d.material, d.passIndex, MeshTopology.Triangles, 3);
                 });
             }
 
             {
+                RGRasterPassHandle<GBufferStubData> passHandle = graph.AddRasterPass<GBufferStubData>(new ProfilingSampler("RasterGBuffer"));
+                passHandle.EnablePassCulling(false);
+                passHandle.SetColorAttachment(gbufferHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnlyDepth | EDepthAccess.WriteStencil);
+                ref GBufferStubData data = ref passHandle.GetPassData();
+                data.material = contractMaterial;
+                data.deferredPass = deferredStencilPass;
+                data.skinPass = skinStencilPass;
+                passHandle.SetExecuteFunc((in GBufferStubData d, in RGRasterEncoder commands) =>
+                {
+                    commands.DrawProcedural(Matrix4x4.identity, d.material, d.deferredPass, MeshTopology.Triangles, 3);
+                    commands.DrawProcedural(Matrix4x4.identity, d.material, d.skinPass, MeshTopology.Triangles, 3);
+                });
+            }
+
+            {
                 RGRasterPassHandle<DrawPassData> passHandle = graph.AddRasterPass<DrawPassData>(new ProfilingSampler("RasterObjectMotion"));
-                objectMotionPassIndex = passHandle.pass.index;
                 passHandle.EnablePassCulling(false);
                 passHandle.SetColorAttachment(motionHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
                 passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnlyDepth | EDepthAccess.WriteStencil);
                 ref DrawPassData data = ref passHandle.GetPassData();
                 data.material = contractMaterial;
                 data.passIndex = objectMotionPass;
-                data.poisonDepth = poisonDepthRT;
                 passHandle.SetExecuteFunc((in DrawPassData d, in RGRasterEncoder commands) =>
                 {
-                    if (d.poisonDepth != null)
-                    {
-                        commands.SetGlobalTexture(s_FallbackInput0ID, d.poisonDepth);
-                    }
                     commands.DrawProcedural(Matrix4x4.identity, d.material, d.passIndex, MeshTopology.Triangles, 3);
                 });
             }
 
-            if (splitBeforeCameraMotion)
             {
-                RGBufferHandle dummyHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "SplitDummy" });
-                RGComputePassHandle<BarrierComputeData> passHandle = graph.AddComputePass<BarrierComputeData>(new ProfilingSampler("SplitGroupBoundary"));
-                passHandle.EnablePassCulling(false);
-                ref BarrierComputeData data = ref passHandle.GetPassData();
-                data.depthHandle = passHandle.ReadTexture(depthHandle);
-                data.dummyHandle = passHandle.WriteBuffer(dummyHandle);
-                passHandle.SetExecuteFunc((in BarrierComputeData d, in RGComputeEncoder commands) => { });
-            }
-
-            {
-                RGRasterPassHandle<DrawPassData> passHandle = graph.AddRasterPass<DrawPassData>(new ProfilingSampler("RasterCameraMotion"));
-                cameraMotionPassIndex = passHandle.pass.index;
+                RGRasterPassHandle<CameraMotionData> passHandle = graph.AddRasterPass<CameraMotionData>(new ProfilingSampler("RasterCameraMotion"));
                 passHandle.EnablePassCulling(false);
                 passHandle.SetColorAttachment(motionHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                 passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
-                passHandle.SetInputAttachment(depthHandle, 0);
-                ref DrawPassData data = ref passHandle.GetPassData();
+                ref CameraMotionData data = ref passHandle.GetPassData();
                 data.material = blitMaterial;
                 data.passIndex = cameraMotionPass;
-                passHandle.SetExecuteFunc((in DrawPassData d, in RGRasterEncoder commands) =>
+                data.depthHandle = passHandle.ReadTexture(depthHandle);
+                passHandle.SetExecuteFunc((in CameraMotionData d, in RGRasterEncoder commands) =>
                 {
+                    commands.SetGlobalTexture(s_DepthTextureID, d.depthHandle);
                     commands.DrawProcedural(Matrix4x4.identity, d.material, d.passIndex, MeshTopology.Triangles, 3);
                 });
             }
@@ -233,7 +264,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 RGRasterPassHandle<CopyDepthPassData> passHandle = graph.AddRasterPass<CopyDepthPassData>(new ProfilingSampler("CopyDepthSample"));
                 passHandle.EnablePassCulling(false);
-                passHandle.EnableNativeRenderPass(false);
                 passHandle.SetColorAttachment(depthOutHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
                 ref CopyDepthPassData data = ref passHandle.GetPassData();
                 data.material = contractMaterial;
@@ -247,17 +277,20 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
 
             {
-                RGRasterPassHandle<DrawPassData> passHandle = graph.AddRasterPass<DrawPassData>(new ProfilingSampler("VerifyStencil"));
+                RGRasterPassHandle<VerifyStencilData> passHandle = graph.AddRasterPass<VerifyStencilData>(new ProfilingSampler("VerifyStencil"));
                 passHandle.EnablePassCulling(false);
-                passHandle.EnableNativeRenderPass(false);
                 passHandle.SetColorAttachment(stencilOutHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
                 passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
-                ref DrawPassData data = ref passHandle.GetPassData();
+                ref VerifyStencilData data = ref passHandle.GetPassData();
                 data.material = contractMaterial;
-                data.passIndex = verifyStencilPass;
-                passHandle.SetExecuteFunc((in DrawPassData d, in RGRasterEncoder commands) =>
+                data.bit0Pass = verifyBit0Pass;
+                data.bit1Pass = verifyBit1Pass;
+                data.bit2Pass = verifyBit2Pass;
+                passHandle.SetExecuteFunc((in VerifyStencilData d, in RGRasterEncoder commands) =>
                 {
-                    commands.DrawProcedural(Matrix4x4.identity, d.material, d.passIndex, MeshTopology.Triangles, 3);
+                    commands.DrawProcedural(Matrix4x4.identity, d.material, d.bit0Pass, MeshTopology.Triangles, 3);
+                    commands.DrawProcedural(Matrix4x4.identity, d.material, d.bit1Pass, MeshTopology.Triangles, 3);
+                    commands.DrawProcedural(Matrix4x4.identity, d.material, d.bit2Pass, MeshTopology.Triangles, 3);
                 });
             }
         }
@@ -267,7 +300,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Material contractMaterial,
             int producePass,
             int consumePass,
-            RTHandle outputRT,
+            RTHandle outputRTHandle,
             out int produceIndex,
             out int consumeIndex)
         {
@@ -284,7 +317,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 colorFormat = GraphicsFormat.R8G8B8A8_UNorm
             };
             RGTextureHandle tempHandle = graph.CreateTexture(tempDesc);
-            RGTextureHandle outHandle = graph.ImportTexture(new TextureHandle(-1, outDesc, outputRT));
+            RGTextureHandle outHandle = graph.ImportTexture(new TextureHandle(-1, outDesc, outputRTHandle));
 
             {
                 RGRasterPassHandle<DrawPassData> passHandle = graph.AddRasterPass<DrawPassData>(new ProfilingSampler("ProduceColor"));
@@ -314,29 +347,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     commands.DrawProcedural(Matrix4x4.identity, d.material, d.passIndex, MeshTopology.Triangles, 3);
                 });
             }
-        }
-
-        static void RecordPoisonDepthGraph(RGBuilder graph, Material contractMaterial, int seedPass, RTHandle poisonDepthRT)
-        {
-            TextureDescriptor depthDesc = new TextureDescriptor(Size, Size)
-            {
-                name = "PoisonDepth",
-                dimension = TextureDimension.Tex2D,
-                depthStencilFormat = GraphicsFormat.D32_SFloat_S8_UInt
-            };
-            RGTextureHandle poisonHandle = graph.ImportTexture(new TextureHandle(-1, depthDesc, poisonDepthRT));
-            RGRasterPassHandle<DrawPassData> passHandle = graph.AddRasterPass<DrawPassData>(new ProfilingSampler("InitPoisonDepth"));
-            passHandle.EnablePassCulling(false);
-            passHandle.EnableNativeRenderPass(false);
-            passHandle.SetDepthStencilAttachment(poisonHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
-            ref DrawPassData data = ref passHandle.GetPassData();
-            data.material = contractMaterial;
-            data.passIndex = seedPass;
-            passHandle.SetExecuteFunc((in DrawPassData d, in RGRasterEncoder commands) =>
-            {
-                commands.SetGlobalVector(s_SeedResolutionID, new Vector4(1, 1, 0f, 0f));
-                commands.DrawProcedural(Matrix4x4.identity, d.material, d.passIndex, MeshTopology.Triangles, 3);
-            });
         }
 
         static RenderTexture CreateRT(GraphicsFormat colorFormat, GraphicsFormat depthFormat = GraphicsFormat.None)
@@ -374,6 +384,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 if (executed) return;
                 executed = true;
+                bool prevAsyncCompilation = ShaderUtil.allowAsyncCompilation;
+                ShaderUtil.allowAsyncCompilation = false;
                 try
                 {
                     using (var commands = new CommandBuffer()) graph.Execute(context, commands);
@@ -388,6 +400,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
                 }
                 catch (Exception error) { failure = error; }
+                finally { ShaderUtil.allowAsyncCompilation = prevAsyncCompilation; }
             };
             RenderPipelineManager.beginContextRendering += render;
             var previousFocus = EditorWindow.focusedWindow;
@@ -415,7 +428,32 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static IEnumerator RunMotionFixture(bool depthInputSupported, bool orthographic, bool splitBeforeCameraMotion, MotionCaseResult[] outputSlot)
+        static IEnumerator WaitReadbacks(params AsyncGPUReadbackRequest[] requests)
+        {
+            AsyncGPUReadback.WaitAllRequests();
+            double readbackDeadline = EditorApplication.timeSinceStartup + 5;
+            while (EditorApplication.timeSinceStartup < readbackDeadline)
+            {
+                bool allDone = true;
+                for (int i = 0; i < requests.Length; ++i)
+                {
+                    if (!requests[i].done)
+                    {
+                        allDone = false;
+                        break;
+                    }
+                }
+                if (allDone)
+                {
+                    yield break;
+                }
+                EditorApplication.QueuePlayerLoopUpdate();
+                yield return null;
+            }
+            Assert.Fail("AsyncGPUReadback timed out.");
+        }
+
+        static IEnumerator RunMotionFixture(bool orthographic, MotionCaseResult[] outputSlot)
         {
             var contractShader = AssetDatabase.LoadAssetAtPath<Shader>(ContractShaderPath);
             var blitShader = AssetDatabase.LoadAssetAtPath<Shader>(DrawFullScreenShaderPath);
@@ -424,41 +462,57 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
             var contractMaterial = new Material(contractShader);
             var blitMaterial = new Material(blitShader);
+            int poisonPass = contractMaterial.FindPass("PoisonDirtyStencil");
             int seedPass = contractMaterial.FindPass("SeedDepth");
+            int deferredStencilPass = contractMaterial.FindPass("MarkDeferredStencil");
+            int skinStencilPass = contractMaterial.FindPass("MarkSkinStencil");
             int objectMotionPass = contractMaterial.FindPass("MarkObjectMotion");
             int copyDepthPass = contractMaterial.FindPass("CopyDepthSample");
-            int verifyStencilPass = contractMaterial.FindPass("VerifyStencil");
+            int verifyBit0Pass = contractMaterial.FindPass("VerifyStencilBit0");
+            int verifyBit1Pass = contractMaterial.FindPass("VerifyStencilBit1");
+            int verifyBit2Pass = contractMaterial.FindPass("VerifyStencilBit2");
             int cameraMotionPass = blitMaterial.FindPass("RasterCameraMotion");
+            Assert.GreaterOrEqual(poisonPass, 0);
             Assert.GreaterOrEqual(seedPass, 0);
+            Assert.GreaterOrEqual(deferredStencilPass, 0);
+            Assert.GreaterOrEqual(skinStencilPass, 0);
             Assert.GreaterOrEqual(objectMotionPass, 0);
             Assert.GreaterOrEqual(copyDepthPass, 0);
-            Assert.GreaterOrEqual(verifyStencilPass, 0);
+            Assert.GreaterOrEqual(verifyBit0Pass, 0);
+            Assert.GreaterOrEqual(verifyBit1Pass, 0);
+            Assert.GreaterOrEqual(verifyBit2Pass, 0);
             Assert.GreaterOrEqual(cameraMotionPass, 0);
+            ShaderUtil.CompilePass(contractMaterial, poisonPass);
+            ShaderUtil.CompilePass(contractMaterial, seedPass);
+            ShaderUtil.CompilePass(contractMaterial, deferredStencilPass);
+            ShaderUtil.CompilePass(contractMaterial, skinStencilPass);
+            ShaderUtil.CompilePass(contractMaterial, objectMotionPass);
+            ShaderUtil.CompilePass(contractMaterial, copyDepthPass);
+            ShaderUtil.CompilePass(contractMaterial, verifyBit0Pass);
+            ShaderUtil.CompilePass(contractMaterial, verifyBit1Pass);
+            ShaderUtil.CompilePass(contractMaterial, verifyBit2Pass);
+            ShaderUtil.CompilePass(blitMaterial, cameraMotionPass);
 
             var pool = new ResourcePool();
             RenderTexture motionRT = CreateRT(GraphicsFormat.R16G16_SFloat);
             RenderTexture depthOutRT = CreateRT(GraphicsFormat.R32_SFloat);
-            RenderTexture stencilOutRT = CreateRT(GraphicsFormat.R8_UNorm);
-            RenderTexture poisonDepthRT = depthInputSupported ? CreateRT(GraphicsFormat.None, GraphicsFormat.D32_SFloat_S8_UInt) : null;
+            RenderTexture stencilOutRT = CreateRT(GraphicsFormat.R8G8B8A8_UNorm);
             RTHandle motionRTHandle = RTHandles.Alloc(motionRT);
             RTHandle depthOutRTHandle = RTHandles.Alloc(depthOutRT);
             RTHandle stencilOutRTHandle = RTHandles.Alloc(stencilOutRT);
-            RTHandle poisonDepthRTHandle = poisonDepthRT != null ? RTHandles.Alloc(poisonDepthRT) : null;
             UniformBinding<ViewUniform> viewBinding = null;
             try
             {
-                if (poisonDepthRTHandle != null)
+                // Pre-poison the pooled depth-stencil RT with 0x07 stencil bits to prove BeginRenderPass clears it.
+                var poisonGraph = new RGBuilder("PoisonDirtyStencilGpu", pool);
+                try
                 {
-                    var poisonGraph = new RGBuilder("SeedPoisonDepth", pool);
-                    try
-                    {
-                        RecordPoisonDepthGraph(poisonGraph, contractMaterial, seedPass, poisonDepthRTHandle);
-                        yield return ExecuteGraph(poisonGraph, pool);
-                    }
-                    finally
-                    {
-                        poisonGraph.Dispose();
-                    }
+                    RecordPoisonDirtyStencilGraph(poisonGraph, contractMaterial, poisonPass);
+                    yield return ExecuteGraph(poisonGraph, pool);
+                }
+                finally
+                {
+                    poisonGraph.Dispose();
                 }
 
                 viewBinding = new UniformBinding<ViewUniform>(CreateViewUniform(orthographic, 0.015f, -0.02f));
@@ -466,35 +520,27 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 bool prevPaused = RGDebugSession.paused;
                 RGDebugSession.captureEnabled = true;
                 RGDebugSession.paused = false;
-                var graph = new RGBuilder("InputAttachmentMotionGpu", pool, SystemInfo.supportsAsyncCompute, depthInputSupported, true);
+                var graph = new RGBuilder("MotionDepthStencilGpu", pool);
                 try
                 {
-                    RecordMotionGraph(graph, contractMaterial, blitMaterial, seedPass, objectMotionPass, cameraMotionPass,
-                        copyDepthPass, verifyStencilPass, motionRTHandle, depthOutRTHandle, stencilOutRTHandle, poisonDepthRT,
-                        splitBeforeCameraMotion, out _, out _);
+                    RecordMotionGraph(graph, contractMaterial, blitMaterial, seedPass, deferredStencilPass, skinStencilPass,
+                        objectMotionPass, cameraMotionPass, copyDepthPass, verifyBit0Pass, verifyBit1Pass, verifyBit2Pass,
+                        motionRTHandle, depthOutRTHandle, stencilOutRTHandle);
                     yield return ExecuteGraph(graph, pool);
 
-                    RGGraphSnapshot snapshot = RGDebugSession.latest["InputAttachmentMotionGpu"];
+                    RGGraphSnapshot snapshot = RGDebugSession.latest["MotionDepthStencilGpu"];
+                    RGPassSnapshot depthInfo = FindSnapshotPass(snapshot, "RasterDepth");
+                    RGPassSnapshot gbufferInfo = FindSnapshotPass(snapshot, "RasterGBuffer");
                     RGPassSnapshot objectInfo = FindSnapshotPass(snapshot, "RasterObjectMotion");
                     RGPassSnapshot cameraInfo = FindSnapshotPass(snapshot, "RasterCameraMotion");
-                    Assert.AreEqual(depthInputSupported, cameraInfo.nativeInputAttachments);
-                    if (depthInputSupported && !splitBeforeCameraMotion)
-                    {
-                        Assert.GreaterOrEqual(objectInfo.mergeGroup, 0);
-                        Assert.AreEqual(objectInfo.mergeGroup, cameraInfo.mergeGroup);
-                        Assert.AreEqual(2, cameraInfo.subpass);
-                    }
-                    else if (depthInputSupported)
-                    {
-                        Assert.GreaterOrEqual(cameraInfo.mergeGroup, 0);
-                        Assert.AreEqual(0, cameraInfo.subpass);
-                        RGPassSnapshot nextInfo = FindSnapshotPass(snapshot, "CopyDepthSample");
-                        Assert.AreNotEqual(cameraInfo.mergeGroup, nextInfo.mergeGroup);
-                    }
-                    else
-                    {
-                        Assert.AreNotEqual(objectInfo.mergeGroup, cameraInfo.mergeGroup);
-                    }
+
+                    Assert.GreaterOrEqual(depthInfo.mergeGroup, 0);
+                    Assert.AreEqual(depthInfo.mergeGroup, gbufferInfo.mergeGroup);
+                    Assert.AreEqual(depthInfo.mergeGroup, objectInfo.mergeGroup);
+                    Assert.GreaterOrEqual(cameraInfo.mergeGroup, 0);
+                    Assert.AreNotEqual(objectInfo.mergeGroup, cameraInfo.mergeGroup);
+                    Assert.AreEqual(0, cameraInfo.subpass);
+                    Assert.IsFalse(cameraInfo.nativeInputAttachments);
                 }
                 finally
                 {
@@ -506,14 +552,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 AsyncGPUReadbackRequest motionReq = AsyncGPUReadback.Request(motionRT);
                 AsyncGPUReadbackRequest depthReq = AsyncGPUReadback.Request(depthOutRT);
                 AsyncGPUReadbackRequest stencilReq = AsyncGPUReadback.Request(stencilOutRT);
-                AsyncGPUReadback.WaitAllRequests();
-                double readbackDeadline = EditorApplication.timeSinceStartup + 5;
-                while ((!motionReq.done || !depthReq.done || !stencilReq.done) && EditorApplication.timeSinceStartup < readbackDeadline)
-                {
-                    EditorApplication.QueuePlayerLoopUpdate();
-                    yield return null;
-                }
-                Assert.IsTrue(motionReq.done && depthReq.done && stencilReq.done, "AsyncGPUReadback timed out.");
+                yield return WaitReadbacks(motionReq, depthReq, stencilReq);
                 Assert.IsFalse(motionReq.hasError);
                 Assert.IsFalse(depthReq.hasError);
                 Assert.IsFalse(stencilReq.hasError);
@@ -522,17 +561,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 {
                     motionBits = motionReq.GetData<uint>().ToArray(),
                     depthValues = depthReq.GetData<float>().ToArray(),
-                    stencilMask = stencilReq.GetData<byte>().ToArray()
+                    stencilBits = stencilReq.GetData<Color32>().ToArray()
                 };
             }
             finally
             {
                 viewBinding?.Dispose();
-                if (poisonDepthRTHandle != null) RTHandles.Release(poisonDepthRTHandle);
                 RTHandles.Release(stencilOutRTHandle);
                 RTHandles.Release(depthOutRTHandle);
                 RTHandles.Release(motionRTHandle);
-                if (poisonDepthRT != null) { poisonDepthRT.Release(); Object.DestroyImmediate(poisonDepthRT); }
                 stencilOutRT.Release();
                 depthOutRT.Release();
                 motionRT.Release();
@@ -546,50 +583,54 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [UnityTest]
-        public IEnumerator RasterCameraMotion_NativeInputAttachment_MatchesFallbackBitForBit_AndPreservesDepthStencil([Values(false, true)] bool orthographic)
+        public IEnumerator RasterCameraMotion_ReadTextureDepth_StandaloneNativePass_PreservesStencilAndReadsDepthPlane([Values(false, true)] bool orthographic)
         {
             if (!SystemInfo.supportsAsyncGPUReadback) Assert.Ignore("AsyncGPUReadback required.");
-            if (!SystemInfo.supportsDepthAttachmentAsInputAttachment) Assert.Ignore("Device does not support depth attachment as input attachment.");
 
-            var fallbackSlot = new MotionCaseResult[1];
-            var nativeSlot = new MotionCaseResult[1];
-            yield return RunMotionFixture(false, orthographic, false, fallbackSlot);
-            yield return RunMotionFixture(true, orthographic, false, nativeSlot);
+            var slot = new MotionCaseResult[1];
+            yield return RunMotionFixture(orthographic, slot);
 
-            CollectionAssert.AreEqual(fallbackSlot[0].motionBits, nativeSlot[0].motionBits, "Native and fallback CameraMotion outputs must match bit-for-bit.");
-            CollectionAssert.AreEqual(fallbackSlot[0].depthValues, nativeSlot[0].depthValues, "Depth buffer must remain invariant in ReadOnlyDepth native subpass.");
-            CollectionAssert.AreEqual(fallbackSlot[0].stencilMask, nativeSlot[0].stencilMask, "Stencil bit 0 must remain invariant.");
+            uint[] bits = slot[0].motionBits;
+            float[] depth = slot[0].depthValues;
+            Color32[] stencil = slot[0].stencilBits;
 
-            // Check object-motion region (x < 8) keeps exact (0.25, -0.5) and stencil == 255 while camera region varies.
-            uint[] bits = nativeSlot[0].motionBits;
-            byte[] stencil = nativeSlot[0].stencilMask;
-            float[] depth = nativeSlot[0].depthValues;
+            // Sky rows (y = 0, Size - 1): pre-dirty 0x07 stencil must be cleared to 0.
+            Assert.AreEqual(new Color32(0, 0, 0, 0), stencil[5], "Sky stencil must be cleared from pre-dirty 0x07.");
+            Assert.AreEqual(new Color32(0, 0, 0, 0), stencil[(Size - 1) * Size + 9], "Bottom sky row stencil must be 0.");
+
+            // Surface strips (1 <= y <= Size - 2): verify all 3 pipeline stencil bits survive intact.
+            // x < 4: ObjectMotion (bit 0) + Deferred (bit 1) = (255, 255, 0) and ObjectMotion velocity (0.25, -0.5).
+            Assert.AreEqual(new Color32(255, 255, 0, 0), stencil[4 * Size + 2], "ObjectMotion + Deferred stencil bits must survive.");
             uint objMotionSample = bits[4 * Size + 2];
             Vector2 decodedObj = new Vector2(Mathf.HalfToFloat((ushort)(objMotionSample & 0xFFFFu)), Mathf.HalfToFloat((ushort)(objMotionSample >> 16)));
             Assert.That(decodedObj.x, Is.EqualTo(0.25f).Within(1e-3f));
             Assert.That(decodedObj.y, Is.EqualTo(-0.5f).Within(1e-3f));
-            Assert.AreEqual(255, stencil[4 * Size + 2]);
-            Assert.AreEqual(0, stencil[4 * Size + 12]);
 
-            // Camera region must show valid spatial variation across pixels/depth (proving _UnityFBInput0 read live depth).
+            // 4 <= x < 8: static Deferred (bit 1 only) -> (0, 255, 0)
+            Assert.AreEqual(new Color32(0, 255, 0, 0), stencil[4 * Size + 5], "Static Deferred stencil bit 1 must survive without ObjectMotion bit 0.");
+            // 8 <= x < 12: static Skin (bit 2 only) -> (0, 0, 255)
+            Assert.AreEqual(new Color32(0, 0, 255, 0), stencil[4 * Size + 9], "Static Skin stencil bit 2 must survive without ObjectMotion bit 0.");
+            // 12 <= x < 16: static Forward (no Deferred/Skin/Object bits) -> (0, 0, 0)
+            Assert.AreEqual(new Color32(0, 0, 0, 0), stencil[4 * Size + 14], "Static Forward pixel must stay 0 stencil.");
+
+            // CameraMotion must execute across static surface regions (bit 0 == 0) using live Depth plane 0.
+            Assert.AreNotEqual(0x40004000u, bits[4 * Size + 5]);
             Assert.AreNotEqual(0x40004000u, bits[4 * Size + 9]);
-            Assert.AreNotEqual(bits[4 * Size + 9], bits[4 * Size + 14]);
-            Assert.AreNotEqual(depth[4 * Size + 9], depth[4 * Size + 14]);
-        }
+            Assert.AreNotEqual(0x40004000u, bits[4 * Size + 14]);
+            Assert.AreNotEqual(bits[4 * Size + 5], bits[4 * Size + 14]);
+            Assert.AreNotEqual(bits[4 * Size + 9], bits[10 * Size + 9]);
+            Assert.AreNotEqual(depth[4 * Size + 5], depth[4 * Size + 14]);
 
-        [UnityTest]
-        public IEnumerator RasterCameraMotion_SingleSubpassAfterSegmentSplit_MatchesFallbackBitForBit()
-        {
-            if (!SystemInfo.supportsAsyncGPUReadback || !SystemInfo.supportsComputeShaders) Assert.Ignore("Compute and AsyncGPUReadback required.");
-            if (!SystemInfo.supportsDepthAttachmentAsInputAttachment) Assert.Ignore("Device does not support depth attachment as input attachment.");
-
-            var fallbackSlot = new MotionCaseResult[1];
-            var splitNativeSlot = new MotionCaseResult[1];
-            yield return RunMotionFixture(false, false, false, fallbackSlot);
-            yield return RunMotionFixture(true, false, true, splitNativeSlot);
-
-            CollectionAssert.AreEqual(fallbackSlot[0].motionBits, splitNativeSlot[0].motionBits, "Single-subpass native CameraMotion must match fallback bit-for-bit.");
-            CollectionAssert.AreEqual(fallbackSlot[0].depthValues, splitNativeSlot[0].depthValues);
+            // Sky camera motion: 0 under orthographic parallel rays, finite non-zero under perspective camera rotation.
+            if (orthographic)
+            {
+                Assert.AreEqual(0u, bits[5]);
+            }
+            else
+            {
+                Assert.AreNotEqual(0u, bits[5]);
+                Assert.AreNotEqual(0x40004000u, bits[5]);
+            }
         }
 
         [UnityTest]
@@ -603,6 +644,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             int consumePass = contractMaterial.FindPass("ConsumeColorInput");
             Assert.GreaterOrEqual(producePass, 0);
             Assert.GreaterOrEqual(consumePass, 0);
+            ShaderUtil.CompilePass(contractMaterial, producePass);
+            ShaderUtil.CompilePass(contractMaterial, consumePass);
 
             var pool = new ResourcePool();
             RenderTexture outputRT = CreateRT(GraphicsFormat.R8G8B8A8_UNorm);
@@ -611,7 +654,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             bool prevPaused = RGDebugSession.paused;
             RGDebugSession.captureEnabled = true;
             RGDebugSession.paused = false;
-            var inspectGraph = new RGBuilder("ColorInputAttachmentInspect", null, true, true, true);
+            var inspectGraph = new RGBuilder("ColorInputAttachmentInspect", null, true, true);
             var graph = new RGBuilder("ColorInputAttachmentGpu", pool);
             try
             {
@@ -633,14 +676,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsTrue(consumeInfo.nativeInputAttachments);
 
                 AsyncGPUReadbackRequest req = AsyncGPUReadback.Request(outputRT);
-                AsyncGPUReadback.WaitAllRequests();
-                double readbackDeadline = EditorApplication.timeSinceStartup + 5;
-                while (!req.done && EditorApplication.timeSinceStartup < readbackDeadline)
-                {
-                    EditorApplication.QueuePlayerLoopUpdate();
-                    yield return null;
-                }
-                Assert.IsTrue(req.done, "AsyncGPUReadback timed out.");
+                yield return WaitReadbacks(req);
                 Assert.IsFalse(req.hasError);
                 var pixels = req.GetData<Color32>();
                 Assert.AreEqual(Size * Size, pixels.Length);
@@ -668,6 +704,82 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 RTHandles.Release(outputRTHandle);
                 outputRT.Release();
                 Object.DestroyImmediate(outputRT);
+                Object.DestroyImmediate(contractMaterial);
+                pool.Dispose();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ColorInputAttachment_NativeMatchesFallbackBitForBit()
+        {
+            if (!SystemInfo.supportsAsyncGPUReadback) Assert.Ignore("AsyncGPUReadback required.");
+            var contractShader = AssetDatabase.LoadAssetAtPath<Shader>(ContractShaderPath);
+            Assert.IsNotNull(contractShader);
+            var contractMaterial = new Material(contractShader);
+            int producePass = contractMaterial.FindPass("ProduceColor");
+            int consumePass = contractMaterial.FindPass("ConsumeColorInput");
+            Assert.GreaterOrEqual(producePass, 0);
+            Assert.GreaterOrEqual(consumePass, 0);
+            ShaderUtil.CompilePass(contractMaterial, producePass);
+            ShaderUtil.CompilePass(contractMaterial, consumePass);
+
+            var pool = new ResourcePool();
+            RenderTexture fallbackRT = CreateRT(GraphicsFormat.R8G8B8A8_UNorm);
+            RenderTexture nativeRT = CreateRT(GraphicsFormat.R8G8B8A8_UNorm);
+            RTHandle fallbackRTHandle = RTHandles.Alloc(fallbackRT);
+            RTHandle nativeRTHandle = RTHandles.Alloc(nativeRT);
+            bool prevCapture = RGDebugSession.captureEnabled;
+            bool prevPaused = RGDebugSession.paused;
+            RGDebugSession.captureEnabled = true;
+            RGDebugSession.paused = false;
+            var fallbackGraph = new RGBuilder("ColorInputFallbackGpu", pool, SystemInfo.supportsAsyncCompute, false);
+            var nativeGraph = new RGBuilder("ColorInputNativeGpu", pool, SystemInfo.supportsAsyncCompute, true);
+            try
+            {
+                RecordColorInputGraph(fallbackGraph, contractMaterial, producePass, consumePass, fallbackRTHandle, out _, out _);
+                yield return ExecuteGraph(fallbackGraph, pool);
+                RGGraphSnapshot fallbackSnapshot = RGDebugSession.latest["ColorInputFallbackGpu"];
+                RGPassSnapshot fbProduce = FindSnapshotPass(fallbackSnapshot, "ProduceColor");
+                RGPassSnapshot fbConsume = FindSnapshotPass(fallbackSnapshot, "ConsumeColor");
+                Assert.AreNotEqual(fbProduce.mergeGroup, fbConsume.mergeGroup);
+                Assert.IsFalse(fbConsume.nativeInputAttachments);
+
+                RecordColorInputGraph(nativeGraph, contractMaterial, producePass, consumePass, nativeRTHandle, out _, out _);
+                yield return ExecuteGraph(nativeGraph, pool);
+                RGGraphSnapshot nativeSnapshot = RGDebugSession.latest["ColorInputNativeGpu"];
+                RGPassSnapshot natProduce = FindSnapshotPass(nativeSnapshot, "ProduceColor");
+                RGPassSnapshot natConsume = FindSnapshotPass(nativeSnapshot, "ConsumeColor");
+                Assert.AreEqual(natProduce.mergeGroup, natConsume.mergeGroup);
+                Assert.IsTrue(natConsume.nativeInputAttachments);
+
+                AsyncGPUReadbackRequest fbReq = AsyncGPUReadback.Request(fallbackRT);
+                AsyncGPUReadbackRequest natReq = AsyncGPUReadback.Request(nativeRT);
+                yield return WaitReadbacks(fbReq, natReq);
+                Assert.IsFalse(fbReq.hasError);
+                Assert.IsFalse(natReq.hasError);
+
+                CollectionAssert.AreEqual(fbReq.GetData<uint>().ToArray(), natReq.GetData<uint>().ToArray(),
+                    "Native and fallback color input attachment outputs must match bit-for-bit.");
+                var natPixels = natReq.GetData<Color32>();
+                Color corner0 = natPixels[0];
+                Color cornerMax = natPixels[Size * Size - 1];
+                Assert.That(Mathf.Abs(corner0.r - (((0.5f / Size) * 0.5f) + 0.1f)), Is.LessThan(0.02f));
+                Assert.That(Mathf.Abs(cornerMax.r - ((((Size - 0.5f) / Size) * 0.5f) + 0.1f)), Is.LessThan(0.02f));
+                Assert.That(Mathf.Abs(corner0.b - (0.75f * 0.5f + 0.3f)), Is.LessThan(0.02f));
+                Assert.AreNotEqual(natPixels[0].g, natPixels[(Size - 1) * Size].g);
+            }
+            finally
+            {
+                RGDebugSession.captureEnabled = prevCapture;
+                RGDebugSession.paused = prevPaused;
+                fallbackGraph.Dispose();
+                nativeGraph.Dispose();
+                RTHandles.Release(fallbackRTHandle);
+                RTHandles.Release(nativeRTHandle);
+                fallbackRT.Release();
+                nativeRT.Release();
+                Object.DestroyImmediate(fallbackRT);
+                Object.DestroyImmediate(nativeRT);
                 Object.DestroyImmediate(contractMaterial);
                 pool.Dispose();
             }

@@ -342,7 +342,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             var expected = new (MeshPassId pass, string lightMode)[]
             {
                 (InfinityMeshPasses.Depth, "RasterDepthPass"), (InfinityMeshPasses.GBuffer, "RasterGBufferPass"),
-                (InfinityMeshPasses.Forward, "RasterForwardPass"), (InfinityMeshPasses.Motion, "RasterMotionPass"),
+                (InfinityMeshPasses.Forward, "RasterForwardPass"), (InfinityMeshPasses.Motion, "MotionVectors"),
                 (InfinityMeshPasses.Shadow, "RasterShadowPass"), (InfinityMeshPasses.TranslucentDepth, "RasterTranslucentDepthPass"),
                 (InfinityMeshPasses.TranslucentT0, "RasterTranslucentT0Pass"), (InfinityMeshPasses.TranslucentT1, "RasterTranslucentT1Pass"),
                 (InfinityMeshPasses.TranslucentT2, "RasterTranslucentT2Pass"),

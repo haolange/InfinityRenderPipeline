@@ -68,6 +68,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         [TestCase("", true)]
         [TestCase("ShadowCaster", true)]
+        [TestCase("MotionVectors", true)]
         [TestCase("SRPDefaultUnlit", true)]
         [TestCase("Meta", true)]
         [TestCase("RasterTerrainAdd", false)]

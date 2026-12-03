@@ -21,4 +21,8 @@ float2 SurfaceVelocity(float4 currentClip, float4 previousClip)
     }
     return result;
 }
+float2 ObjectSurfaceVelocity(float4 currentClip, float4 previousClip, float4 motionVectorsParams)
+{
+    return motionVectorsParams.y == 0.0 ? float2(0.0, 0.0) : SurfaceVelocity(currentClip, previousClip);
+}
 #endif

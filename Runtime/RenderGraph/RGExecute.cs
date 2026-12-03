@@ -237,9 +237,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     {
                         loadAction = attachment.load,
                         storeAction = StoreOfGroupAttachment(group, i),
-                        // Depth-stencil RTHandles allocate stencilFormat = R8_UInt for stencil compute views; binding depthBuffer
-                        // directly ensures native subpass input fetch binds the depth plane instead of failing silently on D3D12.
-                        loadStoreTarget = attachment.depth ? new RenderTargetIdentifier(texture.depthBuffer) : new RenderTargetIdentifier(texture)
+                        loadStoreTarget = new RenderTargetIdentifier(texture)
                     };
                     ApplyAttachmentClearValues(ref descriptor, attachment.depth ? Color.clear : GetTextureDescriptor(attachment.textureHandle).clearColor);
                     attachments[i] = descriptor;

@@ -540,13 +540,15 @@ class StaticCheckTests(unittest.TestCase):
 
     def test_opaque_mesh_passes_dither_lod_transitions(self):
         dithered = 'Pass { Tags { "LightMode" = "RasterDepthPass" } HLSLPROGRAM\n#pragma multi_compile _ INFINITY_LOD_DITHER\nLODDitheringTransition(p, f);\nENDHLSL }'
+        motion_plain = 'Pass { Name "MotionVectors" Tags { "LightMode" = "MotionVectors" } HLSLPROGRAM\nENDHLSL }'
         plain = 'Pass { Tags { "LightMode" = "RasterGBufferPass" } HLSLPROGRAM\nENDHLSL }'
-        self.write('Shaders/Surface/Mesh.shader', 'Tags{"InfinityMeshInstancing" = "True"}\n' + dithered + plain)
+        self.write('Shaders/Surface/Mesh.shader', 'Tags{"InfinityMeshInstancing" = "True"}\n' + dithered + plain + motion_plain)
         self.write('Shaders/Surface/Native.shader', plain)
         out = []
         static_check.check_lod_dither(str(self.repo), out)
-        self.assertEqual(1, len(out))
+        self.assertEqual(2, len(out))
         self.assertIn('Mesh.shader: RasterGBufferPass', out[0][2])
+        self.assertIn('Mesh.shader: MotionVectors', out[1][2])
 
     def test_hidden_sidecar_meta_is_not_an_asset(self):
         self.write('._Deleted.cs.meta', 'AppleDouble metadata')
@@ -588,6 +590,13 @@ Tags { "LightMode" = "UnknownPass" }
         out = []
         static_check.check_lightmode(str(self.repo), out)
         self.assertTrue(any('RasterXXXPass' in item[2] for item in out))
+
+    def test_motion_vectors_pass_name_and_lightmode_are_accepted(self):
+        self.write('Runtime/Pipeline/PipelineIDs.cs', 'new ShaderTagId("RasterGBufferPass");')
+        self.write('Surface.shader', 'Pass { Name "MotionVectors" Tags { "LightMode" = "MotionVectors" } }\n')
+        out = []
+        static_check.check_lightmode(str(self.repo), out)
+        self.assertEqual([], out)
 
     def test_comment_delimiters_in_strings_and_newlines_are_preserved(self):
         text = '"http://host/*literal*/" /* comment\nsecond line */ "escaped\\\"//literal"\n'

@@ -76,7 +76,7 @@ Conventions are uniform choices, not principles; static checks enforce them.
 - A pipeline derives `InfinityRenderPipelineBase` with a `PipelineCapabilities` and overrides `RecordCamera`. A pass is an `internal sealed class XxxPass` in `Runtime/Pipeline/Pass/<domain>/` with its `XxxPassData` and optional `XxxPassUtilityData`; its constructor takes setup-time dependencies; it records from `in ViewContext` and handle parameters and never names the pipeline or render context. One primary type per file.
 - Follow [Style](Docs~/Project/Style). Inspector edits go to their serialized owner.
 - Assemblies are `Unity.RenderPipelines.Infinity.*`. Components use `[ExecuteAlways]`, `AddComponentMenu("InfinityRenderer/...")`. Asset fields are `[SerializeField] private`, names kept (§5).
-- Shader names start with `InfinityPipeline/`; the tag is `RenderPipeline=InfinityRenderPipeline`; compute files are `Compute_<Feature>.compute`. Infinity LightModes and their pass names are `RasterXXXPass` and match `InfinityPassIDs`; other owned raster shader names use the Raster prefix; Unity `ShadowCaster`, `Meta` and `SRPDefaultUnlit` stay. GPU work types are Raster, Compute, Copy and Upload. Pass names come from the pass `ProfilingSampler`.
+- Shader names start with `InfinityPipeline/`; the tag is `RenderPipeline=InfinityRenderPipeline`; compute files are `Compute_<Feature>.compute`. Infinity LightModes/pass names are `RasterXXXPass` (`InfinityPassIDs`); other owned raster passes use `Raster*`; Unity `ShadowCaster`, `MotionVectors`, `Meta` and `SRPDefaultUnlit` stay. GPU work types are Raster, Compute, Copy, Upload. Pass names come from `ProfilingSampler`.
 - Comments are English. A TODO is `// TODO: <action>`. No large commented-out blocks.
 
 ## 4. Work method

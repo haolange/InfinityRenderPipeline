@@ -81,6 +81,7 @@ void SetupInfinityInstance()
     unity_RenderingLayer = float4(asfloat(EntityRenderingLayers[entity]), 0, 0, 0);
     unity_MatrixPreviousM = MeshPreviousObjectToWorld(entity);
     unity_MatrixPreviousMI = (float4x4)0;
+    unity_MotionVectorsParams = float4(0, 1, 0, 0);
 }
 
 uint InfinityProceduralRenderingLayer()

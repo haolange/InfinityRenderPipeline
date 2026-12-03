@@ -39,7 +39,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
                     InfinityPasses.RasterGBufferPass(target),
                     InfinityPasses.RasterEmissivePass(target),
                     InfinityPasses.RasterForwardPass(target),
-                    InfinityPasses.RasterMotionPass(target),
+                    InfinityPasses.MotionVectors(target),
                     InfinityPasses.RasterTranslucentDepthPass(target),
                     InfinityPasses.RasterTranslucentT0Pass(target),
                     InfinityPasses.RasterTranslucentT1Pass(target),

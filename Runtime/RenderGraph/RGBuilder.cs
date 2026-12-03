@@ -172,21 +172,16 @@ namespace InfinityTech.Rendering.RenderGraph
         RGRendererListContext m_RendererListRecords = new RGRendererListContext();
 
         readonly bool m_AsyncComputeSupported;
-        readonly bool m_DepthInputAttachmentSupported;
         readonly bool m_ColorInputAttachmentSupported;
 
         public RGBuilder(string name, ResourcePool resourcePool = null)
-            : this(name, resourcePool, SystemInfo.supportsAsyncCompute, SystemInfo.supportsDepthAttachmentAsInputAttachment, true) { }
+            : this(name, resourcePool, SystemInfo.supportsAsyncCompute, true) { }
 
         // The capabilities are frozen for this graph. Tests can compile every topology
         // without submitting unsupported work on the host device.
-        internal RGBuilder(string name, ResourcePool resourcePool, bool asyncComputeSupported)
-            : this(name, resourcePool, asyncComputeSupported, SystemInfo.supportsDepthAttachmentAsInputAttachment, true) { }
-
-        internal RGBuilder(string name, ResourcePool resourcePool, bool asyncComputeSupported, bool depthInputAttachmentSupported, bool colorInputAttachmentSupported = true)
+        internal RGBuilder(string name, ResourcePool resourcePool, bool asyncComputeSupported, bool colorInputAttachmentSupported = true)
         {
             m_AsyncComputeSupported = asyncComputeSupported;
-            m_DepthInputAttachmentSupported = depthInputAttachmentSupported;
             m_ColorInputAttachmentSupported = colorInputAttachmentSupported;
             this.name = name;
             this.m_Resources = new RGResourceFactory(resourcePool);

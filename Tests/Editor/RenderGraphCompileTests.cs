@@ -884,15 +884,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             };
         }
 
-        static RGBuilder GraphWithCaps(bool depthInputSupported, bool colorInputSupported = true)
+        static RGBuilder GraphWithCaps(bool colorInputSupported = true)
         {
-            return new RGBuilder("CompileInputAttachmentContract", null, true, depthInputSupported, colorInputSupported);
+            return new RGBuilder("CompileInputAttachmentContract", null, true, colorInputSupported);
         }
 
         [Test]
-        public void InputAttachment_Depth_MergesObjectAndCameraMotion_WhenSupported()
+        public void RasterCameraMotion_ReadTextureDepth_SplitsIntoStandaloneNativeGroup_WithReadOnlyDepthStencil()
         {
-            RGBuilder graph = GraphWithCaps(true, true);
+            RGBuilder graph = GraphWithCaps(true);
             try
             {
                 RGTextureHandle motionHandle = graph.CreateTexture(new TextureDescriptor(4, 4)
@@ -903,10 +903,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 RGTextureHandle sinkOutHandle = graph.CreateTexture(Color("SinkOut"));
 
                 {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterDepth"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+                {
                     RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterObjectMotion"));
                     passHandle.EnablePassCulling(false);
                     passHandle.SetColorAttachment(motionHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
-                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnlyDepth | EDepthAccess.WriteStencil);
                     passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
                 }
                 {
@@ -914,7 +920,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     passHandle.EnablePassCulling(false);
                     passHandle.SetColorAttachment(motionHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                     passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
-                    passHandle.SetInputAttachment(depthHandle, 0);
+                    passHandle.ReadTexture(depthHandle);
                     passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
                 }
                 {
@@ -927,107 +933,104 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
 
                 Compile(graph);
-                RGPassCompileInfo objectMotion = graph.CompiledPass(0);
-                RGPassCompileInfo cameraMotion = graph.CompiledPass(1);
+                RGPassCompileInfo depthPass = graph.CompiledPass(0);
+                RGPassCompileInfo objectMotion = graph.CompiledPass(1);
+                RGPassCompileInfo cameraMotion = graph.CompiledPass(2);
 
-                Assert.GreaterOrEqual(objectMotion.mergeGroup, 0);
-                Assert.AreEqual(objectMotion.mergeGroup, cameraMotion.mergeGroup);
-                Assert.AreEqual(1, cameraMotion.subpass);
-                Assert.IsTrue(cameraMotion.useNativeInputAttachments);
+                Assert.GreaterOrEqual(depthPass.mergeGroup, 0);
+                Assert.AreEqual(depthPass.mergeGroup, objectMotion.mergeGroup);
+                Assert.GreaterOrEqual(cameraMotion.mergeGroup, 0);
+                Assert.AreNotEqual(objectMotion.mergeGroup, cameraMotion.mergeGroup);
+                Assert.AreEqual(0, cameraMotion.subpass);
+                Assert.IsFalse(cameraMotion.useNativeInputAttachments);
 
-                RGNativePassGroup group = graph.NativeGroup(cameraMotion.mergeGroup);
-                Assert.AreEqual(0, group.depthAttachment);
-                Assert.AreEqual(1, group.subpasses[1].inputCount);
-                Assert.AreEqual(0, group.subpasses[1].Input(0));
-                Assert.AreEqual(EDepthAccess.ReadOnly, group.subpasses[1].depthAccess & EDepthAccess.ReadOnly);
+                RGNativePassGroup cameraGroup = graph.NativeGroup(cameraMotion.mergeGroup);
+                Assert.AreEqual(0, cameraGroup.depthAttachment);
+                Assert.AreEqual(1, cameraGroup.subpasses.Count);
+                Assert.AreEqual(EDepthAccess.ReadOnly, cameraGroup.subpasses[0].depthAccess);
+                Assert.AreEqual(RenderBufferStoreAction.Store, graph.CompiledGroupAttachmentStore(objectMotion.mergeGroup, 0));
                 Assert.AreEqual(RenderBufferStoreAction.Store, graph.CompiledGroupAttachmentStore(cameraMotion.mergeGroup, 0));
-
-                string snapshotText = graph.CaptureDebugSnapshot().ToText();
-                StringAssert.Contains("inputs (native): [0] DepthTexture", snapshotText);
             }
             finally { graph.Dispose(); }
         }
 
         [Test]
-        public void InputAttachment_Depth_FallsBackAndSplitsGroup_WhenCapabilityUnsupported()
+        public void InputAttachment_Color_FallsBackAndSplitsGroup_WhenCapabilityUnsupported()
         {
-            RGBuilder graph = GraphWithCaps(false, true);
+            RGBuilder graph = GraphWithCaps(false);
             try
             {
-                RGTextureHandle motionHandle = graph.CreateTexture(new TextureDescriptor(4, 4)
-                {
-                    name = "MotionTexture", dimension = TextureDimension.Tex2D, colorFormat = GraphicsFormat.R16G16_SFloat
-                });
-                RGTextureHandle depthHandle = graph.CreateTexture(Depth("DepthTexture"));
+                RGTextureHandle tempHandle = graph.CreateTexture(Color("TempColor"));
+                RGTextureHandle outputHandle = graph.CreateTexture(Color("FinalColor"));
 
                 {
-                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterObjectMotion"));
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("ProduceColor"));
                     passHandle.EnablePassCulling(false);
-                    passHandle.SetColorAttachment(motionHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
-                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                    passHandle.SetColorAttachment(tempHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
                     passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
                 }
                 {
-                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterCameraMotion"));
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("ConsumeColor"));
                     passHandle.EnablePassCulling(false);
-                    passHandle.SetColorAttachment(motionHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
-                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
-                    passHandle.SetInputAttachment(depthHandle, 0);
+                    passHandle.SetColorAttachment(outputHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                    passHandle.SetInputAttachment(tempHandle, 0);
                     passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
                 }
 
                 Compile(graph);
-                RGPassCompileInfo objectMotion = graph.CompiledPass(0);
-                RGPassCompileInfo cameraMotion = graph.CompiledPass(1);
+                RGPassCompileInfo produce = graph.CompiledPass(0);
+                RGPassCompileInfo consume = graph.CompiledPass(1);
 
-                Assert.GreaterOrEqual(objectMotion.mergeGroup, 0);
-                Assert.AreNotEqual(objectMotion.mergeGroup, cameraMotion.mergeGroup);
-                Assert.IsFalse(cameraMotion.useNativeInputAttachments);
-                Assert.AreEqual(RenderBufferStoreAction.Store, graph.CompiledGroupAttachmentStore(objectMotion.mergeGroup, 0));
+                Assert.GreaterOrEqual(produce.mergeGroup, 0);
+                Assert.GreaterOrEqual(consume.mergeGroup, 0);
+                Assert.AreNotEqual(produce.mergeGroup, consume.mergeGroup);
+                Assert.IsFalse(consume.useNativeInputAttachments);
+                Assert.AreEqual(RenderBufferStoreAction.Store, graph.CompiledGroupAttachmentStore(produce.mergeGroup, 0));
 
                 var resources = (RGResourceFactory)typeof(RGBuilder).GetField("m_Resources", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(graph);
-                Assert.AreEqual(RenderTextureMemoryless.None, resources.GetTextureDescriptor(depthHandle.handle).memoryless);
+                Assert.AreEqual(RenderTextureMemoryless.None, resources.GetTextureDescriptor(tempHandle.handle).memoryless);
 
                 string snapshotText = graph.CaptureDebugSnapshot().ToText();
-                StringAssert.Contains("inputs (fallback): [0] DepthTexture", snapshotText);
+                StringAssert.Contains("inputs (fallback): [0] TempColor", snapshotText);
             }
             finally { graph.Dispose(); }
         }
 
         [Test]
-        public void InputAttachment_FallsBackWithoutMerge_WhenNativeRenderPassDisabled()
+        public void InputAttachment_Color_FallsBackWithoutMerge_WhenNativeRenderPassDisabled()
         {
-            RGBuilder graph = GraphWithCaps(true, true);
+            RGBuilder graph = GraphWithCaps(true);
             try
             {
-                RGTextureHandle motionHandle = graph.CreateTexture(Color("MotionTexture"));
-                RGTextureHandle depthHandle = graph.CreateTexture(Depth("DepthTexture"));
+                RGTextureHandle tempHandle = graph.CreateTexture(Color("TempColor"));
+                RGTextureHandle outputHandle = graph.CreateTexture(Color("FinalColor"));
 
                 {
-                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterObjectMotion"));
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("ProduceColor"));
                     passHandle.EnablePassCulling(false);
-                    passHandle.SetColorAttachment(motionHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
-                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                    passHandle.SetColorAttachment(tempHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
                     passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
                 }
                 {
-                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterCameraMotion"));
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("ConsumeColor"));
                     passHandle.EnablePassCulling(false);
                     passHandle.EnableNativeRenderPass(false);
-                    passHandle.SetColorAttachment(motionHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
-                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
-                    passHandle.SetInputAttachment(depthHandle, 0);
+                    passHandle.SetColorAttachment(outputHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                    passHandle.SetInputAttachment(tempHandle, 0);
                     passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
                 }
 
                 Compile(graph);
-                RGPassCompileInfo objectMotion = graph.CompiledPass(0);
-                RGPassCompileInfo cameraMotion = graph.CompiledPass(1);
+                RGPassCompileInfo produce = graph.CompiledPass(0);
+                RGPassCompileInfo consume = graph.CompiledPass(1);
 
-                Assert.GreaterOrEqual(objectMotion.mergeGroup, 0);
-                Assert.AreEqual(-1, cameraMotion.mergeGroup);
-                Assert.IsFalse(cameraMotion.useNativeInputAttachments);
-                Assert.AreEqual(RenderBufferStoreAction.Store, graph.CompiledGroupAttachmentStore(objectMotion.mergeGroup, 0));
+                Assert.GreaterOrEqual(produce.mergeGroup, 0);
+                Assert.AreEqual(-1, consume.mergeGroup);
+                Assert.IsFalse(consume.useNativeInputAttachments);
+                Assert.AreEqual(RenderBufferStoreAction.Store, graph.CompiledGroupAttachmentStore(produce.mergeGroup, 0));
+
+                string snapshotText = graph.CaptureDebugSnapshot().ToText();
+                StringAssert.Contains("inputs (fallback): [0] TempColor", snapshotText);
             }
             finally { graph.Dispose(); }
         }
@@ -1038,7 +1041,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             for (int mode = 0; mode < 2; ++mode)
             {
                 bool readDownstream = mode == 1;
-                RGBuilder graph = GraphWithCaps(true, true);
+                RGBuilder graph = GraphWithCaps(true);
                 try
                 {
                     RGTextureHandle tempHandle = graph.CreateTexture(Color("TempColor"));
@@ -1084,9 +1087,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void InputAttachment_DepthIntroducedInLaterSubpass_PlacesDepthAtZeroAndRemapsColors()
+        public void NativeGroup_DepthIntroducedInLaterSubpass_PlacesDepthAtZeroAndRemapsColors()
         {
-            RGBuilder graph = GraphWithCaps(true, true);
+            RGBuilder graph = GraphWithCaps(true);
             try
             {
                 RGTextureHandle depthHandle = graph.CreateTexture(Depth("DepthTexture"));
@@ -1107,10 +1110,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
                 }
                 {
-                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("DepthInputSubpass1"));
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("DepthSubpass1"));
                     passHandle.EnablePassCulling(false);
                     passHandle.SetColorAttachment(color1Handle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
-                    passHandle.SetInputAttachment(depthHandle, 0);
+                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
                     passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
                 }
 
@@ -1119,14 +1122,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 RGPassCompileInfo sub1 = graph.CompiledPass(2);
                 Assert.GreaterOrEqual(sub0.mergeGroup, 0);
                 Assert.AreEqual(sub0.mergeGroup, sub1.mergeGroup);
-                Assert.IsTrue(sub1.useNativeInputAttachments);
 
                 RGNativePassGroup group = graph.NativeGroup(sub0.mergeGroup);
                 Assert.AreEqual(0, group.depthAttachment);
                 Assert.IsTrue(group.attachments[0].depth);
                 Assert.AreNotEqual(0, group.subpasses[0].Color(0));
-                Assert.AreEqual(0, group.subpasses[1].Input(0));
-                Assert.AreNotEqual(0, (int)(group.subpasses[1].depthAccess & EDepthAccess.ReadOnlyDepth));
+                Assert.AreNotEqual(0, group.subpasses[1].Color(0));
+                Assert.AreEqual(EDepthAccess.ReadOnly, group.subpasses[1].depthAccess);
             }
             finally { graph.Dispose(); }
         }
@@ -1141,7 +1143,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void InputAttachment_InvalidBindings_ThrowAtValidation()
         {
-            RGBuilder holeGraph = GraphWithCaps(true, true);
+            RGBuilder holeGraph = GraphWithCaps(true);
             try
             {
                 RGTextureHandle colorBHandle = holeGraph.CreateTexture(Color("ColorB"));
@@ -1163,7 +1165,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally { holeGraph.Dispose(); }
 
-            RGBuilder mismatchGraph = GraphWithCaps(true, true);
+            RGBuilder mismatchGraph = GraphWithCaps(true);
             try
             {
                 RGTextureHandle smallHandle = mismatchGraph.CreateTexture(Color("SmallColor", 4));
@@ -1185,7 +1187,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally { mismatchGraph.Dispose(); }
 
-            RGBuilder unwrittenGraph = GraphWithCaps(true, true);
+            RGBuilder unwrittenGraph = GraphWithCaps(true);
             try
             {
                 RGTextureHandle unwrittenHandle = unwrittenGraph.CreateTexture(Color("Unwritten"));
@@ -1201,7 +1203,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally { unwrittenGraph.Dispose(); }
 
-            RGBuilder selfColorGraph = GraphWithCaps(true, true);
+            RGBuilder selfColorGraph = GraphWithCaps(true);
             try
             {
                 RGTextureHandle colorHandle = selfColorGraph.CreateTexture(Color("ColorTarget"));
@@ -1222,26 +1224,34 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally { selfColorGraph.Dispose(); }
 
-            RGBuilder writableDepthGraph = GraphWithCaps(true, true);
-            try
+            foreach (GraphicsFormat depthFormat in new[] { GraphicsFormat.D32_SFloat_S8_UInt, GraphicsFormat.D32_SFloat })
             {
-                RGTextureHandle depthHandle = writableDepthGraph.CreateTexture(Depth("DepthTarget"));
+                RGBuilder depthInputGraph = GraphWithCaps(true);
+                try
                 {
-                    RGRasterPassHandle<PassData> passHandle = writableDepthGraph.AddRasterPass<PassData>(new ProfilingSampler("WriteDepthFirst"));
-                    passHandle.EnablePassCulling(false);
-                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
-                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                    RGTextureHandle depthHandle = depthInputGraph.CreateTexture(new TextureDescriptor(4, 4)
+                    {
+                        name = "DepthTarget", dimension = TextureDimension.Tex2D, depthStencilFormat = depthFormat
+                    });
+                    RGTextureHandle outHandle = depthInputGraph.CreateTexture(Color("Out"));
+                    {
+                        RGRasterPassHandle<PassData> passHandle = depthInputGraph.AddRasterPass<PassData>(new ProfilingSampler("WriteDepthFirst"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                        passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                    }
+                    {
+                        RGRasterPassHandle<PassData> passHandle = depthInputGraph.AddRasterPass<PassData>(new ProfilingSampler("DepthInputForbidden"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.SetColorAttachment(outHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                        passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+                        passHandle.SetInputAttachment(depthHandle, 0);
+                        passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                    }
+                    CompileExpectingInvalid(depthInputGraph, "color attachments only");
                 }
-                {
-                    RGRasterPassHandle<PassData> passHandle = writableDepthGraph.AddRasterPass<PassData>(new ProfilingSampler("WritableDepthInput"));
-                    passHandle.EnablePassCulling(false);
-                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.Write);
-                    passHandle.SetInputAttachment(depthHandle, 0);
-                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
-                }
-                CompileExpectingInvalid(writableDepthGraph, "writable depth");
+                finally { depthInputGraph.Dispose(); }
             }
-            finally { writableDepthGraph.Dispose(); }
         }
 
         static bool HasSampler(System.Collections.Generic.List<ProfilingSampler> samples, ProfilingSampler sampler)

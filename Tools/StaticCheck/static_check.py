@@ -157,7 +157,7 @@ def check_lightmode(repo, out):
         if os.sep + 'Tests' + os.sep in p:
             continue  # test fixtures deliberately use foreign LightModes
         for name in re.findall(r'(?<!["\w])Name\s*"([^"\n]+)"', without_comments(read(p))):
-            if not name.startswith('Raster') and name not in {'ShadowCaster', 'Meta', 'SRPDefaultUnlit'}:
+            if not name.startswith('Raster') and name not in {'ShadowCaster', 'Meta', 'SRPDefaultUnlit', 'MotionVectors'}:
                 out.append(('ERROR', 'lightmode', f'{os.path.relpath(p, repo)}: raster pass Name must use Raster prefix: {name}'))
         for m in re.finditer(r'"LightMode"\s*=\s*"(\w+)"', without_comments(read(p))):
             if m.group(1) not in declared and m.group(1) not in UNITY_LIGHTMODES:
@@ -1010,7 +1010,7 @@ def check_find_property(repo, out):
                 out.append(('ERROR', 'findproperty', f'{os.path.relpath(p, repo)}: FindProperty("{name}") is not a serialized field of {target.group(1)}'))
 
 
-DITHERED_MESH_PASSES = ('RasterShadowPass', 'RasterDepthPass', 'RasterGBufferPass', 'RasterForwardPass', 'RasterMotionPass')
+DITHERED_MESH_PASSES = ('RasterShadowPass', 'RasterDepthPass', 'RasterGBufferPass', 'RasterForwardPass', 'MotionVectors')
 
 
 F_DECL = re.compile(r'\b(?:struct|class|enum|interface)\s+(F[A-Z]\w*)')

@@ -79,13 +79,13 @@ namespace InfinityTech.Rendering.Editor.Build
         static readonly ShaderTagId s_RenderPipelineTag = new ShaderTagId("RenderPipeline");
         static readonly ShaderTagId s_LightModeTag = new ShaderTagId("LightMode");
         static readonly ShaderTagId s_InfinityPipelineTag = new ShaderTagId("InfinityRenderPipeline");
-        // LightModes the pipeline actually draws. An empty LightMode is SRPDefaultUnlit. ShadowCaster is drawn by
-        // the Unity shadow RendererList; Meta is consumed by the lightmapper.
+        // LightModes the pipeline actually draws. An empty LightMode is SRPDefaultUnlit. ShadowCaster, MotionVectors
+        // and Meta are Unity-recognized passes drawn by shadow/motion RendererLists or the lightmapper.
         static readonly HashSet<ShaderTagId> s_UsedLightModes = new HashSet<ShaderTagId>
         {
-            ShaderTagId.none, new ShaderTagId("SRPDefaultUnlit"), new ShaderTagId("ShadowCaster"), new ShaderTagId("Meta"),
+            ShaderTagId.none, new ShaderTagId("SRPDefaultUnlit"), new ShaderTagId("ShadowCaster"), new ShaderTagId("MotionVectors"), new ShaderTagId("Meta"),
             InfinityPassIDs.RasterDepthPass, InfinityPassIDs.RasterDBufferPass, InfinityPassIDs.RasterDirectDecalPass, InfinityPassIDs.RasterDirectDecalNormalPass,
-            InfinityPassIDs.RasterGBufferPass, InfinityPassIDs.RasterShadowPass, InfinityPassIDs.RasterMotionPass,
+            InfinityPassIDs.RasterGBufferPass, InfinityPassIDs.RasterShadowPass,
             InfinityPassIDs.RasterEmissivePass, InfinityPassIDs.RasterForwardPass, InfinityPassIDs.RasterReflectionPass,
             InfinityPassIDs.RasterTranslucentDepthPass, InfinityPassIDs.RasterTranslucentT0Pass,
             InfinityPassIDs.RasterTranslucentT1Pass, InfinityPassIDs.RasterTranslucentT2Pass,

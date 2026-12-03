@@ -6,18 +6,62 @@ Shader "Hidden/InfinityPipeline/InputAttachmentContractRaster"
 
         Pass
         {
+            Name "PoisonDirtyStencil"
+            ZTest Always
+            ZWrite Off
+            Cull Off
+            ColorMask 0
+            Stencil
+            {
+                Ref 7
+                ReadMask 7
+                WriteMask 7
+                Comp Always
+                Pass Replace
+            }
+
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex Vert
+            #pragma fragment Frag
+
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+            #include "../../../Shaders/Library/FullScreenTriangle.hlsl"
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+            };
+
+            Varyings Vert(uint vertexID : SV_VertexID)
+            {
+                Varyings output;
+                output.positionCS = FullScreenTrianglePosition(vertexID);
+                return output;
+            }
+
+            float4 Frag(Varyings input) : SV_Target0
+            {
+                return 0.0;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
             Name "SeedDepth"
             ZTest Always
             ZWrite On
             Cull Off
             ColorMask 0
+            // Never write stencil here so BeginRenderPass Clear must reset any pre-existing dirty stencil.
             Stencil
             {
                 Ref 0
-                ReadMask 1
-                WriteMask 1
+                ReadMask 0
+                WriteMask 0
                 Comp Always
-                Pass Replace
+                Pass Keep
             }
 
             HLSLPROGRAM
@@ -53,8 +97,107 @@ Shader "Hidden/InfinityPipeline/InputAttachmentContractRaster"
                     return;
                 }
                 float2 uv = (pixel + 0.5) / res;
-                float linearT = saturate(0.2 + 0.6 * (0.6 * uv.x + 0.4 * uv.y));
-                depth = linearT;
+                depth = saturate(0.2 + 0.6 * (0.6 * uv.x + 0.4 * uv.y));
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "MarkDeferredStencil"
+            ZTest Always
+            ZWrite Off
+            Cull Off
+            Stencil
+            {
+                Ref 2
+                ReadMask 6
+                WriteMask 6
+                Comp Always
+                Pass Replace
+            }
+
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex Vert
+            #pragma fragment Frag
+
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+            #include "../../../Shaders/Library/FullScreenTriangle.hlsl"
+
+            float4 _SeedResolution;
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+            };
+
+            Varyings Vert(uint vertexID : SV_VertexID)
+            {
+                Varyings output;
+                output.positionCS = FullScreenTrianglePosition(vertexID);
+                return output;
+            }
+
+            float4 Frag(Varyings input) : SV_Target0
+            {
+                uint2 pixel = (uint2)input.positionCS.xy;
+                uint2 res = max((uint2)_SeedResolution.xy, uint2(1, 1));
+                if (pixel.y == 0 || pixel.y == res.y - 1 || pixel.x >= 8)
+                {
+                    discard;
+                }
+                return float4(0.5, 0.25, 0.125, 1.0);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "MarkSkinStencil"
+            ZTest Always
+            ZWrite Off
+            Cull Off
+            Stencil
+            {
+                Ref 4
+                ReadMask 6
+                WriteMask 6
+                Comp Always
+                Pass Replace
+            }
+
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex Vert
+            #pragma fragment Frag
+
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+            #include "../../../Shaders/Library/FullScreenTriangle.hlsl"
+
+            float4 _SeedResolution;
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+            };
+
+            Varyings Vert(uint vertexID : SV_VertexID)
+            {
+                Varyings output;
+                output.positionCS = FullScreenTrianglePosition(vertexID);
+                return output;
+            }
+
+            float4 Frag(Varyings input) : SV_Target0
+            {
+                uint2 pixel = (uint2)input.positionCS.xy;
+                uint2 res = max((uint2)_SeedResolution.xy, uint2(1, 1));
+                if (pixel.y == 0 || pixel.y == res.y - 1 || pixel.x < 8 || pixel.x >= 12)
+                {
+                    discard;
+                }
+                return float4(0.8, 0.4, 0.2, 1.0);
             }
             ENDHLSL
         }
@@ -82,6 +225,8 @@ Shader "Hidden/InfinityPipeline/InputAttachmentContractRaster"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
             #include "../../../Shaders/Library/FullScreenTriangle.hlsl"
 
+            float4 _SeedResolution;
+
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -97,7 +242,8 @@ Shader "Hidden/InfinityPipeline/InputAttachmentContractRaster"
             float2 Frag(Varyings input) : SV_Target0
             {
                 uint2 pixel = (uint2)input.positionCS.xy;
-                if (pixel.x >= 8)
+                uint2 res = max((uint2)_SeedResolution.xy, uint2(1, 1));
+                if (pixel.y == 0 || pixel.y == res.y - 1 || pixel.x >= 4)
                 {
                     discard;
                 }
@@ -222,10 +368,11 @@ Shader "Hidden/InfinityPipeline/InputAttachmentContractRaster"
 
         Pass
         {
-            Name "VerifyStencil"
+            Name "VerifyStencilBit0"
             ZTest Always
             ZWrite Off
             Cull Off
+            ColorMask R
             Stencil
             {
                 Ref 1
@@ -255,9 +402,95 @@ Shader "Hidden/InfinityPipeline/InputAttachmentContractRaster"
                 return output;
             }
 
-            float Frag(Varyings input) : SV_Target0
+            float4 Frag(Varyings input) : SV_Target0
             {
-                return 1.0;
+                return float4(1.0, 0.0, 0.0, 0.0);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "VerifyStencilBit1"
+            ZTest Always
+            ZWrite Off
+            Cull Off
+            ColorMask G
+            Stencil
+            {
+                Ref 2
+                ReadMask 2
+                WriteMask 0
+                Comp Equal
+                Pass Keep
+            }
+
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex Vert
+            #pragma fragment Frag
+
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+            #include "../../../Shaders/Library/FullScreenTriangle.hlsl"
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+            };
+
+            Varyings Vert(uint vertexID : SV_VertexID)
+            {
+                Varyings output;
+                output.positionCS = FullScreenTrianglePosition(vertexID);
+                return output;
+            }
+
+            float4 Frag(Varyings input) : SV_Target0
+            {
+                return float4(0.0, 1.0, 0.0, 0.0);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "VerifyStencilBit2"
+            ZTest Always
+            ZWrite Off
+            Cull Off
+            ColorMask B
+            Stencil
+            {
+                Ref 4
+                ReadMask 4
+                WriteMask 0
+                Comp Equal
+                Pass Keep
+            }
+
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex Vert
+            #pragma fragment Frag
+
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+            #include "../../../Shaders/Library/FullScreenTriangle.hlsl"
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+            };
+
+            Varyings Vert(uint vertexID : SV_VertexID)
+            {
+                Varyings output;
+                output.positionCS = FullScreenTrianglePosition(vertexID);
+                return output;
+            }
+
+            float4 Frag(Varyings input) : SV_Target0
+            {
+                return float4(0.0, 0.0, 1.0, 0.0);
             }
             ENDHLSL
         }

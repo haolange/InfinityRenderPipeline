@@ -15,7 +15,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         public const string kRasterGBufferPass = "RasterGBufferPass";
         public const string kRasterEmissivePass = "RasterEmissivePass";
         public const string kRasterForwardPass = "RasterForwardPass";
-        public const string kRasterMotionPass = "RasterMotionPass";
+        public const string kMotionVectors = "MotionVectors";
         public const string kRasterTranslucentDepthPass = "RasterTranslucentDepthPass";
         public const string kRasterTranslucentT0Pass = "RasterTranslucentT0Pass";
         public const string kRasterTranslucentT1Pass = "RasterTranslucentT1Pass";
@@ -407,8 +407,8 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
                 With(new PragmaCollection { Instanced, BakedLightingKeywords }, "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS", "multi_compile _ INFINITY_SIDEBAND", "multi_compile _ INFINITY_FORWARD_AO", "multi_compile _ INFINITY_FORWARD_SSGI", "multi_compile _ INFINITY_FORWARD_SSR", "multi_compile _ INFINITY_FORWARD_CONTACT_SUN", "multi_compile _ INFINITY_FORWARD_CONTACT_MASK", "multi_compile _ INFINITY_FORWARD_ANALYTIC_SHADOW", "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP", "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS", "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG", "multi_compile _ INFINITY_LIGHT_COOKIES", "multi_compile _ INFINITY_REFLECTION_PROBES"),
                 Defines(target), Includes(kSurfaceLighting, kForward), true);
 
-        public static PassDescriptor RasterMotionPass(InfinityTarget target) =>
-            Pass(kRasterMotionPass, "SHADERPASS_MOTION", AlphaBlocks, PositionFields, MotionStates(target), Instanced, Defines(target), Includes(null, kMotion), false);
+        public static PassDescriptor MotionVectors(InfinityTarget target) =>
+            Pass(kMotionVectors, "SHADERPASS_MOTION", AlphaBlocks, PositionFields, MotionStates(target), Instanced, Defines(target), Includes(null, kMotion), false);
 
         public static PassDescriptor RasterTranslucentDepthPass(InfinityTarget target) =>
             Pass(kRasterTranslucentDepthPass, "SHADERPASS_TRANSLUCENT_DEPTH", AlphaBlocks, PositionFields, DepthOnlyStates(target), Instanced, Defines(target), Includes(null, kDepthOnly), false);
