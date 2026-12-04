@@ -283,7 +283,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             int faces = LightRecordPack.LocalShadowSliceCount(record);
             for (int face = 0; face < faces; ++face)
             {
-                LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, light, face, tileResolution, guardTexels);
+                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, light, face, tileResolution, guardTexels);
                 if (!frustum.valid)
                 {
                     continue;
