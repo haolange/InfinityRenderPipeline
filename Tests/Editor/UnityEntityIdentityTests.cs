@@ -33,8 +33,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
                     MeshEntityId entity = MeshTestUtility.CreateEntity(update, float3.zero);
-                    update.AddElement(entity, first, 0, 0, first, MeshTestUtility.Unrouted, 0);
-                    update.AddElement(entity, second, 0, 0, second, MeshTestUtility.Unrouted, 0);
+                    update.SetEntityElementSet(entity, MeshLODChain.Single, new[]
+                    {
+                        new MeshElementDesc { meshId = first, submesh = 0, level = 0, materialId = first, materialState = MeshTestUtility.Unrouted },
+                        new MeshElementDesc { meshId = second, submesh = 0, level = 0, materialId = second, materialState = MeshTestUtility.Unrouted }
+                    });
                     update.Commit();
                 }
                 Assert.AreEqual(2, world.sectionCount, "Meshes that differ only in identity generation bits are distinct sections.");

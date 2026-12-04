@@ -110,6 +110,20 @@ namespace InfinityTech.Rendering.MeshPipeline
             return generation;
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal long UsedBytes()
+        {
+            int stride = System.Runtime.InteropServices.Marshal.SizeOf<T>();
+            return (long)m_Items.Length * stride + (long)m_Generations.Length * sizeof(uint) + (long)m_FreeList.Length * sizeof(int);
+        }
+
+        internal long CapacityBytes()
+        {
+            int stride = System.Runtime.InteropServices.Marshal.SizeOf<T>();
+            return (long)m_Items.Capacity * stride + (long)m_Generations.Capacity * sizeof(uint) + (long)m_FreeList.Capacity * sizeof(int);
+        }
+#endif
+
         public void Dispose()
         {
             if (m_Items.IsCreated)

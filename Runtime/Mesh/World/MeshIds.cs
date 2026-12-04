@@ -24,26 +24,26 @@ namespace InfinityTech.Rendering.MeshPipeline
         public static bool operator !=(MeshEntityId a, MeshEntityId b) => !a.Equals(b);
     }
 
-    /// <summary>One drawable part of an entity: a mesh section with one material.</summary>
-    public readonly struct MeshElementId : IEquatable<MeshElementId>
+    /// <summary>A deduplicated geometry, LOD and material binding shared across entities.</summary>
+    public readonly struct MeshElementSetId : IEquatable<MeshElementSetId>
     {
         public readonly uint Index;
         public readonly uint Generation;
 
-        public MeshElementId(uint index, uint generation)
+        public MeshElementSetId(uint index, uint generation)
         {
             Index = index;
             Generation = generation;
         }
 
         public bool IsValid => Generation != 0;
-        public static readonly MeshElementId Invalid = default;
+        public static readonly MeshElementSetId Invalid = default;
 
-        public bool Equals(MeshElementId other) => Index == other.Index && Generation == other.Generation;
-        public override bool Equals(object obj) => obj is MeshElementId other && Equals(other);
+        public bool Equals(MeshElementSetId other) => Index == other.Index && Generation == other.Generation;
+        public override bool Equals(object obj) => obj is MeshElementSetId other && Equals(other);
         public override int GetHashCode() => (int)(Index * 397u) ^ (int)Generation;
-        public static bool operator ==(MeshElementId a, MeshElementId b) => a.Equals(b);
-        public static bool operator !=(MeshElementId a, MeshElementId b) => !a.Equals(b);
+        public static bool operator ==(MeshElementSetId a, MeshElementSetId b) => a.Equals(b);
+        public static bool operator !=(MeshElementSetId a, MeshElementSetId b) => !a.Equals(b);
     }
 
     /// <summary>A shared (mesh, submesh) record referenced by elements.</summary>

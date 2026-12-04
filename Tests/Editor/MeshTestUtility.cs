@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using NUnit.Framework;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using InfinityTech.Core;
 using InfinityTech.Core.Geometry;
 using InfinityTech.Rendering.GPUResource;
@@ -15,7 +18,7 @@ using InfinityTech.Rendering.MaterialPipeline;
 
 namespace InfinityTech.Rendering.MeshPipeline.Tests
 {
-    internal static class MeshTestUtility
+    internal static unsafe class MeshTestUtility
     {
         internal const string MeshDrawShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Mesh/Compute_MeshDrawPipeline.compute";
         internal const string InstancedShaderName = "InfinityPipeline/InfinityLit";
@@ -91,9 +94,28 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
         internal static readonly MeshLODProjection Lod = new MeshLODProjection { origin = float3.zero, scale = 1, bias = 1 };
 
         internal static MeshEntityId CreateEntity(in MeshWorldUpdate update, float3 center, EMeshEntityFlags flags = EMeshEntityFlags.Visible,
-            int layerMask = ~0, uint renderingLayerMask = 1, ulong sceneCullingMask = ulong.MaxValue)
+            int layerMask = ~0, uint renderingLayerMask = 1, ulong sceneCullingMask = ulong.MaxValue, int priority = 0)
         {
-            return update.CreateEntity(float4x4.Translate(center), Bound(center), Desc(flags, layerMask, renderingLayerMask, sceneCullingMask), MeshLODChain.Single);
+            return update.CreateEntity(float4x4.Translate(center), Bound(center), Desc(flags, layerMask, renderingLayerMask, sceneCullingMask), priority);
+        }
+
+        internal static MeshElementSetId SetSingleElement(in MeshWorldUpdate update, MeshEntityId entity, ulong meshId, int submesh,
+            ulong materialId, in MeshMaterialState materialState)
+            => SetSingleElement(update, entity, meshId, submesh, materialId, materialState, MeshLODChain.Single);
+
+        internal static MeshElementSetId SetSingleElement(in MeshWorldUpdate update, MeshEntityId entity, ulong meshId, int submesh,
+            ulong materialId, in MeshMaterialState materialState, in MeshLODChain lod)
+        {
+            Span<MeshElementDesc> element = stackalloc MeshElementDesc[1];
+            element[0] = new MeshElementDesc
+            {
+                meshId = meshId,
+                submesh = submesh,
+                level = 0,
+                materialId = materialId,
+                materialState = materialState
+            };
+            return update.SetEntityElementSet(entity, lod, element);
         }
 
         /// <summary>Six planes enclosing [-10, 10] on every axis.</summary>
@@ -115,86 +137,101 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             return MeshCullingContext.Create(BoxPlanes(), ~0, ulong.MaxValue, (uint)ERenderingLayer.Everything, false, lod);
         }
 
-        /// <summary>
-        /// A synthetic candidate table: element <c>entity * levels + level</c> belongs to command <c>level</c> and draws LOD
-        /// <c>level</c> of its entity, the layout a pass cache with one command per level would build.
-        /// </summary>
-        internal static uint2[] LevelCandidates(int entityCount, int levels)
+        internal static uint[] UnpackVisibility(uint[] viewMask, uint[] lodSelection, int viewIndex)
         {
-            var candidates = new uint2[entityCount * levels];
-            for (int entity = 0; entity < entityCount; ++entity)
-                for (int level = 0; level < levels; ++level)
-                    candidates[entity * levels + level] = new uint2((uint)entity, (uint)level | ((uint)level << MeshPassCache.LodShift));
-            return candidates;
+            uint bit = 1u << viewIndex;
+            var words = new uint[viewMask.Length];
+            for (int i = 0; i < words.Length; ++i)
+            {
+                words[i] = (viewMask[i] & bit) != 0u ? lodSelection[i] : 0u;
+            }
+            return words;
         }
 
-        /// <summary>The culling job a CPU list's view schedules, over every entity slot of the world, completed.</summary>
+        /// <summary>Single-view CPU culling unpacked to packed visibility words (0 or 1 | level &lt;&lt; 8 | fade &lt;&lt; 16).</summary>
         internal static uint[] CullOnCPU(MeshWorld world, in MeshCullingContext context)
         {
-            var visibility = new Unity.Collections.NativeArray<uint>(world.entityHighWater, Unity.Collections.Allocator.TempJob);
-            try
-            {
-                MeshViewCullingJob.Schedule(world, context, visibility).Complete();
-                return visibility.ToArray();
-            }
-            finally
-            {
-                visibility.Dispose();
-            }
+            CullBatchOnCPU(world, new[] { context }, out uint[] masks, out uint[] lods, out _, out _);
+            return UnpackVisibility(masks, lods, 0);
         }
 
-        /// <summary>
-        /// The CPU gather job a CPU draw list schedules, over an explicit candidate table and its view's visibility (from
-        /// <see cref="CullOnCPU"/>), completed. <paramref name="origin"/> is the view's LOD origin.
-        /// </summary>
-        internal static List<MeshDrawnInstance> GatherOnCPU(MeshWorld world, uint2[] candidates, int commandCount, uint[] visibility, float3 origin, bool dither)
+        /// <summary>Runs <see cref="MeshCellCullingJob"/> over up to 32 views sharing one LOD projection.</summary>
+        internal static void CullBatchOnCPU(MeshWorld world, MeshCullingContext[] batchContexts,
+            out uint[] viewMask, out uint[] lodSelection, out int lodEvaluations, out int planeTests)
         {
-            var table = new Unity.Collections.NativeArray<uint2>(candidates, Unity.Collections.Allocator.TempJob);
-            var commands = new Unity.Collections.NativeArray<MeshDrawCommand>(Math.Max(1, commandCount), Unity.Collections.Allocator.TempJob);
-            var elements = new Unity.Collections.NativeArray<MeshElement>(Math.Max(1, candidates.Length), Unity.Collections.Allocator.TempJob);
-            var words = new Unity.Collections.NativeArray<uint>(visibility, Unity.Collections.Allocator.TempJob);
-            var items = new Unity.Collections.NativeList<MeshDrawInstance>(Math.Max(1, candidates.Length * 2), Unity.Collections.Allocator.TempJob);
+            int count = world.entityHighWater;
+            var contexts = new NativeArray<MeshCullingContext>(batchContexts, Allocator.TempJob);
+            var masks = new NativeArray<uint>(count, Allocator.TempJob);
+            var lods = new NativeArray<uint>(count, Allocator.TempJob);
+            var counters = new NativeArray<int>(2, Allocator.TempJob);
             try
             {
-                new MeshDrawGatherJob<StateSortKey>
+                uint unionLayer = 0u, unionRendering = 0u;
+                ulong unionScene = 0ul;
+                bool allFilterRendering = true;
+                foreach (MeshCullingContext ctx in batchContexts)
                 {
-                    candidates = table,
-                    commands = commands,
-                    elements = elements,
-                    bounds = world.entityBounds,
-                    visibility = words,
-                    origin = origin,
-                    ditherLod = dither,
-                    items = items.AsParallelWriter()
-                }.Schedule(candidates.Length, 64).Complete();
-                var result = new List<MeshDrawnInstance>(items.Length);
-                foreach (MeshDrawInstance item in items) result.Add(new MeshDrawnInstance(item.entity, item.command, item.fade));
-                result.Sort();
-                return result;
+                    unionLayer |= ctx.layerMask;
+                    unionScene |= ctx.sceneCullingMask;
+                    if (ctx.filterRenderingLayers != 0u) unionRendering |= ctx.renderingLayerMask;
+                    else allFilterRendering = false;
+                }
+                MeshCellCullingJob.Schedule(world, contexts, 0, batchContexts.Length,
+                    batchContexts[0].ReadLODProjection(), unionLayer, unionScene, unionRendering, allFilterRendering,
+                    masks, lods, (int*)NativeArrayUnsafeUtility.GetUnsafePtr(counters)).Complete();
+                viewMask = masks.ToArray();
+                lodSelection = lods.ToArray();
+                lodEvaluations = counters[0];
+                planeTests = counters[1];
             }
             finally
             {
-                table.Dispose();
-                commands.Dispose();
-                elements.Dispose();
-                words.Dispose();
-                items.Dispose();
+                contexts.Dispose();
+                masks.Dispose();
+                lods.Dispose();
+                counters.Dispose();
             }
         }
 
-        /// <summary>
-        /// What a CPU list of <paramref name="pass"/> builds on a view of <paramref name="context"/>: the view's culling job,
-        /// then the list's build depending on it, completed. The caller disposes the build.
-        /// </summary>
+        /// <summary>Evaluates <see cref="MeshCulling"/> directly over explicit synthetic entities, LOD chains and bounds.</summary>
+        internal static void CullExplicitOnCPU(MeshEntity[] entityArray, MeshLODChain[] chainArray, BoundingBox[] boundArray, in MeshCullingContext context,
+            out uint[] viewMask, out uint[] lodSelection)
+        {
+            int count = entityArray.Length;
+            viewMask = new uint[count];
+            lodSelection = new uint[count];
+            MeshLODProjection projection = context.ReadLODProjection();
+            for (int i = 0; i < count; ++i)
+            {
+                MeshEntity entity = entityArray[i];
+                if (!MeshCulling.Eligible(entity.desc, context))
+                {
+                    continue;
+                }
+                MeshLODSelection.Select(chainArray[i], boundArray[i], projection, out byte level, out float fade);
+                uint packedLod = MeshLODSelection.Pack(level, fade);
+                lodSelection[i] = packedLod;
+                if (packedLod != 0u && !MeshCulling.OutsidePlanes(context, boundArray[i]))
+                {
+                    viewMask[i] = 1u;
+                }
+            }
+        }
+
         internal static MeshDrawListBuild BuildOnCPU(MeshWorld world, MeshPassId pass, in MeshCullingContext context)
         {
-            var visibility = new Unity.Collections.NativeArray<uint>(world.entityHighWater, Unity.Collections.Allocator.TempJob);
-            JobHandle visibilityJob = default;
+            int count = world.entityHighWater;
+            var contexts = new NativeArray<MeshCullingContext>(new[] { context }, Allocator.TempJob);
+            var masks = new NativeArray<uint>(count, Allocator.TempJob);
+            var lods = new NativeArray<uint>(count, Allocator.TempJob);
+            JobHandle cullingJob = default;
             MeshDrawListBuild build = default;
             try
             {
-                visibilityJob = MeshViewCullingJob.Schedule(world, context, visibility);
-                build = MeshDrawListBuild.Schedule(world.GetPassCache(pass), world, visibility, context.lodOrigin, visibilityJob);
+                cullingJob = MeshCellCullingJob.Schedule(world, contexts, 0, 1, context.ReadLODProjection(),
+                    context.layerMask, context.sceneCullingMask, context.renderingLayerMask, context.filterRenderingLayers != 0u,
+                    masks, lods, null);
+                build = MeshDrawListBuild.ScheduleCPU(world.GetPassCache(pass), world, masks, lods, 1u, context.lodOrigin, cullingJob);
                 build.job.Complete();
                 return build;
             }
@@ -205,26 +242,53 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
             finally
             {
-                visibilityJob.Complete();
-                visibility.Dispose();
+                cullingJob.Complete();
+                contexts.Dispose();
+                masks.Dispose();
+                lods.Dispose();
             }
         }
 
-        /// <summary>
-        /// The CPU and GPU visibility of one view agree slot by slot: the visible bit and the level exactly, a stable fade
-        /// exactly, and a band position within two of its 65534 steps (the two sides round the same float expression).
-        /// </summary>
-        internal static void AssertSameVisibility(uint[] cpu, uint[] gpu, int entityCount, string label)
+        internal static List<MeshDrawnInstance> CollectDrawnInstances(in MeshDrawListBuild build)
         {
-            for (int entity = 0; entity < entityCount; ++entity)
+            var result = new List<MeshDrawnInstance>(build.instanceCount);
+            bool hasFade = build.fadeCount > 0 && build.instanceFade.IsCreated;
+            foreach (MeshDrawCall draw in build.draws)
             {
-                string slot = $"{label}: entity {entity}, CPU 0x{cpu[entity]:X8}, GPU 0x{gpu[entity]:X8}";
-                Assert.AreEqual(cpu[entity] & 0xFFFFu, gpu[entity] & 0xFFFFu, $"{slot}: visible bit and level");
-                uint cpuFade = cpu[entity] >> MeshLODSelection.FadeShift, gpuFade = gpu[entity] >> MeshLODSelection.FadeShift;
-                if (cpuFade == MeshLODSelection.StableFade || gpuFade == MeshLODSelection.StableFade)
-                    Assert.AreEqual(cpuFade, gpuFade, $"{slot}: stable on both sides");
-                else
-                    Assert.LessOrEqual(Math.Abs((int)cpuFade - (int)gpuFade), 2, $"{slot}: band position");
+                for (int i = 0; i < draw.instanceCount; ++i)
+                {
+                    int inst = draw.instanceOffset + i;
+                    float factor = draw.fading && hasFade ? build.instanceFade[inst - build.fadeBase] : 0f;
+                    result.Add(new MeshDrawnInstance((int)build.instanceToEntity[inst], draw.command, factor));
+                }
+            }
+            result.Sort();
+            return result;
+        }
+
+        internal static List<MeshDrawnInstance> BuildCPUInstances(MeshWorld world, MeshPassId pass, in MeshCullingContext context)
+        {
+            MeshDrawListBuild build = BuildOnCPU(world, pass, context);
+            try { return CollectDrawnInstances(build); }
+            finally { build.Dispose(); }
+        }
+
+        internal static List<MeshDrawnInstance> BuildCPUInstances(MeshWorld world, MeshPassId pass, uint[] viewMask, uint[] lodSelection, uint viewBitMask, float3 origin = default)
+        {
+            var masks = new NativeArray<uint>(viewMask, Allocator.TempJob);
+            var lods = new NativeArray<uint>(lodSelection, Allocator.TempJob);
+            MeshDrawListBuild build = default;
+            try
+            {
+                build = MeshDrawListBuild.ScheduleCPU(world.GetPassCache(pass), world, masks, lods, viewBitMask, origin, default);
+                build.job.Complete();
+                return CollectDrawnInstances(build);
+            }
+            finally
+            {
+                build.Dispose();
+                masks.Dispose();
+                lods.Dispose();
             }
         }
 
@@ -263,66 +327,111 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
         public override string ToString() => $"({entity}, {command}, {factor})";
     }
 
-    /// <summary>Entity columns a draw-list producer reads.</summary>
+    /// <summary>Entity bounds columns a GPU occlusion refinement kernel reads.</summary>
     internal struct MeshEntityColumns
     {
-        internal GraphicsBuffer center, extent, flags, layers, scenes, renderingLayers, lodChains;
+        internal GraphicsBuffer center, extent;
 
         internal static MeshEntityColumns Of(MeshWorld world)
         {
             MeshWorldGPU gpu = world.gpu;
             return new MeshEntityColumns
             {
-                center = gpu.boundsCenterHandle.buffer, extent = gpu.boundsExtentHandle.buffer, flags = gpu.flagsHandle.buffer, layers = gpu.layerMaskHandle.buffer,
-                scenes = gpu.sceneCullingMaskHandle.buffer, renderingLayers = gpu.renderingLayersHandle.buffer, lodChains = gpu.lodChainsHandle.buffer
+                center = gpu.boundsCenterHandle.buffer,
+                extent = gpu.boundsExtentHandle.buffer
             };
         }
     }
 
     /// <summary>
-    /// Runs the GPU view and draw-list producer kernels directly over an explicit candidate table, bound the way
-    /// <c>MeshDrawGPUBackend.ProduceView</c> and <c>ProduceDrawList</c> bind them, and reads back what they wrote. A view kernel
-    /// writes one packed visibility word per entity slot; the list kernel reads it, and the remainder list kernel also reads
-    /// the history view's words set with <see cref="SetDrawn"/>. Command <c>c</c> owns the stable range
-    /// <c>[c * n, c * n + n)</c> and the fading range after all stable ranges, where <c>n</c> is the candidate count.
+    /// Runs GPU occlusion refinement and WriteDrawList / WriteDrawListRemainder directly using the real shader tables,
+    /// either from a live <see cref="MeshWorld"/> + <see cref="MeshPassId"/> or from a synthetic single-set multi-level fixture.
     /// </summary>
     internal sealed class MeshProducerRun : IDisposable
     {
-        internal const string ViewCulling = "MeshViewCulling", ViewCullingOccluded = "MeshViewCullingOccluded",
-            ViewCullingOccludedHistory = "MeshViewCullingOccludedHistory";
-        static readonly string[] s_OccludedKernels = { ViewCullingOccluded, ViewCullingOccludedHistory };
+        internal const string ViewOcclusion = "MeshViewOcclusion", ViewOcclusionHistory = "MeshViewOcclusionHistory";
+        static readonly string[] s_OccludedKernels = { ViewOcclusion, ViewOcclusionHistory };
 
         readonly ComputeShader m_Shader;
+        readonly LocalKeyword m_FadingKeyword;
         readonly MeshEntityColumns m_Columns;
-        readonly int m_CandidateCount, m_CommandCount, m_EntityCount;
-        readonly GraphicsBuffer m_Candidates, m_Meta, m_Args, m_Instances, m_Fades, m_Context, m_Visibility, m_Drawn;
-        readonly uint[] m_MetaValues;
+        readonly MeshWorld m_World;
+        readonly MeshPassCache m_Pass;
+        readonly int m_CommandCount, m_EntityCount;
+        readonly EMeshEntityFlags m_RequireFlags;
+        readonly bool m_OwnsTables;
+        readonly GraphicsBuffer m_EntityElementSet, m_LevelRanges, m_ElementToCommand;
+        readonly GraphicsBuffer m_SlotInfo, m_Args, m_Instances, m_Fades, m_ViewMask, m_ViewLod, m_OccludedMask, m_Drawn;
+        readonly uint4[] m_SlotInfoData;
+        readonly uint[] m_InitialArgs;
 
-        internal MeshProducerRun(ComputeShader shader, in MeshEntityColumns columns, uint2[] candidates, int commandCount, int entityCount)
+        MeshProducerRun(ComputeShader shader, in MeshEntityColumns columns, MeshWorld world, MeshPassCache pass, int entityCount, int commandCount, int levels, bool synthetic)
         {
             m_Shader = shader;
+            m_FadingKeyword = new LocalKeyword(shader, "MESH_FADING");
             m_Columns = columns;
-            m_CandidateCount = candidates.Length;
-            m_CommandCount = commandCount;
+            m_World = world;
+            m_Pass = pass;
             m_EntityCount = Math.Max(1, entityCount);
-            int n = Math.Max(1, m_CandidateCount);
-            m_Candidates = new GraphicsBuffer(GraphicsBuffer.Target.Structured, n, sizeof(uint) * 2);
-            m_Candidates.SetData(candidates);
-            m_MetaValues = new uint[commandCount * MeshPassCache.MetaStride];
-            for (int c = 0; c < commandCount; ++c)
+            m_CommandCount = Math.Max(1, commandCount);
+            m_RequireFlags = pass != null ? pass.desc.requireEntityFlags : EMeshEntityFlags.Visible;
+            m_OwnsTables = synthetic;
+
+            int perRange = m_EntityCount;
+            if (synthetic)
             {
-                m_MetaValues[c * 5 + 0] = 3;
-                m_MetaValues[c * 5 + 3] = (uint)(c * n);
-                m_MetaValues[c * 5 + 4] = (uint)((commandCount + c) * n);
+                var entitySets = new uint2[m_EntityCount];
+                for (int i = 0; i < m_EntityCount; ++i) entitySets[i] = new uint2(0u, (uint)m_RequireFlags);
+                m_EntityElementSet = new GraphicsBuffer(GraphicsBuffer.Target.Structured, m_EntityCount, sizeof(uint) * 2);
+                m_EntityElementSet.SetData(entitySets);
+
+                var levelRanges = new uint2[MeshLODChain.MaxLevels];
+                for (int l = 0; l < levels; ++l) levelRanges[l] = new uint2((uint)l, 1u);
+                m_LevelRanges = new GraphicsBuffer(GraphicsBuffer.Target.Structured, MeshLODChain.MaxLevels, sizeof(uint) * 2);
+                m_LevelRanges.SetData(levelRanges);
+
+                var elemToCmd = new int[Math.Max(1, levels)];
+                for (int l = 0; l < levels; ++l) elemToCmd[l] = l;
+                m_ElementToCommand = new GraphicsBuffer(GraphicsBuffer.Target.Structured, elemToCmd.Length, sizeof(int));
+                m_ElementToCommand.SetData(elemToCmd);
             }
-            m_Meta = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(1, m_MetaValues.Length), sizeof(uint));
-            m_Meta.SetData(m_MetaValues);
-            m_Args = new GraphicsBuffer(GraphicsBuffer.Target.Structured | GraphicsBuffer.Target.IndirectArguments, Math.Max(1, commandCount * 2 * 5), sizeof(uint));
-            m_Instances = new GraphicsBuffer(GraphicsBuffer.Target.Structured, commandCount * 2 * n, sizeof(uint));
-            m_Fades = new GraphicsBuffer(GraphicsBuffer.Target.Structured, commandCount * 2 * n, sizeof(float));
-            m_Context = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, System.Runtime.InteropServices.Marshal.SizeOf<MeshCullingContext>());
-            m_Visibility = new GraphicsBuffer(GraphicsBuffer.Target.Structured, m_EntityCount, sizeof(uint));
+            else
+            {
+                m_EntityElementSet = world.gpu.entityElementSetHandle.buffer;
+                m_LevelRanges = world.gpu.elementSetLevelRangesHandle.buffer;
+                m_ElementToCommand = pass.elementToCommandBufferHandle.buffer;
+                perRange = Math.Max(1, Math.Max(pass.maxInstanceCount, m_EntityCount));
+            }
+
+            m_SlotInfoData = new uint4[m_CommandCount];
+            m_InitialArgs = new uint[m_CommandCount * 2 * 5];
+            for (int c = 0; c < m_CommandCount; ++c)
+            {
+                uint stableDraw = (uint)c;
+                uint fadingDraw = (uint)(m_CommandCount + c);
+                uint stableBase = (uint)(c * perRange);
+                uint fadingBase = (uint)((m_CommandCount + c) * perRange);
+                m_SlotInfoData[c] = new uint4(stableDraw, stableBase, fadingDraw, fadingBase);
+                m_InitialArgs[stableDraw * 5 + 0] = 3;
+                m_InitialArgs[fadingDraw * 5 + 0] = 3;
+            }
+            m_SlotInfo = new GraphicsBuffer(GraphicsBuffer.Target.Structured, m_CommandCount, sizeof(uint) * 4);
+            m_Args = new GraphicsBuffer(GraphicsBuffer.Target.Structured | GraphicsBuffer.Target.IndirectArguments, m_CommandCount * 2 * 5, sizeof(uint));
+            m_Instances = new GraphicsBuffer(GraphicsBuffer.Target.Structured, m_CommandCount * 2 * perRange, sizeof(uint));
+            m_Fades = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(1, m_CommandCount * perRange), sizeof(float));
+            m_ViewMask = new GraphicsBuffer(GraphicsBuffer.Target.Structured, m_EntityCount, sizeof(uint));
+            m_ViewLod = new GraphicsBuffer(GraphicsBuffer.Target.Structured, m_EntityCount, sizeof(uint));
+            m_OccludedMask = new GraphicsBuffer(GraphicsBuffer.Target.Structured, m_EntityCount, sizeof(uint));
             m_Drawn = new GraphicsBuffer(GraphicsBuffer.Target.Structured, m_EntityCount, sizeof(uint));
+        }
+
+        internal static MeshProducerRun SyntheticLevels(ComputeShader shader, in MeshEntityColumns columns, int entityCount, int levels)
+            => new MeshProducerRun(shader, columns, null, null, entityCount, levels, levels, true);
+
+        internal static MeshProducerRun ForWorld(ComputeShader shader, MeshWorld world, MeshPassId pass)
+        {
+            MeshPassCache cache = world.GetPassCache(pass);
+            return new MeshProducerRun(shader, MeshEntityColumns.Of(world), world, cache, world.entityHighWater, Math.Max(1, cache.commandHighWater), 0, false);
         }
 
         /// <summary>Binds an occluder for the occluded view kernels.</summary>
@@ -335,10 +444,10 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             m_Shader.SetInt("_MeshCullMipCount", mipCount);
         }
 
-        /// <summary>Binds the transform versions the history view kernel compares.</summary>
+        /// <summary>Binds the transform versions the history occlusion kernel compares.</summary>
         internal void SetHistory(GraphicsBuffer current, GraphicsBuffer currentGenerations, GraphicsBuffer previous, GraphicsBuffer previousGenerations, int currentCount, int previousCount)
         {
-            int kernel = m_Shader.FindKernel(ViewCullingOccludedHistory);
+            int kernel = m_Shader.FindKernel(ViewOcclusionHistory);
             m_Shader.SetBuffer(kernel, "_MeshCullCurrentTransforms", current);
             m_Shader.SetBuffer(kernel, "_MeshCullCurrentGenerations", currentGenerations);
             m_Shader.SetBuffer(kernel, "_MeshCullPreviousTransforms", previous);
@@ -347,73 +456,179 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             m_Shader.SetInt("_MeshCullPreviousCount", previousCount);
         }
 
-        /// <summary>The words a remainder list reads as its history view's visibility.</summary>
-        internal void SetDrawn(uint[] historyVisibility) => m_Drawn.SetData(historyVisibility);
+        /// <summary>The 0/1 mask words a remainder list reads as its history view's drawn mask.</summary>
+        internal void SetDrawn(uint[] historyMask) => m_Drawn.SetData(historyMask);
 
-        /// <summary>Replaces the visibility a list kernel reads, as if a view kernel had written these words.</summary>
-        internal void SetVisibility(uint[] visibility) => m_Visibility.SetData(visibility);
-
-        /// <summary>Runs one view kernel over every entity slot and returns the packed visibility it wrote.</summary>
-        internal uint[] Cull(string viewKernel, in MeshCullingContext context)
+        /// <summary>Uploads single-view packed visibility words split into ViewMask (0/1) and ViewLod.</summary>
+        internal void SetVisibility(uint[] visibility)
         {
-            m_Context.SetData(new[] { context });
-            int kernel = m_Shader.FindKernel(viewKernel);
+            var mask = new uint[visibility.Length];
+            for (int i = 0; i < visibility.Length; ++i) mask[i] = visibility[i] != 0u ? 1u : 0u;
+            SetBatchVisibility(mask, visibility);
+        }
+
+        /// <summary>Uploads multi-view CPU bitmask and packed LOD buffers.</summary>
+        internal void SetBatchVisibility(uint[] viewMask, uint[] lodSelection)
+        {
+            m_ViewMask.SetData(viewMask);
+            m_ViewLod.SetData(lodSelection);
+        }
+
+        /// <summary>Runs one GPU occlusion kernel over the uploaded base mask and returns the 0/1 occluded mask it wrote.</summary>
+        internal uint[] Occlude(string occlusionKernel, uint[] baseMask, uint viewBitMask = 1u)
+        {
+            m_ViewMask.SetData(baseMask);
+            int kernel = m_Shader.FindKernel(occlusionKernel);
             m_Shader.SetInt("_EntityCount", m_EntityCount);
-            m_Shader.SetBuffer(kernel, "_CullingContext", m_Context);
+            m_Shader.SetInt("_ViewBitMask", unchecked((int)viewBitMask));
+            m_Shader.SetBuffer(kernel, "SRV_MeshViewMask", m_ViewMask);
             m_Shader.SetBuffer(kernel, "_EntityBoundsCenter", m_Columns.center);
             m_Shader.SetBuffer(kernel, "_EntityBoundsExtent", m_Columns.extent);
-            m_Shader.SetBuffer(kernel, "_EntityFlags", m_Columns.flags);
-            m_Shader.SetBuffer(kernel, "_EntityLayerMask", m_Columns.layers);
-            m_Shader.SetBuffer(kernel, "_EntitySceneCullingMask", m_Columns.scenes);
-            m_Shader.SetBuffer(kernel, "_EntityRenderingLayer", m_Columns.renderingLayers);
-            m_Shader.SetBuffer(kernel, "_EntityLodChains", m_Columns.lodChains);
-            m_Shader.SetBuffer(kernel, "UAV_MeshViewVisibility", m_Visibility);
+            m_Shader.SetBuffer(kernel, "UAV_MeshViewMask", m_OccludedMask);
             m_Shader.Dispatch(kernel, Math.Max(1, (m_EntityCount + 63) / 64), 1, 1);
-            var visibility = new uint[m_EntityCount];
-            m_Visibility.GetData(visibility);
-            return visibility;
+            var occluded = new uint[m_EntityCount];
+            m_OccludedMask.GetData(occluded);
+            return occluded;
         }
 
         /// <summary>
-        /// Initializes the arguments and runs the list kernel over the visibility the last view kernel wrote; a remainder list
-        /// runs BuildDrawListRemainder, which also reads the words set with <see cref="SetDrawn"/>.
+        /// Runs the occupied-draw GPU path (ScheduleStateGPU + WriteDrawList) when attached to a live world and non-remainder;
+        /// otherwise runs WriteDrawList / WriteDrawListRemainder directly over the synthetic or pre-seeded slot layout.
         /// </summary>
-        internal List<MeshDrawnInstance> BuildList(bool dither = false, bool remainder = false)
+        internal List<MeshDrawnInstance> BuildList(bool dither = false, bool remainder = false, uint viewBitMask = 1u, GraphicsBuffer maskOverride = null)
         {
-            int initialize = m_Shader.FindKernel("InitializeIndirectArgs");
-            m_Shader.SetInt("_CommandCount", m_CommandCount);
-            m_Shader.SetBuffer(initialize, "_CommandMeta", m_Meta);
-            m_Shader.SetBuffer(initialize, "_IndirectArgs", m_Args);
-            m_Shader.Dispatch(initialize, Math.Max(1, (m_CommandCount + 63) / 64), 1, 1);
-
-            int kernel = m_Shader.FindKernel(remainder ? "BuildDrawListRemainder" : "BuildDrawList");
-            m_Shader.SetInt("_CandidateCount", m_CandidateCount);
-            m_Shader.SetInt("_DitherLod", dither ? 1 : 0);
-            m_Shader.SetBuffer(kernel, "SRV_MeshViewVisibility", m_Visibility);
-            if (remainder) m_Shader.SetBuffer(kernel, "SRV_MeshViewDrawn", m_Drawn);
-            m_Shader.SetBuffer(kernel, "_CandidateTable", m_Candidates);
-            m_Shader.SetBuffer(kernel, "_CommandMeta", m_Meta);
-            m_Shader.SetBuffer(kernel, "_IndirectArgs", m_Args);
-            m_Shader.SetBuffer(kernel, "_InstanceToEntity", m_Instances);
-            m_Shader.SetBuffer(kernel, "_InstanceFade", m_Fades);
-            m_Shader.Dispatch(kernel, Math.Max(1, (m_CandidateCount + 63) / 64), 1, 1);
-            return Read();
+            if (m_World != null && m_Pass != null && !remainder && maskOverride == null && m_World.entityHighWater > 0 && m_Pass.commandCount > 0)
+            {
+                return BuildOccupiedWorldList(dither, viewBitMask);
+            }
+            return BuildSyntheticOrRemainderList(dither, remainder, viewBitMask, maskOverride);
         }
 
-        /// <summary>One view kernel, then the list of one pass of that view.</summary>
-        internal List<MeshDrawnInstance> Build(string viewKernel, in MeshCullingContext context, bool dither = false)
+        List<MeshDrawnInstance> BuildOccupiedWorldList(bool dither, uint viewBitMask)
         {
-            Cull(viewKernel, context);
-            return BuildList(dither);
+            var viewMaskData = new uint[m_ViewMask.count];
+            var viewLodData = new uint[m_ViewLod.count];
+            m_ViewMask.GetData(viewMaskData);
+            m_ViewLod.GetData(viewLodData);
+            var maskNative = new NativeArray<uint>(viewMaskData, Allocator.TempJob);
+            var lodNative = new NativeArray<uint>(viewLodData, Allocator.TempJob);
+            MeshDrawListBuild build = default;
+            try
+            {
+                build = MeshDrawListBuild.ScheduleStateGPU(m_Pass, m_World, maskNative, lodNative, viewBitMask, default);
+                build.job.Complete();
+                int drawCount = build.draws.Length;
+                if (drawCount == 0) return new List<MeshDrawnInstance>();
+
+                m_Args.SetData(build.indirectArgs.AsArray(), 0, 0, drawCount * 5);
+                m_SlotInfo.SetData(build.commandSlotInfo, 0, 0, m_Pass.commandHighWater);
+                int kernel = m_Shader.FindKernel("WriteDrawList");
+                bool hasFading = build.totalFading > 0;
+                using var commands = new CommandBuffer();
+                commands.SetKeyword(m_Shader, m_FadingKeyword, hasFading);
+                commands.SetComputeIntParam(m_Shader, "_EntityCount", m_World.entityHighWater);
+                commands.SetComputeIntParam(m_Shader, "_DitherLod", dither ? 1 : 0);
+                commands.SetComputeIntParam(m_Shader, "_ViewBitMask", unchecked((int)viewBitMask));
+                commands.SetComputeIntParam(m_Shader, "_RequireEntityFlags", unchecked((int)m_RequireFlags));
+                commands.SetComputeIntParam(m_Shader, "_InstanceFadeBase", hasFading ? build.totalStable : 0);
+                commands.SetComputeBufferParam(m_Shader, kernel, "SRV_MeshViewMask", m_ViewMask);
+                commands.SetComputeBufferParam(m_Shader, kernel, "SRV_MeshViewLod", m_ViewLod);
+                commands.SetComputeBufferParam(m_Shader, kernel, "_EntityElementSet", m_World.gpu.entityElementSetHandle.buffer);
+                commands.SetComputeBufferParam(m_Shader, kernel, "_ElementSetLevelRanges", m_World.gpu.elementSetLevelRangesHandle.buffer);
+                commands.SetComputeBufferParam(m_Shader, kernel, "_ElementToCommand", m_Pass.elementToCommandBufferHandle.buffer);
+                commands.SetComputeBufferParam(m_Shader, kernel, "_CommandSlotInfo", m_SlotInfo);
+                commands.SetComputeBufferParam(m_Shader, kernel, "_IndirectArgs", m_Args);
+                commands.SetComputeBufferParam(m_Shader, kernel, "_InstanceToEntity", m_Instances);
+                if (hasFading) commands.SetComputeBufferParam(m_Shader, kernel, "_InstanceFade", m_Fades);
+                commands.DispatchCompute(m_Shader, kernel, Math.Max(1, (m_World.entityHighWater + 63) / 64), 1, 1);
+                Graphics.ExecuteCommandBuffer(commands);
+
+                var args = new uint[drawCount * 5];
+                var instances = new uint[m_Instances.count];
+                var fades = hasFading ? new float[build.totalFading] : Array.Empty<float>();
+                m_Args.GetData(args, 0, 0, args.Length);
+                m_Instances.GetData(instances);
+                if (hasFading) m_Fades.GetData(fades, 0, 0, fades.Length);
+
+                var result = new List<MeshDrawnInstance>(build.instanceCount);
+                for (int d = 0; d < drawCount; ++d)
+                {
+                    MeshDrawCall draw = build.draws[d];
+                    uint actualCount = args[d * 5 + 1];
+                    Assert.AreEqual((uint)draw.instanceCount, actualCount, $"Occupied draw {d} count mismatch.");
+                    for (int i = 0; i < (int)actualCount; ++i)
+                    {
+                        int inst = draw.instanceOffset + i;
+                        float factor = draw.fading && hasFading ? fades[inst - build.totalStable] : 0f;
+                        result.Add(new MeshDrawnInstance((int)instances[inst], draw.command, factor));
+                    }
+                }
+                result.Sort();
+                return result;
+            }
+            finally
+            {
+                build.Dispose();
+                maskNative.Dispose();
+                lodNative.Dispose();
+            }
         }
 
-        /// <summary>The packed visibility the last view kernel wrote.</summary>
-        internal uint[] Visibility()
+        List<MeshDrawnInstance> BuildSyntheticOrRemainderList(bool dither, bool remainder, uint viewBitMask, GraphicsBuffer maskOverride)
         {
-            var visibility = new uint[m_EntityCount];
-            m_Visibility.GetData(visibility);
-            return visibility;
+            int perRange = m_Instances.count / (m_CommandCount * 2);
+            int fadeBase = m_CommandCount * perRange;
+            m_SlotInfo.SetData(m_SlotInfoData);
+            m_Args.SetData(m_InitialArgs);
+
+            int kernel = m_Shader.FindKernel(remainder ? "WriteDrawListRemainder" : "WriteDrawList");
+            using var commands = new CommandBuffer();
+            commands.SetKeyword(m_Shader, m_FadingKeyword, dither);
+            commands.SetComputeIntParam(m_Shader, "_EntityCount", m_EntityCount);
+            commands.SetComputeIntParam(m_Shader, "_DitherLod", dither ? 1 : 0);
+            commands.SetComputeIntParam(m_Shader, "_ViewBitMask", unchecked((int)viewBitMask));
+            commands.SetComputeIntParam(m_Shader, "_RequireEntityFlags", unchecked((int)m_RequireFlags));
+            commands.SetComputeIntParam(m_Shader, "_InstanceFadeBase", fadeBase);
+            commands.SetComputeBufferParam(m_Shader, kernel, "SRV_MeshViewMask", maskOverride ?? m_ViewMask);
+            commands.SetComputeBufferParam(m_Shader, kernel, "SRV_MeshViewLod", m_ViewLod);
+            if (remainder) commands.SetComputeBufferParam(m_Shader, kernel, "SRV_MeshViewDrawn", m_Drawn);
+            commands.SetComputeBufferParam(m_Shader, kernel, "_EntityElementSet", m_EntityElementSet);
+            commands.SetComputeBufferParam(m_Shader, kernel, "_ElementSetLevelRanges", m_LevelRanges);
+            commands.SetComputeBufferParam(m_Shader, kernel, "_ElementToCommand", m_ElementToCommand);
+            commands.SetComputeBufferParam(m_Shader, kernel, "_CommandSlotInfo", m_SlotInfo);
+            commands.SetComputeBufferParam(m_Shader, kernel, "_IndirectArgs", m_Args);
+            commands.SetComputeBufferParam(m_Shader, kernel, "_InstanceToEntity", m_Instances);
+            if (dither) commands.SetComputeBufferParam(m_Shader, kernel, "_InstanceFade", m_Fades);
+            commands.DispatchCompute(m_Shader, kernel, Math.Max(1, (m_EntityCount + 63) / 64), 1, 1);
+            Graphics.ExecuteCommandBuffer(commands);
+
+            var args = new uint[m_Args.count];
+            var instances = new uint[m_Instances.count];
+            var fades = dither ? new float[m_Fades.count] : Array.Empty<float>();
+            m_Args.GetData(args);
+            m_Instances.GetData(instances);
+            if (dither) m_Fades.GetData(fades);
+            var result = new List<MeshDrawnInstance>();
+            for (int command = 0; command < m_CommandCount; ++command)
+            {
+                for (int range = 0; range < 2; ++range)
+                {
+                    uint drawIdx = range == 0 ? m_SlotInfoData[command].x : m_SlotInfoData[command].z;
+                    uint first = range == 0 ? m_SlotInfoData[command].y : m_SlotInfoData[command].w;
+                    uint count = args[drawIdx * 5 + 1];
+                    for (uint i = 0; i < count; ++i)
+                    {
+                        float factor = range == 1 && dither ? fades[first - fadeBase + i] : 0f;
+                        result.Add(new MeshDrawnInstance((int)instances[first + i], command, factor));
+                    }
+                }
+            }
+            result.Sort();
+            return result;
         }
+
+        internal List<MeshDrawnInstance> BuildOccludedList(bool dither = false, bool remainder = false)
+            => BuildList(dither, remainder, 1u, m_OccludedMask);
 
         /// <summary>Per entity slot, 1 where the packed word says visible.</summary>
         internal static uint[] Visible(uint[] visibility)
@@ -423,36 +638,21 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             return bits;
         }
 
-        List<MeshDrawnInstance> Read()
-        {
-            var args = new uint[m_Args.count];
-            var instances = new uint[m_Instances.count];
-            var fades = new float[m_Fades.count];
-            m_Args.GetData(args);
-            m_Instances.GetData(instances);
-            m_Fades.GetData(fades);
-            var result = new List<MeshDrawnInstance>();
-            for (int command = 0; command < m_CommandCount; ++command)
-                for (int range = 0; range < 2; ++range)
-                {
-                    uint count = args[(command * 2 + range) * 5 + 1];
-                    uint first = m_MetaValues[command * 5 + 3 + range];
-                    for (uint i = 0; i < count; ++i)
-                        result.Add(new MeshDrawnInstance((int)instances[first + i], command, fades[first + i]));
-                }
-            result.Sort();
-            return result;
-        }
-
         public void Dispose()
         {
-            m_Candidates.Release();
-            m_Meta.Release();
+            if (m_OwnsTables)
+            {
+                m_EntityElementSet.Release();
+                m_LevelRanges.Release();
+                m_ElementToCommand.Release();
+            }
+            m_SlotInfo.Release();
             m_Args.Release();
             m_Instances.Release();
             m_Fades.Release();
-            m_Context.Release();
-            m_Visibility.Release();
+            m_ViewMask.Release();
+            m_ViewLod.Release();
+            m_OccludedMask.Release();
             m_Drawn.Release();
         }
     }

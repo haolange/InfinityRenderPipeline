@@ -800,7 +800,6 @@ def check_unity_boundary(repo, out):
 
 MESH_DIR = 'Runtime/Mesh'
 MESH_SHADERS = ('Shaders/Library/GPUScene.hlsl',
-                'Shaders/Library/MeshLOD.hlsl',
                 'Shaders/Mesh/Compute_MeshDrawPipeline.compute',
                 'Shaders/Mesh/MeshOcclusion.hlsl')
 HLSL_GLOBAL = re.compile(r'^(?:RW)?(?:StructuredBuffer|Texture2D)<[^>]+>\s+([\w\s,]+);|^(?:uint|int|float|float2|float3|float4|float4x4)\s+([\w\s,\[\]0-9]+);', re.M)
@@ -865,8 +864,8 @@ def check_mesh_submit(repo, out):
     extension = os.path.join(repo, MESH_DIR, 'Graph/MeshGraphExtension.cs')
     if os.path.exists(extension):
         text = without_comments(read(extension))
-        for token in ('MeshDrawProfiling.upload', 'MeshDrawProfiling.production', 'MeshDrawProfiling.viewProduction', 'RecordProducer',
-                      'RecordViewProducer'):
+        for token in ('MeshDrawProfiling.upload', 'MeshDrawProfiling.viewUpload', 'MeshDrawProfiling.production',
+                      'MeshDrawProfiling.viewProduction', 'RecordProducer', 'RecordViewOcclusion'):
             if token not in text: out.append(('ERROR', 'meshsubmit', f'Graph/MeshGraphExtension.cs: missing {token}'))
 
 
@@ -875,8 +874,8 @@ MESH_PASS_FILES = ('Geometry/DepthPass.cs', 'Geometry/GBufferPass.cs', 'Lighting
                    'Shadow/CascadeShadowPass.cs', 'Shadow/LocalShadowPass.cs', 'Translucent/TranslucentPass.cs')
 MESH_PASS_FORBIDDEN = ('EMeshDrawBackendPolicy', 'scriptableRenderContext.CreateRendererList',
                        'scriptableRenderContext.CreateShadowRendererList')
-# Light views (cascades, local faces) never see a camera occluder: these files cull each view from an inline MeshViewDesc
-# whose occluder is MeshOccluder.None, and construct no occluder and no remainder view.
+# Light views (cascades, local faces) never see a camera occluder: these files batch-cull views with CullMeshViews
+# and construct no occluder and no remainder view.
 MESH_LIGHT_VIEW_FILES = ('Shadow/CascadeShadowPass.cs', 'Shadow/LocalShadowPass.cs')
 MESH_VIEW_CALL = re.compile(r'\b(CullMeshView\w*)\s*\(')
 
@@ -909,13 +908,8 @@ def light_view_errors(rel, text):
     errors = []
     for match in MESH_VIEW_CALL.finditer(text):
         line = text.count('\n', 0, match.start()) + 1
-        arguments = call_arguments(text, match.end() - 1) or ''
-        desc = re.match(r'\s*new\s+MeshViewDesc\s*\(', arguments)
-        occluder = top_level_arguments(call_arguments(arguments, desc.end() - 1) or '')[-1] if desc else None
-        if match.group(1) != 'CullMeshView':
-            errors.append(('ERROR', 'meshpasses', f'{rel}:{line}: a light view is culled with CullMeshView, not {match.group(1)}'))
-        elif occluder != 'MeshOccluder.None':
-            errors.append(('ERROR', 'meshpasses', f'{rel}:{line}: CullMeshView of a light view must pass new MeshViewDesc(..., MeshOccluder.None)'))
+        if match.group(1) != 'CullMeshViews':
+            errors.append(('ERROR', 'meshpasses', f'{rel}:{line}: a light view is culled with CullMeshViews, not {match.group(1)}'))
     for match in re.finditer(r'\bnew\s+MeshOccluder\s*\(', text):
         errors.append(('ERROR', 'meshpasses', f'{rel}:{text.count(chr(10), 0, match.start()) + 1}: a shadow pass constructs a MeshOccluder'))
     return errors
@@ -952,8 +946,8 @@ def check_mesh_mechanism(repo, out):
 
 # A CPU list reads its view's packed visibility (MeshDrawLod.Range); evaluating culling or LOD selection there would
 # evaluate the view's fact once per list again.
-MESH_LIST_CULLING = re.compile(r'\b(MeshCulling|MeshCullingContext|ReadLODProjection|MeshViewCullingJob|MeshLODSelection\.(?:Select|Pack|ScreenSize))\b')
-MESH_VIEW_JOB_SCHEDULE = re.compile(r'\bMeshViewCullingJob\.Schedule\s*\(')
+MESH_LIST_CULLING = re.compile(r'\b(MeshCulling|MeshCullingContext|ReadLODProjection|MeshCellCullingJob|MeshLODSelection\.(?:Select|Pack|ScreenSize))\b')
+MESH_VIEW_JOB_SCHEDULE = re.compile(r'\bMeshCellCullingJob\.Schedule\s*\(')
 MESH_VIEW_JOB_OWNER = MESH_DIR + '/Graph/MeshViewRegistry.cs'
 
 

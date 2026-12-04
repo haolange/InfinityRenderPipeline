@@ -196,7 +196,8 @@ namespace InfinityTech.Rendering.Pipeline
 
             DebugUI.Panel mesh = DebugManager.instance.GetPanel("Infinity Mesh", true);
             mesh.children.Add(new DebugUI.Value { displayName = "Entities", getter = () => (object)state.mesh.entityCount });
-            mesh.children.Add(new DebugUI.Value { displayName = "Elements", getter = () => (object)state.mesh.elementCount });
+            mesh.children.Add(new DebugUI.Value { displayName = "Element Sets", getter = () => (object)state.mesh.elementSetCount });
+            mesh.children.Add(new DebugUI.Value { displayName = "Set Elements", getter = () => (object)state.mesh.setElementCount });
             mesh.children.Add(new DebugUI.Value { displayName = "Pass Caches", getter = () => (object)state.mesh.passCacheCount });
             mesh.children.Add(new DebugUI.Value { displayName = "Cached Commands", getter = () => (object)state.mesh.commandCount });
             mesh.children.Add(new DebugUI.BoolField { displayName = "Override Mesh Backend", getter = () => state.mesh.backendOverride.HasValue,

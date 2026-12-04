@@ -29,9 +29,9 @@ namespace InfinityTech.Rendering.Tests
             var timings = new InfinityDebugDisplaySettingsTimings();
             try
             {
-                CollectionAssert.AreEquivalent(new[] { "ComputeMeshView", "ComputeMeshDrawList", "UploadMeshData" }, MeshDrawProfiling.passes.Select(s => s.name));
-                CollectionAssert.AreEquivalent(new[] { MeshDrawProfiling.viewProduction, MeshDrawProfiling.production, MeshDrawProfiling.upload }, MeshDrawProfiling.passes);
-                Assert.AreEqual(3, MeshDrawProfiling.passes.Distinct().Count());
+                CollectionAssert.AreEquivalent(new[] { "ComputeMeshView", "UploadMeshView", "ComputeMeshDrawList", "UploadMeshData" }, MeshDrawProfiling.passes.Select(s => s.name));
+                CollectionAssert.AreEquivalent(new[] { MeshDrawProfiling.viewProduction, MeshDrawProfiling.viewUpload, MeshDrawProfiling.production, MeshDrawProfiling.upload }, MeshDrawProfiling.passes);
+                Assert.AreEqual(4, MeshDrawProfiling.passes.Distinct().Count());
                 timings.recordPassTimings = true;
                 Assert.IsTrue(timings.recordPassTimings);
             }
@@ -69,22 +69,22 @@ namespace InfinityTech.Rendering.Tests
             string shader = File.ReadAllText("Packages/com.infinity.render-pipeline/Shaders/Mesh/Compute_MeshDrawPipeline.compute");
             string backend = File.ReadAllText("Packages/com.infinity.render-pipeline/Runtime/Mesh/Backend/MeshDrawGPUBackend.cs");
             string[] kernels = Regex.Matches(shader, @"^\s*#pragma\s+kernel\s+(\w+)", RegexOptions.Multiline).Cast<Match>().Select(m => m.Groups[1].Value).ToArray();
-            foreach (var scope in new[] { MeshDrawProfiling.initializeIndirectArgs, MeshDrawProfiling.buildDrawList })
+            foreach (var scope in new[] { MeshDrawProfiling.writeDrawList })
             {
                 CollectionAssert.Contains(kernels, scope.name, "A list producer's in-pass scope names the kernel it dispatches.");
                 StringAssert.Contains($"ComputeKernel.Resolve(shader, field, \"{scope.name}\")", backend);
             }
             // The build scope names the family of list kernels: the list kernel and the remainder list kernel.
-            string[] buildKernels = kernels.Where(kernel => kernel.StartsWith(MeshDrawProfiling.buildDrawList.name, StringComparison.Ordinal)).ToArray();
-            string[] resolvedBuildKernels = Regex.Matches(backend, @"m_BuildDrawList\w*Kernel = ComputeKernel\.Resolve\(shader, field, ""(\w+)""\)")
+            string[] writeKernels = kernels.Where(kernel => kernel.StartsWith(MeshDrawProfiling.writeDrawList.name, StringComparison.Ordinal)).ToArray();
+            string[] resolvedWriteKernels = Regex.Matches(backend, @"m_WriteDrawList\w*Kernel = ComputeKernel\.Resolve\(shader, field, ""(\w+)""\)")
                 .Cast<Match>().Select(m => m.Groups[1].Value).ToArray();
-            CollectionAssert.AreEquivalent(buildKernels, resolvedBuildKernels, "The backend resolves exactly the list kernels of the build scope's family.");
-            // The view producer's scope names the family of view kernels: each kernel the view can choose starts with it.
-            string[] viewKernels = kernels.Where(kernel => kernel.StartsWith(MeshDrawProfiling.viewCulling.name, StringComparison.Ordinal)).ToArray();
-            CollectionAssert.Contains(viewKernels, MeshDrawProfiling.viewCulling.name);
-            string[] resolvedViewKernels = Regex.Matches(backend, @"m_ViewCulling\w*Kernel = ComputeKernel\.Resolve\(shader, field, ""(\w+)""\)")
+            CollectionAssert.AreEquivalent(writeKernels, resolvedWriteKernels, "The backend resolves exactly the list kernels of the write scope's family.");
+            // The view producer's scope names the family of occlusion refinement kernels: each kernel starts with it.
+            string[] viewKernels = kernels.Where(kernel => kernel.StartsWith(MeshDrawProfiling.viewOcclusion.name, StringComparison.Ordinal)).ToArray();
+            CollectionAssert.Contains(viewKernels, MeshDrawProfiling.viewOcclusion.name);
+            string[] resolvedViewKernels = Regex.Matches(backend, @"m_ViewOcclusion\w*Kernel = ComputeKernel\.Resolve\(shader, field, ""(\w+)""\)")
                 .Cast<Match>().Select(m => m.Groups[1].Value).ToArray();
-            CollectionAssert.AreEquivalent(viewKernels, resolvedViewKernels, "The backend resolves exactly the view kernels of the view scope's family.");
+            CollectionAssert.AreEquivalent(viewKernels, resolvedViewKernels, "The backend resolves exactly the occlusion kernels of the view scope's family.");
         }
 
         [Test]

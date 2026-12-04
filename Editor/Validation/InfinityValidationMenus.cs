@@ -366,7 +366,8 @@ namespace InfinityTech.Rendering.Editor.Validation
             builder.Append("directionalLights=").Append(renderContext.sceneWorld.lights.context.DirectionalLightCount).AppendLine();
             builder.Append("localLights=").Append(renderContext.sceneWorld.lights.context.LocalLightCount).AppendLine();
             builder.Append("meshEntities=").Append(world.entityCount).AppendLine();
-            builder.Append("meshElements=").Append(world.elementCount).AppendLine();
+            builder.Append("meshElementSets=").Append(world.elementSetCount).AppendLine();
+            builder.Append("meshSetElements=").Append(world.setElementCount).AppendLine();
             builder.Append("dynamicMeshEntities=").Append(world.dynamicEntityCount).AppendLine();
 
             MeshComponent[] meshes = UnityEngine.Object.FindObjectsByType<MeshComponent>();

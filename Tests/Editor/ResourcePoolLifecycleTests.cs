@@ -137,7 +137,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 MeshTestUtility.RequireGPUIndirect(fixture.world);
                 MeshDrawGPUBackend backend = fixture.world.gpuBackend;
                 var graph = new RGBuilder("RecordedPayload", fixture.pool);
-                MeshGPUDrawPayload payload = backend.RentPayload(1, 1);
+                MeshGPUDrawPayload payload = backend.RentPayload(1, 1, 0);
                 MeshGPUDrawPayload next = null;
                 try
                 {
@@ -146,7 +146,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     backend.RetirePayload(payload);
                     payload = null;
                     backend.FlushRetired(default);
-                    next = backend.RentPayload(128, 1024);
+                    next = backend.RentPayload(128, 1024, 0);
                     Assert.IsTrue(originalHandle.buffer.IsValid(), "Payload growth must not physically release commands recorded before Submit.");
                     Assert.AreNotSame(originalHandle.buffer, next.indirectArgsHandle.buffer);
                     graph.ClearRecordedGraph();

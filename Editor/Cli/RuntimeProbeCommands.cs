@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using Unity.Pipeline.Commands;
 using UnityEditor;
+using UnityEditorInternal;
 using UnityEngine;
 using UnityEngine.Profiling;
 using UnityEngine.Rendering;
@@ -24,7 +25,17 @@ namespace InfinityTech.Rendering.Editor
         public float translucentRatio;
         public bool castShadow = true;
         public float spacing = 1.5f;
+        public int lodCount = 1;
+        public int subMeshCount = 1;
+        public int uniqueAssetCount = 1;
+        public float lodFadeWidth = 0.2f;
+        public float[] lodScreenSizes;
+        public int directionalLightCount;
+        public int localShadowLightCount;
+        public bool enableSceneMeshShadows;
         public int warmupFrames = 32;
+        public int workerSampleFrames;
+        public bool sampleGpuFrameTiming = true;
         public bool moveCamera;
         public float cameraPathRadius = 3.0f;
         public float[] windowsSeconds = { 5.0f, 20.0f, 60.0f };
@@ -56,6 +67,10 @@ namespace InfinityTech.Rendering.Editor
         public RuntimeProbeRequest request;
         public int spawned, moving, translucent;
         public bool restored;
+        public RuntimeProbeStat gpuFrameMs, cpuFrameTimingMs;
+        public ProbeMeshSnapshotSummary meshSnapshot;
+        public int workerProfilerFrames;
+        public List<ProbeMarkerSummary> workerAndMainMarkers = new List<ProbeMarkerSummary>();
         public List<RuntimeProbeWindow> windows = new List<RuntimeProbeWindow>();
     }
 
@@ -110,11 +125,16 @@ namespace InfinityTech.Rendering.Editor
         readonly bool m_PreviousRunInBackground;
         readonly bool m_PreviousMeasurement;
         readonly MeshPipeline.EMeshDrawBackendPolicy? m_PreviousBackend;
+        readonly bool m_PreviousProfiler;
+        readonly bool m_PreviousProfilerEnabled;
+        readonly int m_PreviousProfilerMaxMem;
+        readonly SceneShadowOverrideScope m_ShadowScope;
+        readonly FrameTimingCollector m_FrameTimings = new FrameTimingCollector();
         readonly double[] m_FrameMs, m_ProxyMs, m_TransformMs, m_ApplyMs, m_FrameAllocations, m_ProxyAllocations, m_SubmitAllocations;
         readonly double[] m_Scratch;
-        int m_Frame, m_WindowSamples, m_WindowIndex;
+        int m_Frame, m_WindowSamples, m_WindowIndex, m_WorkerFramesRemaining, m_WorkerStartFrame;
         double m_WindowsStarted;
-        bool m_Sampling, m_HasPending;
+        bool m_Sampling, m_HasPending, m_WorkerTail;
         // Proxy sections of frame N are final at frame N's render callback, but the complete Render scope of frame N is final
         // only at frame N+1's callback. Hold frame N's proxy values until then so each sample describes one frame.
         double m_PendingProxyMs, m_PendingTransformMs, m_PendingApplyMs, m_PendingProxyAllocations;
@@ -164,10 +184,14 @@ namespace InfinityTech.Rendering.Editor
             Application.runInBackground = true;
             m_PreviousMeasurement = PipelineFrameMeasurement.enabled;
             m_PreviousBackend = InfinityDebugDisplaySettings.current.mesh.backendOverride;
+            m_PreviousProfiler = ProfilerDriver.enabled;
+            m_PreviousProfilerEnabled = Profiler.enabled;
+            m_PreviousProfilerMaxMem = Profiler.maxUsedMemory;
             try
             {
                 if (!string.IsNullOrEmpty(request.meshBackend))
                     InfinityDebugDisplaySettings.current.mesh.backendOverride = (MeshPipeline.EMeshDrawBackendPolicy)Enum.Parse(typeof(MeshPipeline.EMeshDrawBackendPolicy), request.meshBackend);
+                m_ShadowScope = new SceneShadowOverrideScope(request.enableSceneMeshShadows);
                 PipelineFrameMeasurement.enabled = true;
                 RuntimeProbeContent.Spawn(request, m_Camera, m_Owned, m_Moving, m_BasePositions, out evidence.translucent);
                 evidence.spawned = request.count;
@@ -238,6 +262,23 @@ namespace InfinityTech.Rendering.Editor
                     m_WindowsStarted = Time.realtimeSinceStartupAsDouble;
                     return;
                 }
+                if (m_WorkerTail)
+                {
+                    if (--m_WorkerFramesRemaining <= 0)
+                    {
+                        int lastFrame = ProfilerDriver.lastFrameIndex;
+                        if (lastFrame >= m_WorkerStartFrame && m_WorkerStartFrame >= 0)
+                        {
+                            evidence.workerAndMainMarkers = ProbeMetricsHelper.CollectProfilerJobMarkers(m_WorkerStartFrame, lastFrame, out evidence.workerProfilerFrames);
+                        }
+                        Stop("Completed");
+                    }
+                    return;
+                }
+                if (m_Request.sampleGpuFrameTiming)
+                {
+                    m_FrameTimings.Sample();
+                }
                 if (m_WindowSamples > m_FrameMs.Length)
                     throw new InvalidOperationException("The frame rate exceeded the probe's preallocated 1000 Hz sample capacity.");
                 if (Time.realtimeSinceStartupAsDouble - m_WindowsStarted >= m_Request.windowsSeconds[m_WindowIndex]) CloseWindow();
@@ -306,8 +347,30 @@ namespace InfinityTech.Rendering.Editor
             };
             RuntimeProbeContent.ReadMeshState(pipeline, out window.meshEntities, out window.meshElements);
             evidence.windows.Add(window);
+            evidence.meshSnapshot = ProbeMetricsHelper.CaptureMeshSnapshot(pipeline);
+            if (m_Request.sampleGpuFrameTiming)
+            {
+                evidence.gpuFrameMs = m_FrameTimings.GpuStat();
+                evidence.cpuFrameTimingMs = m_FrameTimings.CpuStat();
+            }
             m_WindowSamples = 0;
-            if (++m_WindowIndex == m_Request.windowsSeconds.Length) Stop("Completed");
+            if (++m_WindowIndex == m_Request.windowsSeconds.Length)
+            {
+                if (m_Request.workerSampleFrames > 0)
+                {
+                    m_WorkerTail = true;
+                    evidence.status = "WorkerProfiling";
+                    m_WorkerFramesRemaining = m_Request.workerSampleFrames;
+                    Profiler.maxUsedMemory = 512 * 1024 * 1024;
+                    ProfilerDriver.enabled = true;
+                    Profiler.enabled = true;
+                    m_WorkerStartFrame = ProfilerDriver.lastFrameIndex + 1;
+                }
+                else
+                {
+                    Stop("Completed");
+                }
+            }
         }
 
         RuntimeProbeStat Stat(double[] values)
@@ -337,6 +400,7 @@ namespace InfinityTech.Rendering.Editor
             AssemblyReloadEvents.beforeAssemblyReload -= OnBeforeReload;
             try
             {
+                m_ShadowScope?.Dispose();
                 for (int i = m_Owned.Count - 1; i >= 0; --i)
                     if (m_Owned[i] != null) UnityEngine.Object.Destroy(m_Owned[i]);
                 if (m_Camera != null) m_Camera.transform.SetPositionAndRotation(m_CameraPosition, m_CameraRotation);
@@ -344,6 +408,9 @@ namespace InfinityTech.Rendering.Editor
             catch (Exception cleanup) { evidence.error += "\nCleanup: " + cleanup; }
             m_Owned.Clear();
             m_Moving.Clear();
+            Profiler.enabled = m_PreviousProfilerEnabled;
+            ProfilerDriver.enabled = m_PreviousProfiler;
+            Profiler.maxUsedMemory = m_PreviousProfilerMaxMem;
             InfinityDebugDisplaySettings.current.mesh.backendOverride = m_PreviousBackend;
             PipelineFrameMeasurement.enabled = m_PreviousMeasurement;
             Application.runInBackground = m_PreviousRunInBackground;

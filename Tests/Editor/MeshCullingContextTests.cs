@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using Unity.Mathematics;
 using UnityEngine;
+using InfinityTech.Rendering.Pipeline;
 using Object = UnityEngine.Object;
 
 namespace InfinityTech.Rendering.MeshPipeline.Tests
@@ -38,82 +39,308 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     ids[4] = MeshTestUtility.CreateEntity(update, new float3(0, 0, 0), renderingLayerMask: 2);
                     ids[5] = MeshTestUtility.CreateEntity(update, new float3(40, 0, 0));
                     ids[6] = MeshTestUtility.CreateEntity(update, new float3(10.4f, 0, 0));
+                    for (int i = 0; i < ids.Length; ++i)
+                        MeshTestUtility.SetSingleElement(update, ids[i], 1, 0, 0, MeshTestUtility.Unrouted);
                     update.Commit();
                 }
-                uint2[] candidates = MeshTestUtility.LevelCandidates(7, 1);
 
                 MeshCullingContext camera = MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), 1, 1, (uint)ERenderingLayer.Everything, false, MeshTestUtility.Lod);
                 // Visible flag, layer and scene masks apply; a camera context ignores rendering layers; bounds touching a plane stay.
                 uint[] cameraVisibility = MeshTestUtility.CullOnCPU(world, camera);
                 CollectionAssert.AreEqual(new uint[] { 1, 0, 0, 0, 1, 0, 1 }, MeshProducerRun.Visible(cameraVisibility));
-                CollectionAssert.AreEqual(new uint[] { 1, 0, 0, 0, 1, 0, 1 },
-                    MeshTestUtility.DrawnEntities(MeshTestUtility.GatherOnCPU(world, candidates, 1, cameraVisibility, camera.lodOrigin, false), 7),
-                    "The list draws what its view sees.");
 
                 MeshCullingContext light = MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), 1, ulong.MaxValue, 1u, true, MeshTestUtility.Lod);
                 uint[] lightVisibility = MeshTestUtility.CullOnCPU(world, light);
                 CollectionAssert.AreEqual(new uint[] { 1, 0, 0, 1, 0, 0, 1 }, MeshProducerRun.Visible(lightVisibility),
                     "A light context applies the light's rendering layers.");
-                CollectionAssert.AreEqual(new uint[] { 1, 0, 0, 1, 0, 0, 1 },
-                    MeshTestUtility.DrawnEntities(MeshTestUtility.GatherOnCPU(world, candidates, 1, lightVisibility, light.lodOrigin, false), 7));
             }
         }
 
         [Test]
-        public void GPUView_AgreesWithCPUView_AndTheirListsAgree()
+        public void EmptyEntityWithoutElementSet_IsSkippedBeforeLodEvaluation()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.Visible);
+                    MeshEntityId populated = MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.Visible);
+                    MeshTestUtility.SetSingleElement(update, populated, 1, 0, 0, MeshTestUtility.Unrouted);
+                    update.Commit();
+                }
+                MeshTestUtility.CullBatchOnCPU(world, new[] { MeshTestUtility.CameraContext() }, out uint[] masks, out _, out int lodEvals, out _);
+                Assert.AreEqual(1, lodEvals, "Empty entities skip LOD evaluation.");
+                CollectionAssert.AreEqual(new uint[] { 0u, 1u }, masks);
+            }
+        }
+
+        [Test]
+        public void MultiViewBatch_MatchesSingleViewEvaluation_AndGpuListAgrees()
         {
             MeshTestUtility.RequireComputeReadback();
             using (var fixture = new MeshWorldFixture())
             {
                 MeshWorld world = fixture.world;
                 MeshTestUtility.RequireGPUIndirect(world);
+                Mesh mesh = fixture.Mesh(1);
+                Material mat = fixture.Material(0, 0);
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
-                    MeshTestUtility.CreateEntity(update, new float3(3, 0, 0));
-                    MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.None);
-                    MeshTestUtility.CreateEntity(update, float3.zero, layerMask: 2);
-                    MeshTestUtility.CreateEntity(update, float3.zero, sceneCullingMask: 1ul << 63);
-                    MeshTestUtility.CreateEntity(update, float3.zero, sceneCullingMask: 1ul);
-                    MeshTestUtility.CreateEntity(update, float3.zero, renderingLayerMask: 2);
-                    MeshTestUtility.CreateEntity(update, new float3(40, 0, 0));
-                    MeshTestUtility.CreateEntity(update, new float3(10.4f, 0, -10.4f));
+                    var seeded = new[]
+                    {
+                        MeshTestUtility.CreateEntity(update, new float3(3, 0, 0)),
+                        MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.None),
+                        MeshTestUtility.CreateEntity(update, float3.zero, layerMask: 2),
+                        MeshTestUtility.CreateEntity(update, float3.zero, sceneCullingMask: 1ul << 63),
+                        MeshTestUtility.CreateEntity(update, float3.zero, sceneCullingMask: 1ul),
+                        MeshTestUtility.CreateEntity(update, float3.zero, renderingLayerMask: 2),
+                        MeshTestUtility.CreateEntity(update, new float3(40, 0, 0)),
+                        MeshTestUtility.CreateEntity(update, new float3(10.4f, 0, -10.4f))
+                    };
+                    foreach (MeshEntityId e in seeded)
+                        MeshTestUtility.SetSingleElement(update, e, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
                     update.Commit();
                 }
                 world.UpdateResidency();
                 int count = world.entityHighWater;
-                uint2[] candidates = MeshTestUtility.LevelCandidates(count, 1);
                 ComputeShader shader = Object.Instantiate(fixture.shader);
-                var run = new MeshProducerRun(shader, MeshEntityColumns.Of(world), candidates, 1, count);
+                var run = MeshProducerRun.ForWorld(shader, world, InfinityMeshPasses.GBuffer);
                 try
                 {
                     var orthographic = new MeshLODProjection { origin = new float3(4, 0, 0), scale = 0.5f, bias = 2f, orthographic = true };
                     foreach (ulong scene in new[] { ulong.MaxValue, 1ul, 1ul << 63, 0ul })
                     {
-                        var contexts = new[]
+                        var perspectiveContexts = new[]
                         {
                             MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), ~0, scene, (uint)ERenderingLayer.Everything, false, MeshTestUtility.Lod),
-                            MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), ~0, scene, 1u, true, MeshTestUtility.Lod),
-                            MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), 1, scene, 2u, true, orthographic)
+                            MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), ~0, scene, 1u, true, MeshTestUtility.Lod)
                         };
-                        for (int c = 0; c < contexts.Length; ++c)
+                        MeshTestUtility.CullBatchOnCPU(world, perspectiveContexts, out uint[] viewMask, out uint[] lodSelection, out int lodEvals, out _);
+                        run.SetBatchVisibility(viewMask, lodSelection);
+                        int eligibleEntities = 0;
+                        for (int e = 0; e < count; ++e)
                         {
-                            // One level per chain, so every visible word is stable and the two sides agree bit for bit.
-                            uint[] cpuVisibility = MeshTestUtility.CullOnCPU(world, contexts[c]);
-                            uint[] gpuVisibility = run.Cull(MeshProducerRun.ViewCulling, contexts[c]);
-                            CollectionAssert.AreEqual(cpuVisibility, gpuVisibility, $"view visibility, context {c}, scene mask {scene:X}");
-                            List<MeshDrawnInstance> expected = MeshTestUtility.GatherOnCPU(world, candidates, 1, cpuVisibility, contexts[c].lodOrigin, false);
-                            List<MeshDrawnInstance> actual = run.BuildList();
-                            // Every entity has one level-0 element, so each list draws exactly its view's visible entities.
-                            CollectionAssert.AreEqual(MeshProducerRun.Visible(cpuVisibility), MeshTestUtility.DrawnEntities(expected, count),
-                                $"CPU list, context {c}, scene mask {scene:X}");
-                            CollectionAssert.AreEqual(expected, actual, $"list, context {c}, scene mask {scene:X}");
+                            MeshEntityDesc desc = world.entities[e].desc;
+                            if ((desc.flags & EMeshEntityFlags.Visible) != 0 && (desc.sceneCullingMask & scene) != 0)
+                                eligibleEntities++;
                         }
+                        Assert.LessOrEqual(lodEvals, eligibleEntities, $"Cell culling evaluates LOD at most once per eligible entity, scene mask {scene:X}");
+
+                        for (int v = 0; v < perspectiveContexts.Length; ++v)
+                        {
+                            uint[] single = MeshTestUtility.CullOnCPU(world, perspectiveContexts[v]);
+                            uint[] unpacked = MeshTestUtility.UnpackVisibility(viewMask, lodSelection, v);
+                            CollectionAssert.AreEqual(single, unpacked, $"batch view {v}, scene mask {scene:X}");
+
+                            List<MeshDrawnInstance> expected = MeshTestUtility.BuildCPUInstances(world, InfinityMeshPasses.GBuffer, viewMask, lodSelection, 1u << v, perspectiveContexts[v].lodOrigin);
+                            List<MeshDrawnInstance> actual = run.BuildList(dither: false, remainder: false, viewBitMask: 1u << v);
+                            CollectionAssert.AreEqual(MeshProducerRun.Visible(unpacked), MeshTestUtility.DrawnEntities(expected, count));
+                            CollectionAssert.AreEqual(expected, actual, $"CPU vs GPU list, batch view {v}, scene mask {scene:X}");
+                        }
+
+                        MeshCullingContext orthoContext = MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), 1, scene, 2u, true, orthographic);
+                        uint[] orthoVis = MeshTestUtility.CullOnCPU(world, orthoContext);
+                        run.SetVisibility(orthoVis);
+                        CollectionAssert.AreEqual(
+                            MeshTestUtility.BuildCPUInstances(world, InfinityMeshPasses.GBuffer, orthoContext),
+                            run.BuildList(), $"ortho list, scene mask {scene:X}");
                     }
                 }
                 finally
                 {
                     run.Dispose();
                     Object.DestroyImmediate(shader);
+                }
+            }
+        }
+
+        [Test]
+        public void MultiViewBatch_SplitsBeyond32Views_AndAcrossDistinctProjections()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    MeshTestUtility.SetSingleElement(update, MeshTestUtility.CreateEntity(update, new float3(0, 0, 0)), 1, 0, 0, MeshTestUtility.Unrouted);
+                    MeshTestUtility.SetSingleElement(update, MeshTestUtility.CreateEntity(update, new float3(15, 0, 0)), 1, 0, 0, MeshTestUtility.Unrouted);
+                    MeshTestUtility.SetSingleElement(update, MeshTestUtility.CreateEntity(update, new float3(0, 0, 0), EMeshEntityFlags.None), 1, 0, 0, MeshTestUtility.Unrouted);
+                    update.Commit();
+                }
+
+                var graph = new InfinityTech.Rendering.RenderGraph.RGBuilder("MultiBatchViews", fixture.pool);
+                graph.SetMeshWorld(world);
+                try
+                {
+                    const int TotalViews = 36; // 32 perspective + 3 perspective (chunk 2) + 1 ortho (projection split)
+                    var descs = new InfinityTech.Rendering.MeshPipeline.MeshViewDesc[TotalViews];
+                    var viewsHandle = new InfinityTech.Rendering.MeshPipeline.RGMeshViewHandle[TotalViews];
+                    var ortho = new MeshLODProjection { origin = new float3(4, 0, 0), scale = 0.5f, bias = 1f, orthographic = true };
+                    for (int i = 0; i < TotalViews; ++i)
+                    {
+                        Plane[] planes = MeshTestUtility.BoxPlanes();
+                        if (i == 33) planes[1] = new Plane(Vector3.left, 20f); // Sees entity at x = 15 too
+                        MeshLODProjection lod = i == TotalViews - 1 ? ortho : MeshTestUtility.Lod;
+                        descs[i] = new InfinityTech.Rendering.MeshPipeline.MeshViewDesc(
+                            MeshCullingContext.Create(planes, ~0, ulong.MaxValue, 1u, true, lod), default);
+                    }
+
+                    graph.CullMeshViews(descs, viewsHandle);
+                    MeshViewRegistry registry = MeshGraphExtension.Of(graph).registry;
+                    Assert.AreEqual(3, registry.batchCount, "35 same-projection views split into 32 + 3, and 1 distinct projection starts batch 3.");
+
+                    // Compare CPU single-view evaluation against batch unpacking.
+                    MeshTestUtility.CullBatchOnCPU(world, new[] { descs[0].cullingContext, descs[33].cullingContext },
+                        out uint[] masks, out uint[] lods, out int lodEvals, out _);
+                    Assert.AreEqual(2, lodEvals, "2 visible eligible entities -> 2 LOD evaluations total.");
+                    CollectionAssert.AreEqual(MeshTestUtility.CullOnCPU(world, descs[0].cullingContext), MeshTestUtility.UnpackVisibility(masks, lods, 0));
+                    CollectionAssert.AreEqual(MeshTestUtility.CullOnCPU(world, descs[33].cullingContext), MeshTestUtility.UnpackVisibility(masks, lods, 1));
+                }
+                finally
+                {
+                    MeshTestUtility.Release(graph);
+                }
+            }
+        }
+
+        [Test]
+        public void CellGridCulling_MatchesBruteForceExactly_AcrossStaticDynamicOversizedAndNegativeCoords()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                Mesh mesh = fixture.Mesh(1);
+                Material mat = fixture.Material(0, 0);
+                var dynGo = new GameObject("DynamicProbe");
+                try
+                {
+                    dynGo.transform.position = new Vector3(-24f, 3f, 8f);
+                    var ids = new List<MeshEntityId>();
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        var positions = new float3[]
+                        {
+                            new float3(0, 0, 0),
+                            new float3(-20, -4, -18),
+                            new float3(-16.1f, 0, 15.9f),
+                            new float3(10.49f, 0, 0),
+                            new float3(10.51f, 0, 0),
+                            new float3(64, 12, -32),
+                            new float3(400, 0, 400),
+                            new float3(-500, -20, -500)
+                        };
+                        foreach (float3 p in positions)
+                        {
+                            MeshEntityId e = MeshTestUtility.CreateEntity(update, p, EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow, renderingLayerMask: 1u);
+                            MeshTestUtility.SetSingleElement(update, e, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
+                            ids.Add(e);
+                        }
+                        // Oversized entity (extent > CellSize) at center (0,0,0) and edge negative coordinates
+                        MeshEntityId oversized = update.CreateEntity(float4x4.TRS(new float3(-8, 0, 8), quaternion.identity, new float3(1)),
+                            new InfinityTech.Core.Geometry.BoundingBox(new float3(-8, 0, 8), new float3(24, 24, 24)),
+                            MeshTestUtility.Desc(EMeshEntityFlags.Visible, renderingLayerMask: 2u));
+                        MeshTestUtility.SetSingleElement(update, oversized, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
+                        // Dynamic entity moving between cells
+                        MeshEntityId dyn = MeshTestUtility.CreateEntity(update, (float3)dynGo.transform.position, EMeshEntityFlags.Visible, renderingLayerMask: 1u);
+                        MeshTestUtility.SetSingleElement(update, dyn, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
+                        update.SetEntityMobility(dyn, dynGo.transform, new InfinityTech.Core.Geometry.BoundingBox(float3.zero, new float3(0.5f)));
+                        // Empty & invisible entities
+                        MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.Visible);
+                        MeshEntityId hidden = MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.None);
+                        MeshTestUtility.SetSingleElement(update, hidden, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
+                        update.Commit();
+                    }
+
+                    // Move dynamic entity into the inside box near origin
+                    dynGo.transform.position = new Vector3(1, 0, -1);
+                    world.UpdateDynamicPoses();
+
+                    var boxAtNegative = new Plane[]
+                    {
+                        new Plane(Vector3.right, 30f),
+                        new Plane(Vector3.left, -12f),
+                        new Plane(Vector3.up, 30f),
+                        new Plane(Vector3.down, 30f),
+                        new Plane(Vector3.forward, 30f),
+                        new Plane(Vector3.back, 30f)
+                    };
+                    var contexts = new[]
+                    {
+                        MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), ~0, ulong.MaxValue, (uint)ERenderingLayer.Everything, false, MeshTestUtility.Lod),
+                        MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), ~0, ulong.MaxValue, 1u, true, MeshTestUtility.Lod),
+                        MeshCullingContext.Create(boxAtNegative, ~0, ulong.MaxValue, 3u, true, MeshTestUtility.Lod)
+                    };
+                    MeshTestUtility.CullBatchOnCPU(world, contexts, out uint[] masks, out uint[] lods, out _, out _);
+
+                    for (int v = 0; v < contexts.Length; ++v)
+                    {
+                        uint[] actual = MeshTestUtility.UnpackVisibility(masks, lods, v);
+                        for (int e = 0; e < world.entityHighWater; ++e)
+                        {
+                            MeshEntity record = world.entities[e];
+                            MeshLODChain chain = record.elementSetIndex >= 0 ? world.elementSets[record.elementSetIndex].lod : default;
+                            uint expected = MeshCulling.Evaluate(record, chain, world.entityBounds[e], contexts[v], contexts[v].ReadLODProjection());
+                            Assert.AreEqual(expected, actual[e], $"view {v}, entity {e} parity");
+                        }
+                    }
+
+                    // Verify coarse cell culling drops plane tests dramatically for a localized light far from distant cells
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        for (int i = 0; i < 64; ++i)
+                        {
+                            MeshEntityId farEntity = MeshTestUtility.CreateEntity(update, new float3(300 + (i % 4) * 2f, 0, 300 + (i / 4) * 2f));
+                            MeshTestUtility.SetSingleElement(update, farEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
+                        }
+                        update.Commit();
+                    }
+                    MeshCullingContext localLight = MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), ~0, ulong.MaxValue, 1u, true, MeshTestUtility.Lod);
+                    MeshTestUtility.CullBatchOnCPU(world, new[] { localLight }, out _, out _, out _, out int localPlaneTests);
+                    Assert.Less(localPlaneTests, world.entityHighWater, "Cell grid culling avoids per-entity plane tests on distant culled cells.");
+                }
+                finally
+                {
+                    Object.DestroyImmediate(dynGo);
+                }
+            }
+        }
+
+        [Test]
+        public void CellGrid_StaticRebuildSkipped_WhenOnlyDynamicEntitiesMove()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                Mesh mesh = fixture.Mesh(1);
+                Material mat = fixture.Material(0, 0);
+                var dynGo = new GameObject("MovingDynamic");
+                try
+                {
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        MeshEntityId s = MeshTestUtility.CreateEntity(update, new float3(1, 0, 0));
+                        MeshTestUtility.SetSingleElement(update, s, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
+                        MeshEntityId d = MeshTestUtility.CreateEntity(update, new float3(2, 0, 0));
+                        MeshTestUtility.SetSingleElement(update, d, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
+                        update.SetEntityMobility(d, dynGo.transform, new InfinityTech.Core.Geometry.BoundingBox(float3.zero, new float3(0.5f)));
+                        update.Commit();
+                    }
+
+                    MeshTestUtility.CullOnCPU(world, MeshTestUtility.CameraContext());
+                    int staticBuilds0 = world.grid.staticBuildCount;
+                    int dynamicBuilds0 = world.grid.dynamicBuildCount;
+
+                    dynGo.transform.position = new Vector3(4f, 0f, -2f);
+                    world.UpdateDynamicPoses();
+                    MeshTestUtility.CullOnCPU(world, MeshTestUtility.CameraContext());
+
+                    Assert.AreEqual(staticBuilds0, world.grid.staticBuildCount, "Static grid rebuild is skipped when only dynamic transforms move.");
+                    Assert.AreEqual(dynamicBuilds0 + 1, world.grid.dynamicBuildCount, "Dynamic grid rebuilds when dynamic transforms move.");
+                }
+                finally
+                {
+                    Object.DestroyImmediate(dynGo);
                 }
             }
         }

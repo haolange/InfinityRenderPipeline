@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var shader = UnityEngine.Object.Instantiate(MeshTestUtility.LoadMeshDrawShader());
             try
             {
-                using (var run = new MeshProducerRun(shader, default, MeshTestUtility.LevelCandidates(count, 2), 2, count))
+                using (var run = MeshProducerRun.SyntheticLevels(shader, default, count, 2))
                 {
                     var history = new uint[count];
                     var current = new uint[count];
@@ -94,65 +94,84 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 // a zero bound (always stable) and entity 10 has zero extent, so its screen size is 0.
                 var chainValues = new MeshLODChain[Count];
                 for (int i = 0; i < Count; ++i) chainValues[i] = i == 1 || i == 10 ? MeshLODChain.Single : MeshLODChain.Create(new[] { 1e-3f }, 0.2f);
+                var entities = new MeshEntity[Count];
+                var bounds = new InfinityTech.Core.Geometry.BoundingBox[Count];
+                for (int i = 0; i < Count; ++i)
+                {
+                    entities[i] = new MeshEntity
+                    {
+                        desc = new MeshEntityDesc { flags = (EMeshEntityFlags)flags[i], layerMask = (int)layers[i], renderingLayerMask = rendering[i], sceneCullingMask = ulong.MaxValue },
+                        elementSetIndex = i
+                    };
+                    bounds[i] = new InfinityTech.Core.Geometry.BoundingBox((Vector3)centers[i], (Vector3)extents[i]);
+                }
                 var columns = new MeshEntityColumns
                 {
-                    center = boundCenters, extent = Buffer(extents, 16), flags = Buffer(flags, 4), layers = Buffer(layers, 4),
-                    scenes = Buffer(scenes, 8), renderingLayers = Buffer(rendering, 4),
-                    lodChains = Buffer(chainValues, System.Runtime.InteropServices.Marshal.SizeOf<MeshLODChain>())
+                    center = boundCenters, extent = Buffer(extents, 16)
                 };
-                run = new MeshProducerRun(shader, columns, MeshTestUtility.LevelCandidates(Count, 1), 1, Count);
+                run = MeshProducerRun.SyntheticLevels(shader, columns, Count, 1);
                 MeshCullingContext context = Context(MeshTestUtility.Lod, 0);
                 int mips = PyramidMipBatch.MipCount((Width + 1) / 2, (Height + 1) / 2);
 
-                List<MeshDrawnInstance> plain = run.Build(MeshProducerRun.ViewCulling, context);
+                MeshTestUtility.CullExplicitOnCPU(entities, chainValues, bounds, context, out uint[] baseMask, out uint[] lodSelection);
+                run.SetBatchVisibility(baseMask, lodSelection);
+                List<MeshDrawnInstance> plain = run.BuildList();
                 CollectionAssert.AreEqual(new uint[] {1,1,1,1,1,1,0,0,1,1,1}, Drawn(plain));
-                CollectionAssert.AreEqual(Drawn(plain), MeshProducerRun.Visible(run.Visibility()), "A list draws exactly the entities its view sees.");
+                CollectionAssert.AreEqual(Drawn(plain), baseMask, "A list draws exactly the entities its base view sees.");
                 Assert.IsTrue(plain.Contains(new MeshDrawnInstance(1, 0, 0)), "A zero-bound chain draws level 0 in the stable range.");
 
                 run.SetHistory(Buffer(matrices, 64), Buffer(generations, 4), Buffer(oldMatrices, 64), Buffer(previousGenerations, 4), Count, Count);
                 run.SetOccluder(previous, Matrix4x4.identity, Width, Height, mips);
-                CollectionAssert.AreEqual(new uint[] {0,1,1,1,1,1,0,0,1,0,1}, Drawn(run.Build(MeshProducerRun.ViewCullingOccludedHistory, context)));
-                uint[] history = run.Visibility();
-                CollectionAssert.AreEqual(new uint[] {0,1,1,1,1,1,0,0,1,0,1}, MeshProducerRun.Visible(history), "The history view's visibility is what its list drew.");
+                uint[] history = run.Occlude(MeshProducerRun.ViewOcclusionHistory, baseMask);
+                CollectionAssert.AreEqual(new uint[] {0,1,1,1,1,1,0,0,1,0,1}, history, "Occlusion history mask preserves conservative visibility.");
+                CollectionAssert.AreEqual(new uint[] {0,1,1,1,1,1,0,0,1,0,1}, Drawn(run.BuildOccludedList()));
 
-                // A list of a view culled against the current occluder alone.
+                // A list of a view refined against the current occluder alone.
                 run.SetOccluder(current, Matrix4x4.identity, Width, Height, mips);
                 var expectedCurrent = new uint[] {1,1,1,1,1,1,0,0,1,currentHole ? 0u : 1u,1};
-                CollectionAssert.AreEqual(expectedCurrent, Drawn(run.Build(MeshProducerRun.ViewCullingOccluded, context)));
-                uint[] main = run.Visibility();
+                uint[] main = run.Occlude(MeshProducerRun.ViewOcclusion, baseMask);
+                CollectionAssert.AreEqual(expectedCurrent, main);
+                CollectionAssert.AreEqual(expectedCurrent, Drawn(run.BuildOccludedList()));
 
-                // The list of the same pass on the remainder view draws what the history occluder hid and the current one does
-                // not, derived from the history and current views' words without a culling kernel of its own.
+                // Occlusion monotonicity: occluded view only turns 1 -> 0, never reveals culled entities.
+                for (int i = 0; i < Count; ++i)
+                {
+                    Assert.LessOrEqual(history[i], baseMask[i]);
+                    Assert.LessOrEqual(main[i], baseMask[i]);
+                }
+
+                // The remainder list draws what history hid and current sees, disjoint from history.
                 run.SetDrawn(history);
                 var expectedRemainder = new uint[Count]; expectedRemainder[0] = 1;
                 expectedRemainder[9] = currentHole ? 0u : 1u;
-                List<MeshDrawnInstance> remainderList = run.BuildList(remainder: true);
+                List<MeshDrawnInstance> remainderList = run.BuildOccludedList(remainder: true);
                 CollectionAssert.AreEqual(expectedRemainder, Drawn(remainderList), "The remainder list leaves every entity its history view saw culled.");
-                // The words a remainder view's own culling kernel wrote: culled where the history view saw the entity, else the
-                // current view's word (same context and occluder). The derived list equals the list over those words, bit for bit.
-                var culledRemainder = new uint[Count];
-                for (int i = 0; i < Count; ++i) culledRemainder[i] = history[i] != 0u ? 0u : main[i];
-                CollectionAssert.AreEqual(expectedRemainder, MeshProducerRun.Visible(culledRemainder));
-                run.SetVisibility(culledRemainder);
-                CollectionAssert.AreEqual(run.BuildList(), remainderList, "The derived remainder list draws what a remainder view culled on its own drew.");
+                var expectedDisjoint = new uint[Count];
+                for (int i = 0; i < Count; ++i) expectedDisjoint[i] = history[i] != 0u ? 0u : main[i];
+                CollectionAssert.AreEqual(expectedRemainder, expectedDisjoint);
 
                 // A projection wholly behind the camera cannot prove occlusion.
                 foreach (float w in new[] { -1f, 0f })
                 {
                     var invalidProjection = Matrix4x4.identity; invalidProjection.m33 = w;
                     run.SetOccluder(previous, invalidProjection, Width, Height, mips);
-                    CollectionAssert.AreEqual(new uint[] {1,1,1,1,1,1,0,0,1,1,1}, Drawn(run.Build(MeshProducerRun.ViewCullingOccludedHistory, context)));
+                    CollectionAssert.AreEqual(new uint[] {1,1,1,1,1,1,0,0,1,1,1}, run.Occlude(MeshProducerRun.ViewOcclusionHistory, baseMask));
                 }
                 run.SetOccluder(previous, Matrix4x4.identity, Width, Height, 0);
-                CollectionAssert.AreEqual(new uint[] {1,1,1,1,1,1,0,0,1,1,1}, Drawn(run.Build(MeshProducerRun.ViewCullingOccludedHistory, context)));
+                CollectionAssert.AreEqual(new uint[] {1,1,1,1,1,1,0,0,1,1,1}, run.Occlude(MeshProducerRun.ViewOcclusionHistory, baseMask));
 
                 // Cancellation in a translated VP must not turn a co-planar surface into an occlusion proof.
-                for (int i = 0; i < Count; ++i) centers[i] += new Vector4(2048, 2048, 2048, 0);
+                for (int i = 0; i < Count; ++i)
+                {
+                    centers[i] += new Vector4(2048, 2048, 2048, 0);
+                    bounds[i] = new InfinityTech.Core.Geometry.BoundingBox((Vector3)centers[i], (Vector3)extents[i]);
+                }
                 boundCenters.SetData(centers);
                 var shifted = Matrix4x4.identity; shifted.m03 = shifted.m13 = shifted.m23 = -2048;
                 run.SetOccluder(previous, shifted, Width, Height, mips);
                 var shiftedLod = new MeshLODProjection { origin = new Unity.Mathematics.float3(2048, 2048, 2048), scale = 1, bias = 1 };
-                CollectionAssert.AreEqual(new uint[] {0,1,1,1,1,1,0,0,1,0,1}, Drawn(run.Build(MeshProducerRun.ViewCullingOccludedHistory, Context(shiftedLod, 2048))));
+                MeshTestUtility.CullExplicitOnCPU(entities, chainValues, bounds, Context(shiftedLod, 2048), out uint[] shiftedBaseMask, out _);
+                CollectionAssert.AreEqual(new uint[] {0,1,1,1,1,1,0,0,1,0,1}, run.Occlude(MeshProducerRun.ViewOcclusionHistory, shiftedBaseMask));
 
                 GraphicsBuffer Buffer(Array values, int stride)
                 {
@@ -167,8 +186,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        // Two evaluations of one light frustum. The kernel has no memory of a previous view, so a second identical
-        // spot draws the same instances as the first.
+        // Two evaluations of one light frustum in a multi-view batch both draw the same instances.
         [Test]
         public void CoincidentLightViews_BothDrawTheSameInstances()
         {
@@ -176,21 +194,24 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             using (var fixture = new MeshWorldFixture())
             {
                 MeshTestUtility.RequireGPUIndirect(fixture.world);
+                Mesh mesh = fixture.Mesh(1);
+                Material mat = fixture.Material(0, 0);
                 using (MeshWorldUpdate update = fixture.world.BeginUpdate())
                 {
-                    MeshTestUtility.CreateEntity(update, new float3(3f, 0f, 0f), EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow);
+                    MeshEntityId entity = MeshTestUtility.CreateEntity(update, new float3(3f, 0f, 0f), EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow);
+                    MeshTestUtility.SetSingleElement(update, entity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
                     update.Commit();
                 }
                 fixture.world.UpdateResidency();
-                int count = fixture.world.entityHighWater;
                 ComputeShader shader = UnityEngine.Object.Instantiate(fixture.shader);
-                var run = new MeshProducerRun(shader, MeshEntityColumns.Of(fixture.world),
-                    MeshTestUtility.LevelCandidates(count, 1), 1, count);
+                var run = MeshProducerRun.ForWorld(shader, fixture.world, InfinityMeshPasses.Shadow);
                 try
                 {
                     MeshCullingContext light = MeshTestUtility.CameraContext();
-                    System.Collections.Generic.List<MeshDrawnInstance> first = run.Build(MeshProducerRun.ViewCulling, light);
-                    System.Collections.Generic.List<MeshDrawnInstance> second = run.Build(MeshProducerRun.ViewCulling, light);
+                    MeshTestUtility.CullBatchOnCPU(fixture.world, new[] { light, light }, out uint[] viewMask, out uint[] lodSelection, out _, out _);
+                    run.SetBatchVisibility(viewMask, lodSelection);
+                    System.Collections.Generic.List<MeshDrawnInstance> first = run.BuildList(dither: false, remainder: false, viewBitMask: 1u << 0);
+                    System.Collections.Generic.List<MeshDrawnInstance> second = run.BuildList(dither: false, remainder: false, viewBitMask: 1u << 1);
                     Assert.Greater(first.Count, 0, "The first light draws the caster.");
                     Assert.AreEqual(first.Count, second.Count, "The second light, with the same frustum, draws the same instances.");
                     CollectionAssert.AreEqual(first, second);

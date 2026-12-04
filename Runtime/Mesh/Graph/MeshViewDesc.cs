@@ -32,22 +32,19 @@ namespace InfinityTech.Rendering.MeshPipeline
     }
 
     /// <summary>
-    /// What a mesh view culls against, the mesh counterpart of <c>ScriptableCullingParameters</c>: the culling context, the
-    /// transform versions its lists bind (default for a view whose passes need no previous transforms) and its occluder.
-    /// <see cref="MeshGraphRecording.CullMeshView"/> turns it into an <see cref="RGMeshViewHandle"/>; a list of the view is
-    /// created from that handle and a pass.
+    /// What a view batch evaluates on the CPU once per entity: the culling context and mesh motion.
+    /// <see cref="MeshGraphRecording.CullMeshViews"/> turns a span of descriptors into <see cref="RGMeshViewHandle"/>s;
+    /// <see cref="MeshGraphRecording.CullMeshViewOccluded"/> optionally refines a handle against a Hi-Z <see cref="MeshOccluder"/>.
     /// </summary>
     internal readonly struct MeshViewDesc
     {
         internal readonly MeshCullingContext cullingContext;
         internal readonly MeshMotionBinding motion;
-        internal readonly MeshOccluder occluder;
 
-        internal MeshViewDesc(in MeshCullingContext cullingContext, in MeshMotionBinding motion, in MeshOccluder occluder)
+        internal MeshViewDesc(in MeshCullingContext cullingContext, in MeshMotionBinding motion)
         {
             this.cullingContext = cullingContext;
             this.motion = motion;
-            this.occluder = occluder;
         }
     }
 }

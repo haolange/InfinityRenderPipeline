@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using Unity.Mathematics;
 using UnityEngine.Rendering;
@@ -30,6 +31,21 @@ namespace InfinityTech.Rendering.Pipeline
         readonly InfinityRenderPipelineAsset.Settings m_Settings;
         readonly LocalShadowCache m_LocalShadowCache;
         readonly MeshPassId m_ShadowMeshPass;
+        MeshViewDesc[] m_LocalViewDescs = new MeshViewDesc[16];
+        RGMeshViewHandle[] m_LocalViewsHandle = new RGMeshViewHandle[16];
+        int[] m_ViewToSlice = new int[16];
+
+        void EnsureLocalViewCapacity(int sliceCount)
+        {
+            if (m_LocalViewDescs.Length >= sliceCount)
+            {
+                return;
+            }
+            int capacity = Mathf.NextPowerOfTwo(sliceCount);
+            m_LocalViewDescs = new MeshViewDesc[capacity];
+            m_LocalViewsHandle = new RGMeshViewHandle[capacity];
+            m_ViewToSlice = new int[capacity];
+        }
 
         internal LocalShadowPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings,
             LocalShadowCache localShadowCache, MeshPassId shadowMeshPass)
@@ -151,6 +167,8 @@ namespace InfinityTech.Rendering.Pipeline
             long production = 0;
             bool cacheGroupActive = false;
             ulong sceneMask = CameraSceneCulling.Mask(context.camera);
+            EnsureLocalViewCapacity(sliceCount);
+            int activeViewCount = 0;
             for (int slice = 0; slice < sliceCount; ++slice)
             {
                 LocalShadowSlice local = allocator.LocalSlices[slice];
@@ -232,10 +250,9 @@ namespace InfinityTech.Rendering.Pipeline
                     continue;
                 }
 
-                // Each face is its own light view: no camera occluder and no motion reach it.
-                RGMeshViewHandle sliceViewHandle = m_RGBuilder.CullMeshView(new MeshViewDesc(
-                    CameraCulling.Context(context.camera, shadowLight, local.splitData), default, MeshOccluder.None));
-                sliceMeshDrawListsHandle[slice] = m_RGBuilder.CreateMeshDrawList(sliceViewHandle, m_ShadowMeshPass);
+                m_LocalViewDescs[activeViewCount] = new MeshViewDesc(CameraCulling.Context(context.camera, shadowLight, local.splitData), default);
+                m_ViewToSlice[activeViewCount] = slice;
+                activeViewCount++;
 
                 if (!context.cullingResults.GetShadowCasterBounds(lightIdx, out _))
                 {
@@ -246,6 +263,15 @@ namespace InfinityTech.Rendering.Pipeline
                 shadowDrawingSettings.splitIndex = local.face;
                 shadowDrawingSettings.objectsFilter = excludeStatic ? ShadowObjectsFilter.DynamicOnly : ShadowObjectsFilter.AllObjects;
                 sliceRendererListsHandle[slice] = m_RGBuilder.CreateShadowRendererList(shadowDrawingSettings);
+            }
+
+            if (activeViewCount > 0)
+            {
+                m_RGBuilder.CullMeshViews(m_LocalViewDescs.AsSpan(0, activeViewCount), m_LocalViewsHandle.AsSpan(0, activeViewCount));
+                for (int i = 0; i < activeViewCount; ++i)
+                {
+                    sliceMeshDrawListsHandle[m_ViewToSlice[i]] = m_RGBuilder.CreateMeshDrawList(m_LocalViewsHandle[i], m_ShadowMeshPass);
+                }
             }
 
             {

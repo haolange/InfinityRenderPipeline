@@ -74,7 +74,6 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// (a lower bound, strictly decreasing); below the last level nothing is drawn. The cross-fade band sits above each
     /// threshold and is <c>fadeWidth</c> of the gap to the previous threshold (1 for LOD 0).
     /// </summary>
-    // GPU-RECORD: MeshLODChain Shaders/Library/MeshLOD.hlsl
     public struct MeshLODChain : IEquatable<MeshLODChain>
     {
         public const int MaxLevels = 8;
@@ -142,23 +141,78 @@ namespace InfinityTech.Rendering.MeshPipeline
     public struct MeshEntity
     {
         public MeshEntityDesc desc;
-        public MeshLODChain lod;
-        /// <summary>Head of this entity's element chain (element index), -1 when empty.</summary>
-        public int firstElement;
-        public int elementCount;
+        /// <summary>Slot in the shared <see cref="MeshElementSet"/> table, or -1 when empty.</summary>
+        public int elementSetIndex;
+        public int priority;
     }
 
-    public struct MeshElement
+    /// <summary>Caller-supplied description of one element inside <see cref="MeshWorldUpdate.SetEntityElementSet"/>.</summary>
+    public struct MeshElementDesc
     {
-        public MeshEntityId entity;
-        public MeshSectionId section;
-        /// <summary>Invalid when the element has no material; such an element belongs to no pass.</summary>
-        public MeshMaterialId material;
-        /// <summary>The LOD level of the entity's chain this element draws in.</summary>
-        public byte lodIndex;
-        public int priority;
-        /// <summary>Next element of the same entity, -1 at the end.</summary>
-        public int nextElement;
+        public ulong meshId;
+        public int submesh;
+        public byte level;
+        public ulong materialId;
+        public MeshMaterialState materialState;
+    }
+
+    /// <summary>Canonical stored element inside a deduplicated <see cref="MeshElementSet"/>.</summary>
+    internal struct MeshElementSetElement : IEquatable<MeshElementSetElement>, IComparable<MeshElementSetElement>
+    {
+        public int sectionIndex;
+        public int materialIndex;
+        public byte level;
+
+        public bool Equals(MeshElementSetElement other) => sectionIndex == other.sectionIndex && materialIndex == other.materialIndex && level == other.level;
+        public override bool Equals(object obj) => obj is MeshElementSetElement other && Equals(other);
+        public override int GetHashCode() => unchecked((level * 397 ^ sectionIndex) * 397 ^ materialIndex);
+
+        public int CompareTo(MeshElementSetElement other)
+        {
+            int c = level.CompareTo(other.level);
+            if (c != 0)
+            {
+                return c;
+            }
+            c = sectionIndex.CompareTo(other.sectionIndex);
+            return c != 0 ? c : materialIndex.CompareTo(other.materialIndex);
+        }
+    }
+
+    /// <summary>
+    /// Deduplicated geometry + material + LOD record shared by all entities with identical structure.
+    /// Elements sit sorted by level as one contiguous slice per level in the world's shared set-element table.
+    /// </summary>
+    public struct MeshElementSet
+    {
+        public MeshLODChain lod;
+        public int elementOffset;
+        public int elementCount;
+        public int refCount;
+        public int4 levelOffset0;
+        public int4 levelOffset1;
+        public int4 levelCount0;
+        public int4 levelCount1;
+
+        public void GetLevelRange(int level, out int offset, out int count)
+        {
+            offset = level < 4 ? levelOffset0[level] : levelOffset1[level - 4];
+            count = level < 4 ? levelCount0[level] : levelCount1[level - 4];
+        }
+
+        internal void SetLevelRange(int level, int offset, int count)
+        {
+            if (level < 4)
+            {
+                levelOffset0[level] = offset;
+                levelCount0[level] = count;
+            }
+            else
+            {
+                levelOffset1[level - 4] = offset;
+                levelCount1[level - 4] = count;
+            }
+        }
     }
 
     public struct MeshSection

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Unity.Collections;
 using Unity.Mathematics;
 using Unity.Profiling;
@@ -32,8 +33,6 @@ namespace InfinityTech.Rendering.MeshPipeline
     {
         public MeshDrawCommandKey key;
         public int refCount;
-        /// <summary>Members whose entity's LOD chain has a cross-fade band; only such commands can draw a fading range.</summary>
-        public int fadingMemberCount;
         /// <summary>Shader-state rank, material slot and section slot, each saturated into its segment.</summary>
         public ulong stateKey;
     }
@@ -58,43 +57,70 @@ namespace InfinityTech.Rendering.MeshPipeline
         public override int GetHashCode() => unchecked(shader.GetHashCode() * 397 ^ pass);
     }
 
+    /// <summary>Per-pass summary of one deduplicated <see cref="MeshElementSet"/>.</summary>
+    internal struct PassElementSetInfo
+    {
+        public byte hasAny;
+        public int maxTotal;
+        public int maxFading;
+        public int eligibleEntityCount;
+    }
+
+    struct PendingEntityTransition
+    {
+        public byte oldHasAny;
+        public int newSet;
+    }
+
     /// <summary>
-    /// The cached commands of one <see cref="MeshPassDesc"/>: which elements belong to the pass and which command each one
-    /// draws with. Maintained incrementally from the world's committed dirty elements; lives as long as its world.
+    /// The cached commands of one <see cref="MeshPassDesc"/>: maps deduplicated set elements to pass commands, tracks per-set
+    /// stable/fading worst-case instance bounds, and tracks per-entity membership in O(dirty entities + dirty sets).
     /// </summary>
     internal sealed class MeshPassCache : IDisposable
     {
-        public const uint NoCommand = 0xFFFFFFFFu;
-        /// <summary>Candidate <c>y</c> packs the command slot (low 24 bits) and the element's LOD level (high 8 bits).</summary>
-        public const uint CommandMask = 0x00FFFFFFu;
-        public const int LodShift = 24;
-        /// <summary>uints per command in <see cref="GetCommandMeta"/>: index count, start index, base vertex, stable base, fading base.</summary>
-        public const int MetaStride = 5;
+        public const int NoCommand = -1;
+        public const int MaxCommandSlots = 0x00FFFFFF;
 
         public readonly MeshPassDesc desc;
         internal readonly ProfilingSampler passSampler;
         internal readonly ProfilerMarker scheduleMarker, completeMarker, uploadMarker, drawMarker;
         readonly uint m_RouteMask;
-        NativeList<uint2> m_Candidates;
-        NativeList<byte> m_CanFade;
+        NativeList<int> m_ElementToCommand;
+        NativeList<PassElementSetInfo> m_SetInfo;
+        NativeList<int> m_EntityActiveSet;
         NativeList<MeshDrawCommand> m_Commands;
+        NativeList<uint3> m_CommandGeometry;
         readonly List<MeshDrawCommandBinding> m_Bindings = new List<MeshDrawCommandBinding>(64);
         NativeParallelHashMap<MeshDrawCommandKey, int> m_Lookup;
         NativeList<int> m_FreeCommands;
-        NativeList<int> m_EntityMemberCount;
-        NativeList<int> m_Pending;
-        NativeArray<uint> m_CommandMeta;
+        NativeList<int> m_PendingEntities;
+        NativeList<int> m_RebuildSets;
+        NativeList<PassElementSetInfo> m_RebuildOldInfo;
+        NativeList<PendingEntityTransition> m_EntityTransitions;
+        NativeParallelHashMap<int, int> m_EligibleDelta;
+        NativeParallelHashMap<int, byte> m_SeenRebuildSets;
         NativeList<int> m_CommandOrder;
-        uint m_CommandMetaRevision = uint.MaxValue;
+        uint m_CommandOrderRevision = uint.MaxValue;
+        uint m_SetTableRevision;
+        uint m_UploadedSetTableRevision = uint.MaxValue;
         readonly Dictionary<ShaderState, int> m_StateRanks = new Dictionary<ShaderState, int>(16);
         readonly Dictionary<MeshDrawCommandKey, MeshDrawCommandBinding> m_Prepared = new Dictionary<MeshDrawCommandKey, MeshDrawCommandBinding>(16);
         int m_ShaderEpoch;
-        BufferHandle m_CandidateBufferHandle, m_CommandMetaBufferHandle;
-        int m_CandidateCapacity, m_CommandMetaCapacity;
-        uint m_UploadedRevision = uint.MaxValue;
+        BufferHandle m_ElementToCommandBufferHandle;
+        int m_ElementToCommandCapacity;
         bool m_Disposed;
 
-        public int memberCount
+        public int memberEntityCount
+        {
+            get;
+            private set;
+        }
+        public int maxInstanceCount
+        {
+            get;
+            private set;
+        }
+        public int maxFadingInstanceCount
         {
             get;
             private set;
@@ -105,19 +131,17 @@ namespace InfinityTech.Rendering.MeshPipeline
             private set;
         }
         public int commandHighWater => m_Commands.Length;
-        /// <summary>Advances whenever membership changes; GPU tables and command metadata follow it.</summary>
+        /// <summary>Advances whenever pass membership, commands or instance bounds change.</summary>
         public uint revision
         {
             get;
             private set;
         }
 
-        /// <summary>(entity slot, command slot | LOD level &lt;&lt; 24, or <see cref="NoCommand"/>) per element slot.</summary>
-        internal NativeArray<uint2> candidates => m_Candidates.AsArray();
+        internal NativeArray<int> elementToCommand => m_ElementToCommand.AsArray();
         internal NativeArray<MeshDrawCommand> commands => m_Commands.AsArray();
-        internal NativeArray<int> entityMemberCount => m_EntityMemberCount.AsArray();
-        internal BufferHandle candidateBufferHandle => m_CandidateBufferHandle;
-        internal BufferHandle commandMetaBufferHandle => m_CommandMetaBufferHandle;
+        internal NativeArray<uint3> commandGeometry => m_CommandGeometry.AsArray();
+        internal BufferHandle elementToCommandBufferHandle => m_ElementToCommandBufferHandle;
 
         // The world validates its pass table; the route authority throws for a LightMode it does not route, before any
         // native allocation.
@@ -135,18 +159,34 @@ namespace InfinityTech.Rendering.MeshPipeline
                     {
                         m_RouteMask |= 1u << (route * 4 + stage);
                     }
-            m_Candidates = new NativeList<uint2>(1024, Allocator.Persistent);
-            m_CanFade = new NativeList<byte>(1024, Allocator.Persistent);
+            m_ElementToCommand = new NativeList<int>(256, Allocator.Persistent);
+            m_SetInfo = new NativeList<PassElementSetInfo>(64, Allocator.Persistent);
+            m_EntityActiveSet = new NativeList<int>(1024, Allocator.Persistent);
             m_Commands = new NativeList<MeshDrawCommand>(64, Allocator.Persistent);
+            m_CommandGeometry = new NativeList<uint3>(64, Allocator.Persistent);
             m_Lookup = new NativeParallelHashMap<MeshDrawCommandKey, int>(64, Allocator.Persistent);
             m_FreeCommands = new NativeList<int>(16, Allocator.Persistent);
-            m_EntityMemberCount = new NativeList<int>(1024, Allocator.Persistent);
-            m_Pending = new NativeList<int>(64, Allocator.Persistent);
+            m_PendingEntities = new NativeList<int>(64, Allocator.Persistent);
+            m_RebuildSets = new NativeList<int>(32, Allocator.Persistent);
+            m_RebuildOldInfo = new NativeList<PassElementSetInfo>(32, Allocator.Persistent);
+            m_EntityTransitions = new NativeList<PendingEntityTransition>(64, Allocator.Persistent);
+            m_EligibleDelta = new NativeParallelHashMap<int, int>(64, Allocator.Persistent);
+            m_SeenRebuildSets = new NativeParallelHashMap<int, byte>(64, Allocator.Persistent);
             m_CommandOrder = new NativeList<int>(64, Allocator.Persistent);
             m_ShaderEpoch = MeshPassShaderUtility.shaderEpoch;
         }
 
         public MeshDrawCommandBinding GetBinding(int command) => m_Bindings[command];
+
+        public bool IsMember(int entityIndex)
+        {
+            if ((uint)entityIndex >= (uint)m_EntityActiveSet.Length)
+            {
+                return false;
+            }
+            int setIndex = m_EntityActiveSet[entityIndex];
+            return (uint)setIndex < (uint)m_SetInfo.Length && m_SetInfo[setIndex].hasAny != 0;
+        }
 
         internal void ReportMissing(int command)
         {
@@ -160,40 +200,66 @@ namespace InfinityTech.Rendering.MeshPipeline
             Debug.LogError($"Mesh pass '{desc.lightMode}' command {command} skips its draws: its mesh or material was destroyed without a MeshComponent update.");
         }
 
-        /// <summary>Builds the cache from every live element of the world.</summary>
+        /// <summary>Rebuilds the cache from every live entity and element set of the world.</summary>
         internal void Build(MeshWorld world)
         {
-            var all = new NativeList<int>(math.max(1, world.elementHighWater), Allocator.Temp);
-            for (int i = 0; i < world.elementHighWater; ++i)
-                if (world.IsElementSlotLive(i))
+            m_ElementToCommand.Clear();
+            m_SetInfo.Clear();
+            m_EntityActiveSet.Clear();
+            m_Commands.Clear();
+            m_CommandGeometry.Clear();
+            m_Lookup.Clear();
+            m_FreeCommands.Clear();
+            m_Bindings.Clear();
+            m_CommandOrder.Clear();
+            m_StateRanks.Clear();
+            memberEntityCount = 0;
+            maxInstanceCount = 0;
+            maxFadingInstanceCount = 0;
+            commandCount = 0;
+
+            var allEntities = new NativeList<int>(math.max(1, world.entityHighWater), Allocator.Temp);
+            var allSets = new NativeList<int>(math.max(1, world.elementSetHighWater), Allocator.Temp);
+            for (int e = 0; e < world.entityHighWater; ++e)
+            {
+                if (world.IsEntitySlotLive(e))
                 {
-                    all.Add(i);
+                    allEntities.Add(e);
                 }
+            }
+            for (int s = 0; s < world.elementSetHighWater; ++s)
+            {
+                if (world.IsElementSetSlotLive(s) && world.elementSets[s].refCount > 0)
+                {
+                    allSets.Add(s);
+                }
+            }
             try
             {
-                Prepare(world, all.AsArray());
+                Prepare(world, allEntities.AsArray(), allSets.AsArray());
                 Apply(world);
+                unchecked
+                {
+                    m_SetTableRevision++;
+                    revision++;
+                }
+                m_CommandOrderRevision = uint.MaxValue;
             }
             finally
             {
-                all.Dispose();
+                allEntities.Dispose();
+                allSets.Dispose();
             }
         }
 
-        bool Qualifies(MeshWorld world, int elementIndex, out MeshDrawCommandKey key, out int entity)
+        bool ElementQualifies(MeshWorld world, in MeshElementSetElement element, out MeshDrawCommandKey key)
         {
             key = default;
-            entity = -1;
-            if (!world.IsElementSlotLive(elementIndex))
+            if (element.materialIndex < 0)
             {
                 return false;
             }
-            MeshElement element = world.elements[elementIndex];
-            if (!element.material.IsValid)
-            {
-                return false;
-            }
-            MeshMaterialState state = world.materials[(int)element.material.Index].state;
+            MeshMaterialState state = world.materials[element.materialIndex].state;
             if ((m_RouteMask & (1u << (state.route * 4 + state.stage))) == 0)
             {
                 return false;
@@ -206,28 +272,119 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 return false;
             }
-            entity = (int)element.entity.Index;
-            if ((world.entities[entity].desc.flags & desc.requireEntityFlags) != desc.requireEntityFlags)
-            {
-                return false;
-            }
-            key = new MeshDrawCommandKey((int)element.section.Index, (int)element.material.Index);
+            key = new MeshDrawCommandKey(element.sectionIndex, element.materialIndex);
             return true;
         }
 
         /// <summary>
-        /// Resolves the binding of every command the dirty elements would draw with, without changing the cache. Throws
-        /// when an element's route enables this pass but its mesh, submesh or shader pass cannot be drawn.
+        /// Resolves every command that active dirty sets will draw with, without changing cache state. Throws when an element's
+        /// route enables this pass on an eligible entity set, but its mesh, submesh or shader pass cannot be drawn.
         /// </summary>
-        internal void Prepare(MeshWorld world, NativeArray<int> dirtyElements)
+        internal void Prepare(MeshWorld world, NativeArray<int> dirtyEntities, NativeArray<int> dirtySets)
         {
-            m_Prepared.Clear();
-            m_Pending.Clear();
-            int newCommands = 0;
-            foreach (int element in dirtyElements)
+            ClearPendingState();
+            NativeArray<MeshEntity> entities = world.entities;
+            for (int i = 0; i < dirtyEntities.Length; ++i)
             {
-                m_Pending.Add(element);
-                if (Qualifies(world, element, out MeshDrawCommandKey key, out _) && !m_Prepared.ContainsKey(key))
+                int entityIndex = dirtyEntities[i];
+                m_PendingEntities.Add(entityIndex);
+                int oldSet = entityIndex < m_EntityActiveSet.Length ? m_EntityActiveSet[entityIndex] : -1;
+                int newSet = -1;
+                if (world.IsEntitySlotLive(entityIndex))
+                {
+                    MeshEntity entity = entities[entityIndex];
+                    if (entity.elementSetIndex >= 0 && (entity.desc.flags & desc.requireEntityFlags) == desc.requireEntityFlags)
+                    {
+                        newSet = entity.elementSetIndex;
+                    }
+                }
+                if (oldSet != newSet)
+                {
+                    if (oldSet >= 0)
+                    {
+                        AddEligibleDelta(oldSet, -1);
+                    }
+                    if (newSet >= 0)
+                    {
+                        AddEligibleDelta(newSet, 1);
+                    }
+                }
+            }
+            int newCommands = 0;
+            for (int i = 0; i < dirtySets.Length; ++i)
+            {
+                PrepareCandidateSet(world, dirtySets[i], true, ref newCommands);
+            }
+            if (m_EligibleDelta.Count() > 0)
+            {
+                using (NativeArray<int> deltaSets = m_EligibleDelta.GetKeyArray(Allocator.Temp))
+                {
+                    for (int i = 0; i < deltaSets.Length; ++i)
+                    {
+                        PrepareCandidateSet(world, deltaSets[i], false, ref newCommands);
+                    }
+                }
+            }
+            if ((long)commandCount + newCommands > MaxCommandSlots)
+            {
+                throw new InvalidOperationException($"Mesh pass '{desc.lightMode}' would hold more than {MaxCommandSlots} commands.");
+            }
+        }
+
+        void AddEligibleDelta(int setIndex, int delta)
+        {
+            if (m_EligibleDelta.TryGetValue(setIndex, out int existing))
+            {
+                m_EligibleDelta[setIndex] = existing + delta;
+                return;
+            }
+            if (m_EligibleDelta.Count() >= m_EligibleDelta.Capacity)
+            {
+                m_EligibleDelta.Capacity = math.max(64, m_EligibleDelta.Capacity * 2);
+            }
+            m_EligibleDelta.Add(setIndex, delta);
+        }
+
+        void MarkRebuildSet(int setIndex)
+        {
+            if (m_SeenRebuildSets.Count() >= m_SeenRebuildSets.Capacity)
+            {
+                m_SeenRebuildSets.Capacity = math.max(64, m_SeenRebuildSets.Capacity * 2);
+            }
+            m_SeenRebuildSets.Add(setIndex, 1);
+            m_RebuildSets.Add(setIndex);
+        }
+
+        void PrepareCandidateSet(MeshWorld world, int setIndex, bool explicitlyDirty, ref int newCommands)
+        {
+            if (m_SeenRebuildSets.ContainsKey(setIndex))
+            {
+                return;
+            }
+            int oldEligible = setIndex < m_SetInfo.Length ? m_SetInfo[setIndex].eligibleEntityCount : 0;
+            int delta = m_EligibleDelta.TryGetValue(setIndex, out int d) ? d : 0;
+            int futureEligible = oldEligible + delta;
+            bool wasEligible = oldEligible > 0;
+            bool isEligible = futureEligible > 0 && world.IsElementSetSlotLive(setIndex) && world.elementSets[setIndex].refCount > 0;
+            if (!wasEligible && !isEligible)
+            {
+                return;
+            }
+            if (wasEligible && isEligible && !explicitlyDirty)
+            {
+                return;
+            }
+            MarkRebuildSet(setIndex);
+            if (!isEligible)
+            {
+                return;
+            }
+            MeshElementSet set = world.elementSets[setIndex];
+            NativeArray<MeshElementSetElement> setElements = world.setElements;
+            int end = set.elementOffset + set.elementCount;
+            for (int e = set.elementOffset; e < end; ++e)
+            {
+                if (ElementQualifies(world, setElements[e], out MeshDrawCommandKey key) && !m_Prepared.ContainsKey(key))
                 {
                     m_Prepared.Add(key, Resolve(world, key));
                     if (!m_Lookup.ContainsKey(key))
@@ -236,116 +393,287 @@ namespace InfinityTech.Rendering.MeshPipeline
                     }
                 }
             }
-            // Free slots are reused before the table grows, so no command index exceeds the live count after Apply.
-            if ((long)commandCount + newCommands > CommandMask)
-                throw new InvalidOperationException($"Mesh pass '{desc.lightMode}' would hold more than {CommandMask} commands.");
         }
 
-        internal void DiscardPrepared()
+        void ClearPendingState()
         {
             m_Prepared.Clear();
-            m_Pending.Clear();
+            m_PendingEntities.Clear();
+            m_RebuildSets.Clear();
+            m_RebuildOldInfo.Clear();
+            m_EntityTransitions.Clear();
+            m_EligibleDelta.Clear();
+            m_SeenRebuildSets.Clear();
         }
 
-        /// <summary>Publishes the prepared change: membership of every pending element is removed, then re-evaluated.</summary>
+        internal void DiscardPrepared() => ClearPendingState();
+
+        /// <summary>
+        /// Publishes prepared changes: updates entity set assignments, releases all replaced sets' commands before acquiring
+        /// new commands so freed command slots reuse immediately, and advances revision only when this pass actually changes.
+        /// </summary>
         internal void Apply(MeshWorld world)
         {
             bool changed = false;
-            while (m_Candidates.Length < world.elementHighWater)
+            bool setTableChanged = false;
+            while (m_EntityActiveSet.Length < world.entityHighWater)
             {
-                m_Candidates.Add(new uint2(0u, NoCommand));
-                m_CanFade.Add(0);
+                m_EntityActiveSet.Add(-1);
             }
-            while (m_EntityMemberCount.Length < world.entityHighWater)
+            while (m_SetInfo.Length < world.elementSetHighWater)
             {
-                m_EntityMemberCount.Add(0);
+                m_SetInfo.Add(default);
+            }
+            while (m_ElementToCommand.Length < world.setElementHighWater)
+            {
+                m_ElementToCommand.Add(NoCommand);
             }
 
-            foreach (int element in m_Pending)
+            NativeArray<MeshEntity> entities = world.entities;
+            for (int i = 0; i < m_PendingEntities.Length; ++i)
             {
-                uint2 candidate = m_Candidates[element];
-                if (candidate.y == NoCommand)
+                int entityIndex = m_PendingEntities[i];
+                int oldSet = m_EntityActiveSet[entityIndex];
+                int newSet = -1;
+                if (world.IsEntitySlotLive(entityIndex))
+                {
+                    MeshEntity entity = entities[entityIndex];
+                    if (entity.elementSetIndex >= 0 && (entity.desc.flags & desc.requireEntityFlags) == desc.requireEntityFlags)
+                    {
+                        newSet = entity.elementSetIndex;
+                    }
+                }
+                if (oldSet == newSet)
                 {
                     continue;
                 }
-                int command = (int)(candidate.y & CommandMask);
-                MeshDrawCommand record = m_Commands[command];
-                record.refCount--;
-                if (m_CanFade[element] != 0)
+                byte oldHasAny = 0;
+                if (oldSet >= 0)
                 {
-                    record.fadingMemberCount--;
+                    PassElementSetInfo oldInfo = m_SetInfo[oldSet];
+                    oldInfo.eligibleEntityCount--;
+                    m_SetInfo[oldSet] = oldInfo;
+                    oldHasAny = oldInfo.hasAny;
+                    if (oldInfo.hasAny != 0)
+                    {
+                        memberEntityCount--;
+                        maxInstanceCount -= oldInfo.maxTotal;
+                        maxFadingInstanceCount -= oldInfo.maxFading;
+                    }
                 }
-                m_CanFade[element] = 0;
-                if (record.refCount == 0)
+                if (newSet >= 0)
                 {
-                    m_Lookup.Remove(record.key);
-                    m_FreeCommands.Add(command);
-                    m_Bindings[command] = default;
-                    commandCount--;
+                    PassElementSetInfo newInfo = m_SetInfo[newSet];
+                    newInfo.eligibleEntityCount++;
+                    m_SetInfo[newSet] = newInfo;
+                    if (newInfo.hasAny != 0)
+                    {
+                        memberEntityCount++;
+                        maxInstanceCount += newInfo.maxTotal;
+                        maxFadingInstanceCount += newInfo.maxFading;
+                    }
                 }
-                m_Commands[command] = record;
-                m_EntityMemberCount[(int)candidate.x]--;
-                memberCount--;
-                m_Candidates[element] = new uint2(0u, NoCommand);
-                changed = true;
+                m_EntityActiveSet[entityIndex] = newSet;
+                m_EntityTransitions.Add(new PendingEntityTransition { oldHasAny = oldHasAny, newSet = newSet });
             }
 
-            foreach (int element in m_Pending)
+            NativeArray<MeshElementSet> sets = world.elementSets;
+            NativeArray<MeshElementSetElement> setElements = world.setElements;
+            m_RebuildOldInfo.Clear();
+            for (int r = 0; r < m_RebuildSets.Length; ++r)
             {
-                if (!Qualifies(world, element, out MeshDrawCommandKey key, out int entity))
+                int setIndex = m_RebuildSets[r];
+                if ((uint)setIndex >= (uint)m_SetInfo.Length || !world.IsElementSetSlotLive(setIndex))
+                {
+                    m_RebuildOldInfo.Add(default);
+                    continue;
+                }
+                PassElementSetInfo oldInfo = m_SetInfo[setIndex];
+                m_RebuildOldInfo.Add(oldInfo);
+                if (oldInfo.hasAny != 0)
+                {
+                    memberEntityCount -= oldInfo.eligibleEntityCount;
+                    maxInstanceCount -= oldInfo.eligibleEntityCount * oldInfo.maxTotal;
+                    maxFadingInstanceCount -= oldInfo.eligibleEntityCount * oldInfo.maxFading;
+                    m_SetInfo[setIndex] = new PassElementSetInfo { eligibleEntityCount = oldInfo.eligibleEntityCount };
+                }
+                MeshElementSet set = sets[setIndex];
+                int end = set.elementOffset + set.elementCount;
+                for (int e = set.elementOffset; e < end; ++e)
+                {
+                    int oldCmd = m_ElementToCommand[e];
+                    if (oldCmd == NoCommand)
+                    {
+                        continue;
+                    }
+                    ReleaseCommand(oldCmd);
+                    m_ElementToCommand[e] = NoCommand;
+                    setTableChanged = true;
+                }
+            }
+
+            Span<int> levelCounts = stackalloc int[MeshLODChain.MaxLevels];
+            for (int r = 0; r < m_RebuildSets.Length; ++r)
+            {
+                int setIndex = m_RebuildSets[r];
+                if ((uint)setIndex >= (uint)m_SetInfo.Length || !world.IsElementSetSlotLive(setIndex))
                 {
                     continue;
                 }
-                MeshDrawCommandBinding binding = m_Prepared[key];
-                if (m_Lookup.TryGetValue(key, out int command))
+                PassElementSetInfo oldInfo = m_RebuildOldInfo[r];
+                PassElementSetInfo newInfo = new PassElementSetInfo { eligibleEntityCount = m_SetInfo[setIndex].eligibleEntityCount };
+                MeshElementSet set = sets[setIndex];
+                if (set.refCount > 0 && newInfo.eligibleEntityCount > 0)
                 {
-                    m_Bindings[command] = binding;
+                    levelCounts.Clear();
+                    int end = set.elementOffset + set.elementCount;
+                    for (int e = set.elementOffset; e < end; ++e)
+                    {
+                        MeshElementSetElement elem = setElements[e];
+                        if (!ElementQualifies(world, elem, out MeshDrawCommandKey key))
+                        {
+                            continue;
+                        }
+                        MeshDrawCommandBinding binding = m_Prepared[key];
+                        int command = AcquireCommand(key, binding);
+                        m_ElementToCommand[e] = command;
+                        levelCounts[elem.level]++;
+                        setTableChanged = true;
+                    }
+
+                    int maxStable = 0;
+                    for (int l = 0; l < set.lod.count; ++l)
+                    {
+                        if (levelCounts[l] > maxStable)
+                        {
+                            maxStable = levelCounts[l];
+                        }
+                    }
+                    if (maxStable > 0)
+                    {
+                        newInfo.hasAny = 1;
+                        if (desc.ditherLODTransitions && set.lod.hasFadeBand)
+                        {
+                            int maxFading = 0;
+                            for (int l = 0; l < set.lod.count; ++l)
+                            {
+                                int pair = levelCounts[l] + (l + 1 < set.lod.count ? levelCounts[l + 1] : 0);
+                                if (pair > maxFading)
+                                {
+                                    maxFading = pair;
+                                }
+                            }
+                            newInfo.maxFading = maxFading;
+                            newInfo.maxTotal = math.max(maxStable, maxFading);
+                        }
+                        else
+                        {
+                            newInfo.maxFading = 0;
+                            newInfo.maxTotal = maxStable;
+                        }
+                        memberEntityCount += newInfo.eligibleEntityCount;
+                        maxInstanceCount += newInfo.eligibleEntityCount * newInfo.maxTotal;
+                        maxFadingInstanceCount += newInfo.eligibleEntityCount * newInfo.maxFading;
+                    }
                 }
-                else
+
+                if (oldInfo.hasAny != newInfo.hasAny || oldInfo.maxTotal != newInfo.maxTotal || oldInfo.maxFading != newInfo.maxFading)
                 {
-                    command = AllocateCommand(key, binding);
+                    changed = true;
                 }
-                MeshDrawCommand record = m_Commands[command];
-                record.refCount++;
-                record.stateKey = StateKey(binding, key);
-                bool canFade = world.entities[entity].lod.hasFadeBand;
-                if (canFade)
-                {
-                    record.fadingMemberCount++;
-                }
-                m_CanFade[element] = (byte)(canFade ? 1 : 0);
-                m_Commands[command] = record;
-                int lodIndex = world.elements[element].lodIndex;
-                m_Candidates[element] = new uint2((uint)entity, (uint)command | ((uint)lodIndex << LodShift));
-                m_EntityMemberCount[entity]++;
-                memberCount++;
-                changed = true;
+                m_SetInfo[setIndex] = newInfo;
             }
 
-            m_Prepared.Clear();
-            m_Pending.Clear();
-            if (changed) unchecked { revision++; }
+            for (int i = 0; i < m_EntityTransitions.Length; ++i)
+            {
+                PendingEntityTransition transition = m_EntityTransitions[i];
+                if (transition.oldHasAny != 0)
+                {
+                    changed = true;
+                    break;
+                }
+                if (transition.newSet >= 0 && transition.newSet < m_SetInfo.Length && m_SetInfo[transition.newSet].hasAny != 0)
+                {
+                    changed = true;
+                    break;
+                }
+            }
+
+            ClearPendingState();
+            if (setTableChanged)
+            {
+                unchecked
+                {
+                    m_SetTableRevision++;
+                }
+                m_CommandOrderRevision = uint.MaxValue;
+                changed = true;
+            }
+            if (changed)
+            {
+                unchecked
+                {
+                    revision++;
+                }
+            }
         }
 
-        int AllocateCommand(in MeshDrawCommandKey key, in MeshDrawCommandBinding binding)
+        int AcquireCommand(in MeshDrawCommandKey key, in MeshDrawCommandBinding binding)
         {
             int command;
-            if (m_FreeCommands.Length > 0)
+            if (m_Lookup.TryGetValue(key, out command))
+            {
+                m_Bindings[command] = binding;
+            }
+            else if (m_FreeCommands.Length > 0)
             {
                 command = m_FreeCommands[m_FreeCommands.Length - 1];
                 m_FreeCommands.RemoveAt(m_FreeCommands.Length - 1);
                 m_Commands[command] = new MeshDrawCommand { key = key };
+                m_CommandGeometry[command] = default;
                 m_Bindings[command] = binding;
+                if (m_Lookup.Count() >= m_Lookup.Capacity)
+                {
+                    m_Lookup.Capacity = math.max(64, m_Lookup.Capacity * 2);
+                }
+                m_Lookup.Add(key, command);
+                commandCount++;
             }
             else
             {
                 command = m_Commands.Length;
                 m_Commands.Add(new MeshDrawCommand { key = key });
+                m_CommandGeometry.Add(default);
                 m_Bindings.Add(binding);
+                if (m_Lookup.Count() >= m_Lookup.Capacity)
+                {
+                    m_Lookup.Capacity = math.max(64, m_Lookup.Capacity * 2);
+                }
+                m_Lookup.Add(key, command);
+                commandCount++;
             }
-            m_Lookup.Add(key, command);
-            commandCount++;
+
+            MeshDrawCommand record = m_Commands[command];
+            record.refCount++;
+            record.stateKey = StateKey(binding, key);
+            m_Commands[command] = record;
+            m_CommandGeometry[command] = new uint3(binding.indexCount, binding.indexStart, binding.baseVertex);
             return command;
+        }
+
+        void ReleaseCommand(int command)
+        {
+            MeshDrawCommand record = m_Commands[command];
+            record.refCount--;
+            if (record.refCount == 0)
+            {
+                m_Lookup.Remove(record.key);
+                m_FreeCommands.Add(command);
+                m_Bindings[command] = default;
+                m_CommandGeometry[command] = default;
+                commandCount--;
+            }
+            m_Commands[command] = record;
         }
 
         MeshDrawCommandBinding Resolve(MeshWorld world, in MeshDrawCommandKey key)
@@ -388,7 +716,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 rank = m_StateRanks.Count;
                 m_StateRanks.Add(state, rank);
             }
-            // Rank uses 15 bits so bit 63 stays clear. The CPU state key puts fading there.
+            // Rank uses 15 bits so bit 63 stays clear. Translucent keys sit outside State keys.
             return SortKeyPacking.Pack(SortKeyPacking.SaturateUnsigned(rank, 15), 48)
                 | SortKeyPacking.Pack(SortKeyPacking.SaturateUnsigned(key.material, 24), 24)
                 | SortKeyPacking.Pack(SortKeyPacking.SaturateUnsigned(key.section, 24), 0);
@@ -422,25 +750,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 m_Commands[command] = record;
             }
             m_ShaderEpoch = MeshPassShaderUtility.shaderEpoch;
-            m_CommandMetaRevision = uint.MaxValue;
-        }
-
-        /// <summary>
-        /// Per command slot (<see cref="MetaStride"/> uints): index count, start index, base vertex, and the first instance of
-        /// its stable and its fading range in a draw list's instance buffers. Stable ranges fill [0, memberCount), fading
-        /// ranges [memberCount, 2 * memberCount). Free slots have zero indices and empty ranges.
-        /// </summary>
-        internal NativeArray<uint> GetCommandMeta()
-        {
-            RefreshCommandTables();
-            return m_CommandMeta;
-        }
-
-        /// <summary>Live command slots in state-key order: the submission order of the GPU backend.</summary>
-        internal NativeArray<int> GetCommandOrder()
-        {
-            RefreshCommandTables();
-            return m_CommandOrder.AsArray();
+            m_CommandOrderRevision = uint.MaxValue;
         }
 
         struct StateKeyOrder : IComparer<int>
@@ -453,70 +763,45 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void RefreshCommandTables()
+        /// <summary>Live command slots in state-key order.</summary>
+        internal NativeArray<int> GetCommandOrder()
         {
-            if (m_CommandMetaRevision == revision && m_CommandMeta.IsCreated && m_CommandMeta.Length >= m_Commands.Length * MetaStride)
-                return;
-            int needed = math.max(MetaStride, m_Commands.Length * MetaStride);
-            if (!m_CommandMeta.IsCreated || m_CommandMeta.Length < needed)
+            if (m_CommandOrderRevision != m_SetTableRevision)
             {
-                if (m_CommandMeta.IsCreated)
+                m_CommandOrder.Clear();
+                for (int command = 0; command < m_Commands.Length; ++command)
                 {
-                    m_CommandMeta.Dispose();
+                    if (m_Commands[command].refCount > 0)
+                    {
+                        m_CommandOrder.Add(command);
+                    }
                 }
-                m_CommandMeta = new NativeArray<uint>(math.ceilpow2(needed), Allocator.Persistent);
+                m_CommandOrder.AsArray().Sort(new StateKeyOrder { commands = m_Commands.AsArray() });
+                m_CommandOrderRevision = m_SetTableRevision;
             }
-            uint instanceBase = 0;
-            for (int command = 0; command < m_Commands.Length; ++command)
-            {
-                MeshDrawCommand record = m_Commands[command];
-                MeshDrawCommandBinding binding = m_Bindings[command];
-                bool live = record.refCount > 0;
-                m_CommandMeta[command * MetaStride + 0] = live ? binding.indexCount : 0u;
-                m_CommandMeta[command * MetaStride + 1] = live ? binding.indexStart : 0u;
-                m_CommandMeta[command * MetaStride + 2] = live ? binding.baseVertex : 0u;
-                m_CommandMeta[command * MetaStride + 3] = instanceBase;
-                m_CommandMeta[command * MetaStride + 4] = (uint)memberCount + instanceBase;
-                if (live)
-                {
-                    instanceBase += (uint)record.refCount;
-                }
-            }
-            m_CommandOrder.Clear();
-            for (int command = 0; command < m_Commands.Length; ++command)
-                if (m_Commands[command].refCount > 0)
-                {
-                    m_CommandOrder.Add(command);
-                }
-            m_CommandOrder.AsArray().Sort(new StateKeyOrder { commands = m_Commands.AsArray() });
-            m_CommandMetaRevision = revision;
+            return m_CommandOrder.AsArray();
         }
 
         /// <summary>
-        /// Uploads the candidate table and the command metadata when membership changed. Called from residency, outside graph
-        /// recording; every GPU draw list of this revision reads both.
+        /// Uploads the deduplicated element-to-command map when element sets or material states changed. Entity spawns
+        /// that reuse existing sets skip GPU uploads completely.
         /// </summary>
         internal void UploadTables(ResourcePool pool, MeshWorldStats stats)
         {
-            bool stale = m_UploadedRevision != revision || m_CandidateBufferHandle.buffer == null || m_CandidateCapacity < m_Candidates.Length;
+            bool stale = m_UploadedSetTableRevision != m_SetTableRevision
+                || m_ElementToCommandBufferHandle.buffer == null
+                || m_ElementToCommandCapacity < m_ElementToCommand.Length;
             if (!stale)
             {
                 return;
             }
-            Ensure(pool, ref m_CandidateBufferHandle, ref m_CandidateCapacity, math.max(64, m_Candidates.Length), sizeof(uint) * 2, "MeshPassCandidates");
-            if (m_Candidates.Length > 0)
+            Ensure(pool, ref m_ElementToCommandBufferHandle, ref m_ElementToCommandCapacity, math.max(64, m_ElementToCommand.Length), sizeof(int), "MeshElementToCommand");
+            if (m_ElementToCommand.Length > 0)
             {
-                m_CandidateBufferHandle.buffer.SetData(m_Candidates.AsArray(), 0, 0, m_Candidates.Length);
+                m_ElementToCommandBufferHandle.buffer.SetData(m_ElementToCommand.AsArray(), 0, 0, m_ElementToCommand.Length);
+                stats.uploadedBytes += (long)m_ElementToCommand.Length * sizeof(int);
             }
-            NativeArray<uint> meta = GetCommandMeta();
-            int metaLength = m_Commands.Length * MetaStride;
-            Ensure(pool, ref m_CommandMetaBufferHandle, ref m_CommandMetaCapacity, math.max(64 * MetaStride, metaLength), sizeof(uint), "MeshCommandMeta");
-            if (metaLength > 0)
-            {
-                m_CommandMetaBufferHandle.buffer.SetData(meta, 0, 0, metaLength);
-            }
-            stats.uploadedBytes += (long)m_Candidates.Length * sizeof(uint) * 2 + (long)metaLength * sizeof(uint);
-            m_UploadedRevision = revision;
+            m_UploadedSetTableRevision = m_SetTableRevision;
         }
 
         // A buffer still read by submitted GPU work is replaced, not written.
@@ -537,18 +822,60 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         internal void ReleaseGPU(ResourcePool pool)
         {
-            if (m_CandidateBufferHandle.buffer != null)
+            if (m_ElementToCommandBufferHandle.buffer != null)
             {
-                pool.ReleaseBuffer(m_CandidateBufferHandle);
+                pool.ReleaseBuffer(m_ElementToCommandBufferHandle);
             }
-            if (m_CommandMetaBufferHandle.buffer != null)
-            {
-                pool.ReleaseBuffer(m_CommandMetaBufferHandle);
-            }
-            m_CandidateBufferHandle = m_CommandMetaBufferHandle = default;
-            m_CandidateCapacity = m_CommandMetaCapacity = 0;
-            m_UploadedRevision = uint.MaxValue;
+            m_ElementToCommandBufferHandle = default;
+            m_ElementToCommandCapacity = 0;
+            m_UploadedSetTableRevision = uint.MaxValue;
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal MeshPassMemorySnapshot ReadMemorySnapshot()
+        {
+            long elementToCommandCpu = (long)m_ElementToCommand.Length * sizeof(int);
+            long setInfoCpu = (long)m_SetInfo.Length * Marshal.SizeOf<PassElementSetInfo>();
+            long entityActiveSetCpu = (long)m_EntityActiveSet.Length * sizeof(int);
+            long commandsCpu = (long)m_Commands.Length * Marshal.SizeOf<MeshDrawCommand>();
+            long commandGeomCpu = (long)m_CommandGeometry.Length * Marshal.SizeOf<uint3>();
+            long elementToCommandGpu = m_ElementToCommandBufferHandle.buffer != null
+                ? (long)m_ElementToCommandBufferHandle.buffer.count * m_ElementToCommandBufferHandle.buffer.stride
+                : 0L;
+            int gpuDraws = math.ceilpow2(math.max(64, m_Commands.Length * (maxFadingInstanceCount > 0 ? 2 : 1)));
+            int gpuInstances = math.ceilpow2(math.max(256, maxInstanceCount));
+            int gpuFades = maxFadingInstanceCount > 0 ? math.ceilpow2(math.max(256, maxFadingInstanceCount)) : 0;
+            long estGpuPayload = memberEntityCount == 0 ? 0L
+                : (long)gpuDraws * 5 * sizeof(uint)
+                + (long)math.ceilpow2(math.max(64, m_Commands.Length)) * Marshal.SizeOf<uint4>()
+                + (long)gpuInstances * sizeof(uint)
+                + (long)gpuFades * sizeof(float);
+            long estCpuPayload = memberEntityCount == 0 ? 0L
+                : (long)math.max(16, maxInstanceCount) * sizeof(uint)
+                + (maxFadingInstanceCount > 0 ? (long)math.max(16, maxFadingInstanceCount) * sizeof(float) : 0L);
+            return new MeshPassMemorySnapshot
+            {
+                passName = desc.ToString(),
+                passToken = desc.token,
+                memberEntityCount = memberEntityCount,
+                maxInstanceCount = maxInstanceCount,
+                maxFadingInstanceCount = maxFadingInstanceCount,
+                commandCount = commandCount,
+                commandHighWater = m_Commands.Length,
+                setElementLength = m_ElementToCommand.Length,
+                elementToCommandCpuBytes = elementToCommandCpu,
+                setInfoCpuBytes = setInfoCpu,
+                entityActiveSetCpuBytes = entityActiveSetCpu,
+                commandsCpuBytes = commandsCpu,
+                commandGeometryCpuBytes = commandGeomCpu,
+                cpuTotalBytes = elementToCommandCpu + setInfoCpu + entityActiveSetCpu + commandsCpu + commandGeomCpu,
+                elementToCommandGpuBytes = elementToCommandGpu,
+                gpuTotalBytes = elementToCommandGpu,
+                estimatedGpuListPayloadBytes = estGpuPayload,
+                estimatedCpuListInstanceBytes = estCpuPayload
+            };
+        }
+#endif
 
         public void Dispose()
         {
@@ -557,17 +884,19 @@ namespace InfinityTech.Rendering.MeshPipeline
                 return;
             }
             m_Disposed = true;
-            m_Candidates.Dispose();
-            m_CanFade.Dispose();
+            m_ElementToCommand.Dispose();
+            m_SetInfo.Dispose();
+            m_EntityActiveSet.Dispose();
             m_Commands.Dispose();
+            m_CommandGeometry.Dispose();
             m_Lookup.Dispose();
             m_FreeCommands.Dispose();
-            m_EntityMemberCount.Dispose();
-            m_Pending.Dispose();
-            if (m_CommandMeta.IsCreated)
-            {
-                m_CommandMeta.Dispose();
-            }
+            m_PendingEntities.Dispose();
+            m_RebuildSets.Dispose();
+            m_RebuildOldInfo.Dispose();
+            m_EntityTransitions.Dispose();
+            m_EligibleDelta.Dispose();
+            m_SeenRebuildSets.Dispose();
             m_CommandOrder.Dispose();
             m_Bindings.Clear();
         }

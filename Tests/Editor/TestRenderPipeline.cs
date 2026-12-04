@@ -25,6 +25,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         readonly DepthPass m_DepthPass;
         readonly FinalOutputPass m_FinalOutputPass;
+        readonly MeshViewDesc[] m_MainViewDescs = new MeshViewDesc[1];
+        readonly RGMeshViewHandle[] m_MainViewsHandle = new RGMeshViewHandle[1];
 
         internal TestRenderPipeline(InfinityRenderPipelineAsset asset) : base(asset, s_Capabilities)
         {
@@ -44,7 +46,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         private protected override void RecordCamera(in ViewContext context, CommandBuffer cmdBuffer)
         {
             // One frustum view without motion: depth needs no previous transforms.
-            RGMeshViewHandle viewHandle = renderContext.graph.CullMeshView(new MeshViewDesc(context.mainCulling, default, MeshOccluder.None));
+            m_MainViewDescs[0] = new MeshViewDesc(context.mainCulling, default);
+            renderContext.graph.CullMeshViews(m_MainViewDescs, m_MainViewsHandle);
+            RGMeshViewHandle viewHandle = m_MainViewsHandle[0];
             m_DepthPass.RasterDepth(context, viewHandle);
             RGTextureHandle targetHandle = m_FinalOutputPass.ImportCameraOutput(context);
             RGTextureHandle depthTextureHandle = renderContext.graph.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);

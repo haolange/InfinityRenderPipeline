@@ -42,11 +42,9 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// <summary>
     /// What a mesh view culls entities against: up to six planes, the layer, scene and rendering-layer masks, and the LOD
     /// projection. The caller builds it from its own view (a camera, a shadow cascade, a light face); the mesh mechanism
-    /// only tests entities against it. It is a value, not an identity: a view is identified by its handle.
+    /// evaluates entities against it on the CPU. It is a value, not an identity: a view is identified by its handle.
     /// Distances for translucent ordering are measured from the LOD origin.
     /// </summary>
-    // GPU-RECORD: MeshCullingContext Shaders/Mesh/Compute_MeshDrawPipeline.compute
-    [StructLayout(LayoutKind.Sequential)]
     public struct MeshCullingContext
     {
         public const int MaxPlanes = 6;

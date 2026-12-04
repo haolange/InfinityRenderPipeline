@@ -8,20 +8,21 @@ namespace InfinityTech.Rendering.MeshPipeline
     internal static class MeshDrawProfiling
     {
         static readonly ProfilingSampler s_ViewProduction = new ProfilingSampler("ComputeMeshView");
+        static readonly ProfilingSampler s_ViewUpload = new ProfilingSampler("UploadMeshView");
         static readonly ProfilingSampler s_Production = new ProfilingSampler("ComputeMeshDrawList");
         static readonly ProfilingSampler s_Upload = new ProfilingSampler("UploadMeshData");
-        static readonly ProfilingSampler[] s_Passes = { s_ViewProduction, s_Production, s_Upload };
+        static readonly ProfilingSampler[] s_Passes = { s_ViewProduction, s_ViewUpload, s_Production, s_Upload };
 
-        /// <summary>Graph pass samplers: the GPU producer of a view, the GPU producer of a draw list and the CPU upload of a draw list.</summary>
+        /// <summary>Graph pass samplers: GPU view occlusion refinement, multi-view batch upload, GPU draw list build, and CPU list upload.</summary>
         internal static IReadOnlyList<ProfilingSampler> passes => s_Passes;
         internal static ProfilingSampler viewProduction => s_ViewProduction;
+        internal static ProfilingSampler viewUpload => s_ViewUpload;
         internal static ProfilingSampler production => s_Production;
         internal static ProfilingSampler upload => s_Upload;
 
         internal static readonly ProfilerMarker cpuCleanup = new ProfilerMarker("MeshCPU.CleanupComplete");
-        internal static readonly ProfilingSampler viewCulling = new ProfilingSampler("MeshViewCulling");
-        internal static readonly ProfilingSampler initializeIndirectArgs = new ProfilingSampler("InitializeIndirectArgs");
-        internal static readonly ProfilingSampler buildDrawList = new ProfilingSampler("BuildDrawList");
+        internal static readonly ProfilingSampler viewOcclusion = new ProfilingSampler("MeshViewOcclusion");
+        internal static readonly ProfilingSampler writeDrawList = new ProfilingSampler("WriteDrawList");
 
         static readonly ProfilingSampler s_ShadowDrawDirect = new ProfilingSampler("Shadows.DrawMeshDirect");
         static readonly ProfilingSampler s_ShadowDrawIndirect = new ProfilingSampler("Shadows.DrawMeshIndirect");

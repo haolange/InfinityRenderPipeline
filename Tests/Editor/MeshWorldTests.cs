@@ -16,19 +16,21 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
 
         struct ElementRecord
         {
-            public int index;
-            public MeshSectionId section;
-            public MeshMaterialId material;
-            public int priority;
+            public int sectionIndex;
+            public int materialIndex;
+            public byte level;
         }
 
         sealed class WorldSnapshot
         {
-            public int entityCount, elementCount, sectionCount, materialCount;
+            public int entityCount, elementSetCount, setElementCount, sectionCount, materialCount;
             public int structuralRevision;
             public ulong transformRevision;
             public MeshEntityDesc desc;
-            public readonly List<ElementRecord> chain = new List<ElementRecord>();
+            public int priority;
+            public int elementSetIndex;
+            public MeshLODChain lod;
+            public readonly List<ElementRecord> elements = new List<ElementRecord>();
             public readonly List<MeshSection> sections = new List<MeshSection>();
             public readonly List<MeshMaterial> materials = new List<MeshMaterial>();
         }
@@ -38,7 +40,8 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             var snapshot = new WorldSnapshot
             {
                 entityCount = world.entityCount,
-                elementCount = world.elementCount,
+                elementSetCount = world.elementSetCount,
+                setElementCount = world.setElementCount,
                 sectionCount = world.sectionCount,
                 materialCount = world.materialCount,
                 structuralRevision = world.structuralRevision,
@@ -46,40 +49,45 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             };
             Assert.IsTrue(world.TryGetEntity(entity, out MeshEntity record));
             snapshot.desc = record.desc;
-            int count = 0;
-            for (int index = record.firstElement; index >= 0; index = world.elements[index].nextElement)
+            snapshot.priority = record.priority;
+            snapshot.elementSetIndex = record.elementSetIndex;
+            if (record.elementSetIndex >= 0)
             {
-                MeshElement element = world.elements[index];
-                snapshot.chain.Add(new ElementRecord { index = index, section = element.section, material = element.material, priority = element.priority });
-                Assert.IsTrue(world.TryGetSection(element.section, out MeshSection section));
-                snapshot.sections.Add(section);
-                if (element.material.IsValid)
+                MeshElementSet set = world.elementSets[record.elementSetIndex];
+                snapshot.lod = set.lod;
+                for (int i = 0; i < set.elementCount; ++i)
                 {
-                    Assert.IsTrue(world.TryGetMaterial(element.material, out MeshMaterial material));
-                    snapshot.materials.Add(material);
+                    MeshElementSetElement element = world.setElements[set.elementOffset + i];
+                    snapshot.elements.Add(new ElementRecord { sectionIndex = element.sectionIndex, materialIndex = element.materialIndex, level = element.level });
+                    snapshot.sections.Add(world.sections[element.sectionIndex]);
+                    if (element.materialIndex >= 0)
+                    {
+                        snapshot.materials.Add(world.materials[element.materialIndex]);
+                    }
                 }
-                Assert.Less(++count, 64, "Element chain does not terminate.");
             }
-            Assert.AreEqual(record.elementCount, snapshot.chain.Count);
             return snapshot;
         }
 
         static void AssertEqual(WorldSnapshot expected, WorldSnapshot actual)
         {
             Assert.AreEqual(expected.entityCount, actual.entityCount, "entityCount");
-            Assert.AreEqual(expected.elementCount, actual.elementCount, "elementCount");
+            Assert.AreEqual(expected.elementSetCount, actual.elementSetCount, "elementSetCount");
+            Assert.AreEqual(expected.setElementCount, actual.setElementCount, "setElementCount");
             Assert.AreEqual(expected.sectionCount, actual.sectionCount, "sectionCount");
             Assert.AreEqual(expected.materialCount, actual.materialCount, "materialCount");
             Assert.AreEqual(expected.structuralRevision, actual.structuralRevision, "structuralRevision");
             Assert.AreEqual(expected.transformRevision, actual.transformRevision, "transformRevision");
             Assert.AreEqual(expected.desc, actual.desc, "entity desc");
-            Assert.AreEqual(expected.chain.Count, actual.chain.Count, "element chain length");
-            for (int i = 0; i < expected.chain.Count; ++i)
+            Assert.AreEqual(expected.priority, actual.priority, "entity priority");
+            Assert.AreEqual(expected.elementSetIndex, actual.elementSetIndex, "elementSetIndex");
+            Assert.AreEqual(expected.lod, actual.lod, "lod chain");
+            Assert.AreEqual(expected.elements.Count, actual.elements.Count, "set elements count");
+            for (int i = 0; i < expected.elements.Count; ++i)
             {
-                Assert.AreEqual(expected.chain[i].index, actual.chain[i].index, "element chain order");
-                Assert.AreEqual(expected.chain[i].section, actual.chain[i].section);
-                Assert.AreEqual(expected.chain[i].material, actual.chain[i].material);
-                Assert.AreEqual(expected.chain[i].priority, actual.chain[i].priority);
+                Assert.AreEqual(expected.elements[i].sectionIndex, actual.elements[i].sectionIndex);
+                Assert.AreEqual(expected.elements[i].materialIndex, actual.elements[i].materialIndex);
+                Assert.AreEqual(expected.elements[i].level, actual.elements[i].level);
             }
             for (int i = 0; i < expected.sections.Count; ++i)
                 Assert.AreEqual(expected.sections[i].refCount, actual.sections[i].refCount, "section refCount");
@@ -91,110 +99,235 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
         }
 
         [Test]
-        public void Rollback_RestoresCountsChainsRevisionsAndLookups()
+        public void Rollback_RestoresCountsSetsRevisionsAndLookups()
         {
             using (var fixture = new MeshWorldFixture())
             {
                 MeshWorld world = fixture.world;
                 MeshEntityId kept, removed;
-                MeshElementId keptFirst, keptSecond;
+                MeshElementSetId keptSet;
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
                     kept = MeshTestUtility.CreateEntity(update, float3.zero);
-                    keptFirst = update.AddElement(kept, 100, 0, 0, 1, s_Unrouted, 0);
-                    keptSecond = update.AddElement(kept, 100, 1, 0, 2, s_Unrouted, 0);
+                    keptSet = update.SetEntityElementSet(kept, MeshLODChain.Single, new[]
+                    {
+                        new MeshElementDesc { meshId = 100, submesh = 0, level = 0, materialId = 1, materialState = s_Unrouted },
+                        new MeshElementDesc { meshId = 100, submesh = 1, level = 0, materialId = 2, materialState = s_Unrouted }
+                    });
                     removed = MeshTestUtility.CreateEntity(update, new float3(2, 0, 0));
-                    update.AddElement(removed, 100, 0, 0, 1, s_Unrouted, 0);
+                    MeshTestUtility.SetSingleElement(update, removed, 100, 0, 1, s_Unrouted);
                     update.Commit();
                 }
-                Assert.IsTrue(world.TryGetElement(keptFirst, out MeshElement first));
-                Assert.IsTrue(world.TryGetElement(keptSecond, out MeshElement second));
+                Assert.IsTrue(world.TryGetElementSet(keptSet, out MeshElementSet beforeSet));
                 WorldSnapshot before = Capture(world, kept);
-                Assert.AreEqual(2, before.sections[1].refCount, "Two elements share the (mesh 100, submesh 0) section.");
+                Assert.AreEqual(2, before.sections[0].refCount, "Two element sets reference (mesh 100, submesh 0).");
 
                 MeshEntityId created;
-                MeshSectionId createdSection;
+                MeshElementSetId newSet;
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
-                    MeshElementId added = update.AddElement(kept, 300, 0, 0, 3, s_Unrouted, 0);
-                    update.SetElementMaterial(keptSecond, 1, s_Unrouted);
-                    update.SetElementPriority(keptFirst, 9);
+                    newSet = update.SetEntityElementSet(kept, MeshLODChain.Single, new[]
+                    {
+                        new MeshElementDesc { meshId = 300, submesh = 0, level = 0, materialId = 3, materialState = s_Unrouted }
+                    });
+                    update.SetEntityPriority(kept, 9);
                     update.SetEntityDesc(kept, MeshTestUtility.Desc(EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow, layerMask: 4));
-                    // The same material id with a new state edits the shared material record.
-                    update.SetElementMaterial(keptFirst, 1, new MeshMaterialState(InfinityMeshPasses.TranslucentQueueMax + 2, 0, 0, 0));
+                    update.SetMaterialState(1, new MeshMaterialState(InfinityMeshPasses.TranslucentQueueMax + 2, 0, 0, 0));
                     update.RemoveEntity(removed);
                     created = MeshTestUtility.CreateEntity(update, new float3(4, 0, 0));
-                    update.AddElement(created, 100, 0, 0, 1, s_Unrouted, 0);
-                    Assert.IsTrue(world.TryGetElement(added, out MeshElement addedRecord));
-                    createdSection = addedRecord.section;
+                    MeshTestUtility.SetSingleElement(update, created, 100, 0, 1, s_Unrouted);
 
-                    // The edits really happened inside the transaction.
                     Assert.IsFalse(world.IsAlive(removed));
+                    Assert.IsTrue(world.IsAlive(newSet));
                     Assert.AreEqual(before.sectionCount + 1, world.sectionCount);
                     Assert.AreNotEqual(before.structuralRevision, world.structuralRevision);
-                    Assert.IsTrue(world.TryGetMaterial(second.material, out MeshMaterial released));
-                    Assert.AreEqual(0, released.refCount, "A material whose last reference was released stays addressable until commit.");
                     // Dispose without Commit rolls back.
                 }
 
                 AssertEqual(before, Capture(world, kept));
                 Assert.IsTrue(world.IsAlive(removed), "Rollback revives a removed entity under its original id.");
                 Assert.IsFalse(world.IsAlive(created));
-                Assert.IsFalse(world.TryGetSection(createdSection, out _));
+                Assert.IsFalse(world.IsAlive(newSet));
 
-                // Lookups follow the restored tables: existing keys resolve to their records, rolled-back keys are new.
+                // Lookups follow restored tables: an identical descriptor deduplicates to the existing set, a rolled-back one is new.
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
-                    Assert.IsTrue(world.TryGetElement(update.AddElement(kept, 100, 0, 0, 1, s_Unrouted, 0), out MeshElement shared));
-                    Assert.AreEqual(first.section, shared.section);
-                    Assert.AreEqual(first.material, shared.material);
-                    Assert.IsTrue(world.TryGetElement(update.AddElement(kept, 300, 0, 0, 3, s_Unrouted, 0), out MeshElement fresh));
+                    MeshElementSetId matched = update.SetEntityElementSet(removed, MeshLODChain.Single, new[]
+                    {
+                        new MeshElementDesc { meshId = 100, submesh = 0, level = 0, materialId = 1, materialState = s_Unrouted },
+                        new MeshElementDesc { meshId = 100, submesh = 1, level = 0, materialId = 2, materialState = s_Unrouted }
+                    });
+                    Assert.AreEqual(keptSet, matched);
+                    MeshElementSetId fresh = update.SetEntityElementSet(kept, MeshLODChain.Single, new[]
+                    {
+                        new MeshElementDesc { meshId = 300, submesh = 0, level = 0, materialId = 3, materialState = s_Unrouted }
+                    });
+                    Assert.AreEqual(before.elementSetCount + 1, world.elementSetCount);
                     Assert.AreEqual(before.sectionCount + 1, world.sectionCount);
                     Assert.AreEqual(before.materialCount + 1, world.materialCount);
-                    Assert.IsTrue(world.TryGetSection(fresh.section, out MeshSection freshSection));
-                    Assert.AreEqual(1, freshSection.refCount);
+                    Assert.IsTrue(world.TryGetElementSet(fresh, out MeshElementSet freshSet));
+                    Assert.AreEqual(1, freshSet.refCount);
                 }
                 AssertEqual(before, Capture(world, kept));
             }
         }
 
         [Test]
-        public void Commit_ReclaimsSectionsAndMaterialsWhoseLastReferenceWasReleased()
+        public void Commit_ReclaimsSetsSectionsAndMaterialsWhoseLastReferenceWasReleased()
         {
             using (var fixture = new MeshWorldFixture())
             {
                 MeshWorld world = fixture.world;
                 MeshEntityId entity;
-                MeshElementId element;
+                MeshElementSetId firstSet;
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
                     entity = MeshTestUtility.CreateEntity(update, float3.zero);
-                    element = update.AddElement(entity, 500, 0, 0, 7, s_Unrouted, 0);
+                    firstSet = MeshTestUtility.SetSingleElement(update, entity, 500, 0, 7, s_Unrouted);
                     update.Commit();
                 }
-                Assert.IsTrue(world.TryGetElement(element, out MeshElement original));
+                Assert.IsTrue(world.TryGetElementSet(firstSet, out MeshElementSet firstRecord));
+                int firstMaterialIndex = world.setElements[firstRecord.elementOffset].materialIndex;
+                var firstMaterialId = new MeshMaterialId((uint)firstMaterialIndex, 1u);
 
+                MeshElementSetId secondSet;
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
-                    update.SetElementMaterial(element, 8, s_Unrouted);
+                    secondSet = MeshTestUtility.SetSingleElement(update, entity, 500, 0, 8, s_Unrouted);
                     update.Commit();
                 }
-                Assert.IsFalse(world.TryGetMaterial(original.material, out _));
+                Assert.IsFalse(world.IsAlive(firstSet));
+                Assert.IsTrue(world.IsAlive(secondSet));
+                Assert.IsFalse(world.TryGetMaterial(firstMaterialId, out _));
+                Assert.AreEqual(1, world.elementSetCount);
                 Assert.AreEqual(1, world.materialCount);
-                Assert.IsTrue(world.TryGetElement(element, out MeshElement switched));
-                Assert.IsTrue(world.TryGetMaterial(switched.material, out MeshMaterial material));
-                Assert.AreEqual(8ul, material.materialId);
+                int secondMatIndex = world.setElements[world.elementSets[(int)secondSet.Index].elementOffset].materialIndex;
+                Assert.AreEqual(8ul, world.materials[secondMatIndex].materialId);
 
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
                     update.RemoveEntity(entity);
                     update.Commit();
                 }
-                Assert.AreEqual(0, world.elementCount);
+                Assert.AreEqual(0, world.elementSetCount);
+                Assert.AreEqual(0, world.setElementCount);
+                Assert.AreEqual(0, world.setElementHighWater);
                 Assert.AreEqual(0, world.sectionCount);
                 Assert.AreEqual(0, world.materialCount);
-                Assert.IsFalse(world.TryGetSection(original.section, out _));
-                Assert.IsFalse(world.IsAlive(element));
+                Assert.IsFalse(world.IsAlive(secondSet));
+            }
+        }
+
+        [Test]
+        public void ElementSets_DeduplicateIdenticalEntities_ReclaimOnZeroRef_AndReuseSpans()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                var entities = new MeshEntityId[4];
+                MeshElementSetId sharedSet, distinctSet;
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    var desc = new[]
+                    {
+                        new MeshElementDesc { meshId = 100, submesh = 0, level = 0, materialId = 1, materialState = s_Unrouted },
+                        new MeshElementDesc { meshId = 100, submesh = 1, level = 0, materialId = 2, materialState = s_Unrouted }
+                    };
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        entities[i] = MeshTestUtility.CreateEntity(update, new float3(i, 0, 0));
+                        MeshElementSetId assigned = update.SetEntityElementSet(entities[i], MeshLODChain.Single, desc);
+                        Assert.AreEqual(update.SetEntityElementSet(entities[0], MeshLODChain.Single, desc), assigned);
+                    }
+                    sharedSet = world.GetEntityElementSet(entities[0]);
+                    entities[3] = MeshTestUtility.CreateEntity(update, new float3(10, 0, 0));
+                    distinctSet = MeshTestUtility.SetSingleElement(update, entities[3], 200, 0, 3, s_Unrouted);
+                    update.Commit();
+                }
+                Assert.AreEqual(2, world.elementSetCount);
+                Assert.AreEqual(3, world.setElementCount);
+                Assert.AreEqual(3, world.setElementHighWater);
+                Assert.AreEqual(3, world.elementSets[(int)sharedSet.Index].refCount);
+                Assert.AreEqual(0, world.elementSets[(int)sharedSet.Index].elementOffset);
+                Assert.AreEqual(2, world.elementSets[(int)distinctSet.Index].elementOffset);
+
+                // Detaching all 3 entities from sharedSet frees [0, 2); allocating a 2-element set reuses span 0 cleanly.
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    for (int i = 0; i < 3; ++i) update.RemoveEntity(entities[i]);
+                    update.Commit();
+                }
+                Assert.AreEqual(1, world.elementSetCount);
+                Assert.AreEqual(1, world.setElementCount);
+                Assert.AreEqual(3, world.setElementHighWater, "Span [2, 3) stays live at tail while [0, 2) sits in free list.");
+
+                MeshElementSetId reusedSpanSet;
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    MeshEntityId e = MeshTestUtility.CreateEntity(update, float3.zero);
+                    reusedSpanSet = update.SetEntityElementSet(e, MeshLODChain.Single, new[]
+                    {
+                        new MeshElementDesc { meshId = 300, submesh = 0, level = 0, materialId = 4, materialState = s_Unrouted },
+                        new MeshElementDesc { meshId = 300, submesh = 1, level = 0, materialId = 5, materialState = s_Unrouted }
+                    });
+                    // Rollback releases span [0, 2) back to the free list.
+                }
+                Assert.AreEqual(1, world.elementSetCount);
+
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    MeshEntityId e = MeshTestUtility.CreateEntity(update, float3.zero);
+                    reusedSpanSet = update.SetEntityElementSet(e, MeshLODChain.Single, new[]
+                    {
+                        new MeshElementDesc { meshId = 300, submesh = 0, level = 0, materialId = 4, materialState = s_Unrouted },
+                        new MeshElementDesc { meshId = 300, submesh = 1, level = 0, materialId = 5, materialState = s_Unrouted }
+                    });
+                    update.Commit();
+                }
+                Assert.AreEqual(0, world.elementSets[(int)reusedSpanSet.Index].elementOffset, "Free span [0, 2) is reused without growing setElementHighWater.");
+                Assert.AreEqual(3, world.setElementHighWater);
+            }
+        }
+
+        [Test]
+        public void SetMaterialState_UpdatesPassMembershipAcrossSharedEntities()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                Mesh mesh = fixture.Mesh(1);
+                Material mat = fixture.Material(0, 0);
+                ulong matId = MeshTestUtility.Id(mat);
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        MeshEntityId e = MeshTestUtility.CreateEntity(update, new float3(i, 0, 0));
+                        MeshTestUtility.SetSingleElement(update, e, MeshTestUtility.Id(mesh), 0, matId, MeshTestUtility.StateOf(mat, 2000));
+                    }
+                    update.Commit();
+                }
+                MeshPassCache gbuffer = world.GetPassCache(InfinityMeshPasses.GBuffer);
+                Assert.AreEqual(1, world.elementSetCount);
+                Assert.AreEqual(4, gbuffer.memberEntityCount);
+                Assert.AreEqual(4, gbuffer.maxInstanceCount);
+
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    update.SetMaterialState(matId, MeshTestUtility.StateOf(mat, 3500));
+                    update.Commit();
+                }
+                Assert.AreEqual(0, gbuffer.memberEntityCount);
+                Assert.AreEqual(0, gbuffer.maxInstanceCount);
+                Assert.AreEqual(0, gbuffer.commandCount);
+
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    update.SetMaterialState(matId, MeshTestUtility.StateOf(mat, 2000));
+                    update.Commit();
+                }
+                Assert.AreEqual(4, gbuffer.memberEntityCount);
+                Assert.AreEqual(4, gbuffer.maxInstanceCount);
             }
         }
 
@@ -243,7 +376,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 {
                     next = MeshTestUtility.CreateEntity(update, float3.zero);
                     Assert.Throws<ArgumentException>(() => update.RemoveEntity(reused));
-                    Assert.Throws<ArgumentException>(() => update.AddElement(reused, 100, 0, 0, 0, s_Unrouted, 0));
+                    Assert.Throws<ArgumentException>(() => MeshTestUtility.SetSingleElement(update, reused, 100, 0, 0, s_Unrouted));
                     Assert.Throws<ArgumentException>(() => update.SetEntityDesc(other, MeshTestUtility.Desc()));
                     update.Commit();
                 }

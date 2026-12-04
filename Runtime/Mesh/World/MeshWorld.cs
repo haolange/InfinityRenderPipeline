@@ -17,14 +17,21 @@ namespace InfinityTech.Rendering.MeshPipeline
         public int passCacheCount;
         public int commandCount;
         public int passCacheBuilds;
-        // GPU view producers recorded for the last camera (one kernel each), GPU draw-list producers and the kernels they dispatch.
+        // GPU view occlusion refinement producers, draw-list producers and the kernels they dispatch.
         public int viewProductions;
         public int drawListProductions;
         public int drawListKernelDispatches;
-        // CPU view culling jobs scheduled for the last camera: one per view that a live CPU list reads.
+        // CPU multi-view culling jobs scheduled for the last camera: one per view batch with any live list.
         public int viewCullingJobs;
         public long uploadedBytes;
         internal Camera camera;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        public int viewUploadPasses;
+        public long lodEvaluations;
+        public long planeTests;
+        public long lightPlaneTests;
+        internal readonly List<MeshListDrawStat> listDrawStats = new List<MeshListDrawStat>(64);
+#endif
 
         internal void BeginCamera(Camera camera)
         {
@@ -33,7 +40,32 @@ namespace InfinityTech.Rendering.MeshPipeline
             drawListProductions = 0;
             drawListKernelDispatches = 0;
             viewCullingJobs = 0;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            viewUploadPasses = 0;
+            lodEvaluations = 0;
+            planeTests = 0;
+            lightPlaneTests = 0;
+            listDrawStats.Clear();
+#endif
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal void RecordDrawList(string passToken, string backend, int viewIndex, int drawCount, int instanceCount,
+            long indirectArgsBytes, long instanceToEntityBytes, long instanceFadeBytes)
+        {
+            listDrawStats.Add(new MeshListDrawStat
+            {
+                passToken = passToken,
+                backend = backend,
+                viewIndex = viewIndex,
+                drawCount = drawCount,
+                instanceCount = instanceCount,
+                indirectArgsBytes = indirectArgsBytes,
+                instanceToEntityBytes = instanceToEntityBytes,
+                instanceFadeBytes = instanceFadeBytes
+            });
+        }
+#endif
     }
 
     /// <summary>
@@ -51,7 +83,12 @@ namespace InfinityTech.Rendering.MeshPipeline
         NativeList<float4x4> m_EntityTransforms;
         NativeList<BoundingBox> m_EntityBounds;
         NativeList<int> m_EntityToDynamic;
-        SlotTable<MeshElement> m_Elements;
+        SlotTable<MeshElementSet> m_ElementSets;
+        NativeList<MeshElementSetElement> m_SetElements;
+        ElementSpanAllocator m_SpanAllocator;
+        NativeParallelMultiHashMap<ulong, int> m_ElementSetBuckets;
+        NativeList<MeshElementSetElement> m_ScratchSetElements;
+        int m_LiveSetElementCount;
         SlotTable<MeshSection> m_Sections;
         SlotTable<MeshMaterial> m_Materials;
         NativeParallelHashMap<SectionKey, int> m_SectionLookup;
@@ -62,6 +99,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         TransformAccessArray m_DynamicTransforms;
         NativeList<int> m_DynamicToEntity;
         NativeList<BoundingBox> m_DynamicLocalBounds;
+        MeshEntityGrid m_Grid;
 
         bool m_Disposed;
 
@@ -85,22 +123,38 @@ namespace InfinityTech.Rendering.MeshPipeline
             get;
             private set;
         }
+        internal ulong staticPoseRevision
+        {
+            get;
+            private set;
+        }
+        internal ulong setRangesRevision
+        {
+            get;
+            private set;
+        }
         public readonly MeshWorldStats stats = new MeshWorldStats();
 
         public int entityCount => m_Entities.LiveCount;
-        public int elementCount => m_Elements.LiveCount;
+        public int elementSetCount => m_ElementSets.LiveCount;
+        public int setElementCount => m_LiveSetElementCount;
         public int sectionCount => m_Sections.LiveCount;
         public int materialCount => m_Materials.LiveCount;
         public int entityHighWater => m_Entities.HighWater;
-        public int elementHighWater => m_Elements.HighWater;
+        public int elementSetHighWater => m_ElementSets.HighWater;
+        public int setElementHighWater => m_SpanAllocator.HighWater;
         public int dynamicEntityCount => m_DynamicToEntity.Length;
 
         internal NativeArray<MeshEntity> entities => m_Entities.Items;
         internal NativeArray<uint> entityGenerations => m_Entities.Generations;
         internal NativeArray<float4x4> entityTransforms => m_EntityTransforms.AsArray();
         internal NativeArray<BoundingBox> entityBounds => m_EntityBounds.AsArray();
-        internal NativeArray<MeshElement> elements => m_Elements.Items;
-        internal NativeArray<uint> elementGenerations => m_Elements.Generations;
+        internal NativeArray<int> entityToDynamic => m_EntityToDynamic.AsArray();
+        internal NativeArray<int> dynamicToEntity => m_DynamicToEntity.AsArray();
+        internal MeshEntityGrid grid => m_Grid;
+        internal NativeArray<MeshElementSet> elementSets => m_ElementSets.Items;
+        internal NativeArray<uint> elementSetGenerations => m_ElementSets.Generations;
+        internal NativeArray<MeshElementSetElement> setElements => m_SetElements.AsArray();
         internal NativeArray<MeshSection> sections => m_Sections.Items;
         internal NativeArray<MeshMaterial> materials => m_Materials.Items;
 
@@ -123,7 +177,11 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_EntityTransforms = new NativeList<float4x4>(k_InitialCapacity, Allocator.Persistent);
             m_EntityBounds = new NativeList<BoundingBox>(k_InitialCapacity, Allocator.Persistent);
             m_EntityToDynamic = new NativeList<int>(k_InitialCapacity, Allocator.Persistent);
-            m_Elements = new SlotTable<MeshElement>(k_InitialCapacity * 2);
+            m_ElementSets = new SlotTable<MeshElementSet>(256);
+            m_SetElements = new NativeList<MeshElementSetElement>(1024, Allocator.Persistent);
+            m_SpanAllocator.Init(64);
+            m_ElementSetBuckets = new NativeParallelMultiHashMap<ulong, int>(256, Allocator.Persistent);
+            m_ScratchSetElements = new NativeList<MeshElementSetElement>(64, Allocator.Persistent);
             m_Sections = new SlotTable<MeshSection>(k_InitialCapacity);
             m_Materials = new SlotTable<MeshMaterial>(k_InitialCapacity);
             m_SectionLookup = new NativeParallelHashMap<SectionKey, int>(k_InitialCapacity, Allocator.Persistent);
@@ -133,6 +191,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_DynamicTransforms = new TransformAccessArray(256);
             m_DynamicToEntity = new NativeList<int>(256, Allocator.Persistent);
             m_DynamicLocalBounds = new NativeList<BoundingBox>(256, Allocator.Persistent);
+            m_Grid = new MeshEntityGrid();
             InitializeTransaction();
             m_Gpu = new MeshWorldGPU(this, resourcePool);
             m_ResourcePool = resourcePool;
@@ -142,20 +201,36 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         public bool IsAlive(MeshEntityId id) => id.IsValid && m_Entities.IsLive((int)id.Index, id.Generation);
-        public bool IsAlive(MeshElementId id) => id.IsValid && m_Elements.IsLive((int)id.Index, id.Generation);
+        public bool IsAlive(MeshElementSetId id) => id.IsValid && m_ElementSets.IsLive((int)id.Index, id.Generation);
         internal bool IsEntitySlotLive(int index) => m_Entities.IsLive(index);
-        internal bool IsElementSlotLive(int index) => m_Elements.IsLive(index);
+        internal bool IsElementSetSlotLive(int index) => m_ElementSets.IsLive(index);
 
         public bool TryGetEntity(MeshEntityId id, out MeshEntity entity)
         {
-            entity = IsAlive(id) ? m_Entities[(int)id.Index] : default;
-            return IsAlive(id);
+            bool alive = IsAlive(id);
+            entity = alive ? m_Entities[(int)id.Index] : default;
+            return alive;
         }
 
-        public bool TryGetElement(MeshElementId id, out MeshElement element)
+        public bool TryGetElementSet(MeshElementSetId id, out MeshElementSet elementSet)
         {
-            element = IsAlive(id) ? m_Elements[(int)id.Index] : default;
-            return IsAlive(id);
+            bool alive = IsAlive(id);
+            elementSet = alive ? m_ElementSets[(int)id.Index] : default;
+            return alive;
+        }
+
+        public MeshElementSetId GetEntityElementSet(MeshEntityId id)
+        {
+            if (!IsAlive(id))
+            {
+                return MeshElementSetId.Invalid;
+            }
+            int setIndex = m_Entities[(int)id.Index].elementSetIndex;
+            if (setIndex < 0 || !m_ElementSets.IsLive(setIndex))
+            {
+                return MeshElementSetId.Invalid;
+            }
+            return new MeshElementSetId((uint)setIndex, m_ElementSets.GenerationOf(setIndex));
         }
 
         public bool TryGetPose(MeshEntityId id, out float4x4 localToWorld, out BoundingBox bounds)
@@ -203,6 +278,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_EntityBounds[index] = bounds;
             m_TransformDirty.Mark(index);
             m_EntityDirty.Mark(index);
+            if (m_EntityToDynamic[index] < 0)
+            {
+                staticPoseRevision++;
+            }
             transformRevision++;
         }
 
@@ -316,6 +395,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_DynamicTransforms.Add(transform);
             m_DynamicToEntity.Add(entity);
             m_DynamicLocalBounds.Add(localBounds);
+            staticPoseRevision++;
+            transformRevision++;
         }
 
         void UnregisterDynamic(int entity)
@@ -335,6 +416,8 @@ namespace InfinityTech.Rendering.MeshPipeline
                 m_EntityToDynamic[moved] = slot;
             }
             m_EntityToDynamic[entity] = -1;
+            staticPoseRevision++;
+            transformRevision++;
         }
 
         public bool IsDynamic(MeshEntityId id) => IsAlive(id) && m_EntityToDynamic[(int)id.Index] >= 0;
@@ -387,11 +470,16 @@ namespace InfinityTech.Rendering.MeshPipeline
             Release(m_CPUBackend.Dispose);
             Release(m_GPUBackend.Dispose);
             Release(DisposeTransaction);
+            Release(m_Grid.Dispose);
             m_Entities.Dispose();
             m_EntityTransforms.Dispose();
             m_EntityBounds.Dispose();
             m_EntityToDynamic.Dispose();
-            m_Elements.Dispose();
+            m_ElementSets.Dispose();
+            m_SetElements.Dispose();
+            m_SpanAllocator.Dispose();
+            m_ElementSetBuckets.Dispose();
+            m_ScratchSetElements.Dispose();
             m_Sections.Dispose();
             m_Materials.Dispose();
             m_SectionLookup.Dispose();

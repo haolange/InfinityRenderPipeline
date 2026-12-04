@@ -25,12 +25,13 @@ uint MeshInstanceEntity(uint instanceId)
 }
 
 // Signed LOD cross-fade factor of a fading draw (INFINITY_LOD_DITHER): +f for the outgoing level, -f for the incoming one,
-// in the convention of Core RP LODDitheringTransition.
+// in the convention of Core RP LODDitheringTransition. Fading instances sit tightly in InstanceFade starting at InstanceFadeBase.
+uint InstanceFadeBase;
 StructuredBuffer<float> InstanceFade;
 
 float MeshInstanceFade(uint instanceId)
 {
-    return InstanceFade[instanceId + InstanceOffset];
+    return InstanceFade[instanceId + InstanceOffset - InstanceFadeBase];
 }
 
 // Zero when the view has no accepted previous version or the slot was reused since then.

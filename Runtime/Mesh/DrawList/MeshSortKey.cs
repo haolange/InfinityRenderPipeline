@@ -2,45 +2,20 @@ using Unity.Mathematics;
 
 namespace InfinityTech.Rendering.MeshPipeline
 {
-    /// <summary>Which compiled gather writes an instance key. The comparer does not read this.</summary>
+    /// <summary>Draw ordering policy of a pass. State batches by pipeline/material/mesh; TranslucentColor sorts back-to-front.</summary>
     internal enum EMeshSortKey : byte
     {
         State,
         TranslucentColor
     }
 
-    /// <summary>The values a pass may pack into one instance key.</summary>
-    internal struct MeshSortKeyInput
-    {
-        public ulong stateKey;
-        public int priority;
-        public float distance;
-        public float fade;
-    }
-
-    /// <summary>A pass-owned formula that writes one instance key.</summary>
-    internal interface IMeshSortKey
-    {
-        ulong Eval(in MeshSortKeyInput input);
-    }
-
-    /// <summary>Fading in bit 63 and the command state key below it.</summary>
-    internal struct StateSortKey : IMeshSortKey
-    {
-        public ulong Eval(in MeshSortKeyInput input)
-        {
-            ulong fading = input.fade != 0f ? 1ul : 0ul;
-            return (fading << 63) | (input.stateKey & ((1ul << 63) - 1ul));
-        }
-    }
-
     /// <summary>Priority in the high 16 bits, then distance from far to near in the low 32.</summary>
-    internal struct TranslucentColorSortKey : IMeshSortKey
+    internal static class TranslucentColorSortKey
     {
-        public ulong Eval(in MeshSortKeyInput input)
+        public static ulong Eval(int priority, float distance)
         {
-            ulong priority = SortKeyPacking.SaturateSigned(input.priority, 16);
-            return (priority << 48) | DistanceFarFirst(input.distance);
+            ulong packedPriority = SortKeyPacking.SaturateSigned(priority, 16);
+            return (packedPriority << 48) | DistanceFarFirst(distance);
         }
 
         /// <summary>Nonnegative distance as 32 bits; farther is smaller. NaN and negatives sort as nearest.</summary>

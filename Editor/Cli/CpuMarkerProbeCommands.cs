@@ -34,6 +34,9 @@ namespace InfinityTech.Rendering.Editor
         // false: a Scene view camera rendering during the probe fails it. true: Scene view Render calls are measured too,
         // and allocations are reported per camera type of each Render call.
         public bool includeSceneView;
+        public bool enableSceneMeshShadows;
+        public int workerSampleFrames;
+        public bool sampleGpuFrameTiming = true;
     }
 
     // Reads the CPU ProfilerMarker tables outside the pipeline. It does not allocate during the sampled frames.
@@ -92,7 +95,11 @@ namespace InfinityTech.Rendering.Editor
         readonly bool m_PreviousMeasurement;
         readonly EMeshDrawBackendPolicy? m_PreviousBackend;
         readonly bool m_PreviousProfiler;
+        readonly bool m_PreviousProfilerEnabled;
+        readonly int m_PreviousProfilerMaxMem;
         readonly bool m_PreviousAllocationCallstacks;
+        readonly SceneShadowOverrideScope m_ShadowScope;
+        readonly FrameTimingCollector m_FrameTimings = new FrameTimingCollector();
         readonly string[] m_Names;
         readonly ProfilerRecorder[] m_Recorders;
         readonly long[] m_TimeNs;
@@ -109,9 +116,15 @@ namespace InfinityTech.Rendering.Editor
         int m_Frame;
         int m_Sampled;
         int m_AllocFrames;
+        int m_WorkerFramesRemaining;
+        int m_WorkerStartFrame = -1;
         bool m_Sampling;
         bool m_HasPending;
+        bool m_WorkerTail;
         bool m_Allocating;
+        List<ProbeMarkerSummary> m_WorkerMarkers;
+        int m_WorkerFrames;
+        ProbeMeshSnapshotSummary m_MeshSnapshot;
         string m_Status = "Warmup";
         string m_Error;
 
@@ -172,6 +185,8 @@ namespace InfinityTech.Rendering.Editor
             m_PreviousMeasurement = PipelineFrameMeasurement.enabled;
             m_PreviousBackend = InfinityDebugDisplaySettings.current.mesh.backendOverride;
             m_PreviousProfiler = ProfilerDriver.enabled;
+            m_PreviousProfilerEnabled = Profiler.enabled;
+            m_PreviousProfilerMaxMem = Profiler.maxUsedMemory;
             m_PreviousAllocationCallstacks = Profiler.enableAllocationCallstacks;
             try
             {
@@ -179,6 +194,7 @@ namespace InfinityTech.Rendering.Editor
                 {
                     InfinityDebugDisplaySettings.current.mesh.backendOverride = (EMeshDrawBackendPolicy)Enum.Parse(typeof(EMeshDrawBackendPolicy), request.meshBackend);
                 }
+                m_ShadowScope = new SceneShadowOverrideScope(request.enableSceneMeshShadows);
                 PipelineFrameMeasurement.enabled = true;
                 for (int i = 0; i < m_Recorders.Length; ++i)
                 {
@@ -399,21 +415,56 @@ namespace InfinityTech.Rendering.Editor
                     ResetRecorders();
                     return;
                 }
-                if (!m_Allocating && m_Sampled >= m_Request.sampleFrames)
+                if (!m_Allocating && !m_WorkerTail && m_Sampled >= m_Request.sampleFrames)
                 {
+                    if (RenderPipelineManager.currentPipeline is InfinityRenderPipelineBase pipeline)
+                    {
+                        m_MeshSnapshot = ProbeMetricsHelper.CaptureMeshSnapshot(pipeline);
+                    }
+                    if (m_Request.workerSampleFrames > 0)
+                    {
+                        m_WorkerTail = true;
+                        m_Status = "WorkerProfiling";
+                        m_WorkerFramesRemaining = m_Request.workerSampleFrames;
+                        Profiler.maxUsedMemory = 512 * 1024 * 1024;
+                        ProfilerDriver.enabled = true;
+                        Profiler.enabled = true;
+                        m_WorkerStartFrame = ProfilerDriver.lastFrameIndex + 1;
+                        return;
+                    }
                     if (!m_Request.captureAllocations)
                     {
                         WriteMarkers();
                         Stop("Completed");
                         return;
                     }
-                    m_Allocating = true;
-                    m_Status = "Allocations";
-                    ProfilerDriver.enabled = true;
-                    Profiler.enabled = true;
-                    Profiler.enableAllocationCallstacks = true;
-                    m_AllocFrames = 0;
+                    StartAllocations();
                     return;
+                }
+                if (m_WorkerTail)
+                {
+                    m_WorkerFramesRemaining--;
+                    if (m_WorkerFramesRemaining <= 0)
+                    {
+                        m_WorkerTail = false;
+                        int lastFrame = ProfilerDriver.lastFrameIndex;
+                        if (lastFrame >= m_WorkerStartFrame && m_WorkerStartFrame >= 0)
+                        {
+                            m_WorkerMarkers = ProbeMetricsHelper.CollectProfilerJobMarkers(m_WorkerStartFrame, lastFrame, out m_WorkerFrames);
+                        }
+                        if (!m_Request.captureAllocations)
+                        {
+                            WriteMarkers();
+                            Stop("Completed");
+                            return;
+                        }
+                        StartAllocations();
+                    }
+                    return;
+                }
+                if (m_Request.sampleGpuFrameTiming && !m_Allocating)
+                {
+                    m_FrameTimings.Sample();
                 }
                 if (m_Allocating)
                 {
@@ -430,6 +481,16 @@ namespace InfinityTech.Rendering.Editor
             {
                 Stop("Failed", error);
             }
+        }
+
+        void StartAllocations()
+        {
+            m_Allocating = true;
+            m_Status = "Allocations";
+            ProfilerDriver.enabled = true;
+            Profiler.enabled = true;
+            Profiler.enableAllocationCallstacks = true;
+            m_AllocFrames = 0;
         }
 
         void Pump()
@@ -519,6 +580,29 @@ namespace InfinityTech.Rendering.Editor
             }
             text.Append("  ]\n}\n");
             File.WriteAllText(Path.Combine(m_Request.outputDirectory, "markers.json"), text.ToString());
+            if (m_MeshSnapshot != null)
+            {
+                File.WriteAllText(Path.Combine(m_Request.outputDirectory, "mesh-snapshot.json"), JsonUtility.ToJson(m_MeshSnapshot, true));
+            }
+            if (m_WorkerMarkers != null)
+            {
+                File.WriteAllText(Path.Combine(m_Request.outputDirectory, "worker-markers.json"),
+                    JsonUtility.ToJson(new WorkerMarkersReport { frames = m_WorkerFrames, gpuFrameMs = m_FrameTimings.GpuStat(), cpuFrameTimingMs = m_FrameTimings.CpuStat(), markers = m_WorkerMarkers }, true));
+            }
+            else if (m_Request.sampleGpuFrameTiming)
+            {
+                File.WriteAllText(Path.Combine(m_Request.outputDirectory, "worker-markers.json"),
+                    JsonUtility.ToJson(new WorkerMarkersReport { frames = 0, gpuFrameMs = m_FrameTimings.GpuStat(), cpuFrameTimingMs = m_FrameTimings.CpuStat(), markers = new List<ProbeMarkerSummary>() }, true));
+            }
+        }
+
+        [Serializable]
+        sealed class WorkerMarkersReport
+        {
+            public int frames;
+            public RuntimeProbeStat gpuFrameMs;
+            public RuntimeProbeStat cpuFrameTimingMs;
+            public List<ProbeMarkerSummary> markers;
         }
 
         static void Field(string name, string value, StringBuilder text, bool comma)
@@ -659,7 +743,10 @@ namespace InfinityTech.Rendering.Editor
             }
             PipelineFrameMeasurement.enabled = m_PreviousMeasurement;
             Profiler.enableAllocationCallstacks = m_PreviousAllocationCallstacks;
+            Profiler.enabled = m_PreviousProfilerEnabled;
             ProfilerDriver.enabled = m_PreviousProfiler;
+            Profiler.maxUsedMemory = m_PreviousProfilerMaxMem;
+            m_ShadowScope?.Dispose();
             Application.runInBackground = m_PreviousRunInBackground;
             ReloadLock.Release(ReloadHolder);
         }

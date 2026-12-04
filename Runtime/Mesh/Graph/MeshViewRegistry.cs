@@ -61,31 +61,60 @@ namespace InfinityTech.Rendering.MeshPipeline
     }
 
     /// <summary>
-    /// One view: its descriptor and its visibility on each side that reads it: once its first nonempty GPU list declares it,
-    /// the GPU producer's culling-context buffer and visibility; once a live CPU list reads it, the CPU visibility and its
-    /// culling job. A remainder view is derived: it names the history view whose rest it draws and the current view whose
-    /// visibility decides that rest, carries their culling context and motion, and has no occluder, producer or visibility.
+    /// One view: a frustum base view (member of a <see cref="MeshViewBatch"/>), an occluded view refining a base view
+    /// against a <see cref="MeshOccluder"/>, or a remainder view derived from a history occluded view and a current
+    /// occluded view.
     /// </summary>
     internal struct MeshViewRecord
     {
         public MeshCullingContext cullingContext;
         public MeshMotionBinding motion;
         public MeshOccluder occluder;
-        // The history view this view draws the rest of, or -1.
+        // Frustum base view: batch index and bit offset [0..31], or -1 for derived views.
+        public int batchIndex;
+        public int localViewIndex;
+        // Occluded view: base view index, or -1.
+        public int baseView;
+        // Remainder view: history occluded view it draws the rest of, or -1.
         public int drawnView;
-        // The view whose visibility a remainder view draws where the history view saw nothing, or -1.
+        // Remainder view: current occluded view whose visibility decides that rest, or -1.
         public int currentView;
-        // A history view's remainder view, or -1. There is at most one, so an instance draws at most once per view and pass.
+        // History occluded view's remainder view, or -1.
         public int remainderView;
-        // GPU producer: null and invalid until the view's first nonempty GPU list, for a view drawn only on the CPU, and for
-        // a remainder view, whose lists read the visibility of its history and current views.
-        public MeshGPUViewPayload payload;
-        public RGBufferHandle visibilityHandle;
+        // Occluded view GPU producer state: null/invalid until first nonempty GPU list on this view or its remainder.
+        public bool occlusionRecorded;
+        public RGBufferHandle occludedMaskHandle;
         public int entityCount;
-        // CPU visibility: created when a live CPU list reads the view, never for a view drawn only on the GPU. Words of the
-        // registry's pool, written by the view's culling job (cpuVisibilityJob), which every CPU gather of the view depends on.
-        public NativeArray<uint> cpuVisibility;
-        public JobHandle cpuVisibilityJob;
+    }
+
+    /// <summary>
+    /// Up to 32 frustum base views sharing one <see cref="MeshLODProjection"/>, evaluated once over entities by the single
+    /// CPU culling authority and uploaded once if any view has a GPU list.
+    /// </summary>
+    internal struct MeshViewBatch
+    {
+        public int viewStart;
+        public int viewCount;
+        public MeshLODProjection lodProjection;
+        public uint unionLayerMask;
+        public ulong unionSceneMask;
+        public uint unionRenderingLayerMask;
+        public bool allFilterRenderingLayers;
+        public int contextOffset;
+        // CPU culling results, scheduled once per batch when any live list reads any view in this batch.
+        public NativeArray<uint> cpuViewMask;
+        public NativeArray<uint> cpuLodSelection;
+        public JobHandle cullingJob;
+        public bool cullingScheduled;
+        // GPU batch upload, declared once when the first nonempty GPU list reads any view in this batch.
+        public MeshGPUViewBatchPayload gpuPayload;
+        public RGBufferHandle viewMaskHandle;
+        public RGBufferHandle lodSelectionHandle;
+        public int gpuEntityCount;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        public NativeList<int> diagnosticCounters;
+        public bool statsRecorded;
+#endif
     }
 
     /// <summary>Graph handles every consumer of a list reads: the frozen tables and the producer's outputs.</summary>
@@ -112,40 +141,42 @@ namespace InfinityTech.Rendering.MeshPipeline
         public BufferHandle cpuFadesHandle;
         // GPU indirect
         public MeshGPUDrawPayload payload;
-        public int commandCount;
-        public int candidateCount;
     }
 
     /// <summary>
-    /// Per-graph mesh state of one builder: the culled views, their draw lists, the views' CPU visibility and the transform
-    /// versions this graph scheduled. Recording, compile, production and submit read it. <see cref="ReleaseAll"/> empties it
-    /// when the graph is dropped and advances the generation, so every view and list handle of that graph is rejected
-    /// afterwards. It lives as long as its builder, which disposes it.
+    /// Per-graph mesh state of one builder: multi-view batches, culled/occluded/remainder views, draw lists, pooled CPU
+    /// visibility/LOD buffers and scheduled transform versions. <see cref="ReleaseAll"/> empties it when the graph is dropped
+    /// and advances generation so stale handles are rejected.
     /// </summary>
     internal sealed class MeshViewRegistry : IDisposable
     {
         readonly MeshWorld m_World;
-        // Sized for a camera's main views, four cascades and several shadowed local faces, so recording does not grow them.
+        readonly List<MeshViewBatch> m_Batches = new List<MeshViewBatch>(8);
         readonly List<MeshViewRecord> m_Views = new List<MeshViewRecord>(32);
-        // Sized for a camera with every pass on those views.
         readonly List<MeshDrawListRecord> m_Lists = new List<MeshDrawListRecord>(64);
-        // (view, pass index) of each list, in list order; the one record of which view and pass a list draws.
         readonly List<int2> m_ListKeys = new List<int2>(64);
         readonly Stack<List<int>> m_ConsumerLists = new Stack<List<int>>();
         readonly HashSet<MeshTransformVersion> m_ScheduledVersions = new HashSet<MeshTransformVersion>();
-        // CPU visibility words, one list per view that a live CPU list draws, handed out in schedule order and taken back by
-        // count in ReleaseAll (R17). A list's high water is the entity high water; the pool's is the views of one graph.
-        readonly List<NativeList<uint>> m_CPUVisibility = new List<NativeList<uint>>(32);
-        int m_CPUVisibilityCount;
-        // Start at 1 so a default handle never matches a live graph.
+        // Pooled CPU batch arrays handed out in schedule order and taken back by count in ReleaseAll (R17).
+        NativeList<MeshCullingContext> m_BatchContexts;
+        readonly List<NativeList<uint>> m_BatchViewMasks = new List<NativeList<uint>>(8);
+        readonly List<NativeList<uint>> m_BatchLodSelections = new List<NativeList<uint>>(8);
+        int m_BatchBufferCount;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        readonly List<NativeList<int>> m_BatchCounters = new List<NativeList<int>>(8);
+#endif
         int m_GraphGeneration = 1;
 
-        internal MeshViewRegistry(MeshWorld world) => m_World = world;
+        internal MeshViewRegistry(MeshWorld world)
+        {
+            m_World = world;
+            m_BatchContexts = new NativeList<MeshCullingContext>(64, Allocator.Persistent);
+        }
 
+        internal int batchCount => m_Batches.Count;
         internal int viewCount => m_Views.Count;
         internal int listCount => m_Lists.Count;
         internal int graphGeneration => m_GraphGeneration;
-        /// <summary>Transform versions whose production this graph recorded; each is recorded once per graph.</summary>
         internal HashSet<MeshTransformVersion> scheduledVersions => m_ScheduledVersions;
 
         internal bool IsLive(in RGMeshViewHandle viewHandle)
@@ -155,13 +186,27 @@ namespace InfinityTech.Rendering.MeshPipeline
             => drawsHandle.registry == this && drawsHandle.generation == m_GraphGeneration && (uint)drawsHandle.index < (uint)m_Lists.Count;
 
         internal MeshDrawListRecord GetListCopy(int index) => m_Lists[index];
-
         internal MeshViewRecord GetViewCopy(int index) => m_Views[index];
+        internal MeshViewBatch GetBatchCopy(int index) => m_Batches[index];
 
         /// <summary>The view a list draws.</summary>
         internal int ViewOfList(int index) => m_ListKeys[index].x;
 
-        /// <summary>The view of a live handle; a handle of another builder or an earlier graph fails here.</summary>
+        /// <summary>Index of the frustum base view for any view (self for base, baseView for occluded, currentView's baseView for remainder).</summary>
+        internal int RootBaseView(int viewIndex)
+        {
+            MeshViewRecord view = m_Views[viewIndex];
+            if (view.batchIndex >= 0)
+            {
+                return viewIndex;
+            }
+            if (view.baseView >= 0)
+            {
+                return view.baseView;
+            }
+            return m_Views[view.currentView].baseView;
+        }
+
         internal MeshViewRecord RequireView(in RGMeshViewHandle viewHandle)
         {
             if (!IsLive(viewHandle))
@@ -171,19 +216,116 @@ namespace InfinityTech.Rendering.MeshPipeline
             return m_Views[viewHandle.index];
         }
 
-        /// <summary>Records a view. A history occluder needs the view's accepted transform version.</summary>
-        internal RGMeshViewHandle CullView(in MeshViewDesc desc)
+        /// <summary>
+        /// Records a span of frustum/mask/LOD views grouped into CPU evaluation batches of up to 32 views sharing an
+        /// <see cref="MeshLODProjection"/>.
+        /// </summary>
+        internal void CullViews(ReadOnlySpan<MeshViewDesc> views, Span<RGMeshViewHandle> results)
         {
-            if (desc.occluder.history && desc.motion.previous == null)
+            if (views.Length != results.Length)
+            {
+                throw new ArgumentException("views and results must have the same length.", nameof(results));
+            }
+            if (views.Length == 0)
+            {
+                return;
+            }
+
+            int cursor = 0;
+            while (cursor < views.Length)
+            {
+                MeshLODProjection projection = views[cursor].cullingContext.ReadLODProjection();
+                int chunkEnd = cursor;
+                uint unionLayer = 0u;
+                ulong unionScene = 0ul;
+                uint unionRendering = 0u;
+                bool allFilterRendering = true;
+
+                while (chunkEnd < views.Length && chunkEnd - cursor < MeshCellCullingJob.MaxBatchViews)
+                {
+                    MeshCullingContext ctx = views[chunkEnd].cullingContext;
+                    if (!ctx.ReadLODProjection().Equals(projection))
+                    {
+                        break;
+                    }
+                    unionLayer |= ctx.layerMask;
+                    unionScene |= ctx.sceneCullingMask;
+                    if (ctx.filterRenderingLayers != 0u)
+                    {
+                        unionRendering |= ctx.renderingLayerMask;
+                    }
+                    else
+                    {
+                        allFilterRendering = false;
+                    }
+                    chunkEnd++;
+                }
+
+                int count = chunkEnd - cursor;
+                int batchIndex = m_Batches.Count;
+                int viewStart = m_Views.Count;
+                int contextOffset = m_BatchContexts.Length;
+
+                for (int i = 0; i < count; ++i)
+                {
+                    MeshViewDesc desc = views[cursor + i];
+                    m_BatchContexts.Add(desc.cullingContext);
+                    int viewIndex = m_Views.Count;
+                    m_Views.Add(new MeshViewRecord
+                    {
+                        cullingContext = desc.cullingContext,
+                        motion = desc.motion,
+                        batchIndex = batchIndex,
+                        localViewIndex = i,
+                        baseView = -1,
+                        drawnView = -1,
+                        currentView = -1,
+                        remainderView = -1
+                    });
+                    results[cursor + i] = new RGMeshViewHandle(this, viewIndex, m_GraphGeneration);
+                }
+
+                m_Batches.Add(new MeshViewBatch
+                {
+                    viewStart = viewStart,
+                    viewCount = count,
+                    lodProjection = projection,
+                    unionLayerMask = unionLayer,
+                    unionSceneMask = unionScene,
+                    unionRenderingLayerMask = unionRendering,
+                    allFilterRenderingLayers = allFilterRendering,
+                    contextOffset = contextOffset
+                });
+
+                cursor = chunkEnd;
+            }
+        }
+
+        /// <summary>Records an occluded view refining a base view against <paramref name="occluder"/>.</summary>
+        internal RGMeshViewHandle CullOccluded(in RGMeshViewHandle baseViewHandle, in MeshOccluder occluder)
+        {
+            MeshViewRecord baseView = RequireView(baseViewHandle);
+            if (baseView.batchIndex < 0)
+            {
+                throw new InvalidOperationException("An occluded view must refine a frustum base view created by CullMeshViews.");
+            }
+            if (!occluder.isValid)
+            {
+                throw new InvalidOperationException("An occluded view requires a valid Hi-Z occluder.");
+            }
+            if (occluder.history && baseView.motion.previous == null)
             {
                 throw new InvalidOperationException("A history occluder needs the view's accepted transform version.");
             }
             int index = m_Views.Count;
             m_Views.Add(new MeshViewRecord
             {
-                cullingContext = desc.cullingContext,
-                motion = desc.motion,
-                occluder = desc.occluder,
+                cullingContext = baseView.cullingContext,
+                motion = baseView.motion,
+                occluder = occluder,
+                batchIndex = -1,
+                localViewIndex = -1,
+                baseView = baseViewHandle.index,
                 drawnView = -1,
                 currentView = -1,
                 remainderView = -1
@@ -192,10 +334,8 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         /// <summary>
-        /// Records the view that draws what the lists of a history view left: the entities the history view saw nothing of
-        /// and the current view sees, culled with the same context and motion against a newer occluder. It is derived from
-        /// those two views and evaluates nothing itself. A history view has one remainder view; a second would draw those
-        /// instances twice.
+        /// Records the view that draws what the lists of a history occluded view left: the entities the history view saw
+        /// nothing of and the current occluded view sees, with the same culling context and motion.
         /// </summary>
         internal RGMeshViewHandle CullRemainder(in RGMeshViewHandle drawnViewHandle, in RGMeshViewHandle currentViewHandle)
         {
@@ -226,6 +366,9 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 cullingContext = drawn.cullingContext,
                 motion = drawn.motion,
+                batchIndex = -1,
+                localViewIndex = -1,
+                baseView = -1,
                 drawnView = drawnViewHandle.index,
                 currentView = currentViewHandle.index,
                 remainderView = -1
@@ -235,12 +378,9 @@ namespace InfinityTech.Rendering.MeshPipeline
             return new RGMeshViewHandle(this, index, m_GraphGeneration);
         }
 
-        // A precondition on two views of one source, not a value equality: a culling context is a GPU record, so the two
-        // agree when the record the kernels read is the same bytes.
         static unsafe bool SameCullingContext(MeshCullingContext a, MeshCullingContext b)
             => UnsafeUtility.MemCmp(&a, &b, UnsafeUtility.SizeOf<MeshCullingContext>()) == 0;
 
-        /// <summary>The list of one view and pass, or -1. A camera has few lists, so a scan of the keys is enough.</summary>
         internal int FindList(int view, MeshPassId pass)
         {
             for (int i = 0; i < m_ListKeys.Count; ++i)
@@ -253,10 +393,6 @@ namespace InfinityTech.Rendering.MeshPipeline
             return -1;
         }
 
-        /// <summary>
-        /// Records the list of one view and pass and acquires its capacity once: a GPU list rents its payload, a CPU list its
-        /// instance tables. An empty list (no members, or nothing left of its view and pass) acquires nothing and draws nothing.
-        /// </summary>
         internal RGMeshDrawListHandle CreateList(int view, MeshPassId pass, MeshPassCache cache, EMeshDrawBackendPolicy backend, bool empty)
         {
             MeshWorldGPUTables tables = m_World.gpu.Snapshot();
@@ -265,13 +401,12 @@ namespace InfinityTech.Rendering.MeshPipeline
                 throw new InvalidOperationException("Draw lists require uploaded MeshWorld residency.");
             }
             bool gpu = backend == EMeshDrawBackendPolicy.GPUIndirect;
-            if (gpu && !empty && (cache.candidateBufferHandle.buffer == null || cache.commandMetaBufferHandle.buffer == null))
+            if (gpu && !empty && cache.elementToCommandBufferHandle.buffer == null)
             {
-                throw new InvalidOperationException($"Mesh pass '{cache.desc.lightMode}' has no uploaded candidate and command tables.");
+                throw new InvalidOperationException($"Mesh pass '{cache.desc.lightMode}' has no uploaded element-to-command table.");
             }
             tables.version.Retain();
             int index = m_Lists.Count;
-            // The record joins the registry before renting, so ReleaseAll returns whatever a failed rent left behind.
             m_ListKeys.Add(new int2(view, pass.index));
             m_Lists.Add(new MeshDrawListRecord
             {
@@ -287,13 +422,11 @@ namespace InfinityTech.Rendering.MeshPipeline
                 MeshDrawListRecord record = m_Lists[index];
                 if (gpu)
                 {
-                    record.commandCount = cache.commandHighWater;
-                    record.candidateCount = cache.candidates.Length;
-                    record.payload = m_World.gpuBackend.RentPayload(record.commandCount, cache.memberCount);
+                    record.payload = m_World.gpuBackend.RentPayload(cache.commandHighWater, cache.maxInstanceCount, cache.maxFadingInstanceCount);
                 }
                 else
                 {
-                    m_World.cpuBackend.AllocateInstances(cache.memberCount, out record.cpuInstancesHandle, out record.cpuFadesHandle);
+                    m_World.cpuBackend.AllocateInstances(cache.maxInstanceCount, cache.maxFadingInstanceCount, out record.cpuInstancesHandle, out record.cpuFadesHandle);
                 }
                 m_Lists[index] = record;
             }
@@ -314,18 +447,23 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_Lists[index] = record;
         }
 
-        /// <summary>
-        /// Gives a view without a producer its GPU producer state: the culling-context buffer it rents, the visibility buffer its
-        /// producer writes and the entity slots it covers. The payload joins the view before the producer pass is declared, so
-        /// <see cref="ReleaseAll"/> retires it whatever fails after.
-        /// </summary>
-        internal void SetViewProducer(int view, MeshGPUViewPayload payload, RGBufferHandle visibilityHandle, int entityCount)
+        internal void SetBatchUpload(int batchIndex, MeshGPUViewBatchPayload payload, RGBufferHandle viewMaskHandle, RGBufferHandle lodSelectionHandle, int entityCount)
         {
-            MeshViewRecord record = m_Views[view];
-            record.payload = payload;
-            record.visibilityHandle = visibilityHandle;
-            record.entityCount = entityCount;
-            m_Views[view] = record;
+            MeshViewBatch batch = m_Batches[batchIndex];
+            batch.gpuPayload = payload;
+            batch.viewMaskHandle = viewMaskHandle;
+            batch.lodSelectionHandle = lodSelectionHandle;
+            batch.gpuEntityCount = entityCount;
+            m_Batches[batchIndex] = batch;
+        }
+
+        internal void SetViewOcclusion(int viewIndex, RGBufferHandle occludedMaskHandle, int entityCount)
+        {
+            MeshViewRecord view = m_Views[viewIndex];
+            view.occlusionRecorded = true;
+            view.occludedMaskHandle = occludedMaskHandle;
+            view.entityCount = entityCount;
+            m_Views[viewIndex] = view;
         }
 
         internal void ClearConsumers()
@@ -354,13 +492,11 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         /// <summary>
-        /// Releases lists without a live consumer without producing anything (the graph culls a GPU list's producer with its
-        /// consumer), culls every view a live CPU list reads once on the CPU, then schedules each live CPU list's build, which
-        /// depends on its view's culling job.
+        /// Releases lists without a live consumer without producing anything, schedules CPU multi-view culling once per
+        /// batch read by any live CPU or GPU list, then schedules each live CPU list's build depending on its batch job.
         /// </summary>
         internal void PrepareLive()
         {
-            // Lists and views: each view read by a live CPU list is culled once, however many of its lists read it.
             for (int i = 0; i < m_Lists.Count; ++i)
             {
                 MeshDrawListRecord record = m_Lists[i];
@@ -376,13 +512,16 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
                 RequireUnchanged(record);
                 int viewIndex = ViewOfList(i);
-                if (record.backend == EMeshDrawBackendPolicy.CPUDirect && !m_Views[viewIndex].cpuVisibility.IsCreated)
+                MeshViewRecord view = m_Views[viewIndex];
+                if (view.drawnView >= 0)
                 {
-                    ScheduleViewCulling(viewIndex);
+                    int drawnBase = m_Views[view.drawnView].baseView;
+                    EnsureBatchScheduled(m_Views[drawnBase].batchIndex);
                 }
+                int baseViewIndex = RootBaseView(viewIndex);
+                EnsureBatchScheduled(m_Views[baseViewIndex].batchIndex);
             }
 
-            // Builds: every live CPU list filters its view's culling result.
             for (int i = 0; i < m_Lists.Count; ++i)
             {
                 MeshDrawListRecord record = m_Lists[i];
@@ -390,12 +529,24 @@ namespace InfinityTech.Rendering.MeshPipeline
                 {
                     continue;
                 }
-                if (record.backend == EMeshDrawBackendPolicy.CPUDirect && !record.build.isCreated)
+                if (!record.build.isCreated)
                 {
-                    MeshViewRecord view = m_Views[ViewOfList(i)];
+                    int viewIndex = ViewOfList(i);
+                    MeshViewRecord baseView = m_Views[RootBaseView(viewIndex)];
+                    MeshViewBatch batch = m_Batches[baseView.batchIndex];
+                    uint viewBit = 1u << baseView.localViewIndex;
                     using (record.cache.scheduleMarker.Auto())
                     {
-                        record.build = MeshDrawListBuild.Schedule(record.cache, m_World, view.cpuVisibility, view.cullingContext.lodOrigin, view.cpuVisibilityJob);
+                        if (record.backend == EMeshDrawBackendPolicy.GPUIndirect)
+                        {
+                            record.build = MeshDrawListBuild.ScheduleStateGPU(record.cache, m_World, batch.cpuViewMask, batch.cpuLodSelection,
+                                viewBit, batch.cullingJob);
+                        }
+                        else
+                        {
+                            record.build = MeshDrawListBuild.ScheduleCPU(record.cache, m_World, batch.cpuViewMask, batch.cpuLodSelection,
+                                viewBit, m_Views[viewIndex].cullingContext.lodOrigin, batch.cullingJob);
+                        }
                     }
                 }
                 record.state = EMeshDrawListState.Scheduled;
@@ -404,37 +555,120 @@ namespace InfinityTech.Rendering.MeshPipeline
             JobHandle.ScheduleBatchedJobs();
         }
 
-        // Culls the view on the CPU over every entity slot of the world it reads when it is culled. Lists of one view can hold
-        // different snapshots when a commit falls between them, and any candidate of an unchanged pass cache is a live entity,
-        // so the world's high water, not one list's snapshot, covers every list of the view.
-        void ScheduleViewCulling(int viewIndex)
+        void EnsureBatchScheduled(int batchIndex)
+        {
+            MeshViewBatch batch = m_Batches[batchIndex];
+            if (batch.cullingScheduled)
+            {
+                return;
+            }
+            ScheduleBatchCulling(batchIndex);
+        }
+
+        unsafe void ScheduleBatchCulling(int batchIndex)
         {
             using (MeshCpuMarkers.s_ScheduleViewCulling.Auto())
             {
-                MeshViewRecord view = m_Views[viewIndex];
-                view.cpuVisibility = RentCPUVisibility(m_World.entityHighWater);
-                view.cpuVisibilityJob = MeshViewCullingJob.Schedule(m_World, view.cullingContext, view.cpuVisibility);
-                m_Views[viewIndex] = view;
+                MeshViewBatch batch = m_Batches[batchIndex];
+                RentBatchCPUArrays(m_World.entityHighWater, out batch.cpuViewMask, out batch.cpuLodSelection
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    , out batch.diagnosticCounters
+#endif
+                );
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                batch.diagnosticCounters[0] = 0;
+                batch.diagnosticCounters[1] = 0;
+                int* counterPtr = (int*)batch.diagnosticCounters.GetUnsafePtr();
+#endif
+                batch.cullingJob = MeshCellCullingJob.Schedule(
+                    m_World,
+                    m_BatchContexts.AsArray(),
+                    batch.contextOffset,
+                    batch.viewCount,
+                    batch.lodProjection,
+                    batch.unionLayerMask,
+                    batch.unionSceneMask,
+                    batch.unionRenderingLayerMask,
+                    batch.allFilterRenderingLayers,
+                    batch.cpuViewMask,
+                    batch.cpuLodSelection,
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    counterPtr,
+#endif
+                    default);
+                batch.cullingScheduled = true;
+                m_Batches[batchIndex] = batch;
                 m_World.stats.viewCullingJobs++;
             }
         }
 
-        // The pool grows only when a graph draws more CPU views than any before it.
-        NativeArray<uint> RentCPUVisibility(int entityCount)
+        void RentBatchCPUArrays(int entityCount, out NativeArray<uint> viewMask, out NativeArray<uint> lodSelection
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            , out NativeList<int> counters
+#endif
+        )
         {
-            if (m_CPUVisibilityCount == m_CPUVisibility.Count)
+            if (m_BatchBufferCount == m_BatchViewMasks.Count)
             {
-                m_CPUVisibility.Add(new NativeList<uint>(math.max(1, entityCount), Allocator.Persistent));
+                m_BatchViewMasks.Add(new NativeList<uint>(math.max(1, entityCount), Allocator.Persistent));
+                m_BatchLodSelections.Add(new NativeList<uint>(math.max(1, entityCount), Allocator.Persistent));
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                var counter = new NativeList<int>(2, Allocator.Persistent);
+                counter.Resize(2, NativeArrayOptions.ClearMemory);
+                m_BatchCounters.Add(counter);
+#endif
             }
-            NativeList<uint> words = m_CPUVisibility[m_CPUVisibilityCount++];
-            words.Resize(entityCount, NativeArrayOptions.UninitializedMemory);
-            return words.AsArray();
+            int slot = m_BatchBufferCount++;
+            NativeList<uint> masks = m_BatchViewMasks[slot];
+            NativeList<uint> lods = m_BatchLodSelections[slot];
+            masks.Resize(entityCount, NativeArrayOptions.UninitializedMemory);
+            lods.Resize(entityCount, NativeArrayOptions.UninitializedMemory);
+            viewMask = masks.AsArray();
+            lodSelection = lods.AsArray();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            counters = m_BatchCounters[slot];
+#endif
+        }
+
+        internal void CompleteBatchCulling(int batchIndex)
+        {
+            MeshViewBatch batch = m_Batches[batchIndex];
+            if (!batch.cullingScheduled)
+            {
+                return;
+            }
+            batch.cullingJob.Complete();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (!batch.statsRecorded && batch.diagnosticCounters.IsCreated)
+            {
+                int lods = batch.diagnosticCounters[0];
+                int planes = batch.diagnosticCounters[1];
+                m_World.stats.lodEvaluations += lods;
+                m_World.stats.planeTests += planes;
+                if (batch.allFilterRenderingLayers)
+                {
+                    m_World.stats.lightPlaneTests += planes;
+                }
+                batch.statsRecorded = true;
+                m_Batches[batchIndex] = batch;
+            }
+#endif
         }
 
         void RequireUnchanged(in MeshDrawListRecord record)
         {
             if (record.cache.revision != record.cacheRevision)
+            {
                 throw new InvalidOperationException("A pass cache changed between draw-list record and execution.");
+            }
+        }
+
+        internal void UploadBatch(int batchIndex, CommandBuffer commands)
+        {
+            CompleteBatchCulling(batchIndex);
+            MeshViewBatch batch = m_Batches[batchIndex];
+            int count = math.min(batch.gpuEntityCount, batch.cpuViewMask.Length);
+            m_World.gpuBackend.UploadViewBatch(commands, batch.gpuPayload, batch.cpuViewMask, batch.cpuLodSelection, count, m_World.stats);
         }
 
         internal void Upload(int index, CommandBuffer commands)
@@ -451,23 +685,23 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 consumer.End(commands);
             }
+            int baseView = RootBaseView(ViewOfList(index));
+            CompleteBatchCulling(m_Views[baseView].batchIndex);
             m_Lists[index] = record;
         }
 
-        /// <summary>The view's producer: its visibility of every entity slot, read by every GPU list of the view.</summary>
-        internal void ProduceView(int view, in RGComputeEncoder encoder, in MeshCullInputs inputs, RGBufferHandle visibilityHandle, bool occluded,
+        internal void ProduceOccludedView(int view, in RGComputeEncoder encoder, in MeshCullInputs inputs, RGBufferHandle occludedMaskHandle,
             in MeshOccluderInputs occluder)
         {
             MeshViewRecord record = m_Views[view];
-            m_World.gpuBackend.ProduceView(encoder, record.payload, record.entityCount, record.cullingContext, inputs, visibilityHandle,
-                occluded, occluder, m_World.stats);
+            MeshViewRecord baseView = m_Views[record.baseView];
+            MeshViewBatch batch = m_Batches[baseView.batchIndex];
+            m_World.gpuBackend.ProduceOccludedView(encoder, record.entityCount, 1u << baseView.localViewIndex, batch.viewMaskHandle,
+                inputs, occludedMaskHandle, occluder, m_World.stats);
         }
 
-        /// <summary>
-        /// The list's producer over its view's visibility; a list of a remainder view reads its current view's visibility as
-        /// <paramref name="visibilityHandle"/> and its history view's as <paramref name="drawnHandle"/>, invalid otherwise.
-        /// </summary>
-        internal void ProduceDrawList(int index, in RGComputeEncoder encoder, RGBufferHandle visibilityHandle, RGBufferHandle drawnHandle)
+        internal void ProduceDrawList(int index, in RGComputeEncoder encoder, RGBufferHandle viewMaskHandle, RGBufferHandle viewLodHandle,
+            uint viewBitMask, RGBufferHandle drawnHandle)
         {
             MeshDrawListRecord record = m_Lists[index];
             RequireUnchanged(record);
@@ -475,18 +709,20 @@ namespace InfinityTech.Rendering.MeshPipeline
             encoder.BeginSample(consumer);
             try
             {
-                m_World.gpuBackend.ProduceDrawList(encoder, record.payload, record.cache, record.commandCount, record.candidateCount,
-                    visibilityHandle, drawnHandle, m_World.stats);
+                m_World.gpuBackend.ProduceDrawList(encoder, record.payload, record.cache, ref record.build, record.tables,
+                    viewMaskHandle, viewLodHandle, viewBitMask, drawnHandle, m_World.stats);
             }
             finally
             {
                 encoder.EndSample(consumer);
             }
+            int baseView = RootBaseView(ViewOfList(index));
+            CompleteBatchCulling(m_Views[baseView].batchIndex);
+            m_Lists[index] = record;
         }
 
         internal void SubmitMeshDrawList(CommandBuffer commands, in RGMeshDrawListHandle drawsHandle)
         {
-            // Submit is only reachable from a live consumer declared with UseMeshDrawList; anything else is a broken pass.
             if (!IsLive(drawsHandle))
             {
                 throw new InvalidOperationException("SubmitMeshDrawList received a draw list of another builder or an earlier graph.");
@@ -497,39 +733,47 @@ namespace InfinityTech.Rendering.MeshPipeline
                 throw new InvalidOperationException("SubmitMeshDrawList received a draw list that its pass did not declare with UseMeshDrawList.");
             }
             RequireUnchanged(record);
+            int viewIndex = ViewOfList(drawsHandle.index);
             if (record.state == EMeshDrawListState.Empty)
             {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                m_World.stats.RecordDrawList(record.cache.desc.token, record.backend == EMeshDrawBackendPolicy.GPUIndirect ? "GPUIndirect" : "CPUDirect", viewIndex, 0, 0, 0L, 0L, 0L);
+#endif
                 return;
             }
-            MeshMotionBinding motion = m_Views[ViewOfList(drawsHandle.index)].motion;
+            MeshMotionBinding motion = m_Views[viewIndex].motion;
             if (record.backend == EMeshDrawBackendPolicy.GPUIndirect)
-                m_World.gpuBackend.SubmitMeshDrawList(commands, record.payload, record.cache, record.commandCount, record.tables, motion);
+            {
+                m_World.gpuBackend.SubmitMeshDrawList(commands, record.payload, record.cache, record.build, record.tables, motion, viewIndex, m_World.stats);
+            }
             else
-                m_World.cpuBackend.SubmitMeshDrawList(commands, record.cache, record.build, record.cpuInstancesHandle, record.cpuFadesHandle, record.tables, motion);
+            {
+                m_World.cpuBackend.SubmitMeshDrawList(commands, record.cache, record.build, record.cpuInstancesHandle, record.cpuFadesHandle, record.tables, motion, viewIndex, m_World.stats);
+            }
         }
 
-        /// <summary>
-        /// Logical cleanup only: completes the views' CPU culling jobs and takes their words back, completes and frees CPU
-        /// build jobs and retires list and view payloads, instance buffers and transform-version references, then drops the
-        /// views. Physical return happens after native submit.
-        /// </summary>
         internal void ReleaseAll()
         {
             List<Exception> failures = null;
-            for (int i = 0; i < m_Views.Count; ++i)
+            for (int i = 0; i < m_Batches.Count; ++i)
             {
-                // Before the count resets: the next graph resizes these words.
-                m_Views[i].cpuVisibilityJob.Complete();
                 try
                 {
-                    m_World.gpuBackend.RetireViewPayload(m_Views[i].payload);
+                    CompleteBatchCulling(i);
+                }
+                catch (Exception error)
+                {
+                    (failures ??= new List<Exception>()).Add(error);
+                }
+                try
+                {
+                    m_World.gpuBackend.RetireViewBatchPayload(m_Batches[i].gpuPayload);
                 }
                 catch (Exception error)
                 {
                     (failures ??= new List<Exception>()).Add(error);
                 }
             }
-            m_CPUVisibilityCount = 0;
             for (int i = 0; i < m_Lists.Count; ++i)
             {
                 MeshDrawListRecord record = m_Lists[i];
@@ -548,6 +792,9 @@ namespace InfinityTech.Rendering.MeshPipeline
                 record.consumerPassIndices.Clear();
                 m_ConsumerLists.Push(record.consumerPassIndices);
             }
+            m_BatchBufferCount = 0;
+            m_BatchContexts.Clear();
+            m_Batches.Clear();
             m_Lists.Clear();
             m_ListKeys.Clear();
             m_Views.Clear();
@@ -567,24 +814,38 @@ namespace InfinityTech.Rendering.MeshPipeline
             throw new AggregateException(failures);
         }
 
-        /// <summary>Frees the CPU visibility pool when the builder is disposed, after it cleared the recorded graph.</summary>
         public void Dispose()
         {
-            // A graph whose clear failed still has jobs that write or read the words: the culling jobs and the gathers.
-            for (int i = 0; i < m_Views.Count; ++i)
+            for (int i = 0; i < m_Batches.Count; ++i)
             {
-                m_Views[i].cpuVisibilityJob.Complete();
+                m_Batches[i].cullingJob.Complete();
             }
             for (int i = 0; i < m_Lists.Count; ++i)
             {
                 m_Lists[i].build.job.Complete();
             }
-            foreach (NativeList<uint> words in m_CPUVisibility)
+            if (m_BatchContexts.IsCreated)
             {
-                words.Dispose();
+                m_BatchContexts.Dispose();
             }
-            m_CPUVisibility.Clear();
-            m_CPUVisibilityCount = 0;
+            foreach (NativeList<uint> masks in m_BatchViewMasks)
+            {
+                masks.Dispose();
+            }
+            foreach (NativeList<uint> lods in m_BatchLodSelections)
+            {
+                lods.Dispose();
+            }
+            m_BatchViewMasks.Clear();
+            m_BatchLodSelections.Clear();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            foreach (NativeList<int> counters in m_BatchCounters)
+            {
+                counters.Dispose();
+            }
+            m_BatchCounters.Clear();
+#endif
+            m_BatchBufferCount = 0;
         }
     }
 }

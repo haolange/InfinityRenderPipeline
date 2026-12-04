@@ -65,6 +65,22 @@ namespace InfinityTech.Rendering.Pipeline
             public override int GetHashCode() => HashCode.Combine(rendererId, subMesh);
         }
 
+        readonly struct CustomInstanceKey : IEquatable<CustomInstanceKey>
+        {
+            public readonly ulong entityHandle;
+            public readonly int elementIndex;
+
+            public CustomInstanceKey(ulong entityHandle, int elementIndex)
+            {
+                this.entityHandle = entityHandle;
+                this.elementIndex = elementIndex;
+            }
+
+            public bool Equals(CustomInstanceKey other) => entityHandle == other.entityHandle && elementIndex == other.elementIndex;
+            public override bool Equals(object obj) => obj is CustomInstanceKey other && Equals(other);
+            public override int GetHashCode() => HashCode.Combine(entityHandle, elementIndex);
+        }
+
         struct TrackedCustomInstance
         {
             public int accelHandle;
@@ -88,10 +104,10 @@ namespace InfinityTech.Rendering.Pipeline
 
         readonly struct CustomMatrixUpdate
         {
-            public readonly ulong key;
+            public readonly CustomInstanceKey key;
             public readonly Matrix4x4 matrix;
 
-            public CustomMatrixUpdate(ulong key, in Matrix4x4 matrix)
+            public CustomMatrixUpdate(CustomInstanceKey key, in Matrix4x4 matrix)
             {
                 this.key = key;
                 this.matrix = matrix;
@@ -123,9 +139,9 @@ namespace InfinityTech.Rendering.Pipeline
         GraphicsBuffer m_FallbackTraceScratch;
 
         readonly Dictionary<ulong, Mesh> m_MeshCache = new Dictionary<ulong, Mesh>(128);
-        readonly Dictionary<ulong, TrackedCustomInstance> m_CustomInstances = new Dictionary<ulong, TrackedCustomInstance>(128);
-        readonly HashSet<ulong> m_SeenCustomKeys = new HashSet<ulong>();
-        readonly List<ulong> m_RemoveCustomScratch = new List<ulong>(64);
+        readonly Dictionary<CustomInstanceKey, TrackedCustomInstance> m_CustomInstances = new Dictionary<CustomInstanceKey, TrackedCustomInstance>(128);
+        readonly HashSet<CustomInstanceKey> m_SeenCustomKeys = new HashSet<CustomInstanceKey>();
+        readonly List<CustomInstanceKey> m_RemoveCustomScratch = new List<CustomInstanceKey>(64);
         readonly List<CustomMatrixUpdate> m_UpdateCustomScratch = new List<CustomMatrixUpdate>(64);
 
         readonly Dictionary<NativeInstanceKey, TrackedNativeInstance> m_NativeInstances = new Dictionary<NativeInstanceKey, TrackedNativeInstance>(256);
@@ -288,10 +304,10 @@ namespace InfinityTech.Rendering.Pipeline
         {
             SyncInternal(world);
             m_CollectedGeometry.Clear();
-            foreach (KeyValuePair<ulong, TrackedCustomInstance> pair in m_CustomInstances)
+            foreach (KeyValuePair<CustomInstanceKey, TrackedCustomInstance> pair in m_CustomInstances)
             {
                 TrackedCustomInstance inst = pair.Value;
-                m_CollectedGeometry.Add(new GeometryInstance(pair.Key, false, inst.mesh, inst.section, inst.matrix));
+                m_CollectedGeometry.Add(new GeometryInstance(pair.Key.entityHandle, false, inst.mesh, inst.section, inst.matrix));
             }
             foreach (KeyValuePair<NativeInstanceKey, TrackedNativeInstance> pair in m_NativeInstances)
             {
@@ -367,89 +383,93 @@ namespace InfinityTech.Rendering.Pipeline
             if (structural != m_SyncedStructural)
             {
                 m_SeenCustomKeys.Clear();
-                NativeArray<MeshElement> elements = world.elements;
-                NativeArray<uint> elementGenerations = world.elementGenerations;
                 NativeArray<MeshEntity> entities = world.entities;
+                NativeArray<uint> entityGenerations = world.entityGenerations;
+                NativeArray<MeshElementSet> elementSets = world.elementSets;
+                NativeArray<MeshElementSetElement> setElements = world.setElements;
                 NativeArray<MeshSection> sections = world.sections;
 
-                for (int i = 0; i < world.elementHighWater; ++i)
+                for (int entity = 0; entity < world.entityHighWater; ++entity)
                 {
-                    if (!world.IsElementSlotLive(i))
+                    if (!world.IsEntitySlotLive(entity))
                     {
                         continue;
                     }
-                    MeshElement element = elements[i];
-                    if (element.lodIndex != 0)
+                    MeshEntity entityRecord = entities[entity];
+                    if ((entityRecord.desc.flags & EMeshEntityFlags.Visible) == 0 || entityRecord.elementSetIndex < 0)
                     {
                         continue;
                     }
-                    int entity = (int)element.entity.Index;
-                    if ((entities[entity].desc.flags & EMeshEntityFlags.Visible) == 0)
-                    {
-                        continue;
-                    }
-                    MeshSection section = sections[(int)element.section.Index];
-                    Mesh mesh = ResolveCachedMesh(section.meshId);
-                    if (mesh == null || !mesh.HasVertexAttribute(VertexAttribute.Position) || section.submesh >= mesh.subMeshCount)
-                    {
-                        continue;
-                    }
-
-                    ulong key = ((ulong)elementGenerations[i] << 32) | (uint)i;
+                    MeshElementSet set = elementSets[entityRecord.elementSetIndex];
+                    set.GetLevelRange(0, out int levelOffset, out int levelCount);
+                    ulong entityHandle = ((ulong)entityGenerations[entity] << 32) | (uint)entity;
                     Matrix4x4 matrix = transforms[entity];
-                    m_SeenCustomKeys.Add(key);
 
-                    if (m_CustomInstances.TryGetValue(key, out TrackedCustomInstance existing))
+                    for (int elemIndex = 0; elemIndex < levelCount; ++elemIndex)
                     {
-                        if (existing.meshId == section.meshId && existing.section == section.submesh && ReferenceEquals(existing.mesh, mesh))
+                        MeshElementSetElement element = setElements[levelOffset + elemIndex];
+                        MeshSection section = sections[element.sectionIndex];
+                        Mesh mesh = ResolveCachedMesh(section.meshId);
+                        if (mesh == null || !mesh.HasVertexAttribute(VertexAttribute.Position) || section.submesh >= mesh.subMeshCount)
                         {
-                            existing.entityIndex = entity;
-                            if (!existing.matrix.Equals(matrix))
+                            continue;
+                        }
+
+                        var key = new CustomInstanceKey(entityHandle, elemIndex);
+                        m_SeenCustomKeys.Add(key);
+
+                        if (m_CustomInstances.TryGetValue(key, out TrackedCustomInstance existing))
+                        {
+                            if (existing.meshId == section.meshId && existing.section == section.submesh && ReferenceEquals(existing.mesh, mesh))
                             {
-                                UpdateAccelTransform(existing.accelHandle, in matrix);
-                                existing.matrix = matrix;
-                                IncrementalUpdateCount++;
-                                mutated = true;
+                                existing.entityIndex = entity;
+                                if (!existing.matrix.Equals(matrix))
+                                {
+                                    UpdateAccelTransform(existing.accelHandle, in matrix);
+                                    existing.matrix = matrix;
+                                    IncrementalUpdateCount++;
+                                    mutated = true;
+                                }
+                                m_CustomInstances[key] = existing;
                             }
-                            m_CustomInstances[key] = existing;
+                            else
+                            {
+                                RemoveAccelInstance(existing.accelHandle);
+                                IncrementalRemoveCount++;
+                                int replacementHandle = AddAccelInstance(mesh, section.submesh, in matrix);
+                                IncrementalAddCount++;
+                                mutated = true;
+                                m_CustomInstances[key] = new TrackedCustomInstance
+                                {
+                                    accelHandle = replacementHandle,
+                                    entityIndex = entity,
+                                    meshId = section.meshId,
+                                    mesh = mesh,
+                                    section = section.submesh,
+                                    matrix = matrix
+                                };
+                            }
                         }
                         else
                         {
-                            RemoveAccelInstance(existing.accelHandle);
-                            IncrementalRemoveCount++;
-                            int replacementHandle = AddAccelInstance(mesh, section.submesh, in matrix);
+                            int newHandle = AddAccelInstance(mesh, section.submesh, in matrix);
                             IncrementalAddCount++;
                             mutated = true;
-                            m_CustomInstances[key] = new TrackedCustomInstance
+                            m_CustomInstances.Add(key, new TrackedCustomInstance
                             {
-                                accelHandle = replacementHandle,
+                                accelHandle = newHandle,
                                 entityIndex = entity,
                                 meshId = section.meshId,
                                 mesh = mesh,
                                 section = section.submesh,
                                 matrix = matrix
-                            };
+                            });
                         }
-                    }
-                    else
-                    {
-                        int newHandle = AddAccelInstance(mesh, section.submesh, in matrix);
-                        IncrementalAddCount++;
-                        mutated = true;
-                        m_CustomInstances.Add(key, new TrackedCustomInstance
-                        {
-                            accelHandle = newHandle,
-                            entityIndex = entity,
-                            meshId = section.meshId,
-                            mesh = mesh,
-                            section = section.submesh,
-                            matrix = matrix
-                        });
                     }
                 }
 
                 m_RemoveCustomScratch.Clear();
-                foreach (ulong key in m_CustomInstances.Keys)
+                foreach (CustomInstanceKey key in m_CustomInstances.Keys)
                 {
                     if (!m_SeenCustomKeys.Contains(key))
                     {
@@ -458,7 +478,7 @@ namespace InfinityTech.Rendering.Pipeline
                 }
                 for (int i = 0; i < m_RemoveCustomScratch.Count; ++i)
                 {
-                    ulong deadKey = m_RemoveCustomScratch[i];
+                    CustomInstanceKey deadKey = m_RemoveCustomScratch[i];
                     TrackedCustomInstance removed = m_CustomInstances[deadKey];
                     RemoveAccelInstance(removed.accelHandle);
                     m_CustomInstances.Remove(deadKey);
@@ -472,7 +492,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             m_UpdateCustomScratch.Clear();
-            foreach (KeyValuePair<ulong, TrackedCustomInstance> pair in m_CustomInstances)
+            foreach (KeyValuePair<CustomInstanceKey, TrackedCustomInstance> pair in m_CustomInstances)
             {
                 TrackedCustomInstance inst = pair.Value;
                 Matrix4x4 nextMatrix = transforms[inst.entityIndex];

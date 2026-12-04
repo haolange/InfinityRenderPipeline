@@ -434,14 +434,14 @@ class StaticCheckTests(unittest.TestCase):
         self.write('Runtime/Mesh/DrawList/MeshDrawListBuild.cs',
                    '// MeshCulling evaluated this once per view.\n'
                    'struct Gather { void Execute() { MeshDrawLod.Range(visibility[e], lod, dither, out float f); uint s = MeshLODSelection.StableFade; } }')
-        self.write('Runtime/Mesh/Graph/MeshViewRegistry.cs', 'class R { void S() { MeshViewCullingJob.Schedule(world, context, words); } }')
+        self.write('Runtime/Mesh/Graph/MeshViewRegistry.cs', 'class R { void S() { MeshCellCullingJob.Schedule(world, contexts, 0, 1, lod, 1, 1, 1, false, mask, lods, null); } }')
         out = []
         static_check.check_mesh_visibility(str(self.repo), out)
         self.assertEqual([], out)
         self.write('Runtime/Mesh/DrawList/MeshDrawListBuild.cs',
                    'struct Gather {\n void Execute() { if (!MeshCulling.Eligible(desc, context)) return;\n'
                    ' MeshLODSelection.Select(chain, bound, lod, out byte level, out float fade); } }')
-        self.write('Runtime/Mesh/Backend/MeshDrawCPUBackend.cs', 'class B { void U() { MeshViewCullingJob.Schedule(world, context, words); } }')
+        self.write('Runtime/Mesh/Backend/MeshDrawCPUBackend.cs', 'class B { void U() { MeshCellCullingJob.Schedule(world, contexts, 0, 1, lod, 1, 1, 1, false, mask, lods, null); } }')
         static_check.check_mesh_visibility(str(self.repo), out)
         self.assertEqual(['Runtime/Mesh/Backend/MeshDrawCPUBackend.cs:1: only MeshViewRegistry schedules a view\'s CPU culling',
                           'Runtime/Mesh/DrawList/MeshDrawListBuild.cs:2: a draw list filters its view\'s visibility; it names MeshCulling',
@@ -458,10 +458,12 @@ class StaticCheckTests(unittest.TestCase):
         self.write(root + 'Graph/MeshGraphExtension.cs', 'RecordProducer MeshDrawProfiling.upload MeshDrawProfiling.production')
         out = []
         static_check.check_mesh_submit(str(self.repo), out)
-        self.assertEqual(['Graph/MeshGraphExtension.cs: missing MeshDrawProfiling.viewProduction', 'Graph/MeshGraphExtension.cs: missing RecordViewProducer'],
+        self.assertEqual(['Graph/MeshGraphExtension.cs: missing MeshDrawProfiling.viewProduction',
+                          'Graph/MeshGraphExtension.cs: missing MeshDrawProfiling.viewUpload',
+                          'Graph/MeshGraphExtension.cs: missing RecordViewOcclusion'],
                          sorted(o[2] for o in out if 'MeshGraphExtension' in o[2]))
         self.write(root + 'Graph/MeshGraphExtension.cs',
-                   'RecordViewProducer RecordProducer MeshDrawProfiling.viewProduction MeshDrawProfiling.upload MeshDrawProfiling.production')
+                   'RecordViewOcclusion RecordProducer MeshDrawProfiling.viewUpload MeshDrawProfiling.viewProduction MeshDrawProfiling.upload MeshDrawProfiling.production')
         out = []
         static_check.check_mesh_submit(str(self.repo), out)
         self.assertEqual(1, len(out))
@@ -488,21 +490,21 @@ class StaticCheckTests(unittest.TestCase):
         cascade = 'Runtime/Pipeline/Pass/Shadow/CascadeShadowPass.cs'
         local = 'Runtime/Pipeline/Pass/Shadow/LocalShadowPass.cs'
         self.write(cascade, '// CullMeshView(new MeshViewDesc(c, default, occluder)) in a comment is ignored.\n'
-                            'var viewHandle = m_RGBuilder.CullMeshView(new MeshViewDesc(\n    CameraCulling.Context(camera, light, split), default, MeshOccluder.None));')
-        self.write(local, 'var sliceViewHandle = m_RGBuilder.CullMeshView(new MeshViewDesc(CameraCulling.Context(a, b, c), default, MeshOccluder.None));')
+                            'm_RGBuilder.CullMeshViews(m_Descs, m_Handles);')
+        self.write(local, 'm_RGBuilder.CullMeshViews(m_Descs, m_Handles);')
         out = []
         static_check.check_mesh_passes(str(self.repo), out)
         self.assertEqual([], out)
-        self.write(cascade, 'var a = m_RGBuilder.CullMeshView(new MeshViewDesc(Context(x, y), motion, earlyOccluder));\n'
-                            'var b = m_RGBuilder.CullMeshView(desc);\n'
+        self.write(cascade, 'var a = m_RGBuilder.CullMeshView(new MeshViewDesc(Context(x, y), motion));\n'
+                            'var b = m_RGBuilder.CullMeshViewOccluded(a, earlyOccluder);\n'
                             'var c = m_RGBuilder.CullMeshViewRemainder(a, b);')
         self.write(local, 'var occluder = new MeshOccluder(furthestHandle, matrix, size, mips, false);\n'
-                          'var d = m_RGBuilder.CullMeshView(new MeshViewDesc(Context(x, y), default, MeshOccluder.None));')
+                          'm_RGBuilder.CullMeshViews(m_Descs, m_Handles);')
         out = []
         static_check.check_mesh_passes(str(self.repo), out)
-        self.assertEqual(['Shadow/CascadeShadowPass.cs:1: CullMeshView of a light view must pass new MeshViewDesc(..., MeshOccluder.None)',
-                          'Shadow/CascadeShadowPass.cs:2: CullMeshView of a light view must pass new MeshViewDesc(..., MeshOccluder.None)',
-                          'Shadow/CascadeShadowPass.cs:3: a light view is culled with CullMeshView, not CullMeshViewRemainder',
+        self.assertEqual(['Shadow/CascadeShadowPass.cs:1: a light view is culled with CullMeshViews, not CullMeshView',
+                          'Shadow/CascadeShadowPass.cs:2: a light view is culled with CullMeshViews, not CullMeshViewOccluded',
+                          'Shadow/CascadeShadowPass.cs:3: a light view is culled with CullMeshViews, not CullMeshViewRemainder',
                           'Shadow/LocalShadowPass.cs:1: a shadow pass constructs a MeshOccluder'],
                          sorted(o[2] for o in out))
         self.assertTrue(all(o[1] == 'meshpasses' for o in out))

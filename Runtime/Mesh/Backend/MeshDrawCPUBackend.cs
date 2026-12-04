@@ -3,14 +3,13 @@ using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
-using InfinityTech.Rendering;
 using InfinityTech.Rendering.GPUResource;
 
 namespace InfinityTech.Rendering.MeshPipeline
 {
     /// <summary>
-    /// CPU direct drawing: a draw list's sorted instance-to-entity table is uploaded once, then every merged run is one
-    /// <c>DrawMeshInstancedProcedural</c>. The property block's buffers are set once per draw list.
+    /// CPU direct drawing: a draw list's instance-to-entity and optional fade tables are uploaded once, then every non-empty
+    /// run is one <c>DrawMeshInstancedProcedural</c>. The property block's buffers are set once per draw list.
     /// </summary>
     internal sealed class MeshDrawCPUBackend : IDisposable
     {
@@ -21,13 +20,18 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         internal MeshDrawCPUBackend(ResourcePool pool) => m_Pool = pool;
 
-        /// <summary>Record-time allocation of the instance-to-entity and fade tables, sized by the pass's member count.</summary>
-        internal void AllocateInstances(int memberCount, out BufferHandle instancesHandle, out BufferHandle fadesHandle)
+        /// <summary>Record-time allocation sized by deduplicated pass worst-case instance and fading counts.</summary>
+        internal void AllocateInstances(int maxInstanceCount, int maxFadingInstanceCount, out BufferHandle instancesHandle, out BufferHandle fadesHandle)
         {
-            instancesHandle = m_Pool.GetBuffer(new BufferDescriptor(math.max(16, memberCount), sizeof(uint)) { name = "MeshInstanceToEntity" });
+            instancesHandle = m_Pool.GetBuffer(new BufferDescriptor(math.max(16, maxInstanceCount), sizeof(uint)) { name = "MeshInstanceToEntity" });
+            if (maxFadingInstanceCount <= 0)
+            {
+                fadesHandle = default;
+                return;
+            }
             try
             {
-                fadesHandle = m_Pool.GetBuffer(new BufferDescriptor(math.max(16, memberCount), sizeof(float)) { name = "MeshInstanceFade" });
+                fadesHandle = m_Pool.GetBuffer(new BufferDescriptor(math.max(16, maxFadingInstanceCount), sizeof(float)) { name = "MeshInstanceFade" });
             }
             catch
             {
@@ -48,6 +52,11 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 throw new InvalidOperationException("A CPU draw list outgrew its record-time instance capacity.");
             }
+            int fadeCount = build.fadeCount;
+            if (fadeCount > 0 && (fadesHandle.buffer == null || fadeCount > fadesHandle.buffer.count))
+            {
+                throw new InvalidOperationException("A CPU draw list outgrew its record-time fading capacity.");
+            }
             if (count == 0)
             {
                 return;
@@ -55,26 +64,40 @@ namespace InfinityTech.Rendering.MeshPipeline
             using (cache.uploadMarker.Auto())
             {
                 commands.SetBufferData(instancesHandle.buffer, build.instanceToEntity, 0, 0, count);
-                commands.SetBufferData(fadesHandle.buffer, build.instanceFade, 0, 0, count);
+                if (fadeCount > 0)
+                {
+                    commands.SetBufferData(fadesHandle.buffer, build.instanceFade, 0, 0, fadeCount);
+                }
             }
         }
 
+        static long BufferBytes(in BufferHandle handle) => handle.buffer != null ? (long)handle.buffer.count * handle.buffer.stride : 0L;
+
         internal void SubmitMeshDrawList(CommandBuffer commands, MeshPassCache cache, in MeshDrawListBuild build, in BufferHandle instancesHandle, in BufferHandle fadesHandle,
-            in MeshWorldGPUTables tables, in MeshMotionBinding motion)
+            in MeshWorldGPUTables tables, in MeshMotionBinding motion, int viewIndex = 0, MeshWorldStats stats = null)
         {
             if (build.draws.Length == 0)
             {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                stats?.RecordDrawList(cache.desc.token, "CPUDirect", viewIndex, 0, 0, 0L,
+                    BufferBytes(instancesHandle), BufferBytes(fadesHandle));
+#endif
                 return;
             }
             using var cpuDraw = cache.drawMarker.Auto();
             ProfilingSampler marker = MeshDrawProfiling.DrawSampler(cache.desc, false);
             marker.Begin(commands);
             bool dithering = false;
+            int drawCalls = 0;
             try
             {
                 m_Properties.Clear();
                 m_Properties.SetBuffer(MeshShaderIDs.InstanceToEntity, instancesHandle.buffer);
-                m_Properties.SetBuffer(MeshShaderIDs.InstanceFade, fadesHandle.buffer);
+                if (build.fadeCount > 0)
+                {
+                    m_Properties.SetBuffer(MeshShaderIDs.InstanceFade, fadesHandle.buffer);
+                    m_Properties.SetInt(MeshShaderIDs.InstanceFadeBase, build.fadeBase);
+                }
                 m_Properties.SetBuffer(MeshShaderIDs.EntityTransforms, tables.version.matricesHandle.buffer);
                 m_Properties.SetBuffer(MeshShaderIDs.EntityRenderingLayers, tables.renderingLayersHandle.buffer);
                 (motion.isValid ? motion : new MeshMotionBinding(tables.version, null)).Bind(m_Properties);
@@ -93,6 +116,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                     }
                     m_Properties.SetInt(MeshShaderIDs.InstanceOffset, draw.instanceOffset);
                     commands.DrawMeshInstancedProcedural(binding.mesh, binding.submesh, binding.material, binding.passIndex, draw.instanceCount, m_Properties);
+                    drawCalls++;
                 }
             }
             finally
@@ -103,14 +127,18 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
                 marker.End(commands);
             }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            stats?.RecordDrawList(cache.desc.token, "CPUDirect", viewIndex, drawCalls, build.instanceCount, 0L,
+                BufferBytes(instancesHandle), BufferBytes(fadesHandle));
+#endif
         }
 
         /// <summary>Logical release when the graph is dropped; the buffer returns to the pool after native submit.</summary>
-        internal void Retire(in BufferHandle instancesHandle)
+        internal void Retire(in BufferHandle bufferHandle)
         {
-            if (instancesHandle.buffer != null)
+            if (bufferHandle.buffer != null)
             {
-                m_Retired.Add(instancesHandle);
+                m_Retired.Add(bufferHandle);
             }
         }
 

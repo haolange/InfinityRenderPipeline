@@ -93,8 +93,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             PublishStats();
         }
 
-        /// <summary>Entity slots with at least one member element in the pass (for example shadow casters).</summary>
-        internal Unity.Collections.NativeArray<int> GetPassMembers(MeshPassId pass) => GetPassCache(pass).entityMemberCount;
+        /// <summary>Whether the entity slot has at least one member element in the pass (for example shadow casters).</summary>
+        internal bool IsPassMember(MeshPassId pass, int entityIndex) => GetPassCache(pass).IsMember(entityIndex);
 
         public void BeginCamera(Camera camera) => stats.BeginCamera(camera);
 

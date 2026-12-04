@@ -14,13 +14,16 @@ namespace InfinityTech.Rendering.Pipeline
     /// </summary>
     internal readonly struct MeshMainViews
     {
+        internal readonly RGMeshViewHandle baseViewHandle;
         internal readonly RGMeshViewHandle depthViewHandle;
         internal readonly RGMeshViewHandle recoveryViewHandle;
         internal readonly RGMeshViewHandle mainViewHandle;
         internal readonly bool twoStage;
 
-        internal MeshMainViews(in RGMeshViewHandle depthViewHandle, in RGMeshViewHandle recoveryViewHandle, in RGMeshViewHandle mainViewHandle, bool twoStage)
+        internal MeshMainViews(in RGMeshViewHandle baseViewHandle, in RGMeshViewHandle depthViewHandle,
+            in RGMeshViewHandle recoveryViewHandle, in RGMeshViewHandle mainViewHandle, bool twoStage)
         {
+            this.baseViewHandle = baseViewHandle;
             this.depthViewHandle = depthViewHandle;
             this.recoveryViewHandle = recoveryViewHandle;
             this.mainViewHandle = mainViewHandle;
@@ -33,6 +36,8 @@ namespace InfinityTech.Rendering.Pipeline
         readonly RGBuilder m_RGBuilder;
         readonly HiZPass m_HiZPass;
         readonly MeshPassId m_DepthMeshPass;
+        readonly MeshViewDesc[] m_MainViewDescs = new MeshViewDesc[1];
+        readonly RGMeshViewHandle[] m_MainViewsHandle = new RGMeshViewHandle[1];
 
         internal MeshOcclusionPass(RGBuilder graph, HiZPass hiZPass, MeshPassId depthMeshPass)
         {
@@ -41,12 +46,16 @@ namespace InfinityTech.Rendering.Pipeline
             m_DepthMeshPass = depthMeshPass;
         }
 
-        // Two-stage occlusion of the main camera view on the GPU backend: the depth list tests the previous frame's Hi-Z, an
-        // early pyramid of that depth follows, and a remainder view draws what the first list left. A reset, a first frame
-        // or a non-temporal camera has no history to test, so the main views are one frustum view and nothing follows.
-        // With two stages, only depthViewHandle is valid until CullEarlyViews.
+        // Two-stage occlusion of the main camera view on the GPU backend: one frustum base view is culled once on the CPU,
+        // the depth list refines it against the previous frame's Hi-Z, an early pyramid of that depth follows, and a
+        // remainder view draws what the first list left. A reset, a first frame or a non-temporal camera uses the base view.
+        // With two stages, only baseViewHandle and depthViewHandle are valid until CullEarlyViews.
         internal MeshMainViews CullMainViews(in ViewContext context, in MeshMotionBinding motion)
         {
+            m_MainViewDescs[0] = new MeshViewDesc(context.mainCulling, motion);
+            m_RGBuilder.CullMeshViews(m_MainViewDescs, m_MainViewsHandle);
+            RGMeshViewHandle baseViewHandle = m_MainViewsHandle[0];
+
             MeshWorld world = context.meshes;
             bool history = context.policy.temporal && context.features.ShouldRecord(EFrameFeature.HiZ) && world.entityCount > 0
                 && world.SelectBackend(m_DepthMeshPass) == EMeshDrawBackendPolicy.GPUIndirect
@@ -60,13 +69,12 @@ namespace InfinityTech.Rendering.Pipeline
             }
             if (!history)
             {
-                RGMeshViewHandle frustumViewHandle = m_RGBuilder.CullMeshView(new MeshViewDesc(context.mainCulling, motion, MeshOccluder.None));
-                return new MeshMainViews(frustumViewHandle, frustumViewHandle, frustumViewHandle, false);
+                return new MeshMainViews(baseViewHandle, baseViewHandle, baseViewHandle, baseViewHandle, false);
             }
             var historyOccluder = new MeshOccluder(m_RGBuilder.ImportTexture(previous.textureHandle),
                 context.cameraUniform.matrix_LastViewFlipYJitterProj, size, HiZMipCount(size), true);
-            RGMeshViewHandle historyViewHandle = m_RGBuilder.CullMeshView(new MeshViewDesc(context.mainCulling, motion, historyOccluder));
-            return new MeshMainViews(historyViewHandle, default, default, true);
+            RGMeshViewHandle historyViewHandle = m_RGBuilder.CullMeshViewOccluded(baseViewHandle, historyOccluder);
+            return new MeshMainViews(baseViewHandle, historyViewHandle, default, default, true);
         }
 
         // The furthest Hi-Z of the depth the history view's list drew, recorded after that depth.
@@ -76,13 +84,13 @@ namespace InfinityTech.Rendering.Pipeline
             return new MeshOccluder(m_HiZPass.ComputeEarlyFurthestHiZ(), context.cameraUniform.matrix_ViewFlipYJitterProj, size, HiZMipCount(size), false);
         }
 
-        // The second stage: the main view every later pass draws, against the early occluder, and the remainder of the
-        // history view, derived from the history and main views without a culling pass of its own.
+        // The second stage: the main view every later pass draws, refining the base view against the early occluder, and
+        // the remainder of the history view, derived from the history and main views without a culling pass of its own.
         internal MeshMainViews CullEarlyViews(in ViewContext context, in MeshMotionBinding motion, in MeshMainViews views, in MeshOccluder earlyOccluder)
         {
-            RGMeshViewHandle mainViewHandle = m_RGBuilder.CullMeshView(new MeshViewDesc(context.mainCulling, motion, earlyOccluder));
+            RGMeshViewHandle mainViewHandle = m_RGBuilder.CullMeshViewOccluded(views.baseViewHandle, earlyOccluder);
             RGMeshViewHandle recoveryViewHandle = m_RGBuilder.CullMeshViewRemainder(views.depthViewHandle, mainViewHandle);
-            return new MeshMainViews(views.depthViewHandle, recoveryViewHandle, mainViewHandle, true);
+            return new MeshMainViews(views.baseViewHandle, views.depthViewHandle, recoveryViewHandle, mainViewHandle, true);
         }
 
         // Mip 0 of a pyramid is half the full extent (HiZDescriptor).

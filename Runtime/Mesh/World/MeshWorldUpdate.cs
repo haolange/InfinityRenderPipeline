@@ -28,13 +28,15 @@ namespace InfinityTech.Rendering.MeshPipeline
         bool m_TransactionOpen;
         ulong m_TransactionGeneration;
         NativeList<SlotUndo<MeshEntity>> m_EntityUndo;
-        NativeList<SlotUndo<MeshElement>> m_ElementUndo;
+        NativeList<SlotUndo<MeshElementSet>> m_ElementSetUndo;
         NativeList<SlotUndo<MeshSection>> m_SectionUndo;
         NativeList<SlotUndo<MeshMaterial>> m_MaterialUndo;
-        NativeList<int> m_DirtyElements;
-        NativeList<byte> m_ElementDirtyMark;
+        NativeList<int> m_DirtyPassEntities;
+        NativeList<byte> m_EntityPassDirtyMark;
+        NativeList<int> m_DirtyPassSets;
+        NativeList<byte> m_SetPassDirtyMark;
         NativeList<int> m_KilledEntities;
-        NativeList<int> m_KilledElements;
+        NativeList<int> m_PendingZeroRefSets;
         NativeList<int> m_ReleasedSections;
         NativeList<int> m_ReleasedMaterials;
         NativeList<ulong> m_SnapshotTransformWords;
@@ -42,19 +44,22 @@ namespace InfinityTech.Rendering.MeshPipeline
         readonly List<PendingMobility> m_PendingMobility = new List<PendingMobility>(16);
         int m_SnapshotStructural;
         ulong m_SnapshotTransform;
+        int m_SnapshotLiveSetElementCount;
 
         internal bool isUpdating => m_TransactionOpen;
 
         void InitializeTransaction()
         {
             m_EntityUndo = new NativeList<SlotUndo<MeshEntity>>(64, Allocator.Persistent);
-            m_ElementUndo = new NativeList<SlotUndo<MeshElement>>(64, Allocator.Persistent);
+            m_ElementSetUndo = new NativeList<SlotUndo<MeshElementSet>>(32, Allocator.Persistent);
             m_SectionUndo = new NativeList<SlotUndo<MeshSection>>(64, Allocator.Persistent);
             m_MaterialUndo = new NativeList<SlotUndo<MeshMaterial>>(64, Allocator.Persistent);
-            m_DirtyElements = new NativeList<int>(64, Allocator.Persistent);
-            m_ElementDirtyMark = new NativeList<byte>(1024, Allocator.Persistent);
+            m_DirtyPassEntities = new NativeList<int>(64, Allocator.Persistent);
+            m_EntityPassDirtyMark = new NativeList<byte>(1024, Allocator.Persistent);
+            m_DirtyPassSets = new NativeList<int>(32, Allocator.Persistent);
+            m_SetPassDirtyMark = new NativeList<byte>(256, Allocator.Persistent);
             m_KilledEntities = new NativeList<int>(16, Allocator.Persistent);
-            m_KilledElements = new NativeList<int>(16, Allocator.Persistent);
+            m_PendingZeroRefSets = new NativeList<int>(16, Allocator.Persistent);
             m_ReleasedSections = new NativeList<int>(16, Allocator.Persistent);
             m_ReleasedMaterials = new NativeList<int>(16, Allocator.Persistent);
             m_SnapshotTransformWords = new NativeList<ulong>(4, Allocator.Persistent);
@@ -64,13 +69,15 @@ namespace InfinityTech.Rendering.MeshPipeline
         void DisposeTransaction()
         {
             m_EntityUndo.Dispose();
-            m_ElementUndo.Dispose();
+            m_ElementSetUndo.Dispose();
             m_SectionUndo.Dispose();
             m_MaterialUndo.Dispose();
-            m_DirtyElements.Dispose();
-            m_ElementDirtyMark.Dispose();
+            m_DirtyPassEntities.Dispose();
+            m_EntityPassDirtyMark.Dispose();
+            m_DirtyPassSets.Dispose();
+            m_SetPassDirtyMark.Dispose();
             m_KilledEntities.Dispose();
-            m_KilledElements.Dispose();
+            m_PendingZeroRefSets.Dispose();
             m_ReleasedSections.Dispose();
             m_ReleasedMaterials.Dispose();
             m_SnapshotTransformWords.Dispose();
@@ -88,6 +95,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_TransactionGeneration++;
             m_SnapshotStructural = structuralRevision;
             m_SnapshotTransform = transformRevision;
+            m_SnapshotLiveSetElementCount = m_LiveSetElementCount;
             m_TransformDirty.CopyTo(m_SnapshotTransformWords);
             m_EntityDirty.CopyTo(m_SnapshotEntityWords);
             return new MeshWorldUpdate(this, m_TransactionGeneration);
@@ -109,16 +117,19 @@ namespace InfinityTech.Rendering.MeshPipeline
             bool live = m_Entities.IsLive(index);
             m_EntityUndo.Add(new SlotUndo<MeshEntity> { index = index, generation = m_Entities.GenerationOf(index), wasLive = live, value = live ? m_Entities[index] : default });
         }
-        void LogElement(int index)
+
+        void LogElementSet(int index)
         {
-            bool live = m_Elements.IsLive(index);
-            m_ElementUndo.Add(new SlotUndo<MeshElement> { index = index, generation = m_Elements.GenerationOf(index), wasLive = live, value = live ? m_Elements[index] : default });
+            bool live = m_ElementSets.IsLive(index);
+            m_ElementSetUndo.Add(new SlotUndo<MeshElementSet> { index = index, generation = m_ElementSets.GenerationOf(index), wasLive = live, value = live ? m_ElementSets[index] : default });
         }
+
         void LogSection(int index)
         {
             bool live = m_Sections.IsLive(index);
             m_SectionUndo.Add(new SlotUndo<MeshSection> { index = index, generation = m_Sections.GenerationOf(index), wasLive = live, value = live ? m_Sections[index] : default });
         }
+
         void LogMaterial(int index)
         {
             bool live = m_Materials.IsLive(index);
@@ -156,31 +167,53 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
         #endregion
 
-        void MarkElementDirty(int element)
+        void MarkEntityDirtyForPass(int entity)
         {
-            while (m_ElementDirtyMark.Length <= element)
+            while (m_EntityPassDirtyMark.Length <= entity)
             {
-                m_ElementDirtyMark.Add(0);
+                m_EntityPassDirtyMark.Add(0);
             }
-            if (m_ElementDirtyMark[element] != 0)
+            if (m_EntityPassDirtyMark[entity] != 0)
             {
                 return;
             }
-            m_ElementDirtyMark[element] = 1;
-            m_DirtyElements.Add(element);
+            m_EntityPassDirtyMark[entity] = 1;
+            m_DirtyPassEntities.Add(entity);
         }
 
-        void MarkEntityElementsDirty(int entity)
+        void MarkSetDirtyForPass(int setIndex)
         {
-            for (int element = m_Entities[entity].firstElement; element >= 0; element = m_Elements[element].nextElement)
-                MarkElementDirty(element);
+            while (m_SetPassDirtyMark.Length <= setIndex)
+            {
+                m_SetPassDirtyMark.Add(0);
+            }
+            if (m_SetPassDirtyMark[setIndex] != 0)
+            {
+                return;
+            }
+            m_SetPassDirtyMark[setIndex] = 1;
+            m_DirtyPassSets.Add(setIndex);
         }
 
-        void MarkMaterialElementsDirty(int material)
+        void MarkMaterialSetsDirty(int materialIndex)
         {
-            for (int i = 0; i < m_Elements.HighWater; ++i)
-                if (m_Elements.IsLive(i) && m_Elements[i].material.IsValid && (int)m_Elements[i].material.Index == material)
-                    MarkElementDirty(i);
+            for (int s = 0; s < m_ElementSets.HighWater; ++s)
+            {
+                if (!m_ElementSets.IsLive(s))
+                {
+                    continue;
+                }
+                MeshElementSet set = m_ElementSets[s];
+                int end = set.elementOffset + set.elementCount;
+                for (int e = set.elementOffset; e < end; ++e)
+                {
+                    if (m_SetElements[e].materialIndex == materialIndex)
+                    {
+                        MarkSetDirtyForPass(s);
+                        break;
+                    }
+                }
+            }
         }
 
         void RequireEntity(MeshEntityId id)
@@ -191,21 +224,78 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void RequireElement(MeshElementId id)
+        static ulong MixHash(ulong hash, ulong value)
         {
-            if (!IsAlive(id))
+            hash ^= value;
+            hash *= 1099511628211ul;
+            return hash;
+        }
+
+        static ulong ComputeSetHash(in MeshLODChain lod, NativeList<MeshElementSetElement> elements, int offset, int count)
+        {
+            ulong hash = 14695981039346656037ul;
+            hash = MixHash(hash, (ulong)lod.count);
+            hash = MixHash(hash, math.asuint(lod.fadeWidth));
+            for (int i = 0; i < 4; ++i)
             {
-                throw new ArgumentException("The element is not alive.", nameof(id));
+                hash = MixHash(hash, math.asuint(lod.screenSize0[i]));
+                hash = MixHash(hash, math.asuint(lod.screenSize1[i]));
             }
+            hash = MixHash(hash, (ulong)count);
+            for (int i = 0; i < count; ++i)
+            {
+                MeshElementSetElement e = elements[offset + i];
+                hash = MixHash(hash, (ulong)(uint)e.sectionIndex);
+                hash = MixHash(hash, (ulong)(uint)e.materialIndex);
+                hash = MixHash(hash, e.level);
+            }
+            return hash;
+        }
+
+        bool MatchesElementSet(int setIndex, in MeshLODChain lod, NativeList<MeshElementSetElement> canonical)
+        {
+            if (!m_ElementSets.IsLive(setIndex))
+            {
+                return false;
+            }
+            MeshElementSet set = m_ElementSets[setIndex];
+            if (!set.lod.Equals(lod) || set.elementCount != canonical.Length)
+            {
+                return false;
+            }
+            for (int i = 0; i < canonical.Length; ++i)
+            {
+                if (!m_SetElements[set.elementOffset + i].Equals(canonical[i]))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void RemoveSetBucket(ulong hash, int setIndex)
+        {
+            if (!m_ElementSetBuckets.TryGetFirstValue(hash, out int candidate, out NativeParallelMultiHashMapIterator<ulong> iterator))
+            {
+                return;
+            }
+            do
+            {
+                if (candidate == setIndex)
+                {
+                    m_ElementSetBuckets.Remove(iterator);
+                    return;
+                }
+            }
+            while (m_ElementSetBuckets.TryGetNextValue(out candidate, ref iterator));
         }
 
         #region Structural edits
-        internal MeshEntityId CreateEntity(ulong generation, in float4x4 localToWorld, in BoundingBox bounds, in MeshEntityDesc desc, in MeshLODChain lod)
+        internal MeshEntityId CreateEntity(ulong generation, in float4x4 localToWorld, in BoundingBox bounds, in MeshEntityDesc desc, int priority)
         {
             RequireTransaction(generation);
             RenderingLayerUtility.Validate(desc.renderingLayerMask);
-            lod.ThrowIfInvalid();
-            int index = m_Entities.Allocate(new MeshEntity { desc = desc, lod = lod, firstElement = -1, elementCount = 0 }, out uint entityGeneration);
+            int index = m_Entities.Allocate(new MeshEntity { desc = desc, elementSetIndex = -1, priority = priority }, out uint entityGeneration);
             m_EntityUndo.Add(new SlotUndo<MeshEntity> { index = index, wasLive = false });
             while (m_EntityTransforms.Length <= index)
             {
@@ -218,6 +308,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_EntityToDynamic[index] = -1;
             m_TransformDirty.Mark(index);
             m_EntityDirty.Mark(index);
+            MarkEntityDirtyForPass(index);
             structuralRevision++;
             transformRevision++;
             return new MeshEntityId((uint)index, entityGeneration);
@@ -241,7 +332,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_EntityDirty.Mark(index);
             if (membershipChanged)
             {
-                MarkEntityElementsDirty(index);
+                MarkEntityDirtyForPass(index);
             }
             // Flags and masks both decide which entities cast into a light. One revision covers both.
             structuralRevision++;
@@ -254,77 +345,206 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_PendingMobility.Add(new PendingMobility { entity = (int)id.Index, generation = id.Generation, transform = transform, localBounds = localBounds });
         }
 
-        internal MeshElementId AddElement(ulong generation, MeshEntityId entityId, ulong meshId, int submesh, int lodIndex, ulong materialId, in MeshMaterialState state, int priority)
+        internal void SetEntityPriority(ulong generation, MeshEntityId id, int priority)
+        {
+            RequireTransaction(generation);
+            RequireEntity(id);
+            int index = (int)id.Index;
+            MeshEntity entity = m_Entities[index];
+            if (entity.priority == priority)
+            {
+                return;
+            }
+            LogEntity(index);
+            entity.priority = priority;
+            m_Entities[index] = entity;
+        }
+
+        internal void SetMaterialState(ulong generation, ulong materialId, in MeshMaterialState materialState)
+        {
+            RequireTransaction(generation);
+            if (materialId == 0)
+            {
+                return;
+            }
+            if (m_MaterialLookup.TryGetValue(materialId, out int index))
+            {
+                SetMaterialState(index, materialState);
+            }
+        }
+
+        internal MeshElementSetId SetEntityElementSet(ulong generation, MeshEntityId entityId, in MeshLODChain lod, ReadOnlySpan<MeshElementDesc> elements)
         {
             RequireTransaction(generation);
             RequireEntity(entityId);
-            if (meshId == 0)
-            {
-                throw new ArgumentException("An element requires a mesh.", nameof(meshId));
-            }
-            if (submesh < 0)
-            {
-                throw new ArgumentOutOfRangeException(nameof(submesh));
-            }
-            if (lodIndex < 0 || lodIndex >= m_Entities[(int)entityId.Index].lod.count)
-            {
-                throw new ArgumentOutOfRangeException(nameof(lodIndex), lodIndex, "The element's LOD level is outside its entity's chain.");
-            }
-            MeshSectionId section = AcquireSection(meshId, submesh);
-            MeshMaterialId material = AcquireMaterial(materialId, state);
+            lod.ThrowIfInvalid();
             int entityIndex = (int)entityId.Index;
+            if (elements.IsEmpty)
+            {
+                MeshEntity emptyEntity = m_Entities[entityIndex];
+                if (emptyEntity.elementSetIndex >= 0)
+                {
+                    LogEntity(entityIndex);
+                    ReleaseElementSet(emptyEntity.elementSetIndex);
+                    emptyEntity.elementSetIndex = -1;
+                    m_Entities[entityIndex] = emptyEntity;
+                    m_EntityDirty.Mark(entityIndex);
+                    MarkEntityDirtyForPass(entityIndex);
+                    structuralRevision++;
+                }
+                return MeshElementSetId.Invalid;
+            }
+
+            m_ScratchSetElements.Clear();
+            for (int i = 0; i < elements.Length; ++i)
+            {
+                ref readonly MeshElementDesc elem = ref elements[i];
+                if (elem.meshId == 0)
+                {
+                    throw new ArgumentException("An element requires a mesh.", nameof(elements));
+                }
+                if (elem.submesh < 0)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(elements));
+                }
+                if (elem.level >= lod.count)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(elements), elem.level, "The element's LOD level is outside its entity's chain.");
+                }
+            }
+            bool allKnown = true;
+            for (int i = 0; i < elements.Length; ++i)
+            {
+                ref readonly MeshElementDesc elem = ref elements[i];
+                bool hasSection = m_SectionLookup.TryGetValue(new SectionKey(elem.meshId, elem.submesh), out int sectionIndex);
+                if (!hasSection)
+                {
+                    allKnown = false;
+                    sectionIndex = -1;
+                }
+                int materialIndex = -1;
+                if (elem.materialId != 0)
+                {
+                    if (m_MaterialLookup.TryGetValue(elem.materialId, out materialIndex))
+                    {
+                        SetMaterialState(materialIndex, elem.materialState);
+                    }
+                    else
+                    {
+                        allKnown = false;
+                        materialIndex = -1;
+                    }
+                }
+                m_ScratchSetElements.Add(new MeshElementSetElement
+                {
+                    sectionIndex = sectionIndex,
+                    materialIndex = materialIndex,
+                    level = elem.level
+                });
+            }
+
+            int setIndex = -1;
+            if (allKnown)
+            {
+                m_ScratchSetElements.AsArray().Sort();
+                ulong hash = ComputeSetHash(lod, m_ScratchSetElements, 0, m_ScratchSetElements.Length);
+                if (m_ElementSetBuckets.TryGetFirstValue(hash, out int candidate, out NativeParallelMultiHashMapIterator<ulong> iterator))
+                {
+                    do
+                    {
+                        if (MatchesElementSet(candidate, lod, m_ScratchSetElements))
+                        {
+                            setIndex = candidate;
+                            break;
+                        }
+                    }
+                    while (m_ElementSetBuckets.TryGetNextValue(out candidate, ref iterator));
+                }
+            }
+
+            if (setIndex < 0)
+            {
+                for (int i = 0; i < elements.Length; ++i)
+                {
+                    ref readonly MeshElementDesc elem = ref elements[i];
+                    MeshSectionId section = AcquireSection(elem.meshId, elem.submesh);
+                    MeshMaterialId material = AcquireMaterial(elem.materialId, elem.materialState);
+                    m_ScratchSetElements[i] = new MeshElementSetElement
+                    {
+                        sectionIndex = (int)section.Index,
+                        materialIndex = material.IsValid ? (int)material.Index : -1,
+                        level = elem.level
+                    };
+                }
+                m_ScratchSetElements.AsArray().Sort();
+                int count = m_ScratchSetElements.Length;
+                int offset = m_SpanAllocator.Allocate(count);
+                while (m_SetElements.Length < m_SpanAllocator.HighWater)
+                {
+                    m_SetElements.Add(default);
+                }
+                var newSet = new MeshElementSet
+                {
+                    lod = lod,
+                    elementOffset = offset,
+                    elementCount = count,
+                    refCount = 0
+                };
+                int cursor = 0;
+                for (int level = 0; level < MeshLODChain.MaxLevels; ++level)
+                {
+                    int start = cursor;
+                    while (cursor < count && m_ScratchSetElements[cursor].level == level)
+                    {
+                        m_SetElements[offset + cursor] = m_ScratchSetElements[cursor];
+                        cursor++;
+                    }
+                    newSet.SetLevelRange(level, offset + start, cursor - start);
+                }
+                setIndex = m_ElementSets.Allocate(newSet, out _);
+                m_ElementSetUndo.Add(new SlotUndo<MeshElementSet> { index = setIndex, wasLive = false });
+                m_LiveSetElementCount += count;
+                ulong hash = ComputeSetHash(lod, m_ScratchSetElements, 0, count);
+                if (m_ElementSetBuckets.Count() >= m_ElementSetBuckets.Capacity)
+                {
+                    m_ElementSetBuckets.Capacity = math.max(256, m_ElementSetBuckets.Capacity * 2);
+                }
+                m_ElementSetBuckets.Add(hash, setIndex);
+                MarkSetDirtyForPass(setIndex);
+            }
+
             MeshEntity entity = m_Entities[entityIndex];
-            int index = m_Elements.Allocate(new MeshElement
+            if (entity.elementSetIndex != setIndex)
             {
-                entity = entityId, section = section, material = material, lodIndex = (byte)lodIndex, priority = priority, nextElement = entity.firstElement
-            }, out uint elementGeneration);
-            m_ElementUndo.Add(new SlotUndo<MeshElement> { index = index, wasLive = false });
-            LogEntity(entityIndex);
-            entity.firstElement = index;
-            entity.elementCount++;
-            m_Entities[entityIndex] = entity;
-            MarkElementDirty(index);
-            structuralRevision++;
-            return new MeshElementId((uint)index, elementGeneration);
+                LogEntity(entityIndex);
+                if (entity.elementSetIndex >= 0)
+                {
+                    ReleaseElementSet(entity.elementSetIndex);
+                }
+                LogElementSet(setIndex);
+                MeshElementSet set = m_ElementSets[setIndex];
+                set.refCount++;
+                m_ElementSets[setIndex] = set;
+                entity.elementSetIndex = setIndex;
+                m_Entities[entityIndex] = entity;
+                m_EntityDirty.Mark(entityIndex);
+                MarkEntityDirtyForPass(entityIndex);
+                structuralRevision++;
+            }
+            return new MeshElementSetId((uint)setIndex, m_ElementSets.GenerationOf(setIndex));
         }
 
-        internal void SetElementMaterial(ulong generation, MeshElementId id, ulong materialId, in MeshMaterialState state)
+        void ReleaseElementSet(int setIndex)
         {
-            RequireTransaction(generation);
-            RequireElement(id);
-            int index = (int)id.Index;
-            MeshElement element = m_Elements[index];
-            if (element.material.IsValid && m_Materials[(int)element.material.Index].materialId == materialId)
+            LogElementSet(setIndex);
+            MeshElementSet set = m_ElementSets[setIndex];
+            set.refCount--;
+            m_ElementSets[setIndex] = set;
+            if (set.refCount == 0)
             {
-                SetMaterialState((int)element.material.Index, state);
-                return;
+                m_PendingZeroRefSets.Add(setIndex);
+                MarkSetDirtyForPass(setIndex);
             }
-            if (!element.material.IsValid && materialId == 0)
-            {
-                return;
-            }
-            LogElement(index);
-            MeshMaterialId material = AcquireMaterial(materialId, state);
-            ReleaseMaterial(element.material);
-            element.material = material;
-            m_Elements[index] = element;
-            MarkElementDirty(index);
-            structuralRevision++;
-        }
-
-        internal void SetElementPriority(ulong generation, MeshElementId id, int priority)
-        {
-            RequireTransaction(generation);
-            RequireElement(id);
-            int index = (int)id.Index;
-            MeshElement element = m_Elements[index];
-            if (element.priority == priority)
-            {
-                return;
-            }
-            LogElement(index);
-            element.priority = priority;
-            m_Elements[index] = element;
         }
 
         internal void RemoveEntity(ulong generation, MeshEntityId id)
@@ -332,17 +552,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             RequireTransaction(generation);
             RequireEntity(id);
             int index = (int)id.Index;
-            for (int element = m_Entities[index].firstElement; element >= 0;)
+            int setIndex = m_Entities[index].elementSetIndex;
+            if (setIndex >= 0)
             {
-                MeshElement record = m_Elements[element];
-                int next = record.nextElement;
-                LogElement(element);
-                ReleaseSection(record.section);
-                ReleaseMaterial(record.material);
-                m_Elements.Kill(element);
-                m_KilledElements.Add(element);
-                MarkElementDirty(element);
-                element = next;
+                ReleaseElementSet(setIndex);
             }
             LogEntity(index);
             m_Entities.Kill(index);
@@ -350,6 +563,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_PendingMobility.Add(new PendingMobility { entity = index, generation = id.Generation, transform = null });
             m_TransformDirty.Mark(index);
             m_EntityDirty.Mark(index);
+            MarkEntityDirtyForPass(index);
             structuralRevision++;
             transformRevision++;
         }
@@ -364,7 +578,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             LogMaterial(index);
             material.state = state;
             m_Materials[index] = material;
-            MarkMaterialElementsDirty(index);
+            MarkMaterialSetsDirty(index);
             structuralRevision++;
         }
 
@@ -381,13 +595,16 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             index = m_Sections.Allocate(new MeshSection { meshId = meshId, submesh = submesh, refCount = 1 }, out uint generation);
             m_SectionUndo.Add(new SlotUndo<MeshSection> { index = index, wasLive = false });
+            if (m_SectionLookup.Count() >= m_SectionLookup.Capacity)
+            {
+                m_SectionLookup.Capacity = math.max(256, m_SectionLookup.Capacity * 2);
+            }
             m_SectionLookup.Add(key, index);
             return new MeshSectionId((uint)index, generation);
         }
 
-        void ReleaseSection(MeshSectionId id)
+        void ReleaseSection(int index)
         {
-            int index = (int)id.Index;
             LogSection(index);
             MeshSection section = m_Sections[index];
             section.refCount--;
@@ -415,17 +632,20 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             index = m_Materials.Allocate(new MeshMaterial { materialId = materialId, state = state, refCount = 1 }, out uint generation);
             m_MaterialUndo.Add(new SlotUndo<MeshMaterial> { index = index, wasLive = false });
+            if (m_MaterialLookup.Count() >= m_MaterialLookup.Capacity)
+            {
+                m_MaterialLookup.Capacity = math.max(256, m_MaterialLookup.Capacity * 2);
+            }
             m_MaterialLookup.Add(materialId, index);
             return new MeshMaterialId((uint)index, generation);
         }
 
-        void ReleaseMaterial(MeshMaterialId id)
+        void ReleaseMaterial(int index)
         {
-            if (!id.IsValid)
+            if (index < 0)
             {
                 return;
             }
-            int index = (int)id.Index;
             LogMaterial(index);
             MeshMaterial material = m_Materials[index];
             material.refCount--;
@@ -441,11 +661,11 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal void Commit(ulong generation)
         {
             RequireTransaction(generation);
-            // Every pass cache resolves the bindings it would create before anything is published. A failure here leaves
-            // the transaction open, so the lease's Dispose rolls it back.
+            NativeArray<int> dirtyEntities = m_DirtyPassEntities.AsArray();
+            NativeArray<int> dirtySets = m_DirtyPassSets.AsArray();
             foreach (MeshPassCache cache in m_PassCaches)
             {
-                cache.Prepare(this, m_DirtyElements.AsArray());
+                cache.Prepare(this, dirtyEntities, dirtySets);
             }
 
             // Published: nothing below may roll back, so reclaimed slots can never be revived.
@@ -467,9 +687,48 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 m_Entities.Reclaim(entity);
             }
-            foreach (int element in m_KilledElements)
+            foreach (PendingMobility pending in m_PendingMobility)
             {
-                m_Elements.Reclaim(element);
+                bool alive = m_Entities.IsLive(pending.entity, pending.generation);
+                if (alive && pending.transform != null)
+                {
+                    RegisterDynamic(pending.entity, pending.transform, pending.localBounds);
+                }
+                else
+                {
+                    UnregisterDynamic(pending.entity);
+                }
+            }
+            bool setsMutated = m_DirtyPassSets.Length > 0;
+            foreach (MeshPassCache cache in m_PassCaches)
+            {
+                cache.Apply(this);
+            }
+            foreach (int setIndex in m_PendingZeroRefSets)
+            {
+                if (!m_ElementSets.IsLive(setIndex) || m_ElementSets[setIndex].refCount != 0)
+                {
+                    continue;
+                }
+                MeshElementSet set = m_ElementSets[setIndex];
+                int end = set.elementOffset + set.elementCount;
+                for (int e = set.elementOffset; e < end; ++e)
+                {
+                    MeshElementSetElement elem = m_SetElements[e];
+                    ReleaseSection(elem.sectionIndex);
+                    ReleaseMaterial(elem.materialIndex);
+                }
+                ulong hash = ComputeSetHash(set.lod, m_SetElements, set.elementOffset, set.elementCount);
+                RemoveSetBucket(hash, setIndex);
+                m_SpanAllocator.Free(set.elementOffset, set.elementCount);
+                m_LiveSetElementCount -= set.elementCount;
+                m_ElementSets.Kill(setIndex);
+                m_ElementSets.Reclaim(setIndex);
+                setsMutated = true;
+            }
+            if (setsMutated)
+            {
+                setRangesRevision++;
             }
             foreach (int index in m_ReleasedSections)
             {
@@ -492,22 +751,6 @@ namespace InfinityTech.Rendering.MeshPipeline
                 m_Materials.Kill(index);
                 m_Materials.Reclaim(index);
             }
-            foreach (PendingMobility pending in m_PendingMobility)
-            {
-                bool alive = m_Entities.IsLive(pending.entity, pending.generation);
-                if (alive && pending.transform != null)
-                {
-                    RegisterDynamic(pending.entity, pending.transform, pending.localBounds);
-                }
-                else
-                {
-                    UnregisterDynamic(pending.entity);
-                }
-            }
-            foreach (MeshPassCache cache in m_PassCaches)
-            {
-                cache.Apply(this);
-            }
         }
 
         internal void Rollback(ulong generation)
@@ -520,22 +763,54 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 cache.DiscardPrepared();
             }
-            Replay(ref m_Elements, m_ElementUndo);
+            ReplayElementSets();
             Replay(ref m_Entities, m_EntityUndo);
             ReplayKeyed(ref m_Sections, m_SectionUndo, m_SectionLookup);
             ReplayKeyed(ref m_Materials, m_MaterialUndo, m_MaterialLookup);
             structuralRevision = m_SnapshotStructural;
             transformRevision = m_SnapshotTransform;
+            m_LiveSetElementCount = m_SnapshotLiveSetElementCount;
             m_TransformDirty.Restore(m_SnapshotTransformWords);
             m_EntityDirty.Restore(m_SnapshotEntityWords);
             ClearTransactionState();
             m_TransactionOpen = false;
         }
 
+        void ReplayElementSets()
+        {
+            for (int i = m_ElementSetUndo.Length - 1; i >= 0; --i)
+            {
+                SlotUndo<MeshElementSet> entry = m_ElementSetUndo[i];
+                bool live = m_ElementSets.IsLive(entry.index);
+                if (entry.wasLive)
+                {
+                    if (live)
+                    {
+                        m_ElementSets[entry.index] = entry.value;
+                    }
+                    else
+                    {
+                        m_ElementSets.Revive(entry.index, entry.generation, entry.value);
+                    }
+                }
+                else
+                {
+                    if (live)
+                    {
+                        MeshElementSet created = m_ElementSets[entry.index];
+                        ulong hash = ComputeSetHash(created.lod, m_SetElements, created.elementOffset, created.elementCount);
+                        RemoveSetBucket(hash, entry.index);
+                        m_SpanAllocator.Free(created.elementOffset, created.elementCount);
+                        m_ElementSets.Kill(entry.index);
+                    }
+                    m_ElementSets.Reclaim(entry.index);
+                }
+            }
+            m_ElementSetUndo.Clear();
+        }
+
         static void ReplayKeyed(ref SlotTable<MeshSection> table, NativeList<SlotUndo<MeshSection>> log, NativeParallelHashMap<SectionKey, int> lookup)
         {
-            // Sections are only killed at commit, so keys never move inside a transaction: drop every touched key, replay,
-            // then publish the keys of the slots that are live again.
             foreach (SlotUndo<MeshSection> entry in log)
             {
                 if (table.IsLive(entry.index))
@@ -591,16 +866,21 @@ namespace InfinityTech.Rendering.MeshPipeline
         void ClearTransactionState()
         {
             m_EntityUndo.Clear();
-            m_ElementUndo.Clear();
+            m_ElementSetUndo.Clear();
             m_SectionUndo.Clear();
             m_MaterialUndo.Clear();
-            foreach (int element in m_DirtyElements)
+            foreach (int entity in m_DirtyPassEntities)
             {
-                m_ElementDirtyMark[element] = 0;
+                m_EntityPassDirtyMark[entity] = 0;
             }
-            m_DirtyElements.Clear();
+            m_DirtyPassEntities.Clear();
+            foreach (int setIndex in m_DirtyPassSets)
+            {
+                m_SetPassDirtyMark[setIndex] = 0;
+            }
+            m_DirtyPassSets.Clear();
             m_KilledEntities.Clear();
-            m_KilledElements.Clear();
+            m_PendingZeroRefSets.Clear();
             m_ReleasedSections.Clear();
             m_ReleasedMaterials.Clear();
             m_PendingMobility.Clear();
@@ -636,8 +916,8 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         MeshWorld world => m_World ?? throw new InvalidOperationException("Default MeshWorldUpdate.");
 
-        public MeshEntityId CreateEntity(in float4x4 localToWorld, in BoundingBox bounds, in MeshEntityDesc desc, in MeshLODChain lod)
-            => world.CreateEntity(m_Generation, localToWorld, bounds, desc, lod);
+        public MeshEntityId CreateEntity(in float4x4 localToWorld, in BoundingBox bounds, in MeshEntityDesc desc, int priority = 0)
+            => world.CreateEntity(m_Generation, localToWorld, bounds, desc, priority);
 
         public void SetEntityDesc(MeshEntityId entity, in MeshEntityDesc desc) => world.SetEntityDesc(m_Generation, entity, desc);
 
@@ -645,13 +925,13 @@ namespace InfinityTech.Rendering.MeshPipeline
         public void SetEntityMobility(MeshEntityId entity, Transform dynamicTransform, in BoundingBox localBounds)
             => world.SetEntityMobility(m_Generation, entity, dynamicTransform, localBounds);
 
-        public MeshElementId AddElement(MeshEntityId entity, ulong meshId, int submesh, int lodIndex, ulong materialId, in MeshMaterialState materialState, int priority)
-            => world.AddElement(m_Generation, entity, meshId, submesh, lodIndex, materialId, materialState, priority);
+        public MeshElementSetId SetEntityElementSet(MeshEntityId entity, in MeshLODChain lod, ReadOnlySpan<MeshElementDesc> elements)
+            => world.SetEntityElementSet(m_Generation, entity, lod, elements);
 
-        public void SetElementMaterial(MeshElementId element, ulong materialId, in MeshMaterialState materialState)
-            => world.SetElementMaterial(m_Generation, element, materialId, materialState);
+        public void SetEntityPriority(MeshEntityId entity, int priority) => world.SetEntityPriority(m_Generation, entity, priority);
 
-        public void SetElementPriority(MeshElementId element, int priority) => world.SetElementPriority(m_Generation, element, priority);
+        public void SetMaterialState(ulong materialId, in MeshMaterialState materialState)
+            => world.SetMaterialState(m_Generation, materialId, materialState);
 
         public void RemoveEntity(MeshEntityId entity) => world.RemoveEntity(m_Generation, entity);
 

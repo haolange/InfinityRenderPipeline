@@ -228,7 +228,12 @@ namespace InfinityTech.Rendering.Pipeline
             get;
             internal set;
         }
-        public int elementCount
+        public int elementSetCount
+        {
+            get;
+            internal set;
+        }
+        public int setElementCount
         {
             get;
             internal set;

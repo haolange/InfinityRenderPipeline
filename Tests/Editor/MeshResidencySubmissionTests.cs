@@ -120,7 +120,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             MeshEntityId entity;
             using (var update = world.BeginUpdate()) { entity = Create(update); update.Commit(); }
             world.UpdateResidency();
-            var original = world.gpu.flagsHandle;
+            var original = world.gpu.renderingLayersHandle;
             Copy(first, shader, original, firstResult);
             pool.EnsureRecording();
             int firstEpoch = pool.recordingEpoch;
@@ -148,21 +148,21 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     pool.BeginFrame(); // Simulate a CPU frame transition while the context is still unsubmitted.
                     using (var update = world.BeginUpdate())
                     {
-                        update.SetEntityDesc(entity, MeshTestUtility.Desc(EMeshEntityFlags.None));
+                        update.SetEntityDesc(entity, MeshTestUtility.Desc(EMeshEntityFlags.None, renderingLayerMask: 0u));
                         if (grow) for (int i = 0; i < 64; ++i) Create(update);
                         update.Commit();
                     }
                     world.UpdateResidency();
-                    Assert.AreNotSame(original.buffer, world.gpu.flagsHandle.buffer, "Dirty or expanded tables require a separate CPU-writable version.");
+                    Assert.AreNotSame(original.buffer, world.gpu.renderingLayersHandle.buffer, "Dirty or expanded tables require a separate CPU-writable version.");
                     Assert.IsFalse(pool.BufferUsage(original.buffer).CanWriteCpu, "Returning the old table without an explicit fence must preserve its queued use.");
                     var probe = pool.GetBuffer(original.descriptor);
                     Assert.AreNotSame(original.buffer, probe.buffer, "The no-fence return path must not become a CPU acquisition.");
                     probe.buffer.SetData(new uint[probe.descriptor.count]);
                     pool.ReleaseBuffer(probe);
-                    Copy(second, shader, world.gpu.flagsHandle, secondResult);
+                    Copy(second, shader, world.gpu.renderingLayersHandle, secondResult);
                     if (delayExecute) first.Execute(context, commands);
                     second.Execute(context, commands);
-                    Assert.IsFalse(pool.CanWriteBuffer(world.gpu.flagsHandle));
+                    Assert.IsFalse(pool.CanWriteBuffer(world.gpu.renderingLayersHandle));
                     var tail = new ResourceReuseFence { hasGraphics = true };
                     tail.graphics = commands.CreateAsyncGraphicsFence();
                     var completion = commands.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation, SynchronisationStageFlags.AllGPUOperations);
@@ -174,7 +174,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     pool.AfterSubmit(completion, tail);
                     bool completedImmediately = completion.passed;
                     TestContext.WriteLine("Completion observed immediately after Submit: " + completedImmediately);
-                    if (!completedImmediately) Assert.IsFalse(pool.CanWriteBuffer(world.gpu.flagsHandle));
+                    if (!completedImmediately) Assert.IsFalse(pool.CanWriteBuffer(world.gpu.renderingLayersHandle));
                 }
                 catch (Exception error) { failure = error; }
             };
@@ -195,7 +195,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 var b = AsyncGPUReadback.Request(secondResult);
                 while (!a.done || !b.done) yield return null;
                 Assert.IsFalse(a.hasError || b.hasError);
-                Assert.AreEqual((uint)EMeshEntityFlags.Visible, a.GetData<uint>()[0], "The first camera's queued input was overwritten.");
+                Assert.AreEqual(1u, a.GetData<uint>()[0], "The first camera's queued input was overwritten.");
                 Assert.AreEqual(0u, b.GetData<uint>()[0]);
                 Assert.IsTrue(pool.BufferUsage(original.buffer).CanWriteCpu, "The earlier submission is CPU-safe after its completion fence and ordered readback finish.");
             }

@@ -63,11 +63,10 @@ namespace InfinityTech.Rendering.LightPipeline
             m_BoundsMap.Clear();
             m_LocalMap.Clear();
             m_Casters.Clear();
-            NativeArray<int> members = world.GetPassMembers(shadowPass);
             NativeArray<MeshEntity> entities = world.entities;
-            for (int entity = 0; entity < members.Length; ++entity)
+            for (int entity = 0; entity < world.entityHighWater; ++entity)
             {
-                if (members[entity] > 0 && (entities[entity].desc.flags & EMeshEntityFlags.Visible) != 0)
+                if (world.IsPassMember(shadowPass, entity) && (entities[entity].desc.flags & EMeshEntityFlags.Visible) != 0)
                 {
                     m_Casters.Add(entity);
                 }

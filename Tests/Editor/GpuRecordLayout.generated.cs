@@ -65,20 +65,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void MeshCullingContext_MatchesHlslByteSize()
-        {
-            // MeshCullingContext in Shaders/Mesh/Compute_MeshDrawPipeline.compute
-            Assert.AreEqual(144, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.MeshPipeline.MeshCullingContext>());
-        }
-
-        [Test]
-        public void MeshLODChain_MatchesHlslByteSize()
-        {
-            // MeshLODChain in Shaders/Library/MeshLOD.hlsl
-            Assert.AreEqual(40, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.MeshPipeline.MeshLODChain>());
-        }
-
-        [Test]
         public void MeshTransformPatch_MatchesHlslByteSize()
         {
             // MeshTransformPatch in Shaders/Mesh/Compute_MeshDrawPipeline.compute

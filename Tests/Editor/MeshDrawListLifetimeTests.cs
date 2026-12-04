@@ -57,7 +57,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             return passes;
         }
 
-        // List producers and view producers.
+        // List producers and view occlusion producers.
         static System.Collections.Generic.List<(string reads, string writes)> CompiledProducers(RGBuilder graph) => CompiledPasses(graph, "ComputeMeshDrawList");
         static System.Collections.Generic.List<(string reads, string writes)> CompiledViewProducers(RGBuilder graph) => CompiledPasses(graph, "ComputeMeshView");
 
@@ -73,7 +73,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             return -1;
         }
 
-        static RGBufferHandle Visibility(RGBuilder graph, in RGMeshViewHandle viewHandle) => Registry(graph).GetViewCopy(viewHandle.index).visibilityHandle;
+        static RGBufferHandle OccludedMask(RGBuilder graph, in RGMeshViewHandle viewHandle) => Registry(graph).GetViewCopy(viewHandle.index).occludedMaskHandle;
+        static RGBufferHandle BatchViewMask(RGBuilder graph, in RGMeshViewHandle viewHandle) => Registry(graph).GetBatchCopy(Registry(graph).GetViewCopy(viewHandle.index).batchIndex).viewMaskHandle;
 
         static string Column(RGTextureHandle textureHandle) => "Texture:" + textureHandle.handle.index + ",";
         static string Column(RGBufferHandle bufferHandle) => "Buffer:" + bufferHandle.handle.index + ",";
@@ -118,7 +119,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             using (MeshWorldUpdate update = fixture.world.BeginUpdate())
             {
                 entity = MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow);
-                update.AddElement(entity, MeshTestUtility.Id(mesh), 0, 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material), 0);
+                MeshTestUtility.SetSingleElement(update, entity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material));
                 update.Commit();
             }
             return entity;
@@ -136,9 +137,23 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
 
         static MeshViewRegistry Registry(RGBuilder graph) => MeshGraphExtension.Of(graph).registry;
 
-        // A frustum view without motion.
-        static RGMeshViewHandle View(RGBuilder graph, in MeshCullingContext context)
-            => graph.CullMeshView(new MeshViewDesc(context, default, MeshOccluder.None));
+        // A frustum base view via CullMeshViews.
+        static RGMeshViewHandle View(RGBuilder graph, in MeshCullingContext context, in MeshMotionBinding motion = default)
+        {
+            var descs = new[] { new MeshViewDesc(context, motion) };
+            var handles = new RGMeshViewHandle[1];
+            graph.CullMeshViews(descs, handles);
+            return handles[0];
+        }
+
+        static RGMeshViewHandle[] ViewBatch(RGBuilder graph, params MeshCullingContext[] contexts)
+        {
+            var descs = new MeshViewDesc[contexts.Length];
+            for (int i = 0; i < contexts.Length; ++i) descs[i] = new MeshViewDesc(contexts[i], default);
+            var handles = new RGMeshViewHandle[contexts.Length];
+            graph.CullMeshViews(descs, handles);
+            return handles;
+        }
 
         // A light-like context that filters rendering layers; index moves its far plane so contexts stay distinct.
         static MeshCullingContext LightContext(int index)
@@ -214,12 +229,12 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 using (MeshWorldUpdate update = fixture.world.BeginUpdate())
                 {
                     MeshEntityId entity = MeshTestUtility.CreateEntity(update, float3.zero);
-                    update.AddElement(entity, MeshTestUtility.Id(mesh), 0, 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material), 0);
+                    MeshTestUtility.SetSingleElement(update, entity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material));
                     update.Commit();
                 }
-                Assert.AreEqual(1, fixture.world.GetPassCache(InfinityMeshPasses.TranslucentT0).memberCount, "A stage-1 material belongs to T0.");
-                Assert.AreEqual(1, fixture.world.GetPassCache(InfinityMeshPasses.TranslucentDepth).memberCount, "Translucent surfaces write translucent depth.");
-                Assert.AreEqual(0, fixture.world.GetPassCache(InfinityMeshPasses.GBuffer).memberCount, "Translucent surfaces never enter opaque passes.");
+                Assert.AreEqual(1, fixture.world.GetPassCache(InfinityMeshPasses.TranslucentT0).memberEntityCount, "A stage-1 material belongs to T0.");
+                Assert.AreEqual(1, fixture.world.GetPassCache(InfinityMeshPasses.TranslucentDepth).memberEntityCount, "Translucent surfaces write translucent depth.");
+                Assert.AreEqual(0, fixture.world.GetPassCache(InfinityMeshPasses.GBuffer).memberEntityCount, "Translucent surfaces never enter opaque passes.");
 
                 RGBuilder graph = CreateGraph(fixture, "TranslucentDrawLists", EMeshDrawBackendPolicy.CPUDirect);
                 try
@@ -230,8 +245,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     RGMeshViewHandle stillViewHandle = View(graph, context);
                     Assert.Throws<System.InvalidOperationException>(() => graph.CreateMeshDrawList(stillViewHandle, InfinityMeshPasses.TranslucentT0),
                         "A stage that writes motion fails at record when its view has no mesh motion.");
-                    RGMeshViewHandle viewHandle = graph.CullMeshView(new MeshViewDesc(context,
-                        new MeshMotionBinding(fixture.world.transformVersions.current, null), MeshOccluder.None));
+                    RGMeshViewHandle viewHandle = View(graph, context, new MeshMotionBinding(fixture.world.transformVersions.current, null));
                     RGMeshDrawListHandle drawsHandle = graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.TranslucentT0);
                     Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, Registry(graph).GetListCopy(drawsHandle.index).backend);
 
@@ -313,16 +327,17 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshDrawListRecord record = Registry(graph).GetListCopy(drawsHandle.index);
                     Assert.AreEqual(EMeshDrawListState.Released, record.state);
                     Assert.IsFalse(record.build.isCreated, "A released CPU list never schedules its build.");
-                    Assert.IsFalse(Registry(graph).GetViewCopy(Registry(graph).ViewOfList(drawsHandle.index)).cpuVisibility.IsCreated,
-                        "A view without a live CPU list schedules no culling job.");
-                    // The nonempty list declared its producers, so the culled counts below are not met by declaring none.
+                    int rootView = Registry(graph).RootBaseView(Registry(graph).ViewOfList(drawsHandle.index));
+                    Assert.IsFalse(Registry(graph).GetBatchCopy(Registry(graph).GetViewCopy(rootView).batchIndex).cullingScheduled,
+                        "A batch without a live list schedules no culling job.");
                     bool gpu = backend == EMeshDrawBackendPolicy.GPUIndirect;
-                    Assert.AreEqual(gpu ? 1 : 0, CountPasses(graph, "ComputeMeshView", false), "A nonempty GPU list declares its view's one producer.");
+                    Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false), "Frustum base views run no GPU occlusion compute pass.");
+                    Assert.AreEqual(gpu ? 1 : 0, CountPasses(graph, "UploadMeshView", false), "A nonempty GPU list declares its batch upload.");
                     Assert.AreEqual(gpu ? 1 : 0, CountPasses(graph, "ComputeMeshDrawList", false));
                     Assert.AreEqual(gpu ? 0 : 1, CountPasses(graph, "UploadMeshData", false));
                     Assert.AreEqual(0, CountPasses(graph, "UploadMeshData", true), "The producer is culled with its consumer.");
+                    Assert.AreEqual(0, CountPasses(graph, "UploadMeshView", true), "A batch upload without a live GPU list is culled.");
                     Assert.AreEqual(0, CountPasses(graph, "ComputeMeshDrawList", true));
-                    Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", true), "A view producer without a live list is culled with it.");
                 }
                 finally { MeshTestUtility.Release(graph); }
             }
@@ -347,11 +362,13 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Assert.IsFalse(record.build.isCreated);
                     Assert.IsNull(record.payload);
                     Assert.AreEqual(0, CountPasses(graph, "UploadMeshData", false));
+                    Assert.AreEqual(0, CountPasses(graph, "UploadMeshView", false));
                     Assert.AreEqual(0, CountPasses(graph, "ComputeMeshDrawList", false));
-                    Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false), "A view whose only list is empty declares no producer.");
-                    Assert.IsNull(registry.GetViewCopy(registry.ViewOfList(drawsHandle.index)).payload);
-                    Assert.IsFalse(registry.GetViewCopy(registry.ViewOfList(drawsHandle.index)).cpuVisibility.IsCreated,
-                        "A view whose only list is empty evaluates no CPU visibility.");
+                    Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false));
+                    MeshViewRecord emptyView = registry.GetViewCopy(registry.ViewOfList(drawsHandle.index));
+                    Assert.IsNull(registry.GetBatchCopy(emptyView.batchIndex).gpuPayload);
+                    Assert.IsFalse(registry.GetBatchCopy(emptyView.batchIndex).cullingScheduled,
+                        "A batch whose only list is empty evaluates no CPU culling.");
                     using (var commands = new CommandBuffer())
                     {
                         Assert.DoesNotThrow(() => registry.SubmitMeshDrawList(commands, drawsHandle));
@@ -369,7 +386,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Compile(graph);
                     Assert.AreEqual(EMeshDrawListState.Scheduled, Registry(graph).GetListCopy(drawsHandle.index).state);
                     Assert.AreEqual(1, CountPasses(graph, backend == EMeshDrawBackendPolicy.GPUIndirect ? "ComputeMeshDrawList" : "UploadMeshData", true));
-                    Assert.AreEqual(backend == EMeshDrawBackendPolicy.GPUIndirect ? 1 : 0, CountPasses(graph, "ComputeMeshView", true));
+                    Assert.AreEqual(backend == EMeshDrawBackendPolicy.GPUIndirect ? 1 : 0, CountPasses(graph, "UploadMeshView", true));
+                    Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false));
                 }
                 finally { MeshTestUtility.Release(graph); }
 
@@ -386,6 +404,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Compile(graph);
                     Assert.AreEqual(EMeshDrawListState.Empty, Registry(graph).GetListCopy(drawsHandle.index).state);
                     Assert.AreEqual(0, CountPasses(graph, "UploadMeshData", false));
+                    Assert.AreEqual(0, CountPasses(graph, "UploadMeshView", false));
                     Assert.AreEqual(0, CountPasses(graph, "ComputeMeshDrawList", false));
                     Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false));
                 }
@@ -403,22 +422,24 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 try
                 {
                     RGTextureHandle targetHandle = Target(graph);
+                    RGMeshViewHandle[] cascadeViewsHandle = ViewBatch(graph, LightContext(0), LightContext(1), LightContext(2), LightContext(3));
                     for (int i = 0; i < 4; ++i)
                     {
-                        RGMeshDrawListHandle drawsHandle = graph.CreateMeshDrawList(View(graph, LightContext(i)), InfinityMeshPasses.Shadow);
+                        RGMeshDrawListHandle drawsHandle = graph.CreateMeshDrawList(cascadeViewsHandle[i], InfinityMeshPasses.Shadow);
                         AddConsumer(graph, targetHandle, CustomSamplerId.RasterCascadeShadow, drawsHandle, true);
                     }
                     Compile(graph);
                     MeshViewRegistry registry = Registry(graph);
                     Assert.AreEqual(4, registry.viewCount, "Each cascade is its own view.");
+                    Assert.AreEqual(1, registry.batchCount, "All 4 cascades belong to one batch.");
                     for (int i = 0; i < 4; ++i)
                         Assert.AreEqual(EMeshDrawListState.Empty, registry.GetListCopy(i).state);
                     Assert.AreEqual(4, CountPasses(graph, ProfilingSampler.Get(CustomSamplerId.RasterCascadeShadow).name, true));
                     Assert.AreEqual(0, CountPasses(graph, "UploadMeshData", false));
+                    Assert.AreEqual(0, CountPasses(graph, "UploadMeshView", false));
                     Assert.AreEqual(0, CountPasses(graph, "ComputeMeshDrawList", false));
-                    Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false), "An empty cascade view dispatches nothing.");
-                    for (int i = 0; i < 4; ++i)
-                        Assert.IsNull(registry.GetViewCopy(i).payload, "An empty cascade view rents no culling context.");
+                    Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false));
+                    Assert.IsNull(registry.GetBatchCopy(0).gpuPayload, "An empty cascade batch rents no GPU buffers.");
                 }
                 finally { MeshTestUtility.Release(graph); }
             }
@@ -466,8 +487,9 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 try
                 {
                     MeshCullingContext light = LightContext(0);
-                    RGMeshViewHandle firstViewHandle = View(graph, light);
-                    RGMeshViewHandle secondViewHandle = View(graph, light);
+                    RGMeshViewHandle[] lightViewsHandle = ViewBatch(graph, light, light);
+                    RGMeshViewHandle firstViewHandle = lightViewsHandle[0];
+                    RGMeshViewHandle secondViewHandle = lightViewsHandle[1];
                     RGTextureHandle targetHandle = Target(graph);
                     RGMeshDrawListHandle firstHandle = graph.CreateMeshDrawList(firstViewHandle, InfinityMeshPasses.Shadow);
                     RGMeshDrawListHandle secondHandle = graph.CreateMeshDrawList(secondViewHandle, InfinityMeshPasses.Shadow);
@@ -477,9 +499,9 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Compile(graph);
 
                     MeshViewRegistry registry = Registry(graph);
-                    Assert.AreEqual(jobs + 2, fixture.world.stats.viewCullingJobs, "Two views are two visibility evaluations, however equal their contexts.");
-                    Assert.IsFalse(registry.GetViewCopy(firstViewHandle.index).cpuVisibility.Equals(registry.GetViewCopy(secondViewHandle.index).cpuVisibility),
-                        "Each view writes its own words.");
+                    Assert.AreEqual(jobs + 1, fixture.world.stats.viewCullingJobs, "Coincident views in one batch evaluate together in one CPU job.");
+                    Assert.AreNotEqual(registry.GetViewCopy(firstViewHandle.index).localViewIndex, registry.GetViewCopy(secondViewHandle.index).localViewIndex,
+                        "Each view keeps its own bit in the batch mask.");
                     MeshDrawListBuild firstBuild = registry.GetListCopy(firstHandle.index).build;
                     MeshDrawListBuild secondBuild = registry.GetListCopy(secondHandle.index).build;
                     firstBuild.job.Complete();
@@ -520,9 +542,11 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshViewRegistry registry = Registry(graph);
                     Assert.AreEqual(jobs + 2, fixture.world.stats.viewCullingJobs, "One job for the camera view's three lists, one for the light view's list.");
                     MeshViewRecord view = registry.GetViewCopy(viewHandle.index);
-                    Assert.IsTrue(view.cpuVisibility.IsCreated);
-                    Assert.IsTrue(registry.GetViewCopy(lightViewHandle.index).cpuVisibility.IsCreated);
-                    Assert.AreEqual(fixture.world.entityHighWater, view.cpuVisibility.Length, "The words cover every entity slot of the world.");
+                    MeshViewBatch batch = registry.GetBatchCopy(view.batchIndex);
+                    MeshViewBatch lightBatch = registry.GetBatchCopy(registry.GetViewCopy(lightViewHandle.index).batchIndex);
+                    Assert.IsTrue(batch.cullingScheduled && batch.cpuViewMask.IsCreated);
+                    Assert.IsTrue(lightBatch.cullingScheduled && lightBatch.cpuViewMask.IsCreated);
+                    Assert.AreEqual(fixture.world.entityHighWater, batch.cpuViewMask.Length, "The words cover every entity slot of the world.");
                     Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false), "A view drawn only on the CPU declares no GPU producer.");
                     foreach (RGMeshDrawListHandle drawsHandle in listsHandle)
                     {
@@ -531,8 +555,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                         build.job.Complete();
                         Assert.AreEqual(1, build.instanceCount, "Each list draws the member from its view's one evaluation.");
                     }
-                    view.cpuVisibilityJob.Complete();
-                    Assert.AreEqual(1u, view.cpuVisibility[0] & 1u, "The camera view sees the member.");
+                    batch.cullingJob.Complete();
+                    Assert.AreEqual(1u, batch.cpuViewMask[0] & (1u << view.localViewIndex), "The camera view sees the member.");
                 }
                 finally { MeshTestUtility.Release(graph); }
             }
@@ -553,7 +577,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     AddConsumer(graph, Target(graph), CustomSamplerId.RasterGBuffer, graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.GBuffer), true);
                     Compile(graph);
                     Assert.AreEqual(jobs, fixture.world.stats.viewCullingJobs, "A view whose only CPU list is empty evaluates nothing.");
-                    Assert.IsFalse(Registry(graph).GetViewCopy(viewHandle.index).cpuVisibility.IsCreated);
+                    Assert.IsFalse(Registry(graph).GetBatchCopy(Registry(graph).GetViewCopy(viewHandle.index).batchIndex).cullingScheduled);
                 }
                 finally { MeshTestUtility.Release(graph); }
 
@@ -565,7 +589,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     AddConsumer(graph, Target(graph), CustomSamplerId.RasterDepth, graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.Depth), false);
                     Compile(graph);
                     Assert.AreEqual(jobs, fixture.world.stats.viewCullingJobs, "A view whose CPU lists have no live consumer evaluates nothing.");
-                    Assert.IsFalse(Registry(graph).GetViewCopy(viewHandle.index).cpuVisibility.IsCreated);
+                    Assert.IsFalse(Registry(graph).GetBatchCopy(Registry(graph).GetViewCopy(viewHandle.index).batchIndex).cullingScheduled);
                 }
                 finally { MeshTestUtility.Release(graph); }
 
@@ -575,9 +599,10 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshTransformVersion version = fixture.world.transformVersions.current;
                     var motion = new MeshMotionBinding(version, version);
                     MeshCullingContext main = MeshTestUtility.CameraContext();
-                    RGMeshViewHandle historyViewHandle = graph.CullMeshView(new MeshViewDesc(main, motion, Occluder(WrittenTarget(graph), true)));
+                    RGMeshViewHandle baseViewHandle = View(graph, main, motion);
+                    RGMeshViewHandle historyViewHandle = graph.CullMeshViewOccluded(baseViewHandle, Occluder(WrittenTarget(graph), true));
                     RGMeshDrawListHandle historyHandle = graph.CreateMeshDrawList(historyViewHandle, InfinityMeshPasses.Depth);
-                    RGMeshViewHandle currentViewHandle = graph.CullMeshView(new MeshViewDesc(main, motion, Occluder(WrittenTarget(graph), false)));
+                    RGMeshViewHandle currentViewHandle = graph.CullMeshViewOccluded(baseViewHandle, Occluder(WrittenTarget(graph), false));
                     RGMeshViewHandle remainderViewHandle = graph.CullMeshViewRemainder(historyViewHandle, currentViewHandle);
                     RGMeshDrawListHandle remainderHandle = graph.CreateMeshDrawList(remainderViewHandle, InfinityMeshPasses.Depth);
                     RGTextureHandle targetHandle = Target(graph);
@@ -585,19 +610,18 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterDepthRecovery, remainderHandle, true);
                     Compile(graph);
                     MeshViewRegistry registry = Registry(graph);
-                    Assert.AreEqual(jobs + 1, fixture.world.stats.viewCullingJobs, "Only the history view's list evaluates its view, without the occluder.");
-                    Assert.IsTrue(registry.GetViewCopy(historyViewHandle.index).cpuVisibility.IsCreated);
-                    Assert.IsFalse(registry.GetViewCopy(remainderViewHandle.index).cpuVisibility.IsCreated, "The CPU remainder list is empty, so its view evaluates nothing.");
-                    Assert.IsFalse(registry.GetViewCopy(currentViewHandle.index).cpuVisibility.IsCreated, "Nor does the current view it derives from, which no CPU list reads.");
+                    Assert.AreEqual(jobs + 1, fixture.world.stats.viewCullingJobs, "Only one CPU culling job runs for the shared base batch.");
+                    Assert.IsTrue(registry.GetBatchCopy(registry.GetViewCopy(baseViewHandle.index).batchIndex).cullingScheduled);
+                    Assert.AreEqual(EMeshDrawListState.Empty, registry.GetListCopy(remainderHandle.index).state, "The CPU remainder list is empty.");
                 }
                 finally { MeshTestUtility.Release(graph); }
             }
         }
 
-        // A view with GPU and CPU lists evaluates once on each side: one MeshViewCulling producer for its GPU lists and one culling job
-        // for its CPU list, over the same entity slots. A view with GPU lists only evaluates nothing on the CPU.
+        // Single CPU culling authority evaluates each batch once; both GPU and CPU lists on that batch share that CPU result,
+        // uploaded once via UploadMeshView for GPU lists while occluded refinement stays off for plain frustum views.
         [Test]
-        public void ViewWithGPUAndCPULists_EvaluatesOncePerResidency()
+        public void ViewWithGPUAndCPULists_EvaluatesOncePerBatch_AndSharesCPUAuthority()
         {
             using (var fixture = new MeshWorldFixture())
             {
@@ -607,14 +631,14 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 using (MeshWorldUpdate update = fixture.world.BeginUpdate())
                 {
                     MeshEntityId entity = MeshTestUtility.CreateEntity(update, new float3(1, 0, 0));
-                    update.AddElement(entity, MeshTestUtility.Id(mesh), 0, 0, MeshTestUtility.Id(translucent), MeshTestUtility.StateOf(translucent), 0);
+                    MeshTestUtility.SetSingleElement(update, entity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(translucent), MeshTestUtility.StateOf(translucent));
                     update.Commit();
                 }
-                RGBuilder graph = CreateGraph(fixture, "DualResidency", EMeshDrawBackendPolicy.GPUIndirect);
+                RGBuilder graph = CreateGraph(fixture, "SharedCPUAuthority", EMeshDrawBackendPolicy.GPUIndirect);
                 try
                 {
-                    RGMeshViewHandle viewHandle = graph.CullMeshView(new MeshViewDesc(MeshTestUtility.CameraContext(),
-                        new MeshMotionBinding(fixture.world.transformVersions.current, null), MeshOccluder.None));
+                    RGMeshViewHandle viewHandle = View(graph, MeshTestUtility.CameraContext(),
+                        new MeshMotionBinding(fixture.world.transformVersions.current, null));
                     RGMeshViewHandle lightViewHandle = View(graph, LightContext(0));
                     RGTextureHandle targetHandle = Target(graph);
                     RGMeshDrawListHandle depthHandle = graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.Depth);
@@ -631,21 +655,23 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshViewRegistry registry = Registry(graph);
                     Assert.AreEqual(EMeshDrawBackendPolicy.GPUIndirect, registry.GetListCopy(depthHandle.index).backend);
                     Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, registry.GetListCopy(translucentHandle.index).backend);
-                    Assert.AreEqual(2, CountPasses(graph, "ComputeMeshView", true), "One GPU evaluation per view with a GPU list.");
-                    Assert.AreEqual(jobs + 1, fixture.world.stats.viewCullingJobs, "One CPU evaluation, for the view with a CPU list.");
-                    MeshViewRecord view = registry.GetViewCopy(viewHandle.index);
-                    Assert.IsTrue(view.visibilityHandle.IsValid() && view.cpuVisibility.IsCreated, "The camera view is evaluated on both sides.");
-                    Assert.AreEqual(view.entityCount, view.cpuVisibility.Length, "Without a commit inside the graph both sides cover the same entity slots.");
-                    Assert.IsFalse(registry.GetViewCopy(lightViewHandle.index).cpuVisibility.IsCreated, "A view with GPU lists only evaluates nothing on the CPU.");
+                    Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false), "Frustum views need no GPU ComputeMeshView occlusion pass.");
+                    Assert.AreEqual(2, CountPasses(graph, "UploadMeshView", true), "One UploadMeshView per batch with GPU lists.");
+                    Assert.AreEqual(jobs + 2, fixture.world.stats.viewCullingJobs, "Single CPU culling job per batch shared by GPU and CPU lists.");
+                    MeshViewBatch cameraBatch = registry.GetBatchCopy(registry.GetViewCopy(viewHandle.index).batchIndex);
+                    MeshViewBatch lightBatch = registry.GetBatchCopy(registry.GetViewCopy(lightViewHandle.index).batchIndex);
+                    Assert.IsTrue(cameraBatch.viewMaskHandle.IsValid() && cameraBatch.cpuViewMask.IsCreated);
+                    Assert.AreEqual(cameraBatch.gpuEntityCount, cameraBatch.cpuViewMask.Length);
+                    Assert.IsTrue(lightBatch.viewMaskHandle.IsValid() && lightBatch.cpuViewMask.IsCreated);
                     MeshDrawListBuild build = registry.GetListCopy(translucentHandle.index).build;
                     build.job.Complete();
-                    Assert.AreEqual(1, build.instanceCount, "The CPU list draws the translucent member from the CPU evaluation.");
+                    Assert.AreEqual(1, build.instanceCount, "The CPU list draws the translucent member from the shared CPU evaluation.");
                 }
                 finally { MeshTestUtility.Release(graph); }
             }
         }
 
-        // The words return to the registry by count when the graph is dropped, and the next graph's view takes them back.
+        // The batch buffers return to the registry by count when the graph is dropped, and the next graph takes them back.
         [Test]
         public void CPUVisibility_ReturnsWithTheGraph_AndTheNextGraphReusesIt()
         {
@@ -653,9 +679,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             {
                 AddMember(fixture);
                 RGBuilder graph = CreateGraph(fixture, "CPUVisibilityReuse", EMeshDrawBackendPolicy.CPUDirect);
-                // The pool is the registry's private state; reading its size keeps the runtime free of a test-only query.
-                FieldInfo pool = typeof(MeshViewRegistry).GetField("m_CPUVisibility", BindingFlags.Instance | BindingFlags.NonPublic);
-                Assert.IsNotNull(pool, "MeshViewRegistry.m_CPUVisibility");
+                FieldInfo pool = typeof(MeshViewRegistry).GetField("m_BatchViewMasks", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.IsNotNull(pool, "MeshViewRegistry.m_BatchViewMasks");
                 try
                 {
                     Unity.Collections.NativeArray<uint> previous = default;
@@ -669,10 +694,10 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                         MeshDrawListBuild build = registry.GetListCopy(drawsHandle.index).build;
                         build.job.Complete();
                         Assert.AreEqual(1, build.instanceCount, $"Graph {frame} draws the member.");
-                        Unity.Collections.NativeArray<uint> words = registry.GetViewCopy(viewHandle.index).cpuVisibility;
+                        Unity.Collections.NativeArray<uint> words = registry.GetBatchCopy(registry.GetViewCopy(viewHandle.index).batchIndex).cpuViewMask;
                         Assert.AreEqual(1, ((System.Collections.ICollection)pool.GetValue(registry)).Count, $"Graph {frame} holds one pooled list.");
                         if (frame == 1)
-                            Assert.IsTrue(words.Equals(previous), "The second graph's view takes back the first graph's words.");
+                            Assert.IsTrue(words.Equals(previous), "The second graph's batch takes back the first graph's mask array.");
                         previous = words;
                         graph.ClearRecordedGraph();
                     }
@@ -700,7 +725,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     using (MeshWorldUpdate update = fixture.world.BeginUpdate())
                     {
                         MeshEntityId entity = MeshTestUtility.CreateEntity(update, new float3(1, 0, 0));
-                        update.AddElement(entity, MeshTestUtility.Id(mesh), 0, 0, MeshTestUtility.Id(translucent), MeshTestUtility.StateOf(translucent), 0);
+                        MeshTestUtility.SetSingleElement(update, entity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(translucent), MeshTestUtility.StateOf(translucent));
                         update.Commit();
                     }
                     RGMeshDrawListHandle translucentHandle = graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.TranslucentDepth);
@@ -711,8 +736,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Compile(graph);
 
                     MeshViewRegistry registry = Registry(graph);
-                    Assert.AreEqual(fixture.world.entityHighWater, registry.GetViewCopy(viewHandle.index).cpuVisibility.Length,
-                        "The words cover every entity slot of the world, not the first list's snapshot.");
+                    Assert.AreEqual(fixture.world.entityHighWater, registry.GetBatchCopy(registry.GetViewCopy(viewHandle.index).batchIndex).cpuViewMask.Length,
+                        "The batch mask covers every entity slot of the world, not the first list's snapshot.");
                     foreach (RGMeshDrawListHandle drawsHandle in new[] { depthHandle, translucentHandle })
                     {
                         MeshDrawListBuild build = registry.GetListCopy(drawsHandle.index).build;
@@ -739,19 +764,22 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     var motion = new MeshMotionBinding(version, version);
                     MeshCullingContext main = MeshTestUtility.CameraContext();
                     RGTextureHandle targetHandle = Target(graph);
-                    RGMeshViewHandle historyViewHandle = graph.CullMeshView(new MeshViewDesc(main, motion, Occluder(WrittenTarget(graph), true)));
+                    RGMeshViewHandle baseViewHandle = View(graph, main, motion);
+                    RGMeshViewHandle historyViewHandle = graph.CullMeshViewOccluded(baseViewHandle, Occluder(WrittenTarget(graph), true));
                     RGMeshDrawListHandle firstHandle = graph.CreateMeshDrawList(historyViewHandle, InfinityMeshPasses.Depth);
                     RGMeshDrawListHandle cascadeHandle = graph.CreateMeshDrawList(View(graph, LightContext(0)), InfinityMeshPasses.Shadow);
                     RGTextureHandle earlyHandle = WrittenTarget(graph);
-                    RGMeshViewHandle currentViewHandle = graph.CullMeshView(new MeshViewDesc(main, motion, Occluder(earlyHandle, false)));
+                    RGMeshViewHandle currentViewHandle = graph.CullMeshViewOccluded(baseViewHandle, Occluder(earlyHandle, false));
+                    Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshViewOccluded(historyViewHandle, Occluder(earlyHandle, false)),
+                        "Only a frustum base view can be refined against an occluder.");
                     Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshViewRemainder(historyViewHandle, historyViewHandle),
                         "The current view of a remainder needs a newer occluder than the previous frame's pyramid.");
                     Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshViewRemainder(historyViewHandle, View(graph, main)),
                         "A frustum view tests no newer occluder.");
-                    RGMeshViewHandle otherContextHandle = graph.CullMeshView(new MeshViewDesc(MeshTestUtility.CameraContext(new float3(1, 0, 0)), motion, Occluder(earlyHandle, false)));
+                    RGMeshViewHandle otherContextHandle = graph.CullMeshViewOccluded(View(graph, MeshTestUtility.CameraContext(new float3(1, 0, 0)), motion), Occluder(earlyHandle, false));
                     Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshViewRemainder(historyViewHandle, otherContextHandle),
                         "A remainder derives from two views of the same culling context.");
-                    RGMeshViewHandle otherMotionHandle = graph.CullMeshView(new MeshViewDesc(main, new MeshMotionBinding(version, null), Occluder(earlyHandle, false)));
+                    RGMeshViewHandle otherMotionHandle = graph.CullMeshViewOccluded(View(graph, main, new MeshMotionBinding(version, null)), Occluder(earlyHandle, false));
                     Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshViewRemainder(historyViewHandle, otherMotionHandle),
                         "A remainder derives from two views of the same motion.");
                     Assert.AreEqual(-1, Registry(graph).GetViewCopy(historyViewHandle.index).remainderView, "A rejected remainder leaves the history view without one.");
@@ -760,7 +788,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                         "A history view has one remainder view, so an instance draws at most once per view and pass.");
                     Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshViewRemainder(remainderViewHandle, currentViewHandle),
                         "A remainder view has no history occluder, so it has no remainder.");
-                    RGMeshViewHandle secondHistoryViewHandle = graph.CullMeshView(new MeshViewDesc(main, motion, Occluder(WrittenTarget(graph), true)));
+                    RGMeshViewHandle secondHistoryViewHandle = graph.CullMeshViewOccluded(View(graph, main, motion), Occluder(WrittenTarget(graph), true));
                     Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshViewRemainder(secondHistoryViewHandle, remainderViewHandle),
                         "A remainder view is derived; it is no current view.");
                     Assert.Throws<System.InvalidOperationException>(() => graph.CreateMeshDrawList(remainderViewHandle, InfinityMeshPasses.GBuffer),
@@ -770,9 +798,9 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshViewRecord remainderView = registry.GetViewCopy(remainderViewHandle.index);
                     Assert.AreEqual(historyViewHandle.index, remainderView.drawnView);
                     Assert.AreEqual(currentViewHandle.index, remainderView.currentView);
-                    Assert.IsNull(remainderView.payload, "A remainder view declares no producer.");
-                    Assert.IsFalse(remainderView.visibilityHandle.IsValid(), "A remainder view has no visibility of its own.");
-                    Assert.IsNotNull(registry.GetViewCopy(currentViewHandle.index).payload, "The remainder list declared its current view's producer.");
+                    Assert.IsFalse(remainderView.occlusionRecorded, "A remainder view declares no ComputeMeshView occlusion pass.");
+                    Assert.IsFalse(remainderView.occludedMaskHandle.IsValid());
+                    Assert.IsTrue(registry.GetViewCopy(currentViewHandle.index).occlusionRecorded, "The remainder list declared its current view's occlusion pass.");
                     RGMeshDrawListHandle gbufferHandle = graph.CreateMeshDrawList(currentViewHandle, InfinityMeshPasses.GBuffer);
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterDepth, firstHandle, true);
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterCascadeShadow, cascadeHandle, true);
@@ -780,40 +808,36 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterGBuffer, gbufferHandle, true);
                     Compile(graph);
 
-                    Assert.AreEqual(EMeshDrawListState.Scheduled, registry.GetListCopy(remainderHandle.index).state,
-                        "What the history pyramid hid is left to the remainder view.");
-                    RGBufferHandle historyHandle = Visibility(graph, historyViewHandle);
-                    RGBufferHandle currentHandle = Visibility(graph, currentViewHandle);
-                    RGBufferHandle cascadeVisibilityHandle = registry.GetViewCopy(registry.ViewOfList(cascadeHandle.index)).visibilityHandle;
-                    Assert.IsTrue(historyHandle.IsValid() && currentHandle.IsValid() && cascadeVisibilityHandle.IsValid());
-                    Assert.IsFalse(Visibility(graph, remainderViewHandle).IsValid());
+                    Assert.AreEqual(EMeshDrawListState.Scheduled, registry.GetListCopy(remainderHandle.index).state);
+                    RGBufferHandle historyHandle = OccludedMask(graph, historyViewHandle);
+                    RGBufferHandle currentHandle = OccludedMask(graph, currentViewHandle);
+                    Assert.IsTrue(historyHandle.IsValid() && currentHandle.IsValid());
+                    Assert.IsFalse(OccludedMask(graph, remainderViewHandle).IsValid());
                     var views = CompiledViewProducers(graph);
-                    Assert.AreEqual(3, views.Count, "One producer per culled view with a GPU list: history, current and cascade; the remainder view has none.");
-                    Assert.AreEqual(1, views.FindAll(p => p.writes.Contains(Column(historyHandle))).Count, "The history view's producer writes its visibility.");
-                    Assert.AreEqual(1, views.FindAll(p => p.writes.Contains(Column(currentHandle))).Count, "The current view's producer writes its visibility.");
-                    Assert.IsFalse(views.Exists(p => p.reads.Contains(Column(historyHandle)) || p.reads.Contains(Column(currentHandle))),
-                        "No view producer reads another view's visibility.");
+                    Assert.AreEqual(2, views.Count, "ComputeMeshView runs ONLY for occluded views (history and current), not cascade.");
+                    Assert.AreEqual(2, CountPasses(graph, "UploadMeshView", true), "One UploadMeshView per batch (main + cascade).");
+                    Assert.AreEqual(1, views.FindAll(p => p.writes.Contains(Column(historyHandle))).Count);
+                    Assert.AreEqual(1, views.FindAll(p => p.writes.Contains(Column(currentHandle))).Count);
                     Assert.AreEqual(1, views.FindAll(p => p.reads.Contains(Column(earlyHandle))).Count, "Only the current view tests the newer occluder.");
                     Assert.IsTrue(views.Find(p => p.reads.Contains(Column(earlyHandle))).writes.Contains(Column(currentHandle)));
                     var lists = CompiledProducers(graph);
                     Assert.AreEqual(4, lists.Count);
                     Assert.AreEqual(0, lists.FindAll(p => p.reads.Contains(Column(earlyHandle))).Count, "A list tests no occluder; its view did.");
-                    var remainderList = lists.Find(p => p.writes.Contains(Column(registry.GetListCopy(remainderHandle.index).reads.producerOutputsHandle[2])));
+                    var remainderList = lists.Find(p => p.writes.Contains(Column(registry.GetListCopy(remainderHandle.index).reads.producerOutputsHandle[1])));
                     Assert.IsNotNull(remainderList.reads, "The remainder list has its own producer.");
-                    StringAssert.Contains(Column(currentHandle), remainderList.reads, "The remainder list reads its current view's visibility.");
-                    StringAssert.Contains(Column(historyHandle), remainderList.reads, "And its history view's, which leaves what that view saw culled.");
-                    Assert.AreEqual(2, lists.FindAll(p => p.reads.Contains(Column(historyHandle))).Count, "The history list and the remainder list read the history visibility.");
-                    Assert.AreEqual(2, lists.FindAll(p => p.reads.Contains(Column(currentHandle))).Count, "The remainder list and the current view's list read the current visibility.");
-                    Assert.AreEqual(1, lists.FindAll(p => p.reads.Contains(Column(cascadeVisibilityHandle))).Count);
-                    RGBufferHandle remainderArgsHandle = registry.GetListCopy(remainderHandle.index).reads.producerOutputsHandle[2];
+                    StringAssert.Contains(Column(currentHandle), remainderList.reads);
+                    StringAssert.Contains(Column(historyHandle), remainderList.reads);
+                    Assert.AreEqual(2, lists.FindAll(p => p.reads.Contains(Column(historyHandle))).Count);
+                    Assert.AreEqual(2, lists.FindAll(p => p.reads.Contains(Column(currentHandle))).Count);
+                    RGBufferHandle remainderArgsHandle = registry.GetListCopy(remainderHandle.index).reads.producerOutputsHandle[1];
                     int historyView = CompiledIndexOf(graph, "ComputeMeshView", p => p.writes.Contains(Column(historyHandle)));
                     int currentView = CompiledIndexOf(graph, "ComputeMeshView", p => p.writes.Contains(Column(currentHandle)));
                     int remainderProducer = CompiledIndexOf(graph, "ComputeMeshDrawList", p => p.writes.Contains(Column(remainderArgsHandle)));
                     int recovery = IndexOfPass(graph, ProfilingSampler.Get(CustomSamplerId.RasterDepthRecovery).name);
                     Assert.GreaterOrEqual(historyView, 0);
                     Assert.GreaterOrEqual(currentView, 0);
-                    Assert.Less(historyView, remainderProducer, "The remainder list follows the history view's producer it reads.");
-                    Assert.Less(currentView, remainderProducer, "And the current view's producer it reads.");
+                    Assert.Less(historyView, remainderProducer);
+                    Assert.Less(currentView, remainderProducer);
                     Assert.Less(remainderProducer, recovery);
                 }
                 finally { MeshTestUtility.Release(graph); }
@@ -834,9 +858,10 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshTransformVersion version = fixture.world.transformVersions.current;
                     var motion = new MeshMotionBinding(version, version);
                     MeshCullingContext main = MeshTestUtility.CameraContext();
-                    RGMeshViewHandle historyViewHandle = graph.CullMeshView(new MeshViewDesc(main, motion, Occluder(WrittenTarget(graph), true)));
+                    RGMeshViewHandle baseViewHandle = View(graph, main, motion);
+                    RGMeshViewHandle historyViewHandle = graph.CullMeshViewOccluded(baseViewHandle, Occluder(WrittenTarget(graph), true));
                     graph.CreateMeshDrawList(historyViewHandle, InfinityMeshPasses.Depth);
-                    RGMeshViewHandle currentViewHandle = graph.CullMeshView(new MeshViewDesc(main, motion, Occluder(WrittenTarget(graph), false)));
+                    RGMeshViewHandle currentViewHandle = graph.CullMeshViewOccluded(baseViewHandle, Occluder(WrittenTarget(graph), false));
                     RGMeshViewHandle remainderViewHandle = graph.CullMeshViewRemainder(historyViewHandle, currentViewHandle);
                     using (MeshWorldUpdate update = fixture.world.BeginUpdate())
                     {
@@ -847,7 +872,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     int listCount = registry.listCount;
                     Assert.Throws<System.InvalidOperationException>(() => graph.CreateMeshDrawList(remainderViewHandle, InfinityMeshPasses.Depth),
                         "The current view would cover more entity slots than the history view whose words the list reads.");
-                    Assert.IsNull(registry.GetViewCopy(currentViewHandle.index).payload, "The failed list declared no current view producer.");
+                    Assert.IsFalse(registry.GetViewCopy(currentViewHandle.index).occlusionRecorded, "The failed list declared no current view occlusion pass.");
                     Assert.AreEqual(listCount + 1, registry.listCount, "The list joined the registry before the check, so ReleaseAll retires it.");
                 }
                 finally { MeshTestUtility.Release(graph); }
@@ -866,9 +891,10 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshTransformVersion version = fixture.world.transformVersions.current;
                     var motion = new MeshMotionBinding(version, version);
                     MeshCullingContext main = MeshTestUtility.CameraContext();
-                    RGMeshViewHandle historyViewHandle = graph.CullMeshView(new MeshViewDesc(main, motion, Occluder(WrittenTarget(graph), true)));
+                    RGMeshViewHandle baseViewHandle = View(graph, main, motion);
+                    RGMeshViewHandle historyViewHandle = graph.CullMeshViewOccluded(baseViewHandle, Occluder(WrittenTarget(graph), true));
                     RGMeshDrawListHandle firstHandle = graph.CreateMeshDrawList(historyViewHandle, InfinityMeshPasses.Depth);
-                    RGMeshViewHandle currentViewHandle = graph.CullMeshView(new MeshViewDesc(main, motion, Occluder(WrittenTarget(graph), false)));
+                    RGMeshViewHandle currentViewHandle = graph.CullMeshViewOccluded(baseViewHandle, Occluder(WrittenTarget(graph), false));
                     RGMeshViewHandle remainderViewHandle = graph.CullMeshViewRemainder(historyViewHandle, currentViewHandle);
                     RGMeshDrawListHandle remainderHandle = graph.CreateMeshDrawList(remainderViewHandle, InfinityMeshPasses.Depth);
                     RGTextureHandle targetHandle = Target(graph);
@@ -896,7 +922,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshCullingContext main = MeshTestUtility.CameraContext();
                     RGTextureHandle targetHandle = Target(graph);
                     RGMeshViewHandle frustumViewHandle = View(graph, main);
-                    RGMeshViewHandle occludedViewHandle = graph.CullMeshView(new MeshViewDesc(main, default, Occluder(WrittenTarget(graph), false)));
+                    RGMeshViewHandle occludedViewHandle = graph.CullMeshViewOccluded(frustumViewHandle, Occluder(WrittenTarget(graph), false));
                     RGMeshDrawListHandle depthHandle = graph.CreateMeshDrawList(frustumViewHandle, InfinityMeshPasses.Depth);
                     RGMeshDrawListHandle gbufferHandle = graph.CreateMeshDrawList(occludedViewHandle, InfinityMeshPasses.GBuffer);
                     Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshViewRemainder(frustumViewHandle, occludedViewHandle),
@@ -911,11 +937,12 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Assert.AreEqual(EMeshDrawListState.Scheduled, registry.GetListCopy(depthHandle.index).state);
                     Assert.AreEqual(EMeshDrawListState.Scheduled, registry.GetListCopy(gbufferHandle.index).state);
                     Assert.AreEqual(2, CountPasses(graph, "ComputeMeshDrawList", true));
+                    Assert.AreEqual(1, CountPasses(graph, "UploadMeshView", true));
                     var views = CompiledViewProducers(graph);
-                    Assert.AreEqual(2, views.Count);
-                    RGBufferHandle frustumHandle = Visibility(graph, frustumViewHandle), occludedHandle = Visibility(graph, occludedViewHandle);
-                    Assert.IsFalse(views.Exists(p => p.reads.Contains(Column(frustumHandle)) || p.reads.Contains(Column(occludedHandle))),
-                        "Neither view is a remainder, so no view producer reads another view's visibility.");
+                    Assert.AreEqual(1, views.Count, "Only the occluded view runs ComputeMeshView.");
+                    RGBufferHandle occludedHandle = OccludedMask(graph, occludedViewHandle);
+                    Assert.IsTrue(occludedHandle.IsValid());
+                    StringAssert.Contains(Column(occludedHandle), views[0].writes);
                 }
                 finally { MeshTestUtility.Release(graph); }
             }
@@ -933,9 +960,11 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshCullingContext context = MeshTestUtility.CameraContext();
                     MeshOccluder occluder = Occluder(Target(graph), true);
                     var current = new MeshMotionBinding(fixture.world.transformVersions.current, null);
-                    Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshView(new MeshViewDesc(context, current, occluder)));
-                    Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshView(new MeshViewDesc(context, default, occluder)));
-                    Assert.AreEqual(0, Registry(graph).viewCount);
+                    RGMeshViewHandle currentBaseHandle = View(graph, context, current);
+                    RGMeshViewHandle stillBaseHandle = View(graph, context);
+                    Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshViewOccluded(currentBaseHandle, occluder));
+                    Assert.Throws<System.InvalidOperationException>(() => graph.CullMeshViewOccluded(stillBaseHandle, occluder));
+                    Assert.AreEqual(2, Registry(graph).viewCount);
                 }
                 finally { MeshTestUtility.Release(graph); }
             }
@@ -950,7 +979,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 RGBuilder graph = CreateGraph(fixture, "OccludedEmptyList", EMeshDrawBackendPolicy.GPUIndirect);
                 try
                 {
-                    RGMeshViewHandle viewHandle = graph.CullMeshView(new MeshViewDesc(MeshTestUtility.CameraContext(), default, Occluder(WrittenTarget(graph), false)));
+                    RGMeshViewHandle viewHandle = graph.CullMeshViewOccluded(View(graph, MeshTestUtility.CameraContext()), Occluder(WrittenTarget(graph), false));
                     RGTextureHandle targetHandle = Target(graph);
                     RGMeshDrawListHandle liveHandle = graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.GBuffer);
                     RGMeshDrawListHandle emptyHandle = graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.Forward);
@@ -962,7 +991,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Assert.AreEqual(EMeshDrawListState.Empty, registry.GetListCopy(emptyHandle.index).state);
                     Assert.IsNull(registry.GetListCopy(emptyHandle.index).payload);
                     Assert.AreEqual(1, CountPasses(graph, "ComputeMeshDrawList", false));
-                    Assert.AreEqual(1, CountPasses(graph, "ComputeMeshView", false), "The nonempty list declared the view's producer.");
+                    Assert.AreEqual(1, CountPasses(graph, "UploadMeshView", false));
+                    Assert.AreEqual(1, CountPasses(graph, "ComputeMeshView", false), "The nonempty list declared the occluded view's producer.");
                 }
                 finally { MeshTestUtility.Release(graph); }
             }
@@ -981,8 +1011,9 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     RGTextureHandle targetHandle = Target(graph);
                     RGMeshDrawListHandle depthHandle = graph.CreateMeshDrawList(mainViewHandle, InfinityMeshPasses.Depth);
                     RGMeshDrawListHandle gbufferHandle = graph.CreateMeshDrawList(mainViewHandle, InfinityMeshPasses.GBuffer);
-                    RGMeshDrawListHandle cascadeShadowHandle = graph.CreateMeshDrawList(View(graph, LightContext(0)), InfinityMeshPasses.Shadow);
-                    RGMeshDrawListHandle localShadowHandle = graph.CreateMeshDrawList(View(graph, LightContext(1)), InfinityMeshPasses.Shadow);
+                    RGMeshViewHandle[] lightViewsHandle = ViewBatch(graph, LightContext(0), LightContext(1));
+                    RGMeshDrawListHandle cascadeShadowHandle = graph.CreateMeshDrawList(lightViewsHandle[0], InfinityMeshPasses.Shadow);
+                    RGMeshDrawListHandle localShadowHandle = graph.CreateMeshDrawList(lightViewsHandle[1], InfinityMeshPasses.Shadow);
                     RGTextureHandle shadowTargetHandle = graph.CreateTexture(new TextureDescriptor(2, 2) { colorFormat = GraphicsFormat.R8G8B8A8_UNorm, dimension = TextureDimension.Tex2D });
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterDepth, depthHandle, true);
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterGBuffer, gbufferHandle, true);
@@ -990,7 +1021,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     AddConsumer(graph, shadowTargetHandle, CustomSamplerId.RasterLocalShadow, localShadowHandle, true);
                     Compile(graph);
                     Assert.AreEqual(4, CountPasses(graph, "ComputeMeshDrawList", true), "One producer per GPU list.");
-                    Assert.AreEqual(3, CountPasses(graph, "ComputeMeshView", true), "One producer per view: the main view's two lists share one.");
+                    Assert.AreEqual(2, CountPasses(graph, "UploadMeshView", true), "One UploadMeshView per batch: main batch + batched light views.");
+                    Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false), "Frustum base views skip ComputeMeshView.");
                     Assert.AreEqual(0, CountPasses(graph, "UploadMeshData", false));
                     int depth = IndexOfPass(graph, ProfilingSampler.Get(CustomSamplerId.RasterDepth).name);
                     int gbuffer = IndexOfPass(graph, ProfilingSampler.Get(CustomSamplerId.RasterGBuffer).name);
@@ -1037,7 +1069,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 try
                 {
                     RGTextureHandle earlyHandle = WrittenTarget(graph);
-                    RGMeshViewHandle mainViewHandle = graph.CullMeshView(new MeshViewDesc(MeshTestUtility.CameraContext(), default, Occluder(earlyHandle, false)));
+                    RGMeshViewHandle mainViewHandle = graph.CullMeshViewOccluded(View(graph, MeshTestUtility.CameraContext()), Occluder(earlyHandle, false));
                     RGMeshDrawListHandle mainHandle = graph.CreateMeshDrawList(mainViewHandle, InfinityMeshPasses.GBuffer);
                     RGMeshViewHandle lightViewHandle = View(graph, LightContext(0));
                     RGMeshDrawListHandle lightHandle = graph.CreateMeshDrawList(lightViewHandle, InfinityMeshPasses.Shadow);
@@ -1047,21 +1079,19 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
 
                     Assert.AreEqual(EMeshDrawListState.Scheduled, Registry(graph).GetListCopy(lightHandle.index).state);
                     var views = CompiledViewProducers(graph);
-                    Assert.AreEqual(2, views.Count);
-                    Assert.AreEqual(1, views.FindAll(p => p.reads.Contains(Column(earlyHandle))).Count,
-                        "Only the main view's producer reads its occluder; the frustum view has none.");
-                    Assert.IsTrue(views.Find(p => p.reads.Contains(Column(earlyHandle))).writes.Contains(Column(Visibility(graph, mainViewHandle))));
+                    Assert.AreEqual(1, views.Count, "Only the occluded main view runs ComputeMeshView.");
+                    Assert.AreEqual(1, views.FindAll(p => p.reads.Contains(Column(earlyHandle))).Count);
+                    Assert.IsTrue(views[0].writes.Contains(Column(OccludedMask(graph, mainViewHandle))));
                     var lists = CompiledProducers(graph);
                     Assert.AreEqual(2, lists.Count);
-                    Assert.AreEqual(0, lists.FindAll(p => p.reads.Contains(Column(earlyHandle))).Count, "A list reads its view's visibility, never an occluder.");
-                    Assert.AreEqual(1, lists.FindAll(p => p.reads.Contains(Column(Visibility(graph, lightViewHandle)))).Count);
+                    Assert.AreEqual(0, lists.FindAll(p => p.reads.Contains(Column(earlyHandle))).Count, "A list reads its view's mask, never an occluder.");
+                    Assert.AreEqual(1, lists.FindAll(p => p.reads.Contains(Column(BatchViewMask(graph, lightViewHandle)))).Count);
                 }
                 finally { MeshTestUtility.Release(graph); }
             }
         }
 
-        // R18: a list means what its view and pass say, whatever was created before it. The old protocol made a second list of
-        // an equal culling context and pass draw only a remainder or nothing; views make identity a handle.
+        // R18: a list means what its view and pass say, whatever was created before it.
         [Test]
         public void OneView_MeansTheSameInEveryListOfIt_AndInAnyOrder()
         {
@@ -1072,13 +1102,19 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 try
                 {
                     MeshTransformVersion version = fixture.world.transformVersions.current;
-                    var desc = new MeshViewDesc(MeshTestUtility.CameraContext(), new MeshMotionBinding(version, version), Occluder(WrittenTarget(graph), true));
-                    RGTextureHandle occluderHandle = desc.occluder.furthestHandle;
-                    RGMeshViewHandle firstViewHandle = graph.CullMeshView(desc);
+                    RGTextureHandle occluderHandle = WrittenTarget(graph);
+                    MeshOccluder occluder = Occluder(occluderHandle, true);
+                    MeshViewDesc[] motionDescs =
+                    {
+                        new MeshViewDesc(MeshTestUtility.CameraContext(), new MeshMotionBinding(version, version)),
+                        new MeshViewDesc(MeshTestUtility.CameraContext(), new MeshMotionBinding(version, version))
+                    };
+                    var motionBasesHandle = new RGMeshViewHandle[2];
+                    graph.CullMeshViews(motionDescs, motionBasesHandle);
+                    RGMeshViewHandle firstViewHandle = graph.CullMeshViewOccluded(motionBasesHandle[0], occluder);
                     RGMeshDrawListHandle firstDepthHandle = graph.CreateMeshDrawList(firstViewHandle, InfinityMeshPasses.Depth);
                     RGMeshDrawListHandle firstGBufferHandle = graph.CreateMeshDrawList(firstViewHandle, InfinityMeshPasses.GBuffer);
-                    // An equal descriptor is a second view; its lists are created in the opposite pass order.
-                    RGMeshViewHandle secondViewHandle = graph.CullMeshView(desc);
+                    RGMeshViewHandle secondViewHandle = graph.CullMeshViewOccluded(motionBasesHandle[1], occluder);
                     RGMeshDrawListHandle secondGBufferHandle = graph.CreateMeshDrawList(secondViewHandle, InfinityMeshPasses.GBuffer);
                     RGMeshDrawListHandle secondDepthHandle = graph.CreateMeshDrawList(secondViewHandle, InfinityMeshPasses.Depth);
                     RGTextureHandle targetHandle = Target(graph);
@@ -1091,33 +1127,30 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Assert.AreNotEqual(firstViewHandle.index, secondViewHandle.index);
                     Assert.AreEqual(registry.ViewOfList(firstDepthHandle.index), registry.ViewOfList(firstGBufferHandle.index));
                     Assert.AreEqual(registry.ViewOfList(secondDepthHandle.index), registry.ViewOfList(secondGBufferHandle.index));
-                    // Neither view became a remainder of the other: no list of either reads another view's visibility.
                     Assert.AreEqual(-1, registry.GetViewCopy(firstViewHandle.index).drawnView);
                     Assert.AreEqual(-1, registry.GetViewCopy(secondViewHandle.index).drawnView);
-                    Assert.AreEqual(-1, registry.GetViewCopy(firstViewHandle.index).currentView);
-                    Assert.AreEqual(-1, registry.GetViewCopy(secondViewHandle.index).currentView);
-                    RGBufferHandle firstHandle = Visibility(graph, firstViewHandle), secondHandle = Visibility(graph, secondViewHandle);
-                    Assert.AreNotEqual(firstHandle.handle.index, secondHandle.handle.index, "Two views are two visibility products.");
+                    RGBufferHandle firstHandle = OccludedMask(graph, firstViewHandle), secondHandle = OccludedMask(graph, secondViewHandle);
+                    Assert.AreNotEqual(firstHandle.handle.index, secondHandle.handle.index, "Two occluded views write two separate masks.");
                     var views = CompiledViewProducers(graph);
-                    Assert.AreEqual(2, views.Count, "One producer per view, whatever order its lists were created in.");
+                    Assert.AreEqual(2, views.Count);
+                    Assert.AreEqual(1, CountPasses(graph, "UploadMeshView", true), "Both occluded views share their batch's single UploadMeshView.");
                     foreach ((string reads, string writes) view in views)
                     {
-                        StringAssert.Contains(Column(occluderHandle), view.reads, "Each view tests its own occluder.");
-                        Assert.IsFalse(view.reads.Contains(Column(firstHandle)) || view.reads.Contains(Column(secondHandle)),
-                            "No view producer reads another view's visibility; neither view is a remainder.");
+                        StringAssert.Contains(Column(occluderHandle), view.reads);
+                        Assert.IsFalse(view.reads.Contains(Column(firstHandle)) || view.reads.Contains(Column(secondHandle)));
                     }
                     var producers = CompiledProducers(graph);
-                    Assert.AreEqual(4, producers.Count, "Every list of either view draws; none became a silent remainder.");
+                    Assert.AreEqual(4, producers.Count);
                     foreach (RGMeshDrawListHandle drawsHandle in listsHandle)
                     {
                         MeshDrawListRecord record = registry.GetListCopy(drawsHandle.index);
                         Assert.AreEqual(EMeshDrawListState.Scheduled, record.state);
                         bool first = registry.ViewOfList(drawsHandle.index) == firstViewHandle.index;
                         RGBufferHandle ownHandle = first ? firstHandle : secondHandle, otherHandle = first ? secondHandle : firstHandle;
-                        var producer = producers.Find(p => p.writes.Contains(Column(record.reads.producerOutputsHandle[2])));
-                        Assert.IsNotNull(producer.reads, "The list has its own producer.");
-                        StringAssert.Contains(Column(ownHandle), producer.reads, "Every list of a view reads that view's visibility.");
-                        Assert.IsFalse(producer.reads.Contains(Column(otherHandle)), "No list reads another view's visibility.");
+                        var producer = producers.Find(p => p.writes.Contains(Column(record.reads.producerOutputsHandle[1])));
+                        Assert.IsNotNull(producer.reads);
+                        StringAssert.Contains(Column(ownHandle), producer.reads);
+                        Assert.IsFalse(producer.reads.Contains(Column(otherHandle)));
                         Assert.IsFalse(producer.reads.Contains(Column(occluderHandle)), "A list tests no occluder; its view did once.");
                     }
                 }
@@ -1125,7 +1158,6 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             }
         }
 
-        // Plan M2: a view's visibility is produced once for every list of it.
         [Test]
         public void OneView_ProducesItsVisibilityOnce_ForEveryListOfIt()
         {
@@ -1135,30 +1167,31 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 RGBuilder graph = CreateGraph(fixture, "ViewProducer", EMeshDrawBackendPolicy.GPUIndirect);
                 try
                 {
-                    RGMeshViewHandle viewHandle = View(graph, MeshTestUtility.CameraContext());
+                    RGMeshViewHandle viewHandle = graph.CullMeshViewOccluded(View(graph, MeshTestUtility.CameraContext()), Occluder(WrittenTarget(graph), false));
                     RGTextureHandle targetHandle = Target(graph);
                     RGMeshDrawListHandle depthHandle = graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.Depth);
-                    RGBufferHandle visibilityHandle = Visibility(graph, viewHandle);
-                    Assert.IsTrue(visibilityHandle.IsValid(), "The view's first nonempty GPU list declares its producer.");
+                    RGBufferHandle occludedHandle = OccludedMask(graph, viewHandle);
+                    Assert.IsTrue(occludedHandle.IsValid(), "The view's first nonempty GPU list declares its occlusion pass.");
                     RGMeshDrawListHandle gbufferHandle = graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.GBuffer);
                     RGMeshDrawListHandle shadowHandle = graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.Shadow);
-                    Assert.AreEqual(visibilityHandle.handle.index, Visibility(graph, viewHandle).handle.index, "Later lists reuse the view's visibility.");
+                    Assert.AreEqual(occludedHandle.handle.index, OccludedMask(graph, viewHandle).handle.index);
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterDepth, depthHandle, true);
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterGBuffer, gbufferHandle, true);
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterCascadeShadow, shadowHandle, true);
                     Compile(graph);
 
                     MeshViewRecord view = Registry(graph).GetViewCopy(viewHandle.index);
-                    Assert.IsNotNull(view.payload, "The view rents its culling context.");
+                    Assert.IsTrue(view.occlusionRecorded);
                     Assert.AreEqual(math.max(1, fixture.world.entityHighWater), view.entityCount);
                     var views = CompiledViewProducers(graph);
-                    Assert.AreEqual(1, views.Count, "One view producer for three lists.");
-                    StringAssert.Contains(Column(visibilityHandle), views[0].writes);
+                    Assert.AreEqual(1, views.Count);
+                    StringAssert.Contains(Column(occludedHandle), views[0].writes);
                     var lists = CompiledProducers(graph);
                     Assert.AreEqual(3, lists.Count);
-                    Assert.IsTrue(lists.TrueForAll(p => p.reads.Contains(Column(visibilityHandle))), "Every list reads the one visibility.");
+                    Assert.IsTrue(lists.TrueForAll(p => p.reads.Contains(Column(occludedHandle))));
                     int producer = CompiledIndexOf(graph, "ComputeMeshView", p => true);
-                    Assert.Less(producer, CompiledIndexOf(graph, "ComputeMeshDrawList", p => true), "The view producer precedes every list producer.");
+                    Assert.Less(CompiledIndexOf(graph, "UploadMeshView", p => true), producer);
+                    Assert.Less(producer, CompiledIndexOf(graph, "ComputeMeshDrawList", p => true));
                 }
                 finally { MeshTestUtility.Release(graph); }
             }
@@ -1177,7 +1210,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 RGBuilder graph = CreateGraph(fixture, "DrawListProduction", backend);
                 try
                 {
-                    RGMeshDrawListHandle drawsHandle = graph.CreateMeshDrawList(View(graph, MeshTestUtility.CameraContext()), InfinityMeshPasses.GBuffer);
+                    RGMeshViewHandle viewHandle = View(graph, MeshTestUtility.CameraContext());
+                    RGMeshDrawListHandle drawsHandle = graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.GBuffer);
                     RGTextureHandle targetHandle = Target(graph);
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterGBuffer, drawsHandle, live);
                     AddConsumer(graph, targetHandle, CustomSamplerId.RasterDepth, drawsHandle, live);
@@ -1188,21 +1222,22 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     string producer = gpu ? "ComputeMeshDrawList" : "UploadMeshData";
                     Assert.AreEqual(live ? 1 : 0, CountPasses(graph, producer, true));
                     Assert.AreEqual(0, CountPasses(graph, gpu ? "UploadMeshData" : "ComputeMeshDrawList", false));
-                    Assert.AreEqual(live && gpu ? 1 : 0, CountPasses(graph, "ComputeMeshView", true), "A GPU list's view is produced once, with it.");
-                    Assert.AreEqual(live && !gpu, Registry(graph).GetViewCopy(Registry(graph).ViewOfList(drawsHandle.index)).cpuVisibility.IsCreated,
-                        "A live CPU list's view evaluates its CPU visibility once, with it.");
+                    Assert.AreEqual(live && gpu ? 1 : 0, CountPasses(graph, "UploadMeshView", true), "A GPU frustum list's batch uploads once.");
+                    Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", true), "Frustum base view needs no ComputeMeshView.");
+                    MeshViewBatch batch = Registry(graph).GetBatchCopy(Registry(graph).GetViewCopy(viewHandle.index).batchIndex);
+                    Assert.AreEqual(live, batch.cullingScheduled, "Every live list (CPU or GPU) uses the single CPU culling authority.");
                     if (!live) return;
 
                     string compiled = graph.DescribeCompiledGraph();
                     Assert.Less(compiled.IndexOf(producer, System.StringComparison.Ordinal), compiled.IndexOf("RasterGBuffer", System.StringComparison.Ordinal));
                     if (gpu)
-                        Assert.Less(compiled.IndexOf("|ComputeMeshView|", System.StringComparison.Ordinal), compiled.IndexOf("|ComputeMeshDrawList|", System.StringComparison.Ordinal));
+                        Assert.Less(compiled.IndexOf("|UploadMeshView|", System.StringComparison.Ordinal), compiled.IndexOf("|ComputeMeshDrawList|", System.StringComparison.Ordinal));
                     if (gpu)
                     {
                         Assert.IsNotNull(record.payload);
-                        Assert.GreaterOrEqual(record.payload.commandCapacity, record.commandCount);
-                        Assert.GreaterOrEqual(record.payload.instanceCapacity, record.cache.memberCount);
-                        Assert.IsFalse(record.build.isCreated);
+                        Assert.GreaterOrEqual(record.payload.commandCapacity, record.cache.commandHighWater);
+                        Assert.GreaterOrEqual(record.payload.instanceCapacity, record.cache.maxInstanceCount);
+                        Assert.IsTrue(record.build.isCreated);
                     }
                     else
                     {
@@ -1224,10 +1259,10 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 var rented = new System.Collections.Generic.List<MeshGPUDrawPayload>();
                 try
                 {
-                    MeshGPUDrawPayload payload = backend.RentPayload(1, 1);
+                    MeshGPUDrawPayload payload = backend.RentPayload(1, 1, 0);
                     backend.RetirePayload(payload);
                     Assert.IsNotNull(payload.indirectArgsHandle.buffer, "Retire is logical; the buffers stay with the payload until flush.");
-                    MeshGPUDrawPayload other = backend.RentPayload(1, 1);
+                    MeshGPUDrawPayload other = backend.RentPayload(1, 1, 0);
                     rented.Add(other);
                     Assert.AreNotSame(payload, other, "A retired payload is not handed out again before flush.");
                     backend.RetirePayload(other);
@@ -1236,8 +1271,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Assert.IsNull(payload.indirectArgsHandle.buffer, "A pooled payload is an empty shell.");
                     Assert.AreEqual(0, payload.commandCapacity);
 
-                    rented.Add(backend.RentPayload(1, 1));
-                    rented.Add(backend.RentPayload(1, 1));
+                    rented.Add(backend.RentPayload(1, 1, 0));
+                    rented.Add(backend.RentPayload(1, 1, 0));
                     CollectionAssert.AreEquivalent(new[] { payload, other }, rented);
                     Assert.IsNotNull(rented[0].indirectArgsHandle.buffer);
                 }
@@ -1256,31 +1291,29 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             {
                 MeshTestUtility.RequireGPUIndirect(fixture.world);
                 MeshDrawGPUBackend backend = fixture.world.gpuBackend;
-                MeshGPUViewPayload payload = backend.RentViewPayload(), other = null, again = null;
-                // Each rented payload is retired exactly once, in the body or in the finally, so a failed assert neither
-                // leaks a culling context nor pools a payload twice.
+                MeshGPUViewBatchPayload payload = backend.RentViewBatchPayload(64), other = null, again = null;
                 bool payloadRetired = false, otherRetired = false;
                 try
                 {
-                    backend.RetireViewPayload(payload);
+                    backend.RetireViewBatchPayload(payload);
                     payloadRetired = true;
-                    Assert.IsNotNull(payload.cullingContextHandle.buffer, "Retire is logical; the culling context stays with the view until flush.");
-                    other = backend.RentViewPayload();
+                    Assert.IsNotNull(payload.viewMaskHandle.buffer, "Retire is logical; the view buffers stay until flush.");
+                    other = backend.RentViewBatchPayload(64);
                     Assert.AreNotSame(payload, other, "A retired view payload is not handed out again before flush.");
-                    backend.RetireViewPayload(other);
+                    backend.RetireViewBatchPayload(other);
                     otherRetired = true;
                     backend.FlushRetired(default);
-                    Assert.IsNull(payload.cullingContextHandle.buffer, "A pooled view payload is an empty shell.");
-                    Assert.IsNull(other.cullingContextHandle.buffer);
-                    again = backend.RentViewPayload();
+                    Assert.IsNull(payload.viewMaskHandle.buffer, "A pooled view payload is an empty shell.");
+                    Assert.IsNull(other.viewMaskHandle.buffer);
+                    again = backend.RentViewBatchPayload(64);
                     Assert.IsTrue(ReferenceEquals(again, payload) || ReferenceEquals(again, other));
-                    Assert.IsNotNull(again.cullingContextHandle.buffer);
+                    Assert.IsNotNull(again.viewMaskHandle.buffer);
                 }
                 finally
                 {
-                    if (!payloadRetired) backend.RetireViewPayload(payload);
-                    if (!otherRetired && !ReferenceEquals(other, payload)) backend.RetireViewPayload(other);
-                    backend.RetireViewPayload(again);
+                    if (!payloadRetired) backend.RetireViewBatchPayload(payload);
+                    if (!otherRetired && !ReferenceEquals(other, payload)) backend.RetireViewBatchPayload(other);
+                    backend.RetireViewBatchPayload(again);
                     backend.FlushRetired(default);
                 }
             }
@@ -1308,18 +1341,17 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshGPUDrawPayload secondPayload = registry.GetListCopy(secondHandle.index).payload;
                     Assert.AreNotSame(firstPayload, secondPayload);
                     Assert.AreNotSame(firstPayload.indirectArgsHandle.buffer, secondPayload.indirectArgsHandle.buffer);
-                    MeshGPUViewPayload firstView = registry.GetViewCopy(registry.ViewOfList(firstHandle.index)).payload;
-                    MeshGPUViewPayload secondView = registry.GetViewCopy(registry.ViewOfList(secondHandle.index)).payload;
-                    Assert.AreNotSame(firstView.cullingContextHandle.buffer, secondView.cullingContextHandle.buffer, "Each view owns its culling context.");
+                    MeshGPUViewBatchPayload firstView = registry.GetBatchCopy(registry.GetViewCopy(registry.ViewOfList(firstHandle.index)).batchIndex).gpuPayload;
+                    MeshGPUViewBatchPayload secondView = registry.GetBatchCopy(registry.GetViewCopy(registry.ViewOfList(secondHandle.index)).batchIndex).gpuPayload;
+                    Assert.AreNotSame(firstView.viewMaskHandle.buffer, secondView.viewMaskHandle.buffer, "Each batch owns its view mask.");
 
                     graph.ClearRecordedGraph();
                     fixture.world.gpuBackend.FlushRetired(default);
                     Assert.IsNull(firstPayload.indirectArgsHandle.buffer);
                     Assert.IsNull(secondPayload.indirectArgsHandle.buffer);
-                    Assert.IsNull(firstView.cullingContextHandle.buffer, "Clearing the graph retires its views' culling contexts.");
-                    Assert.IsNull(secondView.cullingContextHandle.buffer);
+                    Assert.IsNull(firstView.viewMaskHandle.buffer, "Clearing the graph retires its batch GPU buffers.");
+                    Assert.IsNull(secondView.viewMaskHandle.buffer);
 
-                    // The retry culls its views again: a view lives as long as the graph that recorded it.
                     targetHandle = Target(graph);
                     firstHandle = graph.CreateMeshDrawList(View(graph, firstContext), InfinityMeshPasses.GBuffer);
                     secondHandle = graph.CreateMeshDrawList(View(graph, secondContext), InfinityMeshPasses.GBuffer);

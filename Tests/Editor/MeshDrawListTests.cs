@@ -6,6 +6,7 @@ using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.Pipeline;
 using Object = UnityEngine.Object;
 
@@ -31,23 +32,51 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
         }
 
         [Test]
-        public void StateSortKey_PutsFadingInTheHighBit_AndKeepsTheStateKey()
+        public void StateAllocate_OrdersStableThenFadingByCommandOrder_AndSkipsEmptyDraws()
         {
-            const ulong state = (1ul << 62) | 0xABCDu;
-            ulong stable = default(StateSortKey).Eval(new MeshSortKeyInput { stateKey = state, fade = 0f });
-            ulong fading = default(StateSortKey).Eval(new MeshSortKeyInput { stateKey = state, fade = -0.25f });
-            Assert.AreEqual(state, stable);
-            Assert.AreEqual(1ul, fading >> 63);
-            Assert.AreEqual(state, fading & ((1ul << 63) - 1ul));
-            Assert.Greater(fading, stable);
-            ulong masked = default(StateSortKey).Eval(new MeshSortKeyInput { stateKey = state | (1ul << 63), fade = 0f });
-            Assert.AreEqual(0ul, masked >> 63);
+            const int commandHW = 3;
+            const int chunkCount = 2;
+            var commandOrder = new NativeArray<int>(new[] { 2, 0 }, Allocator.Temp);
+            var commandGeometry = new NativeArray<uint3>(new[] { new uint3(3, 0, 0), default, new uint3(6, 3, 1) }, Allocator.Temp);
+            var chunkCounts = new NativeArray<int>(chunkCount * commandHW * 2, Allocator.Temp);
+            var draws = new NativeList<MeshDrawCall>(8, Allocator.Temp);
+            var totals = new NativeArray<int>(2, Allocator.Temp);
+            var slotInfo = new NativeArray<uint4>(commandHW, Allocator.Temp);
+            var indirectArgs = new NativeList<uint>(32, Allocator.Temp);
+            try
+            {
+                // Command 2 has only fading instances across chunks; command 0 has only stable instances; command 1 is free/empty.
+                chunkCounts[(0 * commandHW + 2) * 2 + 1] = 2;
+                chunkCounts[(1 * commandHW + 2) * 2 + 1] = 3;
+                chunkCounts[(0 * commandHW + 0) * 2 + 0] = 4;
+                MeshStateAllocateCore.Execute(true, commandOrder, commandGeometry, chunkCounts, chunkCount, commandHW,
+                    ref draws, totals, slotInfo, ref indirectArgs);
+
+                Assert.AreEqual(2, draws.Length, "Empty command-range pairs emit zero draw calls.");
+                Assert.AreEqual((0, 0, 4, false), (draws[0].command, draws[0].instanceOffset, draws[0].instanceCount, draws[0].fading));
+                Assert.AreEqual((2, 4, 5, true), (draws[1].command, draws[1].instanceOffset, draws[1].instanceCount, draws[1].fading));
+                Assert.AreEqual(4, totals[0]);
+                Assert.AreEqual(5, totals[1]);
+                Assert.AreEqual(new uint4(0u, 0u, 0xFFFFFFFFu, 0u), slotInfo[0]);
+                Assert.AreEqual(new uint4(0xFFFFFFFFu, 0u, 0xFFFFFFFFu, 0u), slotInfo[1]);
+                Assert.AreEqual(new uint4(0xFFFFFFFFu, 0u, 1u, 4u), slotInfo[2]);
+            }
+            finally
+            {
+                commandOrder.Dispose();
+                commandGeometry.Dispose();
+                chunkCounts.Dispose();
+                draws.Dispose();
+                totals.Dispose();
+                slotInfo.Dispose();
+                indirectArgs.Dispose();
+            }
         }
 
         [Test]
         public void TranslucentColorSortKey_OrdersPriorityThenFarther_AndPutsInvalidDistanceLast()
         {
-            ulong Key(int priority, float distance) => default(TranslucentColorSortKey).Eval(new MeshSortKeyInput { priority = priority, distance = distance });
+            ulong Key(int priority, float distance) => TranslucentColorSortKey.Eval(priority, distance);
             Assert.Less(Key(0, 20f), Key(0, 5f), "Farther draws first within one priority.");
             Assert.Less(Key(-1, 1f), Key(0, 20f), "A lower priority draws first.");
             Assert.Less(Key(0, 5f), Key(1, 50f), "A higher priority draws last.");
@@ -130,29 +159,32 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
         }
 
-        // Builds the world's draw list for one pass and returns (entity order, runs). Entity i sits at distance depth from the
-        // LOD origin under a context without planes; an invisible spec has no layer the context accepts.
         static void Build(MeshWorldFixture fixture, MeshPassId pass, Material[] materials, DrawSpec[] specs,
             out int[] entities, out (int command, int offset, int count)[] runs, out int[] commandOfMaterial)
         {
             MeshWorld world = fixture.world;
             Mesh mesh = fixture.Mesh(1);
             var ids = new MeshEntityId[specs.Length];
-            var elements = new MeshElementId[specs.Length];
+            var setIds = new MeshElementSetId[specs.Length];
             using (MeshWorldUpdate update = world.BeginUpdate())
             {
                 for (int i = 0; i < specs.Length; ++i)
                 {
-                    ids[i] = MeshTestUtility.CreateEntity(update, new float3(specs[i].depth, 0, 0), layerMask: specs[i].visible ? ~0 : 0);
+                    ids[i] = MeshTestUtility.CreateEntity(update, new float3(specs[i].depth, 0, 0),
+                        layerMask: specs[i].visible ? ~0 : 0, priority: specs[i].priority);
                     Material material = materials[specs[i].material];
-                    elements[i] = update.AddElement(ids[i], MeshTestUtility.Id(mesh), 0, 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material), specs[i].priority);
+                    setIds[i] = MeshTestUtility.SetSingleElement(update, ids[i], MeshTestUtility.Id(mesh), 0,
+                        MeshTestUtility.Id(material), MeshTestUtility.StateOf(material));
                 }
                 update.Commit();
             }
             MeshPassCache cache = world.GetPassCache(pass);
             commandOfMaterial = new int[materials.Length];
             for (int i = 0; i < specs.Length; ++i)
-                commandOfMaterial[specs[i].material] = (int)(cache.candidates[(int)elements[i].Index].y & MeshPassCache.CommandMask);
+            {
+                int offset = world.elementSets[(int)setIds[i].Index].elementOffset;
+                commandOfMaterial[specs[i].material] = cache.elementToCommand[offset];
+            }
 
             MeshCullingContext context = MeshCullingContext.Create(ReadOnlySpan<Plane>.Empty, ~0, ulong.MaxValue, (uint)ERenderingLayer.Everything, false, MeshTestUtility.Lod);
             MeshDrawListBuild build = default;
@@ -164,7 +196,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 entities = new int[build.instanceCount];
                 for (int i = 0; i < entities.Length; ++i)
                 {
-                    Assert.AreEqual((uint)build.items[i].entity, build.instanceToEntity[i]);
+                    if (!build.isState) Assert.AreEqual((uint)build.items[i].entity, build.instanceToEntity[i]);
                     entities[i] = specOfEntity[build.instanceToEntity[i]];
                 }
                 runs = new (int, int, int)[build.draws.Length];
@@ -214,9 +246,63 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 Assert.AreEqual(2, runs[1].count);
                 Assert.AreEqual(0ul, cache.commands[commandOfMaterial[0]].stateKey >> 63);
                 Assert.AreEqual(0ul, cache.commands[commandOfMaterial[1]].stateKey >> 63);
-                // Entity order inside a command, not camera distance.
                 Assert.AreEqual(firstMaterial == 0 ? 0 : 1, order[runs[0].offset]);
                 Assert.AreEqual(firstMaterial == 0 ? 2 : 3, order[runs[0].offset + 1]);
+            }
+        }
+
+        [Test]
+        public void NonFadingPass_SkipsFadeBufferAllocationOnCpuAndGpu()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                Mesh mesh = fixture.Mesh(1);
+                Material opaque = fixture.Material(0, 0);
+                Material translucent = fixture.Material(0, 1);
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    MeshEntityId e = MeshTestUtility.CreateEntity(update, float3.zero);
+                    update.SetEntityElementSet(e, MeshLODChain.Single, new[]
+                    {
+                        new MeshElementDesc { meshId = MeshTestUtility.Id(mesh), submesh = 0, level = 0, materialId = MeshTestUtility.Id(opaque), materialState = MeshTestUtility.StateOf(opaque) },
+                        new MeshElementDesc { meshId = MeshTestUtility.Id(mesh), submesh = 0, level = 0, materialId = MeshTestUtility.Id(translucent), materialState = MeshTestUtility.StateOf(translucent) }
+                    });
+                    update.Commit();
+                }
+                world.UpdateResidency();
+                MeshPassCache gbuffer = world.GetPassCache(InfinityMeshPasses.GBuffer);
+                MeshPassCache translucentPass = world.GetPassCache(InfinityMeshPasses.TranslucentT0);
+                Assert.AreEqual(0, gbuffer.maxFadingInstanceCount);
+                Assert.AreEqual(0, translucentPass.maxFadingInstanceCount);
+
+                world.cpuBackend.AllocateInstances(translucentPass.maxInstanceCount, translucentPass.maxFadingInstanceCount, out BufferHandle cpuInstHandle, out BufferHandle cpuFadeHandle);
+                try
+                {
+                    Assert.IsNotNull(cpuInstHandle.buffer);
+                    Assert.IsNull(cpuFadeHandle.buffer, "Non-fading pass allocates 0 fade buffers on CPU backend.");
+                }
+                finally
+                {
+                    world.cpuBackend.Retire(cpuInstHandle);
+                    world.cpuBackend.Retire(cpuFadeHandle);
+                    world.cpuBackend.FlushRetired(default);
+                }
+
+                if (world.gpuBackend.isSupported)
+                {
+                    MeshGPUDrawPayload payload = world.gpuBackend.RentPayload(gbuffer.commandHighWater, gbuffer.maxInstanceCount, gbuffer.maxFadingInstanceCount);
+                    try
+                    {
+                        Assert.IsNull(payload.instanceFadeHandle.buffer, "Non-fading pass allocates 0 fade buffers on GPU backend.");
+                        Assert.AreEqual(0, payload.fadeCapacity);
+                    }
+                    finally
+                    {
+                        world.gpuBackend.RetirePayload(payload);
+                        world.gpuBackend.FlushRetired(default);
+                    }
+                }
             }
         }
 
@@ -230,9 +316,6 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 MeshTestUtility.RequireGPUIndirect(world);
                 Mesh mesh = fixture.Mesh(2);
                 Material[] materials = { fixture.Material(0, 0), fixture.Material(1, 0) };
-                // Bands [0.3, 0.44] and [0.1, 0.14]; the bound's largest half-extent is 0.5, so the screen size is 0.5 / distance.
-                // The distances cover stable and fading levels 0 and 1, a fading last level and a LOD-culled entity (5.2 m).
-                // The same mesh fills both levels, so a fading command holds the outgoing and the incoming instance of one entity.
                 MeshLODChain chain = MeshLODChain.Create(new[] { 0.3f, 0.1f }, 0.2f);
                 float[] distances = { 0.6f, 1.25f, 1.45f, 1.2f, 2.3f, 3.8f, 5.2f, 0.85f, 1.3f, 1.75f, 4f, 4.6f };
                 using (MeshWorldUpdate update = world.BeginUpdate())
@@ -241,24 +324,35 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     {
                         var center = new float3(distances[i], 0, 0);
                         EMeshEntityFlags flags = i % 5 == 3 ? EMeshEntityFlags.None : EMeshEntityFlags.Visible;
-                        MeshEntityId id = update.CreateEntity(float4x4.Translate(center), MeshTestUtility.Bound(center), MeshTestUtility.Desc(flags), chain);
+                        MeshEntityId id = update.CreateEntity(float4x4.Translate(center), MeshTestUtility.Bound(center), MeshTestUtility.Desc(flags));
+                        var elements = new MeshElementDesc[4];
+                        int idx = 0;
                         for (int lod = 0; lod < 2; ++lod)
                         {
                             for (int subMesh = 0; subMesh < 2; ++subMesh)
                             {
                                 Material material = materials[(i + subMesh + lod) % materials.Length];
-                                update.AddElement(id, MeshTestUtility.Id(mesh), subMesh, lod, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material), 0);
+                                elements[idx++] = new MeshElementDesc
+                                {
+                                    meshId = MeshTestUtility.Id(mesh),
+                                    submesh = subMesh,
+                                    level = (byte)lod,
+                                    materialId = MeshTestUtility.Id(material),
+                                    materialState = MeshTestUtility.StateOf(material)
+                                };
                             }
                         }
+                        update.SetEntityElementSet(id, chain, elements);
                     }
                     update.Commit();
                 }
+
                 Material retiredMaterial = fixture.Material(0, 0);
                 MeshEntityId retired;
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
                     retired = MeshTestUtility.CreateEntity(update, float3.zero);
-                    update.AddElement(retired, MeshTestUtility.Id(mesh), 0, 0, MeshTestUtility.Id(retiredMaterial), MeshTestUtility.StateOf(retiredMaterial), 0);
+                    MeshTestUtility.SetSingleElement(update, retired, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(retiredMaterial), MeshTestUtility.StateOf(retiredMaterial));
                     update.Commit();
                 }
                 using (MeshWorldUpdate update = world.BeginUpdate())
@@ -269,8 +363,8 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 world.UpdateResidency();
                 MeshPassCache cache = world.GetPassCache(InfinityMeshPasses.GBuffer);
                 Assert.IsTrue(cache.desc.ditherLODTransitions);
-                Assert.IsNotNull(cache.candidateBufferHandle.buffer, "Residency uploads the candidate table.");
-                int commandCount = cache.commandHighWater, candidateCount = cache.candidates.Length;
+                Assert.IsNotNull(cache.elementToCommandBufferHandle.buffer, "Residency uploads the element-to-command map.");
+                int commandCount = cache.commandHighWater;
                 Assert.Greater(commandCount, 1);
                 int freeCommand = -1;
                 for (int command = 0; command < commandCount; ++command)
@@ -278,187 +372,149 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 Assert.GreaterOrEqual(freeCommand, 0, "The fixture contains a free command slot.");
 
                 MeshCullingContext context = MeshTestUtility.CameraContext();
-                uint[] cpuVisibility = MeshTestUtility.CullOnCPU(world, context);
+                MeshTestUtility.CullBatchOnCPU(world, new[] { context }, out uint[] viewMask, out uint[] lodSelection, out _, out _);
                 var cpu = new Dictionary<(int command, bool fading), List<(uint entity, float fade)>>();
-                MeshDrawListBuild build = default;
+                MeshDrawListBuild cpuBuild = MeshTestUtility.BuildOnCPU(world, InfinityMeshPasses.GBuffer, context);
                 try
                 {
-                    build = MeshTestUtility.BuildOnCPU(world, InfinityMeshPasses.GBuffer, context);
-                    foreach (MeshDrawCall draw in build.draws)
+                    foreach (MeshDrawCall draw in cpuBuild.draws)
                     {
                         var key = (draw.command, draw.fading);
                         if (!cpu.TryGetValue(key, out var list)) cpu.Add(key, list = new List<(uint, float)>());
                         for (int i = 0; i < draw.instanceCount; ++i)
-                            list.Add((build.instanceToEntity[draw.instanceOffset + i], build.instanceFade[draw.instanceOffset + i]));
+                        {
+                            int inst = draw.instanceOffset + i;
+                            float fade = draw.fading && cpuBuild.fadeCount > 0 ? cpuBuild.instanceFade[inst - cpuBuild.fadeBase] : 0f;
+                            list.Add((cpuBuild.instanceToEntity[inst], fade));
+                        }
                     }
                 }
-                finally
-                {
-                    build.Dispose();
-                }
+                finally { cpuBuild.Dispose(); }
                 Assert.IsTrue(cpu.Keys.Any(k => !k.fading) && cpu.Keys.Any(k => k.fading), "The fixture covers stable and fading ranges.");
 
                 ComputeShader shader = Object.Instantiate(fixture.shader);
-                NativeArray<uint> meta = cache.GetCommandMeta();
-                var metaValues = new uint[commandCount * MeshPassCache.MetaStride];
-                for (int i = 0; i < metaValues.Length; ++i) metaValues[i] = meta[i];
-                int instanceCapacity = math.max(1, 2 * (cache.memberCount + 1));
+                var maskNative = new NativeArray<uint>(viewMask, Allocator.TempJob);
+                var lodNative = new NativeArray<uint>(lodSelection, Allocator.TempJob);
+                MeshDrawListBuild gpuBuild = MeshDrawListBuild.ScheduleStateGPU(cache, world, maskNative, lodNative, 1u, default);
+                gpuBuild.job.Complete();
+                int occupiedDraws = gpuBuild.draws.Length;
+                Assert.Greater(occupiedDraws, 0);
+                Assert.AreEqual(0, gpuBuild.draws.AsArray().Count(d => d.instanceCount == 0), "Non-occluded GPU build emits 0 empty draw calls.");
+
                 var buffers = new List<GraphicsBuffer>();
                 try
                 {
-                    GraphicsBuffer Upload(Array values, int stride, GraphicsBuffer.Target target = GraphicsBuffer.Target.Structured)
+                    GraphicsBuffer CreateStruct(int count, int stride, GraphicsBuffer.Target target = GraphicsBuffer.Target.Structured)
                     {
-                        var buffer = new GraphicsBuffer(target, values.Length, stride);
-                        buffers.Add(buffer);
-                        buffer.SetData(values);
-                        return buffer;
+                        var b = new GraphicsBuffer(target, math.max(1, count), stride);
+                        buffers.Add(b);
+                        return b;
                     }
-                    GraphicsBuffer metaBuffer = Upload(metaValues, sizeof(uint));
-                    GraphicsBuffer args = Upload(Enumerable.Repeat(uint.MaxValue, commandCount * 2 * 5).ToArray(), sizeof(uint), GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Structured);
-                    GraphicsBuffer instances = Upload(new uint[instanceCapacity], sizeof(uint));
-                    GraphicsBuffer fades = Upload(new float[instanceCapacity], sizeof(float));
-                    GraphicsBuffer contextBuffer = Upload(new[] { context }, System.Runtime.InteropServices.Marshal.SizeOf<MeshCullingContext>());
-                    int entityCount = math.max(1, world.entityHighWater);
-                    GraphicsBuffer visibility = Upload(new uint[entityCount], sizeof(uint));
-                    int cull = shader.FindKernel("MeshViewCulling"), initialize = shader.FindKernel("InitializeIndirectArgs"), compact = shader.FindKernel("BuildDrawList");
+                    GraphicsBuffer slotInfo = CreateStruct(commandCount, sizeof(uint) * 4);
+                    slotInfo.SetData(gpuBuild.commandSlotInfo, 0, 0, commandCount);
+                    GraphicsBuffer args = CreateStruct(occupiedDraws * 5, sizeof(uint), GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Structured);
+                    args.SetData(gpuBuild.indirectArgs.AsArray(), 0, 0, occupiedDraws * 5);
+                    GraphicsBuffer instances = CreateStruct(gpuBuild.instanceCount, sizeof(uint));
+                    GraphicsBuffer fades = CreateStruct(math.max(1, gpuBuild.totalFading), sizeof(float));
+                    GraphicsBuffer viewMaskBuffer = CreateStruct(world.entityHighWater, sizeof(uint));
+                    viewMaskBuffer.SetData(viewMask);
+                    GraphicsBuffer viewLodBuffer = CreateStruct(world.entityHighWater, sizeof(uint));
+                    viewLodBuffer.SetData(lodSelection);
+
+                    int kernel = shader.FindKernel("WriteDrawList");
                     using var commands = new CommandBuffer();
-                    commands.SetComputeIntParam(shader, "_EntityCount", entityCount);
-                    commands.SetComputeBufferParam(shader, cull, "_CullingContext", contextBuffer);
-                    BindColumns(commands, shader, cull, world);
-                    commands.SetComputeBufferParam(shader, cull, "UAV_MeshViewVisibility", visibility);
-                    commands.SetComputeIntParam(shader, "_CommandCount", commandCount);
-                    commands.SetComputeIntParam(shader, "_CandidateCount", candidateCount);
+                    commands.SetKeyword(shader, new LocalKeyword(shader, "MESH_FADING"), gpuBuild.totalFading > 0);
+                    commands.SetComputeIntParam(shader, "_EntityCount", world.entityHighWater);
                     commands.SetComputeIntParam(shader, "_DitherLod", 1);
-                    commands.SetComputeBufferParam(shader, initialize, "_CommandMeta", metaBuffer);
-                    commands.SetComputeBufferParam(shader, initialize, "_IndirectArgs", args);
-                    commands.SetComputeBufferParam(shader, compact, "SRV_MeshViewVisibility", visibility);
-                    commands.SetComputeBufferParam(shader, compact, "_CandidateTable", cache.candidateBufferHandle.buffer);
-                    commands.SetComputeBufferParam(shader, compact, "_CommandMeta", metaBuffer);
-                    commands.SetComputeBufferParam(shader, compact, "_IndirectArgs", args);
-                    commands.SetComputeBufferParam(shader, compact, "_InstanceToEntity", instances);
-                    commands.SetComputeBufferParam(shader, compact, "_InstanceFade", fades);
-                    commands.DispatchCompute(shader, cull, (entityCount + 63) / 64, 1, 1);
-                    commands.DispatchCompute(shader, initialize, (commandCount + 63) / 64, 1, 1);
-                    commands.DispatchCompute(shader, compact, (candidateCount + 63) / 64, 1, 1);
+                    commands.SetComputeIntParam(shader, "_ViewBitMask", 1);
+                    commands.SetComputeIntParam(shader, "_RequireEntityFlags", (int)cache.desc.requireEntityFlags);
+                    commands.SetComputeIntParam(shader, "_InstanceFadeBase", gpuBuild.totalStable);
+                    commands.SetComputeBufferParam(shader, kernel, "SRV_MeshViewMask", viewMaskBuffer);
+                    commands.SetComputeBufferParam(shader, kernel, "SRV_MeshViewLod", viewLodBuffer);
+                    commands.SetComputeBufferParam(shader, kernel, "_EntityElementSet", world.gpu.entityElementSetHandle.buffer);
+                    commands.SetComputeBufferParam(shader, kernel, "_ElementSetLevelRanges", world.gpu.elementSetLevelRangesHandle.buffer);
+                    commands.SetComputeBufferParam(shader, kernel, "_ElementToCommand", cache.elementToCommandBufferHandle.buffer);
+                    commands.SetComputeBufferParam(shader, kernel, "_CommandSlotInfo", slotInfo);
+                    commands.SetComputeBufferParam(shader, kernel, "_IndirectArgs", args);
+                    commands.SetComputeBufferParam(shader, kernel, "_InstanceToEntity", instances);
+                    if (gpuBuild.totalFading > 0) commands.SetComputeBufferParam(shader, kernel, "_InstanceFade", fades);
+                    commands.DispatchCompute(shader, kernel, (world.entityHighWater + 63) / 64, 1, 1);
                     Graphics.ExecuteCommandBuffer(commands);
 
-                    // The view: the GPU producer and the CPU job evaluate the same word for every entity slot, the retired
-                    // slot included.
-                    var gpuVisibility = new uint[entityCount];
-                    visibility.GetData(gpuVisibility);
-                    MeshTestUtility.AssertSameVisibility(cpuVisibility, gpuVisibility, world.entityHighWater, "GBuffer view");
-                    var argValues = new uint[commandCount * 2 * 5];
-                    var instanceValues = new uint[instanceCapacity];
-                    var fadeValues = new float[instanceCapacity];
+                    var argValues = new uint[occupiedDraws * 5];
+                    var instanceValues = new uint[gpuBuild.instanceCount];
+                    var fadeValues = new float[math.max(1, gpuBuild.totalFading)];
                     args.GetData(argValues);
                     instances.GetData(instanceValues);
-                    fades.GetData(fadeValues);
-                    for (int command = 0; command < commandCount; ++command)
+                    if (gpuBuild.totalFading > 0) fades.GetData(fadeValues);
+
+                    var seenKeys = new HashSet<(int, bool)>();
+                    for (int d = 0; d < occupiedDraws; ++d)
                     {
-                        MeshDrawCommandBinding binding = cache.GetBinding(command);
-                        for (int range = 0; range < 2; ++range)
+                        MeshDrawCall draw = gpuBuild.draws[d];
+                        MeshDrawCommandBinding binding = cache.GetBinding(draw.command);
+                        string label = $"draw {d} command {draw.command}, {(draw.fading ? "fading" : "stable")}";
+                        seenKeys.Add((draw.command, draw.fading));
+                        List<(uint entity, float fade)> expected = cpu[(draw.command, draw.fading)];
+                        int argsBase = d * 5;
+                        Assert.AreEqual(binding.indexCount, argValues[argsBase + 0], label);
+                        Assert.AreEqual((uint)expected.Count, argValues[argsBase + 1], label);
+                        Assert.AreEqual(binding.indexStart, argValues[argsBase + 2], label);
+                        Assert.AreEqual(binding.baseVertex, argValues[argsBase + 3], label);
+                        Assert.AreEqual(0u, argValues[argsBase + 4], label);
+                        var gpu = new List<(uint entity, float fade)>();
+                        for (int i = 0; i < expected.Count; ++i)
                         {
-                            string label = $"command {command}, {(range == 0 ? "stable" : "fading")} range";
-                            cpu.TryGetValue((command, range == 1), out var expected);
-                            expected ??= new List<(uint, float)>();
-                            int argsBase = (command * 2 + range) * 5;
-                            Assert.AreEqual(binding.indexCount, argValues[argsBase + 0], label);
-                            Assert.AreEqual((uint)expected.Count, argValues[argsBase + 1], label);
-                            Assert.AreEqual(binding.indexStart, argValues[argsBase + 2], label);
-                            Assert.AreEqual(binding.baseVertex, argValues[argsBase + 3], label);
-                            Assert.AreEqual(0u, argValues[argsBase + 4], label);
-                            uint first = metaValues[command * MeshPassCache.MetaStride + 3 + range];
-                            var gpu = new List<(uint entity, float fade)>();
-                            for (int i = 0; i < expected.Count; ++i) gpu.Add((instanceValues[first + i], fadeValues[first + i]));
-                            expected.Sort();
-                            gpu.Sort();
-                            for (int i = 0; i < expected.Count; ++i)
-                            {
-                                Assert.AreEqual(expected[i].entity, gpu[i].entity, label);
-                                Assert.AreEqual(expected[i].fade, gpu[i].fade, 2f / MeshLODSelection.FadeScale, $"{label}, entity {expected[i].entity}");
-                            }
+                            int inst = draw.instanceOffset + i;
+                            float factor = draw.fading ? fadeValues[inst - gpuBuild.totalStable] : 0f;
+                            gpu.Add((instanceValues[inst], factor));
+                        }
+                        expected.Sort();
+                        gpu.Sort();
+                        for (int i = 0; i < expected.Count; ++i)
+                        {
+                            Assert.AreEqual(expected[i].entity, gpu[i].entity, label);
+                            Assert.AreEqual(expected[i].fade, gpu[i].fade, label);
                         }
                     }
-                    // A context no entity passes appends nothing.
-                    contextBuffer.SetData(new[] { MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), 0, ulong.MaxValue, (uint)ERenderingLayer.Everything, false, MeshTestUtility.Lod) });
-                    Graphics.ExecuteCommandBuffer(commands);
-                    args.GetData(argValues);
-                    for (int command = 0; command < commandCount; ++command)
-                        for (int range = 0; range < 2; ++range)
-                        {
-                            int argsBase = (command * 2 + range) * 5;
-                            int metaBase = command * MeshPassCache.MetaStride;
-                            Assert.AreEqual(metaValues[metaBase], argValues[argsBase], "A zero-visible retry restores index count.");
-                            Assert.AreEqual(0u, argValues[argsBase + 1], "A zero-visible retry clears the old count.");
-                            Assert.AreEqual(metaValues[metaBase + 1], argValues[argsBase + 2], "A zero-visible retry restores start index.");
-                            Assert.AreEqual(metaValues[metaBase + 2], argValues[argsBase + 3], "A zero-visible retry restores base vertex.");
-                            Assert.AreEqual(0u, argValues[argsBase + 4], "A zero-visible retry restores start instance.");
-                        }
+                    CollectionAssert.AreEquivalent(cpu.Keys, seenKeys, "Occupied draws cover exactly every CPU non-empty range.");
 
-                    commands.Clear();
+                    // A view mask with zero visible entities produces 0 occupied draws cleanly.
+                    using var zeroMask = new NativeArray<uint>(world.entityHighWater, Allocator.TempJob);
+                    using MeshDrawListBuild emptyBuild = MeshDrawListBuild.ScheduleStateGPU(cache, world, zeroMask, lodNative, 1u, default);
+                    emptyBuild.job.Complete();
+                    Assert.AreEqual(0, emptyBuild.draws.Length, "Zero visible entities yield 0 indirect draws.");
+
+                    // Freed command slot is reused on the next ElementSet commit.
                     Material reusedMaterial = fixture.Material(0, 0);
                     MeshEntityId reusedEntity;
-                    MeshElementId reusedElement;
+                    MeshElementSetId reusedSet;
                     using (MeshWorldUpdate update = world.BeginUpdate())
                     {
                         reusedEntity = MeshTestUtility.CreateEntity(update, new float3(0.6f, 0, 0));
-                        reusedElement = update.AddElement(reusedEntity, MeshTestUtility.Id(mesh), 0, 0, MeshTestUtility.Id(reusedMaterial), MeshTestUtility.StateOf(reusedMaterial), 0);
+                        reusedSet = MeshTestUtility.SetSingleElement(update, reusedEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(reusedMaterial), MeshTestUtility.StateOf(reusedMaterial));
                         update.Commit();
                     }
                     world.UpdateResidency();
                     Assert.AreEqual(commandCount, cache.commandHighWater);
-                    Assert.AreEqual(freeCommand, (int)(cache.candidates[(int)reusedElement.Index].y & MeshPassCache.CommandMask));
-                    NativeArray<uint> reusedMeta = cache.GetCommandMeta();
-                    for (int i = 0; i < metaValues.Length; ++i) metaValues[i] = reusedMeta[i];
-                    metaBuffer.SetData(metaValues);
-                    contextBuffer.SetData(new[] { context });
-                    // The reused entity slot stays below the first fixture's high water, so the visibility buffer covers it.
-                    Assert.LessOrEqual(world.entityHighWater, entityCount);
-                    commands.SetComputeIntParam(shader, "_EntityCount", entityCount);
-                    commands.SetComputeBufferParam(shader, cull, "_CullingContext", contextBuffer);
-                    BindColumns(commands, shader, cull, world);
-                    commands.SetComputeBufferParam(shader, cull, "UAV_MeshViewVisibility", visibility);
-                    commands.SetComputeIntParam(shader, "_CommandCount", commandCount);
-                    commands.SetComputeIntParam(shader, "_CandidateCount", cache.candidates.Length);
-                    commands.SetComputeIntParam(shader, "_DitherLod", 1);
-                    commands.SetComputeBufferParam(shader, initialize, "_CommandMeta", metaBuffer);
-                    commands.SetComputeBufferParam(shader, initialize, "_IndirectArgs", args);
-                    commands.SetComputeBufferParam(shader, compact, "SRV_MeshViewVisibility", visibility);
-                    commands.SetComputeBufferParam(shader, compact, "_CandidateTable", cache.candidateBufferHandle.buffer);
-                    commands.SetComputeBufferParam(shader, compact, "_CommandMeta", metaBuffer);
-                    commands.SetComputeBufferParam(shader, compact, "_IndirectArgs", args);
-                    commands.SetComputeBufferParam(shader, compact, "_InstanceToEntity", instances);
-                    commands.SetComputeBufferParam(shader, compact, "_InstanceFade", fades);
-                    commands.DispatchCompute(shader, cull, (entityCount + 63) / 64, 1, 1);
-                    commands.DispatchCompute(shader, initialize, (commandCount + 63) / 64, 1, 1);
-                    commands.DispatchCompute(shader, compact, (cache.candidates.Length + 63) / 64, 1, 1);
-                    Graphics.ExecuteCommandBuffer(commands);
-                    args.GetData(argValues);
-                    instances.GetData(instanceValues);
-                    int reusedArgs = freeCommand * 2 * 5;
-                    Assert.AreEqual(metaValues[freeCommand * MeshPassCache.MetaStride], argValues[reusedArgs]);
-                    Assert.AreEqual(1u, argValues[reusedArgs + 1], "The reused slot receives its new visible member.");
-                    Assert.AreEqual((uint)reusedEntity.Index, instanceValues[metaValues[freeCommand * MeshPassCache.MetaStride + 3]]);
+                    Assert.AreEqual(freeCommand, cache.elementToCommand[world.elementSets[(int)reusedSet.Index].elementOffset]);
+
+                    using var run = MeshProducerRun.ForWorld(shader, world, InfinityMeshPasses.GBuffer);
+                    MeshTestUtility.CullBatchOnCPU(world, new[] { context }, out uint[] nextMask, out uint[] nextLod, out _, out _);
+                    run.SetBatchVisibility(nextMask, nextLod);
+                    List<MeshDrawnInstance> reusedGpu = run.BuildList(dither: true);
+                    Assert.IsTrue(reusedGpu.Contains(new MeshDrawnInstance((int)reusedEntity.Index, freeCommand, 0f)),
+                        "The reused command slot receives its new visible member.");
                 }
                 finally
                 {
+                    gpuBuild.Dispose();
+                    maskNative.Dispose();
+                    lodNative.Dispose();
                     foreach (GraphicsBuffer buffer in buffers) buffer.Release();
                     Object.DestroyImmediate(shader);
                 }
             }
-        }
-
-        // The entity columns the view kernel reads, bound the way MeshDrawGPUBackend.ProduceView binds them.
-        static void BindColumns(CommandBuffer commands, ComputeShader shader, int kernel, MeshWorld world)
-        {
-            MeshWorldGPU gpu = world.gpu;
-            commands.SetComputeBufferParam(shader, kernel, "_EntityBoundsCenter", gpu.boundsCenterHandle.buffer);
-            commands.SetComputeBufferParam(shader, kernel, "_EntityBoundsExtent", gpu.boundsExtentHandle.buffer);
-            commands.SetComputeBufferParam(shader, kernel, "_EntityFlags", gpu.flagsHandle.buffer);
-            commands.SetComputeBufferParam(shader, kernel, "_EntityLayerMask", gpu.layerMaskHandle.buffer);
-            commands.SetComputeBufferParam(shader, kernel, "_EntitySceneCullingMask", gpu.sceneCullingMaskHandle.buffer);
-            commands.SetComputeBufferParam(shader, kernel, "_EntityRenderingLayer", gpu.renderingLayersHandle.buffer);
-            commands.SetComputeBufferParam(shader, kernel, "_EntityLodChains", gpu.lodChainsHandle.buffer);
         }
     }
 }

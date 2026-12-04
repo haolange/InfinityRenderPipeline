@@ -9,19 +9,22 @@ namespace InfinityTech.Rendering.MeshPipeline
 {
     /// <summary>
     /// The mesh module's layer in one builder (P5: the render graph knows it only as an <see cref="IRGGraphExtension"/> and
-    /// calls Contribute once per compile, Clear whenever the recorded graph is dropped and Dispose with the builder). It
-    /// declares each view's and each list's producer, contributes live consumers at compile and records consumer reads; the
-    /// per-graph state lives in its <see cref="MeshViewRegistry"/>.
+    /// calls Contribute once per compile, Clear whenever the recorded graph is dropped and Dispose with the builder).
     /// </summary>
     internal sealed class MeshGraphExtension : IRGGraphExtension
     {
-        struct MeshViewProducerData
+        struct MeshBatchUploadData
+        {
+            public MeshViewRegistry registry;
+            public int batchIndex;
+        }
+
+        struct MeshViewOcclusionData
         {
             public MeshViewRegistry registry;
             public int view;
             public MeshCullInputs inputs;
-            public RGBufferHandle visibilityHandle;
-            public bool occluded;
+            public RGBufferHandle occludedMaskHandle;
             public MeshOccluderInputs occluder;
         }
 
@@ -29,7 +32,9 @@ namespace InfinityTech.Rendering.MeshPipeline
         {
             public MeshViewRegistry registry;
             public int index;
-            public RGBufferHandle visibilityHandle;
+            public RGBufferHandle viewMaskHandle;
+            public RGBufferHandle viewLodHandle;
+            public uint viewBitMask;
             public RGBufferHandle drawnHandle;
         }
 
@@ -39,10 +44,12 @@ namespace InfinityTech.Rendering.MeshPipeline
             public int index;
         }
 
-        static readonly RGComputePassExecuteAction<MeshViewProducerData> s_ProduceView = static (in MeshViewProducerData data, in RGComputeEncoder encoder)
-            => data.registry.ProduceView(data.view, encoder, data.inputs, data.visibilityHandle, data.occluded, data.occluder);
+        static readonly RGTransferPassExecuteAction<MeshBatchUploadData> s_UploadBatch = static (in MeshBatchUploadData data, in RGTransferEncoder encoder)
+            => data.registry.UploadBatch(data.batchIndex, encoder.m_Core.commands);
+        static readonly RGComputePassExecuteAction<MeshViewOcclusionData> s_ProduceOcclusion = static (in MeshViewOcclusionData data, in RGComputeEncoder encoder)
+            => data.registry.ProduceOccludedView(data.view, encoder, data.inputs, data.occludedMaskHandle, data.occluder);
         static readonly RGComputePassExecuteAction<MeshDrawProducerData> s_Produce = static (in MeshDrawProducerData data, in RGComputeEncoder encoder)
-            => data.registry.ProduceDrawList(data.index, encoder, data.visibilityHandle, data.drawnHandle);
+            => data.registry.ProduceDrawList(data.index, encoder, data.viewMaskHandle, data.viewLodHandle, data.viewBitMask, data.drawnHandle);
         static readonly RGTransferPassExecuteAction<MeshDrawUploadData> s_Upload = static (in MeshDrawUploadData data, in RGTransferEncoder encoder)
             => data.registry.Upload(data.index, encoder.m_Core.commands);
 
@@ -80,13 +87,6 @@ namespace InfinityTech.Rendering.MeshPipeline
             registry.PrepareLive();
         }
 
-        /// <summary>
-        /// Records the list of one view and pass and declares its producer; the view's first nonempty GPU list also declares
-        /// the view's producer, so a view with no such list dispatches nothing. A view holds one list per pass. A list of a
-        /// remainder view draws what the list of the same pass on its history view left, so that list must exist; on the GPU
-        /// it reads the visibility of the history view and of the current view, whose producer it declares if no list did
-        /// yet; on the CPU, which tests no occluder, the history list drew everything and the remainder is empty.
-        /// </summary>
         internal RGMeshDrawListHandle CreateDrawList(RGBuilder builder, in RGMeshViewHandle viewHandle, MeshPassId pass)
         {
             using (MeshCpuMarkers.s_DeclareList.Auto())
@@ -109,10 +109,9 @@ namespace InfinityTech.Rendering.MeshPipeline
                 {
                     throw new InvalidOperationException($"The remainder list of '{cache.desc.lightMode}' needs a list of the same pass on the view whose rest it draws.");
                 }
-                bool empty = cache.memberCount == 0 || (remainder && !gpu);
+                bool empty = cache.memberEntityCount == 0 || (remainder && !gpu);
                 RGMeshDrawListHandle drawsHandle = registry.CreateList(viewHandle.index, pass, cache, backend, empty);
                 MeshDrawListRecord record = registry.GetListCopy(drawsHandle.index);
-                // Recording references keep the frozen tables alive for this graph.
                 var reads = new MeshDrawListReads
                 {
                     matricesHandle = builder.ImportBuffer(record.tables.version.matricesHandle),
@@ -133,9 +132,28 @@ namespace InfinityTech.Rendering.MeshPipeline
                     record.tables.version.owner.Record(builder, record.tables.version, registry.scheduledVersions);
                     if (gpu)
                     {
-                        RGBufferHandle drawnHandle = remainder ? RequireDrawnVisibility(view, record.tables.entityCount) : default;
-                        RGBufferHandle visibilityHandle = ViewVisibility(builder, remainder ? view.currentView : viewHandle.index, record.tables.entityCount);
-                        RecordProducer(builder, drawsHandle.index, visibilityHandle, drawnHandle);
+                        int slotCount = ViewSlotCount(record.tables.entityCount);
+                        if (remainder)
+                        {
+                            RGBufferHandle drawnHandle = RequireDrawnMask(view, slotCount);
+                            int currentView = view.currentView;
+                            RGBufferHandle currentMaskHandle = ViewOcclusionMask(builder, currentView, slotCount);
+                            int currentBase = registry.GetViewCopy(currentView).baseView;
+                            MeshViewBatch baseBatch = registry.GetBatchCopy(registry.GetViewCopy(currentBase).batchIndex);
+                            RecordProducer(builder, drawsHandle.index, currentMaskHandle, baseBatch.lodSelectionHandle, 1u, drawnHandle);
+                        }
+                        else if (view.baseView >= 0)
+                        {
+                            RGBufferHandle occludedMaskHandle = ViewOcclusionMask(builder, viewHandle.index, slotCount);
+                            MeshViewBatch baseBatch = registry.GetBatchCopy(registry.GetViewCopy(view.baseView).batchIndex);
+                            RecordProducer(builder, drawsHandle.index, occludedMaskHandle, baseBatch.lodSelectionHandle, 1u, default);
+                        }
+                        else
+                        {
+                            EnsureBatchUploaded(builder, view.batchIndex, slotCount);
+                            MeshViewBatch batch = registry.GetBatchCopy(view.batchIndex);
+                            RecordProducer(builder, drawsHandle.index, batch.viewMaskHandle, batch.lodSelectionHandle, 1u << view.localViewIndex, default);
+                        }
                     }
                     else
                     {
@@ -152,112 +170,129 @@ namespace InfinityTech.Rendering.MeshPipeline
             return new MeshCullInputs
             {
                 boundsCenterHandle = passHandle.ReadBuffer(builder.ImportBuffer(gpu.boundsCenterHandle)),
-                boundsExtentHandle = passHandle.ReadBuffer(builder.ImportBuffer(gpu.boundsExtentHandle)),
-                lodChainsHandle = passHandle.ReadBuffer(builder.ImportBuffer(gpu.lodChainsHandle)),
-                flagsHandle = passHandle.ReadBuffer(builder.ImportBuffer(gpu.flagsHandle)),
-                layerMaskHandle = passHandle.ReadBuffer(builder.ImportBuffer(gpu.layerMaskHandle)),
-                sceneCullingMaskHandle = passHandle.ReadBuffer(builder.ImportBuffer(gpu.sceneCullingMaskHandle)),
-                renderingLayersHandle = passHandle.ReadBuffer(builder.ImportBuffer(gpu.renderingLayersHandle))
+                boundsExtentHandle = passHandle.ReadBuffer(builder.ImportBuffer(gpu.boundsExtentHandle))
             };
         }
 
-        // The visibility of a view that a GPU list reads: the view's producer, declared by its first nonempty GPU list.
-        RGBufferHandle ViewVisibility(RGBuilder builder, int viewIndex, int entityHighWater)
+        static int ViewSlotCount(int entityHighWater) => math.max(1, entityHighWater);
+
+        MeshViewBatch EnsureBatchUploaded(RGBuilder builder, int batchIndex, int slotCount)
         {
-            MeshViewRecord view = registry.GetViewCopy(viewIndex);
-            return view.payload != null ? view.visibilityHandle : RecordViewProducer(builder, viewIndex, view, entityHighWater);
+            MeshViewBatch batch = registry.GetBatchCopy(batchIndex);
+            if (batch.gpuPayload != null)
+            {
+                if (slotCount != batch.gpuEntityCount)
+                {
+                    throw new InvalidOperationException("A batch upload covers one entity high water; a commit fell between GPU lists of this batch.");
+                }
+                return batch;
+            }
+            using (MeshCpuMarkers.s_RecordViewUpload.Auto())
+            {
+                MeshGPUViewBatchPayload payload = world.gpuBackend.RentViewBatchPayload(slotCount);
+                RGBufferHandle maskHandle = builder.ImportBuffer(payload.viewMaskHandle);
+                RGBufferHandle lodHandle = builder.ImportBuffer(payload.lodSelectionHandle);
+                registry.SetBatchUpload(batchIndex, payload, maskHandle, lodHandle, slotCount);
+                {
+                    RGTransferPassHandle<MeshBatchUploadData> passHandle = builder.DeclareTransferPass<MeshBatchUploadData>(MeshDrawProfiling.viewUpload);
+                    passHandle.KeepImportedWritesLocal();
+                    passHandle.WriteBuffer(maskHandle);
+                    passHandle.WriteBuffer(lodHandle);
+                    ref MeshBatchUploadData data = ref passHandle.GetPassData();
+                    data.registry = registry;
+                    data.batchIndex = batchIndex;
+                    passHandle.SetExecuteFunc(s_UploadBatch);
+                }
+                return registry.GetBatchCopy(batchIndex);
+            }
         }
 
-        // A remainder list reads its history view's visibility, which that view's list of the same pass declared, and its
-        // current view's, which covers the same entity slots (P1: neither count stands in for the other). Checked before the
-        // current view's producer is declared.
-        RGBufferHandle RequireDrawnVisibility(in MeshViewRecord view, int entityHighWater)
+        RGBufferHandle ViewOcclusionMask(RGBuilder builder, int viewIndex, int slotCount)
+        {
+            MeshViewRecord view = registry.GetViewCopy(viewIndex);
+            if (view.occlusionRecorded)
+            {
+                if (view.entityCount != slotCount)
+                {
+                    throw new InvalidOperationException("An occluded view covers one entity high water; a commit fell between GPU lists of this view.");
+                }
+                return view.occludedMaskHandle;
+            }
+            return RecordViewOcclusion(builder, viewIndex, view, slotCount);
+        }
+
+        RGBufferHandle RequireDrawnMask(in MeshViewRecord view, int slotCount)
         {
             MeshViewRecord drawn = registry.GetViewCopy(view.drawnView);
-            if (!drawn.visibilityHandle.IsValid())
+            if (!drawn.occludedMaskHandle.IsValid())
             {
                 throw new InvalidOperationException("A remainder list reads the visibility of its history view, which has no GPU producer.");
             }
             MeshViewRecord current = registry.GetViewCopy(view.currentView);
-            int currentCount = current.payload != null ? current.entityCount : ViewSlotCount(entityHighWater);
-            if (currentCount != drawn.entityCount)
+            int currentCount = current.occlusionRecorded ? current.entityCount : slotCount;
+            if (currentCount != drawn.entityCount || slotCount != drawn.entityCount)
             {
                 throw new InvalidOperationException("A remainder list reads a history view and a current view that cover different entity slots; a commit fell between their first lists.");
             }
-            return drawn.visibilityHandle;
+            return drawn.occludedMaskHandle;
         }
 
-        // Entity slots a view's GPU visibility covers: the world's entity high water when its producer is declared, at least one.
-        static int ViewSlotCount(int entityHighWater) => math.max(1, entityHighWater);
-
-        // One compute producer per view with a nonempty GPU list, declared by the first such list. It evaluates eligibility,
-        // LOD, frustum and occluder once per entity slot; the view decides the kernel. A remainder view has no producer.
-        RGBufferHandle RecordViewProducer(RGBuilder builder, int viewIndex, in MeshViewRecord view, int entityHighWater)
+        RGBufferHandle RecordViewOcclusion(RGBuilder builder, int viewIndex, in MeshViewRecord view, int entityCount)
         {
-            using (MeshCpuMarkers.s_RecordViewProducer.Auto())
+            MeshViewRecord baseView = registry.GetViewCopy(view.baseView);
+            MeshViewBatch batch = EnsureBatchUploaded(builder, baseView.batchIndex, entityCount);
+            using (MeshCpuMarkers.s_RecordViewOcclusion.Auto())
             {
                 MeshOccluder occluder = view.occluder;
-                bool occluded = occluder.isValid;
-                bool history = occluded && occluder.history;
-                int entityCount = ViewSlotCount(entityHighWater);
-                // MeshViewVisibility: one uint per entity slot, 0 when culled, else 1 | level << 8 | fade << 16 (the word
-                // MeshPackLODVisibility returns in Shaders/Library/MeshLOD.hlsl; fade 65535 is stable).
-                RGBufferHandle visibilityHandle = builder.CreateBuffer(new BufferDescriptor(entityCount, sizeof(uint)) { name = "MeshViewVisibility" });
-                MeshGPUViewPayload payload = world.gpuBackend.RentViewPayload();
-                registry.SetViewProducer(viewIndex, payload, visibilityHandle, entityCount);
+                bool history = occluder.history;
+                RGBufferHandle occludedMaskHandle = builder.CreateBuffer(new BufferDescriptor(entityCount, sizeof(uint)) { name = "MeshViewOccluded" });
+                registry.SetViewOcclusion(viewIndex, occludedMaskHandle, entityCount);
                 {
-                    RGComputePassHandle<MeshViewProducerData> passHandle = builder.DeclareComputePass<MeshViewProducerData>(MeshDrawProfiling.viewProduction);
+                    RGComputePassHandle<MeshViewOcclusionData> passHandle = builder.DeclareComputePass<MeshViewOcclusionData>(MeshDrawProfiling.viewProduction);
                     passHandle.KeepImportedWritesLocal();
-                    ref MeshViewProducerData data = ref passHandle.GetPassData();
+                    ref MeshViewOcclusionData data = ref passHandle.GetPassData();
                     data = default;
                     data.registry = registry;
                     data.view = viewIndex;
                     data.inputs = CullInputs(builder, passHandle);
-                    passHandle.WriteBuffer(builder.ImportBuffer(payload.cullingContextHandle));
-                    data.visibilityHandle = passHandle.WriteBuffer(visibilityHandle);
-                    data.occluded = occluded;
-                    if (occluded)
+                    passHandle.ReadBuffer(batch.viewMaskHandle);
+                    data.occludedMaskHandle = passHandle.WriteBuffer(occludedMaskHandle);
+                    data.occluder = new MeshOccluderInputs
                     {
-                        data.occluder = new MeshOccluderInputs
-                        {
-                            furthestHandle = passHandle.ReadTexture(occluder.furthestHandle),
-                            viewProjection = occluder.viewProjection,
-                            extent = new Vector4(occluder.extent.x, occluder.extent.y, 0, 0),
-                            mipCount = occluder.mipCount,
-                            history = history
-                        };
-                        if (history)
-                        {
-                            MeshTransformVersion current = view.motion.current, previous = view.motion.previous;
-                            current.owner.Record(builder, current, registry.scheduledVersions);
-                            data.occluder.currentCount = current.count;
-                            data.occluder.previousCount = previous.count;
-                            data.occluder.currentTransformsHandle = passHandle.ReadBuffer(builder.ImportBuffer(current.matricesHandle));
-                            data.occluder.currentGenerationsHandle = passHandle.ReadBuffer(builder.ImportBuffer(current.generationsHandle));
-                            data.occluder.previousTransformsHandle = passHandle.ReadBuffer(builder.ImportBuffer(previous.matricesHandle));
-                            data.occluder.previousGenerationsHandle = passHandle.ReadBuffer(builder.ImportBuffer(previous.generationsHandle));
-                        }
+                        furthestHandle = passHandle.ReadTexture(occluder.furthestHandle),
+                        viewProjection = occluder.viewProjection,
+                        extent = new Vector4(occluder.extent.x, occluder.extent.y, 0, 0),
+                        mipCount = occluder.mipCount,
+                        history = history
+                    };
+                    if (history)
+                    {
+                        MeshTransformVersion current = view.motion.current, previous = view.motion.previous;
+                        current.owner.Record(builder, current, registry.scheduledVersions);
+                        data.occluder.currentCount = current.count;
+                        data.occluder.previousCount = previous.count;
+                        data.occluder.currentTransformsHandle = passHandle.ReadBuffer(builder.ImportBuffer(current.matricesHandle));
+                        data.occluder.currentGenerationsHandle = passHandle.ReadBuffer(builder.ImportBuffer(current.generationsHandle));
+                        data.occluder.previousTransformsHandle = passHandle.ReadBuffer(builder.ImportBuffer(previous.matricesHandle));
+                        data.occluder.previousGenerationsHandle = passHandle.ReadBuffer(builder.ImportBuffer(previous.generationsHandle));
                     }
-                    passHandle.SetExecuteFunc(s_ProduceView);
+                    passHandle.SetExecuteFunc(s_ProduceOcclusion);
                 }
-                return visibilityHandle;
+                return occludedMaskHandle;
             }
         }
 
-        // One compute producer per nonempty GPU list. The pass is declared, not appended: compile places it after its inputs
-        // (its view's producer among them) and before its consumer's native group. Every list of a view reads the same
-        // visibility; the pass only selects which level of each element draws and whether transitions dither. A list of a
-        // remainder view reads its current view's visibility and its history view's (drawnHandle), so compile places it
-        // after both view producers.
-        void RecordProducer(RGBuilder builder, int drawIndex, RGBufferHandle visibilityHandle, RGBufferHandle drawnHandle)
+        void RecordProducer(RGBuilder builder, int drawIndex, RGBufferHandle viewMaskHandle, RGBufferHandle viewLodHandle, uint viewBitMask, RGBufferHandle drawnHandle)
         {
             using (MeshCpuMarkers.s_RecordProducer.Auto())
             {
                 MeshDrawListRecord record = registry.GetListCopy(drawIndex);
                 MeshGPUDrawPayload payload = record.payload;
                 RGBufferHandle instancesHandle = builder.ImportBuffer(payload.instanceToEntityHandle);
-                RGBufferHandle fadesHandle = builder.ImportBuffer(payload.instanceFadeHandle);
                 RGBufferHandle argsHandle = builder.ImportBuffer(payload.indirectArgsHandle);
+                RGBufferHandle slotInfoHandle = builder.ImportBuffer(payload.commandSlotInfoHandle);
+                bool hasFadeBuffer = payload.instanceFadeHandle.buffer != null;
+                RGBufferHandle fadesHandle = hasFadeBuffer ? builder.ImportBuffer(payload.instanceFadeHandle) : default;
                 {
                     RGComputePassHandle<MeshDrawProducerData> passHandle = builder.DeclareComputePass<MeshDrawProducerData>(MeshDrawProfiling.production);
                     passHandle.KeepImportedWritesLocal();
@@ -265,52 +300,67 @@ namespace InfinityTech.Rendering.MeshPipeline
                     data = default;
                     data.registry = registry;
                     data.index = drawIndex;
-                    data.visibilityHandle = passHandle.ReadBuffer(visibilityHandle);
+                    data.viewMaskHandle = passHandle.ReadBuffer(viewMaskHandle);
+                    data.viewLodHandle = passHandle.ReadBuffer(viewLodHandle);
+                    data.viewBitMask = viewBitMask;
                     if (drawnHandle.IsValid())
                     {
                         data.drawnHandle = passHandle.ReadBuffer(drawnHandle);
                     }
-                    passHandle.ReadBuffer(builder.ImportBuffer(record.cache.candidateBufferHandle));
-                    passHandle.ReadBuffer(builder.ImportBuffer(record.cache.commandMetaBufferHandle));
+                    passHandle.ReadBuffer(builder.ImportBuffer(record.tables.entityElementSetHandle));
+                    passHandle.ReadBuffer(builder.ImportBuffer(record.tables.elementSetLevelRangesHandle));
+                    passHandle.ReadBuffer(builder.ImportBuffer(record.cache.elementToCommandBufferHandle));
+                    passHandle.WriteBuffer(slotInfoHandle);
                     passHandle.WriteBuffer(instancesHandle);
-                    passHandle.WriteBuffer(fadesHandle);
+                    if (hasFadeBuffer)
+                    {
+                        passHandle.WriteBuffer(fadesHandle);
+                    }
                     passHandle.WriteBuffer(argsHandle);
                     passHandle.SetExecuteFunc(s_Produce);
                 }
-                RGBufferHandle[] outputsHandle = builder.GetRecordingArray<RGBufferHandle>(3);
+                RGBufferHandle[] outputsHandle = builder.GetRecordingArray<RGBufferHandle>(hasFadeBuffer ? 3 : 2);
                 outputsHandle[0] = instancesHandle;
-                outputsHandle[1] = fadesHandle;
-                outputsHandle[2] = argsHandle;
+                outputsHandle[1] = argsHandle;
+                if (hasFadeBuffer)
+                {
+                    outputsHandle[2] = fadesHandle;
+                }
                 registry.SetProducerOutputs(drawIndex, outputsHandle);
             }
         }
 
-        // One upload producer per nonempty CPU list; its build job is scheduled at compile when the list is live.
         void RecordUpload(RGBuilder builder, int drawIndex)
         {
             using (MeshCpuMarkers.s_RecordProducer.Auto())
             {
                 MeshDrawListRecord record = registry.GetListCopy(drawIndex);
                 RGBufferHandle instancesHandle = builder.ImportBuffer(record.cpuInstancesHandle);
-                RGBufferHandle fadesHandle = builder.ImportBuffer(record.cpuFadesHandle);
+                bool hasFadeBuffer = record.cpuFadesHandle.buffer != null;
+                RGBufferHandle fadesHandle = hasFadeBuffer ? builder.ImportBuffer(record.cpuFadesHandle) : default;
                 {
                     RGTransferPassHandle<MeshDrawUploadData> passHandle = builder.DeclareTransferPass<MeshDrawUploadData>(MeshDrawProfiling.upload);
                     passHandle.KeepImportedWritesLocal();
                     passHandle.WriteBuffer(instancesHandle);
-                    passHandle.WriteBuffer(fadesHandle);
+                    if (hasFadeBuffer)
+                    {
+                        passHandle.WriteBuffer(fadesHandle);
+                    }
                     ref MeshDrawUploadData data = ref passHandle.GetPassData();
                     data.registry = registry;
                     data.index = drawIndex;
                     passHandle.SetExecuteFunc(s_Upload);
                 }
-                RGBufferHandle[] outputsHandle = builder.GetRecordingArray<RGBufferHandle>(2);
+                RGBufferHandle[] outputsHandle = builder.GetRecordingArray<RGBufferHandle>(hasFadeBuffer ? 2 : 1);
                 outputsHandle[0] = instancesHandle;
-                outputsHandle[1] = fadesHandle;
+                if (hasFadeBuffer)
+                {
+                    outputsHandle[1] = fadesHandle;
+                }
                 registry.SetProducerOutputs(drawIndex, outputsHandle);
             }
         }
 
-        // The pass records the draw-list index; compile reads it back to find live consumers.
         internal void UseDrawList(IRGPass pass, in RGMeshDrawListHandle drawsHandle)
         {
             pass.extensionUses.Add(drawsHandle.index);
@@ -323,7 +373,6 @@ namespace InfinityTech.Rendering.MeshPipeline
                 pass.AddResourceRead(reads.previousMatricesHandle.handle);
                 pass.AddResourceRead(reads.previousGenerationsHandle.handle);
             }
-            // An empty list has no producer.
             if (reads.producerOutputsHandle != null)
             {
                 for (int i = 0; i < reads.producerOutputsHandle.Length; ++i)
@@ -334,9 +383,9 @@ namespace InfinityTech.Rendering.MeshPipeline
 
     /// <summary>
     /// Pass-facing mesh recording API, after Unity's <c>Cull</c> → <c>CullingResults</c> → <c>CreateRendererList</c> chain (R11):
-    /// <see cref="CullMeshView"/> records a view, <see cref="CreateMeshDrawList"/> records the list of one view and pass and
-    /// declares its producer (and, for the view's first nonempty GPU list, the view's producer), which compile places. Submitting a list records its draw calls into the raster encoder. Native
-    /// command-buffer submission keeps the words native submit and submission segment.
+    /// <see cref="CullMeshViews"/> records frustum/mask/LOD views evaluated once across entities per batch;
+    /// <see cref="CullMeshViewOccluded"/> optionally refines a view against Hi-Z on GPU;
+    /// <see cref="CreateMeshDrawList"/> records the list of one view and pass.
     /// </summary>
     public static class MeshGraphRecording
     {
@@ -354,27 +403,24 @@ namespace InfinityTech.Rendering.MeshPipeline
             builder.extension = new MeshGraphExtension(meshWorld);
         }
 
-        /// <summary>Records a view of this graph. A history occluder needs the view's accepted transform version.</summary>
-        internal static RGMeshViewHandle CullMeshView(this RGBuilder builder, in MeshViewDesc desc)
-            => MeshGraphExtension.Of(builder).registry.CullView(desc);
+        /// <summary>Records a batch of frustum/mask/LOD views evaluated once per entity batch by the single CPU authority.</summary>
+        internal static void CullMeshViews(this RGBuilder builder, ReadOnlySpan<MeshViewDesc> views, Span<RGMeshViewHandle> results)
+            => MeshGraphExtension.Of(builder).registry.CullViews(views, results);
+
+        /// <summary>Records an occluded view that refines <paramref name="baseViewHandle"/> against <paramref name="occluder"/>.</summary>
+        internal static RGMeshViewHandle CullMeshViewOccluded(this RGBuilder builder, in RGMeshViewHandle baseViewHandle, in MeshOccluder occluder)
+            => MeshGraphExtension.Of(builder).registry.CullOccluded(baseViewHandle, occluder);
 
         /// <summary>
-        /// Records the view that draws what the lists of <paramref name="drawnViewHandle"/>, a view culled against the previous
-        /// frame's pyramid, left: the entities it saw nothing of that <paramref name="currentViewHandle"/>, the same culling
-        /// context and motion against a newer occluder, sees. The view is derived from those two and records no producer.
-        /// Anything else throws.
+        /// Records the view that draws what the lists of <paramref name="drawnViewHandle"/> (a history occluded view) left:
+        /// the entities it saw nothing of that <paramref name="currentViewHandle"/> sees.
         /// </summary>
         internal static RGMeshViewHandle CullMeshViewRemainder(this RGBuilder builder, in RGMeshViewHandle drawnViewHandle, in RGMeshViewHandle currentViewHandle)
             => MeshGraphExtension.Of(builder).registry.CullRemainder(drawnViewHandle, currentViewHandle);
 
-        /// <summary>
-        /// Records the list of one view and pass and declares its producer; the producer is not inserted here. A second list
-        /// of the same view and pass throws; the same view used for lists of two passes means the same thing in both.
-        /// </summary>
         internal static RGMeshDrawListHandle CreateMeshDrawList(this RGBuilder builder, in RGMeshViewHandle viewHandle, MeshPassId pass)
             => MeshGraphExtension.Of(builder).CreateDrawList(builder, viewHandle, pass);
 
-        /// <summary>Declares the pass as a consumer. A handle from another builder or an earlier graph fails here.</summary>
         public static RGMeshDrawListHandle UseMeshDrawList<TPassData>(this RGRasterPassHandle<TPassData> passHandle, in RGMeshDrawListHandle drawsHandle) where TPassData : struct
         {
             if (!(passHandle.extension is MeshGraphExtension owner))

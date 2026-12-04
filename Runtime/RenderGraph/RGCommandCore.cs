@@ -202,6 +202,8 @@ namespace InfinityTech.Rendering.RenderGraph
         #endregion Global parameters
 
         internal void SetBufferData(GraphicsBuffer buffer, Array data, int sourceIndex, int destinationIndex, int count) => commands.SetBufferData(buffer, data, sourceIndex, destinationIndex, count);
+        internal void SetBufferData<T>(GraphicsBuffer buffer, Unity.Collections.NativeArray<T> data, int sourceIndex, int destinationIndex, int count) where T : struct
+            => commands.SetBufferData(buffer, data, sourceIndex, destinationIndex, count);
         internal void BeginSample(ProfilingSampler sampler) => sampler?.Begin(commands);
         internal void EndSample(ProfilingSampler sampler) => sampler?.End(commands);
     }

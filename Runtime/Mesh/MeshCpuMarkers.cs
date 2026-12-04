@@ -28,7 +28,8 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal static readonly ProfilerMarker s_CanWriteBuffer = Define("Mesh.CanWriteBuffer");
         internal static readonly ProfilerMarker s_RecreateColumns = Define("Mesh.RecreateColumns");
         internal static readonly ProfilerMarker s_DeclareList = Define("Mesh.DeclareList");
-        internal static readonly ProfilerMarker s_RecordViewProducer = Define("Mesh.RecordViewProducer");
+        internal static readonly ProfilerMarker s_RecordViewUpload = Define("Mesh.RecordViewUpload");
+        internal static readonly ProfilerMarker s_RecordViewOcclusion = Define("Mesh.RecordViewOcclusion");
         internal static readonly ProfilerMarker s_RecordProducer = Define("Mesh.RecordProducer");
         internal static readonly ProfilerMarker s_ScheduleViewCulling = Define("Mesh.ScheduleViewCulling");
     }

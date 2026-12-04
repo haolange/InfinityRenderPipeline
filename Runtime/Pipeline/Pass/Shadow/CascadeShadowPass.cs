@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Core;
@@ -25,6 +26,20 @@ namespace InfinityTech.Rendering.Pipeline
         readonly RGBuilder m_RGBuilder;
         readonly InfinityRenderPipelineAsset.Settings m_Settings;
         readonly MeshPassId m_ShadowMeshPass;
+        MeshViewDesc[] m_CascadeViewDescs = new MeshViewDesc[ShadowAllocator.CascadeCount];
+        RGMeshViewHandle[] m_CascadeViewsHandle = new RGMeshViewHandle[ShadowAllocator.CascadeCount];
+        int[] m_ViewToCascade = new int[ShadowAllocator.CascadeCount];
+
+        void EnsureCascadeViewCapacity(int cascadeCount)
+        {
+            if (m_CascadeViewDescs.Length >= cascadeCount)
+            {
+                return;
+            }
+            m_CascadeViewDescs = new MeshViewDesc[cascadeCount];
+            m_CascadeViewsHandle = new RGMeshViewHandle[cascadeCount];
+            m_ViewToCascade = new int[cascadeCount];
+        }
 
         internal CascadeShadowPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId shadowMeshPass)
         {
@@ -83,6 +98,9 @@ namespace InfinityTech.Rendering.Pipeline
                 bool excludeStatic = ShadowCasterBounds.ExcludesStatic(shadowLight, context.shadowmaskMode);
                 bool hasNativeCasters = context.cullingResults.GetShadowCasterBounds(lightIndex, out _);
 
+                EnsureCascadeViewCapacity(cascadeCount);
+
+                int activeCount = 0;
                 for (int cascade = 0; cascade < cascadeCount; ++cascade)
                 {
                     CascadeShadowSlice slice = allocator.CascadeSlices[cascade];
@@ -90,10 +108,21 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         continue;
                     }
-                    // Each cascade is its own light view: no camera occluder and no motion reach it.
-                    RGMeshViewHandle cascadeViewHandle = m_RGBuilder.CullMeshView(new MeshViewDesc(
-                        CameraCulling.Context(context.camera, shadowLight, slice.splitData), default, MeshOccluder.None));
-                    cascadeMeshDrawListsHandle[cascade] = m_RGBuilder.CreateMeshDrawList(cascadeViewHandle, m_ShadowMeshPass);
+                    m_CascadeViewDescs[activeCount] = new MeshViewDesc(CameraCulling.Context(context.camera, shadowLight, slice.splitData), default);
+                    m_ViewToCascade[activeCount] = cascade;
+                    activeCount++;
+                }
+
+                if (activeCount > 0)
+                {
+                    m_RGBuilder.CullMeshViews(m_CascadeViewDescs.AsSpan(0, activeCount), m_CascadeViewsHandle.AsSpan(0, activeCount));
+                }
+
+                for (int i = 0; i < activeCount; ++i)
+                {
+                    int cascade = m_ViewToCascade[i];
+                    CascadeShadowSlice slice = allocator.CascadeSlices[cascade];
+                    cascadeMeshDrawListsHandle[cascade] = m_RGBuilder.CreateMeshDrawList(m_CascadeViewsHandle[i], m_ShadowMeshPass);
                     if (!hasNativeCasters)
                     {
                         continue;

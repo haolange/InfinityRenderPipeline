@@ -1,11 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using NUnit.Framework;
-using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
 using InfinityTech.Core.Geometry;
@@ -39,27 +34,6 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
         }
 
         [Test]
-        public void LodChain_MatchesHlslFieldForField()
-        {
-            const string path = "Packages/com.infinity.render-pipeline/Shaders/Library/MeshLOD.hlsl";
-            Match body = Regex.Match(File.ReadAllText(Path.GetFullPath(path)), @"struct\s+MeshLODChain\s*\{(?<body>[^}]*)\}");
-            Assert.IsTrue(body.Success, "MeshLODChain not found in " + path);
-            MatchCollection hlsl = Regex.Matches(body.Groups["body"].Value, @"(\w+)\s+(\w+)\s*;");
-            FieldInfo[] fields = typeof(MeshLODChain).GetFields(BindingFlags.Instance | BindingFlags.Public);
-            Assert.AreEqual(hlsl.Count, fields.Length, "Field count");
-            int bytes = 0;
-            for (int i = 0; i < fields.Length; ++i)
-            {
-                Type type = fields[i].FieldType;
-                string expected = type == typeof(float4) ? "float4" : type == typeof(float) ? "float" : type == typeof(int) ? "int" : type.Name;
-                Assert.AreEqual(hlsl[i].Groups[2].Value, fields[i].Name, $"Field {i} name");
-                Assert.AreEqual(hlsl[i].Groups[1].Value, expected, $"Field {fields[i].Name} type");
-                bytes += Marshal.SizeOf(type);
-            }
-            Assert.AreEqual(bytes, Marshal.SizeOf<MeshLODChain>(), "No padding");
-        }
-
-        [Test]
         public void LodChain_ThrowIfInvalid_RejectsHandBuiltChains()
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => new MeshLODChain { count = 0, fadeWidth = 0.2f }.ThrowIfInvalid());
@@ -78,38 +52,32 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
         }
 
         [Test]
-        public void FadingMembers_AreTheMembersWhoseChainHasABand()
+        public void FadingCapacity_TracksChainsWithAFadeBandOnlyOnDitheringPasses()
         {
-            using (var fixture = new MeshWorldFixture())
+            MeshLODChain[] chains = { MeshLODChain.Single, MeshLODChain.Create(new[] { 0.1f }, 0.2f), MeshLODChain.Create(new[] { 0.5f, 0f }, 0.2f) };
+            int[] expected = { 0, 1, 2 };
+            for (int i = 0; i < chains.Length; ++i)
             {
-                MeshWorld world = fixture.world;
-                Mesh mesh = fixture.Mesh(1);
-                MeshLODChain[] chains = { MeshLODChain.Single, MeshLODChain.Create(new[] { 0.1f }, 0.2f), MeshLODChain.Create(new[] { 0.5f, 0f }, 0.2f) };
-                int[] expected = { 0, 1, 1 };
-                var materials = new Material[chains.Length];
-                using (MeshWorldUpdate update = world.BeginUpdate())
+                using (var fixture = new MeshWorldFixture())
                 {
-                    for (int i = 0; i < chains.Length; ++i)
+                    MeshWorld world = fixture.world;
+                    Mesh mesh = fixture.Mesh(1);
+                    Material opaque = fixture.Material(0, 0);
+                    Material translucent = fixture.Material(0, 1);
+                    using (MeshWorldUpdate update = world.BeginUpdate())
                     {
-                        // One material per entity, so each entity owns one command.
-                        materials[i] = fixture.Material(0, 0);
-                        MeshEntityId entity = update.CreateEntity(float4x4.identity, MeshTestUtility.Bound(float3.zero), MeshTestUtility.Desc(), chains[i]);
-                        update.AddElement(entity, MeshTestUtility.Id(mesh), 0, 0, MeshTestUtility.Id(materials[i]), MeshTestUtility.StateOf(materials[i]), 0);
+                        MeshEntityId entity = update.CreateEntity(float4x4.identity, MeshTestUtility.Bound(float3.zero), MeshTestUtility.Desc());
+                        var list = new List<MeshElementDesc>();
+                        for (int l = 0; l < chains[i].count; ++l)
+                        {
+                            list.Add(new MeshElementDesc { meshId = MeshTestUtility.Id(mesh), submesh = 0, level = (byte)l, materialId = MeshTestUtility.Id(opaque), materialState = MeshTestUtility.StateOf(opaque) });
+                            list.Add(new MeshElementDesc { meshId = MeshTestUtility.Id(mesh), submesh = 0, level = (byte)l, materialId = MeshTestUtility.Id(translucent), materialState = MeshTestUtility.StateOf(translucent) });
+                        }
+                        update.SetEntityElementSet(entity, chains[i], list.ToArray());
+                        update.Commit();
                     }
-                    update.Commit();
-                }
-                MeshPassCache cache = world.GetPassCache(InfinityMeshPasses.GBuffer);
-                for (int i = 0; i < chains.Length; ++i)
-                {
-                    ulong materialId = MeshTestUtility.Id(materials[i]);
-                    int found = -1;
-                    for (int command = 0; command < cache.commandHighWater; ++command)
-                    {
-                        MeshDrawCommand record = cache.commands[command];
-                        if (record.refCount > 0 && world.materials[record.key.material].materialId == materialId) found = command;
-                    }
-                    Assert.GreaterOrEqual(found, 0, $"command of chain {i}");
-                    Assert.AreEqual(expected[i], cache.commands[found].fadingMemberCount, $"fading members of chain {i}");
+                    Assert.AreEqual(expected[i], world.GetPassCache(InfinityMeshPasses.GBuffer).maxFadingInstanceCount, $"dithering pass of chain {i}");
+                    Assert.AreEqual(0, world.GetPassCache(InfinityMeshPasses.TranslucentT0).maxFadingInstanceCount, $"non-dithering pass of chain {i}");
                 }
             }
         }
@@ -208,13 +176,14 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 Mesh mesh = fixture.Mesh(1);
                 Material opaque = fixture.Material(0, 0), translucent = fixture.Material(0, 1);
                 MeshLODChain chain = MeshLODChain.Create(new[] { 0.5f, 0.25f }, 0.2f);
-                MeshEntityId entity;
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
-                    entity = update.CreateEntity(float4x4.identity, MeshTestUtility.Bound(float3.zero), MeshTestUtility.Desc(), chain);
+                    MeshEntityId entity = update.CreateEntity(float4x4.identity, MeshTestUtility.Bound(float3.zero), MeshTestUtility.Desc());
+                    var elements = new List<MeshElementDesc>();
                     foreach (Material material in new[] { opaque, translucent })
                         for (int lod = 0; lod < 2; ++lod)
-                            update.AddElement(entity, MeshTestUtility.Id(mesh), 0, lod, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material), 0);
+                            elements.Add(new MeshElementDesc { meshId = MeshTestUtility.Id(mesh), submesh = 0, level = (byte)lod, materialId = MeshTestUtility.Id(material), materialState = MeshTestUtility.StateOf(material) });
+                    update.SetEntityElementSet(entity, chain, elements.ToArray());
                     update.Commit();
                 }
 
@@ -250,8 +219,13 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             try
             {
                 var result = new List<(bool, float)>();
+                bool hasFade = build.fadeCount > 0 && build.instanceFade.IsCreated;
                 foreach (MeshDrawCall draw in build.draws)
-                    for (int i = 0; i < draw.instanceCount; ++i) result.Add((draw.fading, build.instanceFade[draw.instanceOffset + i]));
+                    for (int i = 0; i < draw.instanceCount; ++i)
+                    {
+                        float factor = draw.fading && hasFade ? build.instanceFade[draw.instanceOffset + i - build.fadeBase] : 0f;
+                        result.Add((draw.fading, factor));
+                    }
                 return result;
             }
             finally
@@ -261,32 +235,44 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
         }
 
         [Test]
-        public void GpuLodSelection_AgreesWithCpuSelection()
+        public void CpuLodBatchSelection_DrivesIdenticalCpuAndGpuBuildLists()
         {
             MeshTestUtility.RequireComputeReadback();
             using (var fixture = new MeshWorldFixture())
             {
                 MeshWorld world = fixture.world;
                 MeshTestUtility.RequireGPUIndirect(world);
+                Mesh mesh = fixture.Mesh(1);
+                Material[] opaqueLodMats = { fixture.Material(0, 0), fixture.Material(0, 0), fixture.Material(0, 0) };
+                Material[] stableLodMats = { fixture.Material(0, 1), fixture.Material(0, 1), fixture.Material(0, 1) };
                 MeshLODChain chain = MeshLODChain.Create(new[] { 0.4f, 0.2f, 0.1f }, 0.3f);
+
+                var descs = new MeshElementDesc[6];
+                for (int l = 0; l < 3; ++l)
+                {
+                    descs[l * 2 + 0] = new MeshElementDesc { meshId = MeshTestUtility.Id(mesh), submesh = 0, level = (byte)l, materialId = MeshTestUtility.Id(opaqueLodMats[l]), materialState = MeshTestUtility.StateOf(opaqueLodMats[l]) };
+                    descs[l * 2 + 1] = new MeshElementDesc { meshId = MeshTestUtility.Id(mesh), submesh = 0, level = (byte)l, materialId = MeshTestUtility.Id(stableLodMats[l]), materialState = MeshTestUtility.StateOf(stableLodMats[l]) };
+                }
+
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
-                    // Half-extent 0.5: distances from 0.6 m to 5.85 m sweep every level, every band and the LOD-culled range
-                    // beyond 5 m; no distance lands within 0.9% of a bound or a band top.
                     for (int i = 0; i < 36; ++i)
                     {
                         var center = new float3(0.6f + i * 0.15f, 0, 0);
-                        update.CreateEntity(float4x4.Translate(center), MeshTestUtility.Bound(center), MeshTestUtility.Desc(), chain);
+                        MeshEntityId entity = MeshTestUtility.CreateEntity(update, center);
+                        update.SetEntityElementSet(entity, chain, descs);
                     }
                     update.Commit();
                 }
                 world.UpdateResidency();
+                Assert.AreEqual(1, world.elementSetCount, "All 36 entities share one 3-LOD element set.");
+
                 ComputeShader shader = Object.Instantiate(fixture.shader);
-                int count = world.entityHighWater;
-                uint2[] candidates = MeshTestUtility.LevelCandidates(count, 3);
-                var run = new MeshProducerRun(shader, MeshEntityColumns.Of(world), candidates, 3, count);
+                var opaqueRun = MeshProducerRun.ForWorld(shader, world, InfinityMeshPasses.GBuffer);
+                var stableRun = MeshProducerRun.ForWorld(shader, world, InfinityMeshPasses.TranslucentDepth);
                 try
                 {
+                    int count = world.entityHighWater;
                     var levels = new HashSet<int>();
                     bool sawBand = false, sawCulled = false;
                     foreach (MeshLODProjection lod in new[]
@@ -296,23 +282,24 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     })
                     {
                         string mode = lod.orthographic ? "orthographic" : "perspective";
-                        MeshCullingContext context = MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), ~0, ulong.MaxValue, (uint)ERenderingLayer.Everything, false, lod);
-                        // The view: one evaluation on each side, compared word by word.
-                        uint[] cpuVisibility = MeshTestUtility.CullOnCPU(world, context);
-                        uint[] gpuVisibility = run.Cull(MeshProducerRun.ViewCulling, context);
-                        MeshTestUtility.AssertSameVisibility(cpuVisibility, gpuVisibility, count, $"{mode} view");
+                        MeshCullingContext context0 = MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), ~0, ulong.MaxValue, (uint)ERenderingLayer.Everything, false, lod);
+                        MeshCullingContext context1 = MeshCullingContext.Create(MeshTestUtility.BoxPlanes(), ~0, ulong.MaxValue, 1u, true, lod);
+                        MeshTestUtility.CullBatchOnCPU(world, new[] { context0, context1 }, out uint[] viewMask, out uint[] lodSelection, out int lodEvals, out _);
+                        Assert.LessOrEqual(lodEvals, count, $"{mode}: at most one LOD evaluation per eligible entity across multiple views");
+                        opaqueRun.SetBatchVisibility(viewMask, lodSelection);
+                        stableRun.SetBatchVisibility(viewMask, lodSelection);
+                        uint[] cpuVisibility = MeshTestUtility.UnpackVisibility(viewMask, lodSelection, 0);
                         uint[] visible = MeshProducerRun.Visible(cpuVisibility);
-                        // The lists: a dithering pass and a pass without dither filter the same view.
-                        foreach (bool dither in new[] { true, false })
+
+                        foreach ((MeshPassId pass, MeshProducerRun run, bool dither) in new[]
                         {
-                            string pass = $"{mode}, {(dither ? "dithering" : "stable")} pass";
-                            List<MeshDrawnInstance> cpu = MeshTestUtility.GatherOnCPU(world, candidates, 3, cpuVisibility, lod.origin, dither);
-                            List<MeshDrawnInstance> gpu = run.BuildList(dither);
-                            // Visibility is the view's answer and the drawn set is the pass's. They differ in one case: the
-                            // selected level is the chain's last, the pass dithers and the fade bits are 0, where the outgoing
-                            // level draws nothing (MeshDrawLod.Range) and no incoming level exists, so a visible entity has no
-                            // instance. Such an entity must draw nothing and is left out of the comparison; the sweep keeps
-                            // every distance off a bound, so normally there is none.
+                            (InfinityMeshPasses.GBuffer, opaqueRun, true),
+                            (InfinityMeshPasses.TranslucentDepth, stableRun, false)
+                        })
+                        {
+                            string label = $"{mode}, {(dither ? "dithering" : "stable")} pass";
+                            List<MeshDrawnInstance> cpu = MeshTestUtility.BuildCPUInstances(world, pass, viewMask, lodSelection, 1u, lod.origin);
+                            List<MeshDrawnInstance> gpu = run.BuildList(dither, remainder: false, viewBitMask: 1u);
                             uint[] drawn = MeshTestUtility.DrawnEntities(cpu, count);
                             for (int entity = 0; entity < count; ++entity)
                             {
@@ -321,26 +308,17 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                                     && word >> MeshLODSelection.FadeShift == 0u;
                                 if (dither && lastAtBound)
                                 {
-                                    Assert.AreEqual(0u, drawn[entity], $"{pass}: entity {entity} at the last level's bound draws nothing");
+                                    Assert.AreEqual(0u, drawn[entity], $"{label}: entity {entity} at the last level's bound draws nothing");
                                     drawn[entity] = visible[entity];
                                 }
                             }
-                            CollectionAssert.AreEqual(visible, drawn, $"{pass}: drawn entities are the view's visible ones");
-                            Assert.AreEqual(cpu.Count, gpu.Count, $"{pass}: instance count");
-                            for (int i = 0; i < cpu.Count; ++i)
+                            CollectionAssert.AreEqual(visible, drawn, $"{label}: drawn entities are the view's visible ones");
+                            CollectionAssert.AreEqual(cpu, gpu, $"{label}: CPU and GPU build lists agree bit for bit from shared CPU culling");
+                            foreach (MeshDrawnInstance item in cpu)
                             {
-                                string label = $"{pass} instance {i} {cpu[i]}";
-                                Assert.AreEqual(cpu[i].entity, gpu[i].entity, label);
-                                Assert.AreEqual(cpu[i].command, gpu[i].command, $"{label}: level");
-                                Assert.AreEqual(cpu[i].factor == 0, gpu[i].factor == 0, $"{label}: stable or in a band");
-                                Assert.That(gpu[i].factor, Is.EqualTo(cpu[i].factor).Within(2.0f / MeshLODSelection.FadeScale), $"{label}: fade");
-                                Assert.IsTrue(dither || cpu[i].factor == 0, $"{label}: a pass without dither draws no band");
-                                if (cpu[i].factor >= 0)
-                                {
-                                    levels.Add(cpu[i].command);
-                                    Assert.AreEqual(cpu[i].command, (int)((cpuVisibility[cpu[i].entity] >> MeshLODSelection.LevelShift) & 0xFFu), $"{label}: packed level");
-                                }
-                                sawBand |= cpu[i].factor != 0;
+                                Assert.IsTrue(dither || item.factor == 0);
+                                if (dither && item.factor >= 0) levels.Add(item.command);
+                                sawBand |= item.factor != 0;
                             }
                         }
                         sawCulled |= Array.IndexOf(visible, 0u) >= 0;
@@ -350,7 +328,8 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 }
                 finally
                 {
-                    run.Dispose();
+                    opaqueRun.Dispose();
+                    stableRun.Dispose();
                     Object.DestroyImmediate(shader);
                 }
             }

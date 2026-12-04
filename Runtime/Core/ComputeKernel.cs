@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace InfinityTech.Core
 {
@@ -44,5 +45,8 @@ namespace InfinityTech.Core
         public int GroupsX(int threads) => (threads + groupSizeX - 1) / groupSizeX;
         public int GroupsY(int threads) => (threads + groupSizeY - 1) / groupSizeY;
         public int GroupsZ(int threads) => (threads + groupSizeZ - 1) / groupSizeZ;
+
+        public static LocalKeyword ResolveKeyword(ComputeShader shader, string name)
+            => shader != null ? new LocalKeyword(shader, name) : default;
     }
 }

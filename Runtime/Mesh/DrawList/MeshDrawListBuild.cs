@@ -6,10 +6,6 @@ using Unity.Jobs;
 using Unity.Mathematics;
 using InfinityTech.Core.Geometry;
 
-// The gather job is scheduled from a generic method, so Burst learns its closed types here.
-[assembly: RegisterGenericJobType(typeof(InfinityTech.Rendering.MeshPipeline.MeshDrawGatherJob<InfinityTech.Rendering.MeshPipeline.StateSortKey>))]
-[assembly: RegisterGenericJobType(typeof(InfinityTech.Rendering.MeshPipeline.MeshDrawGatherJob<InfinityTech.Rendering.MeshPipeline.TranslucentColorSortKey>))]
-
 namespace InfinityTech.Rendering.MeshPipeline
 {
     /// <summary>Sort-key segment packing. Values saturate to their segment; nothing is silently truncated.</summary>
@@ -31,8 +27,8 @@ namespace InfinityTech.Rendering.MeshPipeline
     }
 
     /// <summary>
-    /// One visible (entity, command) pair of a draw list. <c>fade</c> is 0 for the stable LOD and the signed dither factor
-    /// inside a cross-fade band: +f for the outgoing level, -f for the incoming one.
+    /// One visible (entity, command) pair of a translucent draw list. <c>fade</c> is 0 for the stable LOD and the signed
+    /// dither factor inside a cross-fade band: +f for the outgoing level, -f for the incoming one.
     /// </summary>
     internal struct MeshDrawInstance
     {
@@ -46,7 +42,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
     /// <summary>
     /// A run of instances that one draw call submits: <c>instanceToEntity[instanceOffset .. +instanceCount)</c>. A fading run
-    /// draws with INFINITY_LOD_DITHER and reads its per-instance factor from the parallel fade table.
+    /// draws with INFINITY_LOD_DITHER and reads its per-instance factor from the parallel fade table offset by fade base.
     /// </summary>
     internal struct MeshDrawCall
     {
@@ -56,7 +52,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public bool fading;
     }
 
-    /// <summary>Total order of draw items: key, command, entity, then fade.</summary>
+    /// <summary>Total order of translucent draw items: key, command, entity, then fade.</summary>
     internal struct MeshDrawInstanceComparer : IComparer<MeshDrawInstance>
     {
         public int Compare(MeshDrawInstance a, MeshDrawInstance b)
@@ -77,14 +73,14 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
     }
 
-    /// <summary>Which range of its command one element fills; the gather job calls this, it is not a sort key.</summary>
+    /// <summary>Which range of its command one element fills.</summary>
     internal static class MeshDrawLod
     {
         /// <summary>
         /// Whether an element of LOD level <paramref name="elementLod"/> draws under its entity's packed view visibility, and
         /// its signed dither factor (0 = stable). Inside the band of the selected level a dithering pass draws the outgoing
         /// level +f and the next level -f, so the two patterns are complementary; at fade bits 0 only the incoming level draws.
-        /// Without dithering only the selected level draws. Mirrors MeshElementRange in <c>Compute_MeshDrawPipeline.compute</c>.
+        /// Without dithering only the selected level draws. Mirrors <c>Compute_MeshDrawPipeline.compute</c>.
         /// </summary>
         public static bool Range(uint visibility, uint elementLod, bool dither, out float factor)
         {
@@ -120,45 +116,380 @@ namespace InfinityTech.Rendering.MeshPipeline
     }
 
     /// <summary>
-    /// One thread per element slot of a pass cache: an element whose entity its view sees and whose level the view's LOD
-    /// selection draws in this pass becomes one instance with its pass key. The list filters; its view culled. The key
-    /// formula is the type argument. The candidate table holds elements of live entities only, as the GPU build kernel also
-    /// assumes.
+    /// Parallel chunk counter for State-key draw lists: inspects visible, eligible entities and visits only the entity's
+    /// active LOD level(s) in its shared <see cref="MeshElementSet"/>, incrementing lock-free per-chunk command counters.
     /// </summary>
     [BurstCompile]
-    internal struct MeshDrawGatherJob<TKey> : IJobParallelFor where TKey : struct, IMeshSortKey
+    internal struct MeshStateCountJob : IJobParallelFor
     {
-        [ReadOnly] public NativeArray<uint2> candidates;
-        [ReadOnly] public NativeArray<MeshDrawCommand> commands;
-        [ReadOnly] public NativeArray<MeshElement> elements;
+        [ReadOnly] public NativeArray<MeshEntity> entities;
+        [ReadOnly] public NativeArray<MeshElementSet> elementSets;
+        [ReadOnly] public NativeArray<int> elementToCommand;
+        [ReadOnly] public NativeArray<uint> viewMask;
+        [ReadOnly] public NativeArray<uint> lodSelection;
+        public int entityCount;
+        public int chunkSize;
+        public int commandHighWater;
+        public uint viewBitMask;
+        public EMeshEntityFlags requireEntityFlags;
+        public bool ditherLod;
+        [NativeDisableParallelForRestriction] public NativeArray<int> chunkCounts;
+
+        public void Execute(int chunk)
+        {
+            int begin = chunk * chunkSize;
+            int end = math.min(entityCount, begin + chunkSize);
+            int chunkBase = chunk * commandHighWater * 2;
+            for (int entity = begin; entity < end; ++entity)
+            {
+                if ((viewMask[entity] & viewBitMask) == 0u)
+                {
+                    continue;
+                }
+                uint packed = lodSelection[entity];
+                if (packed == 0u)
+                {
+                    continue;
+                }
+                MeshEntity record = entities[entity];
+                if (record.elementSetIndex < 0 || (record.desc.flags & requireEntityFlags) != requireEntityFlags)
+                {
+                    continue;
+                }
+                MeshElementSet set = elementSets[record.elementSetIndex];
+                uint level = (packed >> MeshLODSelection.LevelShift) & 0xFFu;
+                uint fadeBits = packed >> MeshLODSelection.FadeShift;
+                bool fading = ditherLod && fadeBits != MeshLODSelection.StableFade;
+                if (!fading)
+                {
+                    CountLevel(set, (int)level, chunkBase, 0);
+                }
+                else
+                {
+                    if (fadeBits > 0u)
+                    {
+                        CountLevel(set, (int)level, chunkBase, 1);
+                    }
+                    if ((int)level + 1 < set.lod.count)
+                    {
+                        CountLevel(set, (int)level + 1, chunkBase, 1);
+                    }
+                }
+            }
+        }
+
+        void CountLevel(in MeshElementSet set, int level, int chunkBase, int range)
+        {
+            set.GetLevelRange(level, out int offset, out int count);
+            for (int i = 0; i < count; ++i)
+            {
+                int cmd = elementToCommand[offset + i];
+                if (cmd >= 0)
+                {
+                    int index = chunkBase + cmd * 2 + range;
+                    chunkCounts[index]++;
+                }
+            }
+        }
+    }
+
+    internal static class MeshStateAllocateCore
+    {
+        public static void Execute(
+            bool gpu,
+            in NativeArray<int> commandOrder,
+            in NativeArray<uint3> commandGeometry,
+            NativeArray<int> chunkCounts,
+            int chunkCount,
+            int commandHighWater,
+            ref NativeList<MeshDrawCall> draws,
+            NativeArray<int> totals,
+            NativeArray<uint4> commandSlotInfo,
+            ref NativeList<uint> indirectArgs)
+        {
+            draws.Clear();
+            if (gpu)
+            {
+                indirectArgs.Clear();
+                for (int cmd = 0; cmd < commandHighWater; ++cmd)
+                {
+                    commandSlotInfo[cmd] = new uint4(0xFFFFFFFFu, 0u, 0xFFFFFFFFu, 0u);
+                }
+            }
+
+            int runningOffset = 0;
+            int totalStable = 0;
+            for (int range = 0; range < 2; ++range)
+            {
+                for (int i = 0; i < commandOrder.Length; ++i)
+                {
+                    int cmd = commandOrder[i];
+                    int sum = 0;
+                    for (int c = 0; c < chunkCount; ++c)
+                    {
+                        sum += chunkCounts[(c * commandHighWater + cmd) * 2 + range];
+                    }
+                    if (sum == 0)
+                    {
+                        continue;
+                    }
+                    if (!gpu)
+                    {
+                        int cursor = runningOffset;
+                        for (int c = 0; c < chunkCount; ++c)
+                        {
+                            int idx = (c * commandHighWater + cmd) * 2 + range;
+                            int n = chunkCounts[idx];
+                            chunkCounts[idx] = cursor;
+                            cursor += n;
+                        }
+                    }
+                    else
+                    {
+                        uint drawIndex = (uint)draws.Length;
+                        uint4 info = commandSlotInfo[cmd];
+                        if (range == 0)
+                        {
+                            info.x = drawIndex;
+                            info.y = (uint)runningOffset;
+                        }
+                        else
+                        {
+                            info.z = drawIndex;
+                            info.w = (uint)runningOffset;
+                        }
+                        commandSlotInfo[cmd] = info;
+                        uint3 geom = commandGeometry[cmd];
+                        indirectArgs.Add(geom.x);
+                        indirectArgs.Add(0u);
+                        indirectArgs.Add(geom.y);
+                        indirectArgs.Add(geom.z);
+                        indirectArgs.Add(0u);
+                    }
+                    draws.Add(new MeshDrawCall
+                    {
+                        command = cmd,
+                        instanceOffset = runningOffset,
+                        instanceCount = sum,
+                        fading = range == 1
+                    });
+                    runningOffset += sum;
+                }
+                if (range == 0)
+                {
+                    totalStable = runningOffset;
+                    totals[0] = totalStable;
+                }
+            }
+            totals[1] = runningOffset - totalStable;
+        }
+    }
+
+    [BurstCompile]
+    internal struct MeshStateCPUAllocateJob : IJob
+    {
+        [ReadOnly] public NativeArray<int> commandOrder;
+        public NativeArray<int> chunkCounts;
+        public int chunkCount;
+        public int commandHighWater;
+        public NativeList<MeshDrawCall> draws;
+        [WriteOnly] public NativeArray<int> totals;
+
+        public void Execute()
+        {
+            NativeArray<uint3> noGeom = default;
+            NativeArray<uint4> noSlotInfo = default;
+            NativeList<uint> noArgs = default;
+            MeshStateAllocateCore.Execute(false, commandOrder, noGeom, chunkCounts, chunkCount, commandHighWater,
+                ref draws, totals, noSlotInfo, ref noArgs);
+        }
+    }
+
+    [BurstCompile]
+    internal struct MeshStateGPUAllocateJob : IJob
+    {
+        [ReadOnly] public NativeArray<int> commandOrder;
+        [ReadOnly] public NativeArray<uint3> commandGeometry;
+        [ReadOnly] public NativeArray<int> chunkCounts;
+        public int chunkCount;
+        public int commandHighWater;
+        public NativeList<MeshDrawCall> draws;
+        [WriteOnly] public NativeArray<int> totals;
+        public NativeArray<uint4> commandSlotInfo;
+        public NativeList<uint> indirectArgs;
+
+        public void Execute()
+        {
+            MeshStateAllocateCore.Execute(true, commandOrder, commandGeometry, chunkCounts, chunkCount, commandHighWater,
+                ref draws, totals, commandSlotInfo, ref indirectArgs);
+        }
+    }
+
+    /// <summary>Parallel chunk writer for CPU State-key draw lists: scatters directly into exact instance ranges.</summary>
+    [BurstCompile]
+    internal struct MeshStateCPUWriteJob : IJobParallelFor
+    {
+        [ReadOnly] public NativeArray<MeshEntity> entities;
+        [ReadOnly] public NativeArray<MeshElementSet> elementSets;
+        [ReadOnly] public NativeArray<int> elementToCommand;
+        [ReadOnly] public NativeArray<uint> viewMask;
+        [ReadOnly] public NativeArray<uint> lodSelection;
+        [ReadOnly] public NativeArray<int> totals;
+        public int entityCount;
+        public int chunkSize;
+        public int commandHighWater;
+        public uint viewBitMask;
+        public EMeshEntityFlags requireEntityFlags;
+        public bool ditherLod;
+        [NativeDisableParallelForRestriction] public NativeArray<int> chunkCounts;
+        [NativeDisableParallelForRestriction] [WriteOnly] public NativeArray<uint> instanceToEntity;
+        [NativeDisableParallelForRestriction] [WriteOnly] public NativeArray<float> instanceFade;
+
+        public void Execute(int chunk)
+        {
+            int totalStable = totals[0];
+            int totalFading = totals[1];
+            if (totalStable + totalFading == 0)
+            {
+                return;
+            }
+            bool hasFade = totalFading > 0 && instanceFade.Length > 0;
+            int begin = chunk * chunkSize;
+            int end = math.min(entityCount, begin + chunkSize);
+            int chunkBase = chunk * commandHighWater * 2;
+            for (int entity = begin; entity < end; ++entity)
+            {
+                if ((viewMask[entity] & viewBitMask) == 0u)
+                {
+                    continue;
+                }
+                uint packed = lodSelection[entity];
+                if (packed == 0u)
+                {
+                    continue;
+                }
+                MeshEntity record = entities[entity];
+                if (record.elementSetIndex < 0 || (record.desc.flags & requireEntityFlags) != requireEntityFlags)
+                {
+                    continue;
+                }
+                MeshElementSet set = elementSets[record.elementSetIndex];
+                uint level = (packed >> MeshLODSelection.LevelShift) & 0xFFu;
+                uint fadeBits = packed >> MeshLODSelection.FadeShift;
+                bool fading = ditherLod && fadeBits != MeshLODSelection.StableFade;
+                if (!fading)
+                {
+                    WriteLevel(set, (int)level, entity, chunkBase, 0, totalStable, 0f, false);
+                }
+                else
+                {
+                    float fade = fadeBits / MeshLODSelection.FadeScale;
+                    if (fadeBits > 0u)
+                    {
+                        WriteLevel(set, (int)level, entity, chunkBase, 1, totalStable, fade, hasFade);
+                    }
+                    if ((int)level + 1 < set.lod.count)
+                    {
+                        WriteLevel(set, (int)level + 1, entity, chunkBase, 1, totalStable, -math.max(fade, 1e-6f), hasFade);
+                    }
+                }
+            }
+        }
+
+        void WriteLevel(in MeshElementSet set, int level, int entity, int chunkBase, int range, int totalStable, float factor, bool writeFade)
+        {
+            set.GetLevelRange(level, out int offset, out int count);
+            for (int i = 0; i < count; ++i)
+            {
+                int cmd = elementToCommand[offset + i];
+                if (cmd < 0)
+                {
+                    continue;
+                }
+                int cursorIndex = chunkBase + cmd * 2 + range;
+                int dst = chunkCounts[cursorIndex];
+                chunkCounts[cursorIndex] = dst + 1;
+                instanceToEntity[dst] = (uint)entity;
+                if (writeFade)
+                {
+                    instanceFade[dst - totalStable] = factor;
+                }
+            }
+        }
+    }
+
+    /// <summary>Entity-level gather for translucent draw lists; evaluates distance once per visible entity and only drawn LODs.</summary>
+    [BurstCompile]
+    internal struct MeshTranslucentGatherJob : IJobParallelFor
+    {
+        [ReadOnly] public NativeArray<MeshEntity> entities;
+        [ReadOnly] public NativeArray<MeshElementSet> elementSets;
+        [ReadOnly] public NativeArray<int> elementToCommand;
         [ReadOnly] public NativeArray<BoundingBox> bounds;
-        [ReadOnly] public NativeArray<uint> visibility;
-        // Translucent distances are measured from the view's LOD origin.
+        [ReadOnly] public NativeArray<uint> viewMask;
+        [ReadOnly] public NativeArray<uint> lodSelection;
+        public uint viewBitMask;
+        public EMeshEntityFlags requireEntityFlags;
         public float3 origin;
         public bool ditherLod;
         public NativeList<MeshDrawInstance>.ParallelWriter items;
 
-        public void Execute(int element)
+        public void Execute(int entity)
         {
-            uint2 candidate = candidates[element];
-            if (candidate.y == MeshPassCache.NoCommand)
+            if ((viewMask[entity] & viewBitMask) == 0u)
             {
                 return;
             }
-            int entity = (int)candidate.x;
-            if (!MeshDrawLod.Range(visibility[entity], candidate.y >> MeshPassCache.LodShift, ditherLod, out float itemFade))
+            uint packed = lodSelection[entity];
+            if (packed == 0u)
             {
                 return;
             }
-            int command = (int)(candidate.y & MeshPassCache.CommandMask);
-            var input = new MeshSortKeyInput
+            MeshEntity record = entities[entity];
+            if (record.elementSetIndex < 0 || (record.desc.flags & requireEntityFlags) != requireEntityFlags)
             {
-                stateKey = commands[command].stateKey,
-                priority = elements[element].priority,
-                distance = math.length(bounds[entity].center - origin),
-                fade = itemFade
-            };
-            items.AddNoResize(new MeshDrawInstance { key = default(TKey).Eval(input), command = command, entity = entity, fade = itemFade });
+                return;
+            }
+            ulong sortKey = TranslucentColorSortKey.Eval(record.priority, math.length(bounds[entity].center - origin));
+            MeshElementSet set = elementSets[record.elementSetIndex];
+            uint level = (packed >> MeshLODSelection.LevelShift) & 0xFFu;
+            uint fadeBits = packed >> MeshLODSelection.FadeShift;
+            bool fading = ditherLod && fadeBits != MeshLODSelection.StableFade;
+            if (!fading)
+            {
+                EmitLevel(set, (int)level, entity, sortKey, 0f);
+            }
+            else
+            {
+                float fade = fadeBits / MeshLODSelection.FadeScale;
+                if (fadeBits > 0u)
+                {
+                    EmitLevel(set, (int)level, entity, sortKey, fade);
+                }
+                if ((int)level + 1 < set.lod.count)
+                {
+                    EmitLevel(set, (int)level + 1, entity, sortKey, -math.max(fade, 1e-6f));
+                }
+            }
+        }
+
+        void EmitLevel(in MeshElementSet set, int level, int entity, ulong sortKey, float factor)
+        {
+            set.GetLevelRange(level, out int offset, out int count);
+            for (int i = 0; i < count; ++i)
+            {
+                int cmd = elementToCommand[offset + i];
+                if (cmd >= 0)
+                {
+                    items.AddNoResize(new MeshDrawInstance
+                    {
+                        key = sortKey,
+                        command = cmd,
+                        entity = entity,
+                        fade = factor
+                    });
+                }
+            }
         }
     }
 
@@ -182,11 +513,15 @@ namespace InfinityTech.Rendering.MeshPipeline
         public void Execute()
         {
             draws.Clear();
+            bool hasFade = instanceFade.Length > 0;
             for (int instance = 0; instance < items.Length; ++instance)
             {
                 MeshDrawInstance item = items[instance];
                 instanceToEntity[instance] = (uint)item.entity;
-                instanceFade[instance] = item.fade;
+                if (hasFade)
+                {
+                    instanceFade[instance] = item.fade;
+                }
                 int last = draws.Length - 1;
                 if (last >= 0 && draws[last].command == item.command && draws[last].fading == item.fading)
                 {
@@ -196,58 +531,223 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
                 else
                 {
-                    draws.Add(new MeshDrawCall { command = item.command, instanceOffset = instance, instanceCount = 1, fading = item.fading });
+                    draws.Add(new MeshDrawCall
+                    {
+                        command = item.command,
+                        instanceOffset = instance,
+                        instanceCount = 1,
+                        fading = item.fading
+                    });
                 }
             }
         }
     }
 
     /// <summary>
-    /// The CPU product of one draw list: sorted items, merged draws and the instance-to-entity table. Scheduled when the
-    /// graph compiles, after its view's culling job; completed by the draw list's upload producer, disposed when the graph
-    /// is dropped.
+    /// Per-list CPU product scheduled when the graph compiles after its view's culling job: State lists build lock-free
+    /// chunk counts and occupied draw metadata (plus tight instance/fade arrays on CPU Direct); TranslucentColor lists gather,
+    /// sort, and merge visible entity draws on CPU Direct.
     /// </summary>
     internal struct MeshDrawListBuild : IDisposable
     {
+        public bool isState;
+        public NativeArray<int> chunkCounts;
+        public NativeArray<int> totals;
+        public NativeArray<uint4> commandSlotInfo;
+        public NativeList<uint> indirectArgs;
         public NativeList<MeshDrawInstance> items;
         public NativeList<MeshDrawCall> draws;
         public NativeArray<uint> instanceToEntity;
         public NativeArray<float> instanceFade;
         public JobHandle job;
 
-        public bool isCreated => items.IsCreated;
-        public int instanceCount => items.Length;
+        public bool isCreated => draws.IsCreated;
+        public int totalStable => totals.IsCreated && totals.Length >= 2 ? totals[0] : 0;
+        public int totalFading => totals.IsCreated && totals.Length >= 2 ? totals[1] : 0;
+        public int instanceCount => isState ? totalStable + totalFading : (items.IsCreated ? items.Length : 0);
+        public int fadeCount => isState ? totalFading : (instanceFade.IsCreated && instanceFade.Length > 0 && items.IsCreated ? items.Length : 0);
+        public int fadeBase => isState ? totalStable : 0;
 
-        /// <param name="visibility">The view's packed visibility, written by <paramref name="visibilityJob"/>.</param>
-        /// <param name="origin">The view's LOD origin, from which translucent distances are measured.</param>
-        public static MeshDrawListBuild Schedule(MeshPassCache cache, MeshWorld world, NativeArray<uint> visibility, float3 origin, JobHandle visibilityJob)
+        static void ComputeChunks(int entityCount, int cmdHW, out int chunkCount, out int chunkSize)
         {
-            int capacity = math.max(1, cache.memberCount);
+            int targetChunks = entityCount <= 0 ? 1 : math.clamp((entityCount + 1023) / 1024, 1, 64);
+            int maxChunksByMem = math.max(1, (4 * 1024 * 1024) / (math.max(1, cmdHW) * 2 * sizeof(int)));
+            chunkCount = math.min(targetChunks, maxChunksByMem);
+            chunkSize = entityCount <= 0 ? 0 : math.max(1, (entityCount + chunkCount - 1) / chunkCount);
+        }
+
+        public static MeshDrawListBuild ScheduleCPU(MeshPassCache cache, MeshWorld world, NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
+            uint viewBitMask, float3 origin, JobHandle cullingJob)
+        {
+            if (cache.desc.sortKey == EMeshSortKey.State)
+            {
+                return ScheduleStateCPU(cache, world, viewMask, lodSelection, viewBitMask, cullingJob);
+            }
+            if (cache.desc.sortKey == EMeshSortKey.TranslucentColor)
+            {
+                return ScheduleTranslucentCPU(cache, world, viewMask, lodSelection, viewBitMask, origin, cullingJob);
+            }
+            throw new ArgumentOutOfRangeException(nameof(cache.desc.sortKey));
+        }
+
+        static MeshDrawListBuild ScheduleStateCPU(MeshPassCache cache, MeshWorld world, NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
+            uint viewBitMask, JobHandle cullingJob)
+        {
+            int entityCount = world.entityHighWater;
+            int cmdHW = math.max(1, cache.commandHighWater);
+            ComputeChunks(entityCount, cmdHW, out int chunkCount, out int chunkSize);
+            NativeArray<int> commandOrder = cache.GetCommandOrder();
+            int maxDraws = math.max(1, commandOrder.Length * (cache.desc.ditherLODTransitions ? 2 : 1));
+            int instCap = math.max(1, cache.maxInstanceCount);
+            int fadeCap = cache.maxFadingInstanceCount > 0 ? cache.maxFadingInstanceCount : 0;
+
             var build = new MeshDrawListBuild
             {
+                isState = true,
+                chunkCounts = new NativeArray<int>(chunkCount * cmdHW * 2, Allocator.TempJob, NativeArrayOptions.ClearMemory),
+                totals = new NativeArray<int>(2, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
+                draws = new NativeList<MeshDrawCall>(maxDraws, Allocator.TempJob),
+                instanceToEntity = new NativeArray<uint>(instCap, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
+                instanceFade = new NativeArray<float>(fadeCap, Allocator.TempJob, NativeArrayOptions.UninitializedMemory)
+            };
+
+            JobHandle handle = new MeshStateCountJob
+            {
+                entities = world.entities,
+                elementSets = world.elementSets,
+                elementToCommand = cache.elementToCommand,
+                viewMask = viewMask,
+                lodSelection = lodSelection,
+                entityCount = entityCount,
+                chunkSize = chunkSize,
+                commandHighWater = cmdHW,
+                viewBitMask = viewBitMask,
+                requireEntityFlags = cache.desc.requireEntityFlags,
+                ditherLod = cache.desc.ditherLODTransitions,
+                chunkCounts = build.chunkCounts
+            }.Schedule(chunkCount, 1, cullingJob);
+
+            handle = new MeshStateCPUAllocateJob
+            {
+                commandOrder = commandOrder,
+                chunkCounts = build.chunkCounts,
+                chunkCount = chunkCount,
+                commandHighWater = cmdHW,
+                draws = build.draws,
+                totals = build.totals
+            }.Schedule(handle);
+
+            build.job = new MeshStateCPUWriteJob
+            {
+                entities = world.entities,
+                elementSets = world.elementSets,
+                elementToCommand = cache.elementToCommand,
+                viewMask = viewMask,
+                lodSelection = lodSelection,
+                totals = build.totals,
+                entityCount = entityCount,
+                chunkSize = chunkSize,
+                commandHighWater = cmdHW,
+                viewBitMask = viewBitMask,
+                requireEntityFlags = cache.desc.requireEntityFlags,
+                ditherLod = cache.desc.ditherLODTransitions,
+                chunkCounts = build.chunkCounts,
+                instanceToEntity = build.instanceToEntity,
+                instanceFade = build.instanceFade
+            }.Schedule(chunkCount, 1, handle);
+
+            return build;
+        }
+
+        public static MeshDrawListBuild ScheduleStateGPU(MeshPassCache cache, MeshWorld world, NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
+            uint viewBitMask, JobHandle cullingJob)
+        {
+            if (cache.desc.sortKey != EMeshSortKey.State)
+            {
+                throw new InvalidOperationException($"GPU indirect build requires a State pass, got '{cache.desc.sortKey}'.");
+            }
+            int entityCount = world.entityHighWater;
+            int cmdHW = math.max(1, cache.commandHighWater);
+            ComputeChunks(entityCount, cmdHW, out int chunkCount, out int chunkSize);
+            NativeArray<int> commandOrder = cache.GetCommandOrder();
+            int maxDraws = math.max(1, commandOrder.Length * (cache.desc.ditherLODTransitions ? 2 : 1));
+
+            var build = new MeshDrawListBuild
+            {
+                isState = true,
+                chunkCounts = new NativeArray<int>(chunkCount * cmdHW * 2, Allocator.TempJob, NativeArrayOptions.ClearMemory),
+                totals = new NativeArray<int>(2, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
+                commandSlotInfo = new NativeArray<uint4>(cmdHW, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
+                indirectArgs = new NativeList<uint>(maxDraws * 5, Allocator.TempJob),
+                draws = new NativeList<MeshDrawCall>(maxDraws, Allocator.TempJob)
+            };
+
+            JobHandle handle = new MeshStateCountJob
+            {
+                entities = world.entities,
+                elementSets = world.elementSets,
+                elementToCommand = cache.elementToCommand,
+                viewMask = viewMask,
+                lodSelection = lodSelection,
+                entityCount = entityCount,
+                chunkSize = chunkSize,
+                commandHighWater = cmdHW,
+                viewBitMask = viewBitMask,
+                requireEntityFlags = cache.desc.requireEntityFlags,
+                ditherLod = cache.desc.ditherLODTransitions,
+                chunkCounts = build.chunkCounts
+            }.Schedule(chunkCount, 1, cullingJob);
+
+            build.job = new MeshStateGPUAllocateJob
+            {
+                commandOrder = commandOrder,
+                commandGeometry = cache.commandGeometry,
+                chunkCounts = build.chunkCounts,
+                chunkCount = chunkCount,
+                commandHighWater = cmdHW,
+                draws = build.draws,
+                totals = build.totals,
+                commandSlotInfo = build.commandSlotInfo,
+                indirectArgs = build.indirectArgs
+            }.Schedule(handle);
+
+            return build;
+        }
+
+        static MeshDrawListBuild ScheduleTranslucentCPU(MeshPassCache cache, MeshWorld world, NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
+            uint viewBitMask, float3 origin, JobHandle cullingJob)
+        {
+            int capacity = math.max(1, cache.maxInstanceCount);
+            int fadeCapacity = cache.maxFadingInstanceCount > 0 ? cache.maxFadingInstanceCount : 0;
+            var build = new MeshDrawListBuild
+            {
+                isState = false,
                 items = new NativeList<MeshDrawInstance>(capacity, Allocator.TempJob),
                 draws = new NativeList<MeshDrawCall>(capacity, Allocator.TempJob),
                 instanceToEntity = new NativeArray<uint>(capacity, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
-                instanceFade = new NativeArray<float>(capacity, Allocator.TempJob, NativeArrayOptions.UninitializedMemory)
+                instanceFade = new NativeArray<float>(fadeCapacity, Allocator.TempJob, NativeArrayOptions.UninitializedMemory)
             };
-            JobHandle handle;
-            if (cache.desc.sortKey == EMeshSortKey.TranslucentColor)
+            JobHandle handle = new MeshTranslucentGatherJob
             {
-                handle = Gather<TranslucentColorSortKey>(cache, world, visibility, origin, visibilityJob, build.items);
-            }
-            else if (cache.desc.sortKey == EMeshSortKey.State)
-            {
-                handle = Gather<StateSortKey>(cache, world, visibility, origin, visibilityJob, build.items);
-            }
-            else
-            {
-                throw new ArgumentOutOfRangeException(nameof(cache.desc.sortKey));
-            }
+                entities = world.entities,
+                elementSets = world.elementSets,
+                elementToCommand = cache.elementToCommand,
+                bounds = world.entityBounds,
+                viewMask = viewMask,
+                lodSelection = lodSelection,
+                viewBitMask = viewBitMask,
+                requireEntityFlags = cache.desc.requireEntityFlags,
+                origin = origin,
+                ditherLod = cache.desc.ditherLODTransitions,
+                items = build.items.AsParallelWriter()
+            }.Schedule(world.entityHighWater, 64, cullingJob);
+
             handle = new MeshDrawSortJob
             {
                 items = build.items,
                 comparer = default
             }.Schedule(handle);
+
             build.job = new MeshDrawMergeJob
             {
                 items = build.items,
@@ -256,22 +756,6 @@ namespace InfinityTech.Rendering.MeshPipeline
                 instanceFade = build.instanceFade
             }.Schedule(handle);
             return build;
-        }
-
-        static JobHandle Gather<TKey>(MeshPassCache cache, MeshWorld world, NativeArray<uint> visibility, float3 origin, JobHandle visibilityJob,
-            NativeList<MeshDrawInstance> items) where TKey : struct, IMeshSortKey
-        {
-            return new MeshDrawGatherJob<TKey>
-            {
-                candidates = cache.candidates,
-                commands = cache.commands,
-                elements = world.elements,
-                bounds = world.entityBounds,
-                visibility = visibility,
-                origin = origin,
-                ditherLod = cache.desc.ditherLODTransitions,
-                items = items.AsParallelWriter()
-            }.Schedule(cache.candidates.Length, 256, visibilityJob);
         }
 
         public void Dispose()
@@ -286,6 +770,22 @@ namespace InfinityTech.Rendering.MeshPipeline
             else
             {
                 job.Complete();
+            }
+            if (chunkCounts.IsCreated)
+            {
+                chunkCounts.Dispose();
+            }
+            if (totals.IsCreated)
+            {
+                totals.Dispose();
+            }
+            if (commandSlotInfo.IsCreated)
+            {
+                commandSlotInfo.Dispose();
+            }
+            if (indirectArgs.IsCreated)
+            {
+                indirectArgs.Dispose();
             }
             if (items.IsCreated)
             {

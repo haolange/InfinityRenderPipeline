@@ -6,34 +6,36 @@ using InfinityTech.Rendering.GPUResource;
 namespace InfinityTech.Rendering.MeshPipeline
 {
     /// <summary>
-    /// The entity tables a draw list binds, frozen when the draw list is created. The transform version is retained
-    /// for the draw list's lifetime; the entity columns are replaced atomically by residency and never written in place
+    /// The entity and element-set tables a draw list binds, frozen when the draw list is created. The transform version is
+    /// retained for the draw list's lifetime; the columns are replaced atomically by residency and never written in place
     /// while referenced by recorded work.
     /// </summary>
     internal readonly struct MeshWorldGPUTables
     {
-        internal readonly BufferHandle boundsCenterHandle, boundsExtentHandle, flagsHandle, layerMaskHandle, sceneCullingMaskHandle, renderingLayersHandle, lodChainsHandle;
+        internal readonly BufferHandle boundsCenterHandle, boundsExtentHandle, renderingLayersHandle, entityElementSetHandle, elementSetLevelRangesHandle;
         internal readonly MeshTransformVersion version;
         internal readonly int entityCount;
-        internal bool isValid => renderingLayersHandle.buffer != null && version != null;
+        internal bool isValid => renderingLayersHandle.buffer != null
+            && entityElementSetHandle.buffer != null
+            && elementSetLevelRangesHandle.buffer != null
+            && version != null;
 
         internal MeshWorldGPUTables(MeshWorldGPU gpu, int entityCount)
         {
             boundsCenterHandle = gpu.boundsCenterHandle;
             boundsExtentHandle = gpu.boundsExtentHandle;
-            flagsHandle = gpu.flagsHandle;
-            layerMaskHandle = gpu.layerMaskHandle;
-            sceneCullingMaskHandle = gpu.sceneCullingMaskHandle;
             renderingLayersHandle = gpu.renderingLayersHandle;
-            lodChainsHandle = gpu.lodChainsHandle;
+            entityElementSetHandle = gpu.entityElementSetHandle;
+            elementSetLevelRangesHandle = gpu.elementSetLevelRangesHandle;
             version = gpu.transformVersions.current;
             this.entityCount = entityCount;
         }
     }
 
     /// <summary>
-    /// Resident GPU entity columns, uploaded by dirty pages. Transform matrices live in immutable transform versions; the
-    /// columns here hold bounds, flags, masks and rendering layers per entity slot.
+    /// Resident GPU entity and deduplicated element-set columns, uploaded by dirty pages / revisions. Transform matrices live
+    /// in immutable transform versions; the columns here hold world bounds (for GPU occlusion refinement), rendering layers
+    /// (for raster shading), per-entity (elementSetIndex, flags), and per-set per-level (globalOffset, count) slices.
     /// </summary>
     internal sealed class MeshWorldGPU
     {
@@ -41,8 +43,10 @@ namespace InfinityTech.Rendering.MeshPipeline
         readonly ResourcePool m_Pool;
         internal readonly MeshTransformVersionCache transformVersions;
         int m_Capacity;
+        int m_SetRangeCapacity;
+        ulong m_UploadedSetRangesRevision = ulong.MaxValue;
 
-        internal BufferHandle boundsCenterHandle, boundsExtentHandle, flagsHandle, layerMaskHandle, sceneCullingMaskHandle, renderingLayersHandle, lodChainsHandle;
+        internal BufferHandle boundsCenterHandle, boundsExtentHandle, renderingLayersHandle, entityElementSetHandle, elementSetLevelRangesHandle;
         internal int capacity => m_Capacity;
 
         internal MeshWorldGPU(MeshWorld world, ResourcePool pool)
@@ -62,7 +66,6 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             using (MeshCpuMarkers.s_UpdateMeshWorldGPU.Auto())
             using (MeshCpuMarkers.s_ResidencyGate.Auto())
-            // Dirty runs live until this update returns (AGENTS R17: Temp).
             using (var dirtyRuns = new NativeList<int2>(8, Allocator.Temp))
             {
                 if (transformVersions.current == null || transformVersions.current.revision != m_World.transformRevision)
@@ -79,14 +82,13 @@ namespace InfinityTech.Rendering.MeshPipeline
                 m_World.ClearTransformDirty();
 
                 int needed = math.max(64, m_World.entityHighWater);
-                bool recreate = m_Capacity < needed || renderingLayersHandle.buffer == null;
+                bool recreate = m_Capacity < needed || renderingLayersHandle.buffer == null || entityElementSetHandle.buffer == null;
                 if (!recreate && m_World.hasEntityDirty)
                 {
                     using (MeshCpuMarkers.s_CanWriteBuffer.Auto())
                     {
-                        recreate = !m_Pool.CanWriteBuffer(boundsCenterHandle) || !m_Pool.CanWriteBuffer(boundsExtentHandle) || !m_Pool.CanWriteBuffer(flagsHandle)
-                            || !m_Pool.CanWriteBuffer(layerMaskHandle) || !m_Pool.CanWriteBuffer(sceneCullingMaskHandle) || !m_Pool.CanWriteBuffer(renderingLayersHandle)
-                            || !m_Pool.CanWriteBuffer(lodChainsHandle);
+                        recreate = !m_Pool.CanWriteBuffer(boundsCenterHandle) || !m_Pool.CanWriteBuffer(boundsExtentHandle)
+                            || !m_Pool.CanWriteBuffer(renderingLayersHandle) || !m_Pool.CanWriteBuffer(entityElementSetHandle);
                     }
                 }
                 if (recreate)
@@ -98,6 +100,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
                 else if (m_World.hasEntityDirty)
                 {
+                    dirtyRuns.Clear();
                     using (MeshCpuMarkers.s_CollectDirtyRuns.Auto())
                     {
                         m_World.CollectEntityDirtyRuns(dirtyRuns);
@@ -108,44 +111,110 @@ namespace InfinityTech.Rendering.MeshPipeline
                     }
                 }
                 m_World.ClearEntityDirty();
+
+                UpdateSetRanges();
             }
+        }
+
+        void UpdateSetRanges()
+        {
+            int needed = math.max(64, m_World.elementSetHighWater * MeshLODChain.MaxLevels);
+            bool stale = m_UploadedSetRangesRevision != m_World.setRangesRevision
+                || elementSetLevelRangesHandle.buffer == null
+                || m_SetRangeCapacity < needed;
+            if (!stale)
+            {
+                return;
+            }
+            bool canWrite = elementSetLevelRangesHandle.buffer != null
+                && m_SetRangeCapacity >= needed
+                && m_Pool.CanWriteBuffer(elementSetLevelRangesHandle);
+            if (!canWrite)
+            {
+                BufferHandle oldHandle = elementSetLevelRangesHandle;
+                int newCapacity = math.max(needed, m_SetRangeCapacity);
+                BufferHandle nextHandle = default;
+                try
+                {
+                    nextHandle = m_Pool.GetBuffer(new BufferDescriptor(newCapacity, sizeof(uint) * 2) { name = "ElementSetLevelRanges" });
+                    elementSetLevelRangesHandle = nextHandle;
+                    UploadSetRanges();
+                }
+                catch
+                {
+                    elementSetLevelRangesHandle = oldHandle;
+                    Release(nextHandle);
+                    throw;
+                }
+                Release(oldHandle);
+                m_SetRangeCapacity = newCapacity;
+            }
+            else
+            {
+                UploadSetRanges();
+            }
+            m_UploadedSetRangesRevision = m_World.setRangesRevision;
+        }
+
+        void UploadSetRanges()
+        {
+            int highWater = m_World.elementSetHighWater;
+            if (highWater <= 0)
+            {
+                return;
+            }
+            int count = highWater * MeshLODChain.MaxLevels;
+            var ranges = new NativeArray<uint2>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            var sets = m_World.elementSets;
+            for (int s = 0; s < highWater; ++s)
+            {
+                int baseIndex = s * MeshLODChain.MaxLevels;
+                if (!m_World.IsElementSetSlotLive(s))
+                {
+                    for (int l = 0; l < MeshLODChain.MaxLevels; ++l)
+                    {
+                        ranges[baseIndex + l] = default;
+                    }
+                    continue;
+                }
+                MeshElementSet set = sets[s];
+                for (int l = 0; l < MeshLODChain.MaxLevels; ++l)
+                {
+                    set.GetLevelRange(l, out int offset, out int len);
+                    ranges[baseIndex + l] = new uint2((uint)offset, (uint)len);
+                }
+            }
+            elementSetLevelRangesHandle.buffer.SetData(ranges, 0, 0, count);
+            m_World.stats.uploadedBytes += (long)count * sizeof(uint) * 2;
+            ranges.Dispose();
         }
 
         void Recreate(int newCapacity)
         {
-            var old = (boundsCenterHandle, boundsExtentHandle, flagsHandle, layerMaskHandle, sceneCullingMaskHandle, renderingLayersHandle, lodChainsHandle);
-            BufferHandle centerHandle = default, extent = default, flagBuffer = default, layers = default, scene = default, rendering = default, lods = default;
+            var old = (boundsCenterHandle, boundsExtentHandle, renderingLayersHandle, entityElementSetHandle);
+            BufferHandle centerHandle = default, extent = default, rendering = default, elementSet = default;
             try
             {
                 centerHandle = m_Pool.GetBuffer(new BufferDescriptor(newCapacity, Marshal.SizeOf<float4>()) { name = "EntityBoundsCenter" });
                 extent = m_Pool.GetBuffer(new BufferDescriptor(newCapacity, Marshal.SizeOf<float4>()) { name = "EntityBoundsExtent" });
-                flagBuffer = m_Pool.GetBuffer(new BufferDescriptor(newCapacity, sizeof(uint)) { name = "EntityFlags" });
-                layers = m_Pool.GetBuffer(new BufferDescriptor(newCapacity, sizeof(uint)) { name = "EntityLayerMask" });
-                scene = m_Pool.GetBuffer(new BufferDescriptor(newCapacity, Marshal.SizeOf<uint2>()) { name = "EntitySceneCullingMask" });
                 rendering = m_Pool.GetBuffer(new BufferDescriptor(newCapacity, sizeof(uint)) { name = "EntityRenderingLayers" });
-                lods = m_Pool.GetBuffer(new BufferDescriptor(newCapacity, Marshal.SizeOf<MeshLODChain>()) { name = "EntityLodChains" });
-                (boundsCenterHandle, boundsExtentHandle, flagsHandle, layerMaskHandle, sceneCullingMaskHandle, renderingLayersHandle, lodChainsHandle) = (centerHandle, extent, flagBuffer, layers, scene, rendering, lods);
+                elementSet = m_Pool.GetBuffer(new BufferDescriptor(newCapacity, sizeof(uint) * 2) { name = "EntityElementSet" });
+                (boundsCenterHandle, boundsExtentHandle, renderingLayersHandle, entityElementSetHandle) = (centerHandle, extent, rendering, elementSet);
                 Upload(0, m_World.entityHighWater);
             }
             catch
             {
-                (boundsCenterHandle, boundsExtentHandle, flagsHandle, layerMaskHandle, sceneCullingMaskHandle, renderingLayersHandle, lodChainsHandle) = old;
+                (boundsCenterHandle, boundsExtentHandle, renderingLayersHandle, entityElementSetHandle) = old;
                 Release(centerHandle);
                 Release(extent);
-                Release(flagBuffer);
-                Release(layers);
-                Release(scene);
                 Release(rendering);
-                Release(lods);
+                Release(elementSet);
                 throw;
             }
             Release(old.boundsCenterHandle);
             Release(old.boundsExtentHandle);
-            Release(old.flagsHandle);
-            Release(old.layerMaskHandle);
-            Release(old.sceneCullingMaskHandle);
             Release(old.renderingLayersHandle);
-            Release(old.lodChainsHandle);
+            Release(old.entityElementSetHandle);
             m_Capacity = newCapacity;
         }
 
@@ -167,14 +236,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             using (MeshCpuMarkers.s_UploadColumns.Auto())
             {
-                // Column scratch lives until SetData copies it (AGENTS R17: Temp). Dead slots are written as zero.
                 var centers = new NativeArray<float4>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
                 var extents = new NativeArray<float4>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
-                var flags = new NativeArray<uint>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
-                var layers = new NativeArray<uint>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
-                var scenes = new NativeArray<uint2>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
                 var rendering = new NativeArray<uint>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
-                var chains = new NativeArray<MeshLODChain>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+                var elementSets = new NativeArray<uint2>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
                 var entities = m_World.entities;
                 var bounds = m_World.entityBounds;
                 for (int i = begin; i < end; ++i)
@@ -184,37 +249,25 @@ namespace InfinityTech.Rendering.MeshPipeline
                     {
                         centers[local] = default;
                         extents[local] = default;
-                        flags[local] = 0;
-                        layers[local] = 0;
-                        scenes[local] = default;
-                        rendering[local] = 0;
-                        chains[local] = default;
+                        rendering[local] = 0u;
+                        elementSets[local] = new uint2(0xFFFFFFFFu, 0u);
                         continue;
                     }
-                    MeshEntityDesc desc = entities[i].desc;
+                    MeshEntity entity = entities[i];
                     centers[local] = new float4(bounds[i].center, 0);
                     extents[local] = new float4(bounds[i].extents, 0);
-                    flags[local] = (uint)desc.flags;
-                    layers[local] = (uint)desc.layerMask;
-                    scenes[local] = new uint2((uint)desc.sceneCullingMask, (uint)(desc.sceneCullingMask >> 32));
-                    rendering[local] = desc.renderingLayerMask;
-                    chains[local] = entities[i].lod;
+                    rendering[local] = entity.desc.renderingLayerMask;
+                    elementSets[local] = new uint2(math.asuint(entity.elementSetIndex), (uint)entity.desc.flags);
                 }
                 boundsCenterHandle.buffer.SetData(centers, 0, begin, count);
                 boundsExtentHandle.buffer.SetData(extents, 0, begin, count);
-                flagsHandle.buffer.SetData(flags, 0, begin, count);
-                layerMaskHandle.buffer.SetData(layers, 0, begin, count);
-                sceneCullingMaskHandle.buffer.SetData(scenes, 0, begin, count);
                 renderingLayersHandle.buffer.SetData(rendering, 0, begin, count);
-                lodChainsHandle.buffer.SetData(chains, 0, begin, count);
-                m_World.stats.uploadedBytes += (long)count * (Marshal.SizeOf<float4>() * 2 + sizeof(uint) * 5 + Marshal.SizeOf<MeshLODChain>());
+                entityElementSetHandle.buffer.SetData(elementSets, 0, begin, count);
+                m_World.stats.uploadedBytes += (long)count * (Marshal.SizeOf<float4>() * 2 + sizeof(uint) * 3);
                 centers.Dispose();
                 extents.Dispose();
-                flags.Dispose();
-                layers.Dispose();
-                scenes.Dispose();
                 rendering.Dispose();
-                chains.Dispose();
+                elementSets.Dispose();
             }
         }
 
@@ -223,13 +276,13 @@ namespace InfinityTech.Rendering.MeshPipeline
             transformVersions.Dispose();
             Release(boundsCenterHandle);
             Release(boundsExtentHandle);
-            Release(flagsHandle);
-            Release(layerMaskHandle);
-            Release(sceneCullingMaskHandle);
             Release(renderingLayersHandle);
-            Release(lodChainsHandle);
-            boundsCenterHandle = boundsExtentHandle = flagsHandle = layerMaskHandle = sceneCullingMaskHandle = renderingLayersHandle = lodChainsHandle = default;
+            Release(entityElementSetHandle);
+            Release(elementSetLevelRangesHandle);
+            boundsCenterHandle = boundsExtentHandle = renderingLayersHandle = entityElementSetHandle = elementSetLevelRangesHandle = default;
             m_Capacity = 0;
+            m_SetRangeCapacity = 0;
+            m_UploadedSetRangesRevision = ulong.MaxValue;
         }
     }
 }

@@ -122,29 +122,89 @@ namespace InfinityTech.Rendering.Editor
             ReloadLock.Release(VisualHolder);
         }
 
-        [CliCommand("infinity_mesh_state", "Read current MeshWorld entity, element and pass-cache data for the selected Editor without altering it.")]
-        public static object MeshState()
+        [CliCommand("infinity_mesh_state", "Read current MeshWorld entity, element, pass-cache, memory and draw data for the selected Editor without altering it.")]
+        public static object MeshState(bool includeEntities = false)
         {
             var pipeline = RenderPipelineManager.currentPipeline as InfinityRenderPipelineBase;
             if (pipeline == null) throw new InvalidOperationException("Infinity is not the active pipeline.");
             MeshWorld world = pipeline.renderContext.sceneWorld.meshes;
             var entities = new System.Collections.Generic.List<object>();
-            for (int i = 0; i < world.entityHighWater; i++)
+            if (includeEntities || world.entityCount <= 256)
             {
-                if (!world.IsEntitySlotLive(i)) continue;
-                MeshEntity entity = world.entities[i];
-                entities.Add(new { slot = i, bounds = world.entityBounds[i].ToString(), layer = entity.desc.layerMask,
-                    flags = entity.desc.flags.ToString(), elements = entity.elementCount });
+                for (int i = 0; i < world.entityHighWater; i++)
+                {
+                    if (!world.IsEntitySlotLive(i)) continue;
+                    MeshEntity entity = world.entities[i];
+                    int count = entity.elementSetIndex >= 0 ? world.elementSets[entity.elementSetIndex].elementCount : 0;
+                    entities.Add(new { slot = i, bounds = world.entityBounds[i].ToString(), layer = entity.desc.layerMask,
+                        flags = entity.desc.flags.ToString(), elementSetIndex = entity.elementSetIndex, elements = count });
+                }
             }
-            var passes = new System.Collections.Generic.List<object>();
-            foreach (MeshPassCache cache in world.passCaches)
-                passes.Add(new { pass = cache.desc.ToString(), members = cache.memberCount, commands = cache.commandCount });
-            return new { entityCount = world.entityCount, elementCount = world.elementCount, dynamicCount = world.dynamicEntityCount,
+            MeshWorldMemorySnapshot mem = world.ReadMemorySnapshot();
+            var passes = new System.Collections.Generic.List<object>(mem.passes.Count);
+            foreach (MeshPassMemorySnapshot p in mem.passes)
+            {
+                passes.Add(new { pass = p.passName, token = p.passToken, memberEntities = p.memberEntityCount,
+                    maxInstances = p.maxInstanceCount, maxFadingInstances = p.maxFadingInstanceCount,
+                    commands = p.commandCount, commandHighWater = p.commandHighWater, setElementLength = p.setElementLength,
+                    cpuBytes = p.cpuTotalBytes, gpuBytes = p.gpuTotalBytes,
+                    estimatedGpuListPayloadBytes = p.estimatedGpuListPayloadBytes,
+                    estimatedCpuListInstanceBytes = p.estimatedCpuListInstanceBytes });
+            }
+            var listDraws = new System.Collections.Generic.List<object>(world.stats.listDrawStats.Count);
+            int totalSubmittedDraws = 0;
+            foreach (MeshListDrawStat d in world.stats.listDrawStats)
+            {
+                totalSubmittedDraws += d.drawCount;
+                listDraws.Add(new { pass = d.passToken, backend = d.backend, viewIndex = d.viewIndex,
+                    drawCount = d.drawCount, instanceCount = d.instanceCount,
+                    indirectArgsBytes = d.indirectArgsBytes, instanceToEntityBytes = d.instanceToEntityBytes, instanceFadeBytes = d.instanceFadeBytes });
+            }
+            return new {
+                entityCount = world.entityCount,
+                entityHighWater = world.entityHighWater,
+                elementSetCount = world.elementSetCount,
+                elementSetHighWater = world.elementSetHighWater,
+                setElementCount = world.setElementCount,
+                setElementHighWater = world.setElementHighWater,
+                sectionCount = world.sectionCount,
+                materialCount = world.materialCount,
+                dynamicCount = world.dynamicEntityCount,
+                structuralRevision = world.structuralRevision,
+                transformRevision = world.transformRevision,
                 lastRecordedCamera = world.stats.camera != null ? world.stats.camera.name : null,
                 lastCameraRecordedViewProductions = world.stats.viewProductions,
+                lastCameraRecordedViewUploads = world.stats.viewUploadPasses,
                 lastCameraRecordedDrawListProductions = world.stats.drawListProductions,
                 lastCameraRecordedDrawListDispatches = world.stats.drawListKernelDispatches,
-                lastCameraViewCullingJobs = world.stats.viewCullingJobs, entities, passes };
+                lastCameraViewCullingJobs = world.stats.viewCullingJobs,
+                lastCameraLodEvaluations = world.stats.lodEvaluations,
+                lastCameraPlaneTests = world.stats.planeTests,
+                lastCameraLightPlaneTests = world.stats.lightPlaneTests,
+                lastCameraSubmittedDrawLists = listDraws.Count,
+                lastCameraTotalSubmittedDraws = totalSubmittedDraws,
+                memory = new {
+                    worldCpuTotalBytes = mem.worldCpuTotalBytes,
+                    entitiesCpuBytes = mem.entitiesCpuBytes,
+                    entityTransformsCpuBytes = mem.entityTransformsCpuBytes,
+                    entityBoundsCpuBytes = mem.entityBoundsCpuBytes,
+                    elementSetsCpuBytes = mem.elementSetsCpuBytes,
+                    setElementsCpuBytes = mem.setElementsCpuBytes,
+                    sectionsCpuBytes = mem.sectionsCpuBytes,
+                    materialsCpuBytes = mem.materialsCpuBytes,
+                    gpuEntityCapacity = mem.gpuEntityCapacity,
+                    worldGpuColumnsBytes = mem.worldGpuColumnsBytes,
+                    transformVersionCount = mem.transformVersionCount,
+                    transformVersionGpuBytes = mem.transformVersionGpuBytes,
+                    passCpuTotalBytes = mem.passCpuTotalBytes,
+                    passGpuTotalBytes = mem.passGpuTotalBytes,
+                    worldAndPassCpuTotalBytes = mem.worldAndPassCpuTotalBytes,
+                    worldAndPassGpuTotalBytes = mem.worldAndPassGpuTotalBytes
+                },
+                entities,
+                passes,
+                listDraws
+            };
         }
 
         [CliCommand("infinity_scene_view_dock", "Restore an explicitly selected floating SceneView beside the sole Game tab; does not save assets.")]

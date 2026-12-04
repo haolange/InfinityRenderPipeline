@@ -54,11 +54,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 MeshWorld world = sceneWorld.meshes;
                 Assert.AreEqual(reenable ? 1 : 0, world.entityCount,
                     "An enable queued before disable cannot resurrect an inactive renderer.");
-                Assert.AreEqual(reenable ? mesh.subMeshCount : 0, world.elementCount);
+                Assert.AreEqual(reenable ? mesh.subMeshCount : 0, world.setElementCount);
                 Assert.AreEqual(reenable, world.IsAlive(component.entityId));
                 Assert.AreEqual(reenable && component.Mobility == EMeshMobility.Dynamic ? 1 : 0, world.dynamicEntityCount);
                 Assert.AreEqual(reenable && component.Mobility == EMeshMobility.Dynamic, world.IsDynamic(component.entityId));
-                if (reenable) Assert.Greater(world.GetPassCache(InfinityMeshPasses.Shadow).memberCount, 0, "A shadow-casting component joins the Shadow pass.");
+                if (reenable) Assert.Greater(world.GetPassCache(InfinityMeshPasses.Shadow).memberEntityCount, 0, "A shadow-casting component joins the Shadow pass.");
                 Assert.IsFalse(go.GetComponent<Renderer>().forceRenderingOff, "Custom registration must not mutate native rendering state.");
                 UnityEngine.Object.DestroyImmediate(go);
                 go = null;
@@ -113,13 +113,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 MeshWorld world = sceneWorld.meshes;
                 Assert.IsTrue(world.IsAlive(component.entityId));
                 MeshEntity entity = world.entities[(int)component.entityId.Index];
-                Assert.AreEqual(asset.BuildLodChain(), entity.lod, "The entity carries the asset's LOD chain.");
+                MeshElementSet set = world.elementSets[entity.elementSetIndex];
+                Assert.AreEqual(asset.BuildLodChain(), set.lod, "The entity's shared set carries the asset's LOD chain.");
                 var drawn = new System.Collections.Generic.List<(int lod, ulong mesh, int submesh, ulong material)>();
-                for (int element = entity.firstElement; element >= 0; element = world.elements[element].nextElement)
+                int end = set.elementOffset + set.elementCount;
+                for (int e = set.elementOffset; e < end; ++e)
                 {
-                    MeshElement value = world.elements[element];
-                    MeshSection section = world.sections[(int)value.section.Index];
-                    drawn.Add((value.lodIndex, section.meshId, section.submesh, world.materials[(int)value.material.Index].materialId));
+                    MeshElementSetElement value = world.setElements[e];
+                    MeshSection section = world.sections[value.sectionIndex];
+                    drawn.Add((value.level, section.meshId, section.submesh, world.materials[value.materialIndex].materialId));
                 }
                 CollectionAssert.AreEquivalent(new[]
                 {

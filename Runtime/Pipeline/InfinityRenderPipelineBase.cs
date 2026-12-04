@@ -804,7 +804,8 @@ namespace InfinityTech.Rendering.Pipeline
             debug.backendReason = world.requestedBackend == EMeshDrawBackendPolicy.CPUDirect ? "Requested CPU Direct"
                 : world.gpuBackend.isSupported ? "Indirect drawing supported" : "Indirect drawing unsupported; CPU Direct";
             debug.entityCount = world.entityCount;
-            debug.elementCount = world.elementCount;
+            debug.elementSetCount = world.elementSetCount;
+            debug.setElementCount = world.setElementCount;
             debug.passCacheCount = world.stats.passCacheCount;
             debug.commandCount = world.stats.commandCount;
 #endif

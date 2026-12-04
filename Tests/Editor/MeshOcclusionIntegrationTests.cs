@@ -37,7 +37,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         bool m_PreviousRunBackground;
         List<AsyncGPUReadbackRequest> m_Readbacks;
         Exception m_CallbackFailure;
-        int m_DepthWidth, m_DepthHeight;
+        int m_DepthWidth, m_DepthHeight, m_DepthStride;
         RGGraphSnapshot m_Snapshot;
 
         [UnityTest]
@@ -56,7 +56,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             m_PreviousCapture = RGDebugSession.captureEnabled; m_PreviousPause = RGDebugSession.paused; m_PreviousFocus = EditorWindow.focusedWindow; m_StateCaptured = true;
             m_World = world;
             m_PreviousBackend = InfinityDebugDisplaySettings.current.mesh.backendOverride;
-            m_InitialEntities = m_World.entityCount; m_InitialElements = m_World.elementCount;
+            m_InitialEntities = m_World.entityCount; m_InitialElements = m_World.setElementCount;
             InfinityDebugDisplaySettings.current.mesh.backendOverride = EMeshDrawBackendPolicy.GPUIndirect;
             m_PreviousScene = SceneManager.GetActiveScene();
             m_Root = new GameObject("InfinityVisibility.Integration") { hideFlags = HideFlags.DontSave };
@@ -82,8 +82,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 m_Entity = update.CreateEntity(float4x4.TRS(new float3(1000,1000,1003), quaternion.identity, new float3(.5f)),
                     new BoundingBox(new float3(1000,1000,1003), new float3(.25f)),
-                    MeshTestUtility.Desc(EMeshEntityFlags.Visible | EMeshEntityFlags.ReceiveShadow | EMeshEntityFlags.ObjectMotion, layerMask: 1 << 31), MeshLODChain.Single);
-                update.AddElement(m_Entity, UnityEntityId.ToUInt64(mesh), 0, 0, UnityEntityId.ToUInt64(m_MeshMaterial), MeshTestUtility.StateOf(m_MeshMaterial), 0);
+                    MeshTestUtility.Desc(EMeshEntityFlags.Visible | EMeshEntityFlags.ReceiveShadow | EMeshEntityFlags.ObjectMotion, layerMask: 1 << 31));
+                MeshTestUtility.SetSingleElement(update, m_Entity, UnityEntityId.ToUInt64(mesh), 0, UnityEntityId.ToUInt64(m_MeshMaterial), MeshTestUtility.StateOf(m_MeshMaterial), MeshLODChain.Single);
                 update.Commit(); m_Registered = true;
             }
             SceneManager.SetActiveScene(m_PreviousScene);
@@ -103,7 +103,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     var state = states.Values.Single(s => s.camera == m_Camera);
                     Assert.IsTrue(state.GetScreenSpaceState().acceptedHiZ);
                     Assert.IsTrue(state.historyCache.TryGetCommittedTexture(HiZPassUtilityData.HistoryFurthest, out var depth));
-                    m_DepthWidth = depth.rt.width; m_DepthHeight = depth.rt.height;
+                    int2 logical = (state.preparedDimensions.internalSize + 1) / 2;
+                    m_DepthStride = depth.rt.width;
+                    m_DepthWidth = logical.x;
+                    m_DepthHeight = logical.y;
                     m_Readbacks.Add(AsyncGPUReadback.Request(depth.rt, 0));
                     m_Snapshot = RGDebugSession.latest[m_Camera.name];
                 }
@@ -118,8 +121,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             if (m_CallbackFailure != null) throw m_CallbackFailure;
             yield return Wait(() => m_Readbacks.All(r => r.done), "Depth readback did not drain.");
             foreach (var readback in m_Readbacks) Assert.IsFalse(readback.hasError);
+            float centerDepth = m_Readbacks[0].GetData<float>()[(m_DepthHeight / 2) * m_DepthStride + (m_DepthWidth / 2)];
             // The history pyramid hid the object, the moved occluder no longer does: only the remainder list can have drawn it.
-            float centerDepth = m_Readbacks[0].GetData<float>()[(m_DepthHeight / 2) * m_DepthWidth + m_DepthWidth / 2];
             var clip = GL.GetGPUProjectionMatrix(m_Camera.projectionMatrix, false) * m_Camera.worldToCameraMatrix * new Vector4(1000,1000,1002.75f,1);
             Assert.That(centerDepth, Is.EqualTo(clip.z / clip.w).Within(5e-4f), "The remainder depth list must issue a real depth draw.");
             var live = m_Snapshot.passes.Where(p => !p.culled).ToList();
@@ -186,7 +189,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             if (m_PreviousScene.IsValid() && m_PreviousScene.isLoaded) SceneManager.SetActiveScene(m_PreviousScene);
             if (m_PreviousFocus != null) m_PreviousFocus.Focus();
             int entities = m_World?.entityCount ?? m_InitialEntities;
-            int elements = m_World?.elementCount ?? m_InitialElements;
+            int elements = m_World?.setElementCount ?? m_InitialElements;
             if (m_EnteredPlayMode)
             {
                 Application.runInBackground = m_PreviousRunBackground;
