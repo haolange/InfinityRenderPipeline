@@ -721,34 +721,36 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         void BuildPassChanges(NativeList<MeshEntityChange> changes)
         {
-            for (int i = 0; i < m_DirtyPassEntities.Length; ++i)
+            int undoCount = m_EntityUndo.Length;
+            var firstUndo = new NativeParallelHashMap<int, int>(math.max(1, undoCount), Allocator.Temp);
+            try
             {
-                int index = m_DirtyPassEntities[i];
-                bool found = false;
-                SlotUndo<MeshEntity> first = default;
-                for (int u = 0; u < m_EntityUndo.Length; ++u)
+                for (int u = 0; u < undoCount; ++u)
                 {
-                    if (m_EntityUndo[u].index != index)
+                    firstUndo.TryAdd(m_EntityUndo[u].index, u);
+                }
+                for (int i = 0; i < m_DirtyPassEntities.Length; ++i)
+                {
+                    int index = m_DirtyPassEntities[i];
+                    if (!firstUndo.TryGetValue(index, out int undoIndex))
                     {
-                        continue;
+                        throw new InvalidOperationException($"Mesh entity {index} is dirty for a pass without an undo record.");
                     }
-                    first = m_EntityUndo[u];
-                    found = true;
-                    break;
+                    SlotUndo<MeshEntity> first = m_EntityUndo[undoIndex];
+                    bool live = IsEntitySlotLive(index);
+                    changes.Add(new MeshEntityChange
+                    {
+                        index = index,
+                        hasOld = (byte)(first.wasLive ? 1 : 0),
+                        hasNew = (byte)(live ? 1 : 0),
+                        oldRecord = first.wasLive ? first.value : default,
+                        newRecord = live ? m_Entities[index] : default
+                    });
                 }
-                if (!found)
-                {
-                    throw new InvalidOperationException($"Mesh entity {index} is dirty for a pass without an undo record.");
-                }
-                bool live = IsEntitySlotLive(index);
-                changes.Add(new MeshEntityChange
-                {
-                    index = index,
-                    hasOld = (byte)(first.wasLive ? 1 : 0),
-                    hasNew = (byte)(live ? 1 : 0),
-                    oldRecord = first.wasLive ? first.value : default,
-                    newRecord = live ? m_Entities[index] : default
-                });
+            }
+            finally
+            {
+                firstUndo.Dispose();
             }
         }
 

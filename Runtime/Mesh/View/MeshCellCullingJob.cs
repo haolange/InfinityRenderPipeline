@@ -233,21 +233,21 @@ namespace InfinityTech.Rendering.MeshPipeline
                 viewMask = viewMask,
                 lodSelection = lodSelection
             }.Schedule(dependsOn));
-            JobHandle handle = JobHandle.CombineDependencies(
-                ScheduleCells(world.grid.staticCellList, world.grid.staticCellEntityList, world, contexts, contextOffset, viewCount,
-                    projection, unionLayerMask, unionSceneMask, unionRenderingLayerMask, allFilterRenderingLayers,
-                    viewMask, lodSelection,
+            // Both halves write the same view and LOD arrays. The dynamic job waits for the static job.
+            JobHandle staticCull = ScheduleCells(world.grid.staticCellList, world.grid.staticCellEntityList, world, contexts, contextOffset, viewCount,
+                projection, unionLayerMask, unionSceneMask, unionRenderingLayerMask, allFilterRenderingLayers,
+                viewMask, lodSelection,
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                    counters,
+                counters,
 #endif
-                    ready),
-                ScheduleCells(world.grid.dynamicCellList, world.grid.dynamicCellEntityList, world, contexts, contextOffset, viewCount,
-                    projection, unionLayerMask, unionSceneMask, unionRenderingLayerMask, allFilterRenderingLayers,
-                    viewMask, lodSelection,
+                ready);
+            JobHandle handle = ScheduleCells(world.grid.dynamicCellList, world.grid.dynamicCellEntityList, world, contexts, contextOffset, viewCount,
+                projection, unionLayerMask, unionSceneMask, unionRenderingLayerMask, allFilterRenderingLayers,
+                viewMask, lodSelection,
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                    counters,
+                counters,
 #endif
-                    ready));
+                staticCull);
             world.grid.RetainReader(handle);
             return handle;
         }

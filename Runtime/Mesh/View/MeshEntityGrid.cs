@@ -242,8 +242,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public NativeList<MeshGridCell> cells;
         public NativeList<int> cellEntities;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        [NativeDisableParallelForRestriction] public NativeArray<int> buildCounts;
-        public int buildCountIndex;
+        public NativeArray<int> buildCount;
 #endif
 
         public void Execute()
@@ -251,9 +250,9 @@ namespace InfinityTech.Rendering.MeshPipeline
             MeshGridBuildCore.Build(dynamic, entities, entityGenerations, entityToDynamic, dynamicToEntity, bounds,
                 ref entries, ref scratch, ref cells, ref cellEntities);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            if (buildCounts.IsCreated)
+            if (buildCount.IsCreated)
             {
-                buildCounts[buildCountIndex]++;
+                buildCount[0]++;
             }
 #endif
         }
@@ -279,7 +278,8 @@ namespace InfinityTech.Rendering.MeshPipeline
         int m_ScheduledDynamic = int.MinValue;
         bool m_Disposed;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        NativeArray<int> m_BuildCounts;
+        NativeArray<int> m_StaticBuildCount;
+        NativeArray<int> m_DynamicBuildCount;
 #endif
 
         internal NativeArray<MeshGridCell> staticCells => m_StaticCells.AsArray();
@@ -292,8 +292,8 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal NativeList<int> dynamicCellEntityList => m_DynamicEntities;
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        internal int staticBuildCount => m_BuildCounts[0];
-        internal int dynamicBuildCount => m_BuildCounts[1];
+        internal int staticBuildCount => m_StaticBuildCount[0];
+        internal int dynamicBuildCount => m_DynamicBuildCount[0];
 
         internal long ReadCpuBytes()
         {
@@ -313,7 +313,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_DynamicEntries = new NativeList<MeshGridEntry>(256, Allocator.Persistent);
             m_DynamicScratch = new NativeList<MeshGridEntry>(256, Allocator.Persistent);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            m_BuildCounts = new NativeArray<int>(2, Allocator.Persistent, NativeArrayOptions.ClearMemory);
+            m_StaticBuildCount = new NativeArray<int>(1, Allocator.Persistent, NativeArrayOptions.ClearMemory);
+            m_DynamicBuildCount = new NativeArray<int>(1, Allocator.Persistent, NativeArrayOptions.ClearMemory);
 #endif
         }
 
@@ -333,12 +334,20 @@ namespace InfinityTech.Rendering.MeshPipeline
             JobHandle dynamicJob = default;
             if (staticStale)
             {
-                staticJob = ScheduleHalf(world, false, m_StaticEntries, m_StaticScratch, m_StaticCells, m_StaticEntities, 0, prior);
+                staticJob = ScheduleHalf(world, false, m_StaticEntries, m_StaticScratch, m_StaticCells, m_StaticEntities,
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    m_StaticBuildCount,
+#endif
+                    prior);
                 m_ScheduledStatic = world.staticGridRevision;
             }
             if (dynamicStale)
             {
-                dynamicJob = ScheduleHalf(world, true, m_DynamicEntries, m_DynamicScratch, m_DynamicCells, m_DynamicEntities, 1, prior);
+                dynamicJob = ScheduleHalf(world, true, m_DynamicEntries, m_DynamicScratch, m_DynamicCells, m_DynamicEntities,
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    m_DynamicBuildCount,
+#endif
+                    prior);
                 m_ScheduledDynamic = world.dynamicGridRevision;
             }
             if (staticStale && dynamicStale)
@@ -353,7 +362,11 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         JobHandle ScheduleHalf(MeshWorld world, bool dynamic, NativeList<MeshGridEntry> entries, NativeList<MeshGridEntry> scratch,
-            NativeList<MeshGridCell> cells, NativeList<int> cellEntities, int countIndex, JobHandle dependsOn)
+            NativeList<MeshGridCell> cells, NativeList<int> cellEntities,
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            NativeArray<int> buildCount,
+#endif
+            JobHandle dependsOn)
         {
             var job = new MeshBuildGridJob
             {
@@ -368,8 +381,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 cells = cells,
                 cellEntities = cellEntities,
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                buildCounts = m_BuildCounts,
-                buildCountIndex = countIndex,
+                buildCount = buildCount,
 #endif
             };
             return job.Schedule(dependsOn);
@@ -398,7 +410,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_DynamicEntries.Dispose();
             m_DynamicScratch.Dispose();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            m_BuildCounts.Dispose();
+            m_StaticBuildCount.Dispose();
+            m_DynamicBuildCount.Dispose();
 #endif
         }
     }
