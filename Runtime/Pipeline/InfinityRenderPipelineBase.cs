@@ -1035,6 +1035,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     sceneWorld.meshes.UpdateDynamicPoses();
                 }
+                sceneWorld.meshes.ScheduleGridBuild();
             }
         }
 

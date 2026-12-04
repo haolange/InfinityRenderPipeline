@@ -2,6 +2,12 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Mesh drawing closeout — code landed, machine gates open
+
+- **Code**: static and dynamic cell grids rebuild from `staticGridRevision` and `dynamicGridRevision` on a worker after proxy update; `MeshCellCullingJob` reads those cell lists with `IJobParallelForDefer`; shadow caster bounds query the grid; the pass cache stores no per-entity set; State-key count jobs clear their own rows and the chunk count follows the worker count up to the 4 MB cap; a material-state edit that keeps the material id calls `SetMaterialState`.
+- **Static gate**: `python3 -B Tools/StaticCheck/static_check.py --repo .` passed (`0 error(s), 0 warning(s)`). `python3 -B -m unittest discover -s Tools/StaticCheck` passed (`55/55`). Unity compilation was not run.
+- **Not run**: EditMode, PlayMode, runtime probes, image captures and Metal compute diagnostics are `TODO(UNVERIFIED)`. Direct3D 12, Vulkan and Player builds stay `TODO(UNVERIFIED)`.
+
 ### Mesh Drawing Pipeline scaling convergence (B0–B4) — 2026-12-04
 
 - **Platform**: macOS (`Apple M3 Max`, Metal, Unity `6000.6.11f1`, Release script optimization). Windows `Direct3D 12`, `Vulkan`, and standalone Player builds: `TODO(UNVERIFIED)`.

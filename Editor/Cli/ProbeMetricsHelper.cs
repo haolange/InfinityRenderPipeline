@@ -172,9 +172,7 @@ namespace InfinityTech.Rendering.Editor
         {
             "MeshCellCullingJob",
             "MeshClearCullingArraysJob",
-            "MeshBuildStaticGridJob",
-            "MeshBuildDynamicGridJob",
-            "MeshDrawGatherJob",
+            "MeshBuildGridJob",
             "MeshDrawSortJob",
             "MeshDrawMergeJob",
             "MeshStateCountJob",
@@ -185,6 +183,7 @@ namespace InfinityTech.Rendering.Editor
             "MeshCPU.",
             "Mesh.",
             "RG.Execute.Submit",
+            "Shadow.CasterQuery",
             "Shadows.DrawMesh",
             "RenderLoop.DrawMesh",
             "UpdateMeshWorldGPU"

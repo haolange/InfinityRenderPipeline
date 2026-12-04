@@ -54,7 +54,6 @@ namespace InfinityTech.Component
         {
             public int worldId;
             public MeshEntityId entity;
-            public MeshElementSetId elementSet;
             public MaterialSnapshot[] materials;
             public MeshAsset asset;
             /// <summary>Submesh count per LOD level, shared with the geometry state that never edits it in place.</summary>
@@ -187,23 +186,39 @@ namespace InfinityTech.Component
                 update.SetEntityMobility(current.entity, mobility == EMeshMobility.Dynamic ? transform : null, current.localBounds);
                 next.mobility = mobility;
             }
-            bool materialsChanged = false;
+            bool idChanged = false;
+            bool stateChanged = false;
             for (int i = 0; i < current.materials.Length; ++i)
             {
                 MaterialSnapshot material = ReadMaterial(geometry.elementSlot[i]);
-                if (material.id != current.materials[i].id || !material.state.Equals(current.materials[i].state))
+                bool idDiffers = material.id != current.materials[i].id;
+                bool stateDiffers = !material.state.Equals(current.materials[i].state);
+                if (!idDiffers && !stateDiffers)
                 {
-                    if (ReferenceEquals(next.materials, current.materials))
-                    {
-                        next.materials = (MaterialSnapshot[])current.materials.Clone();
-                    }
-                    next.materials[i] = material;
-                    materialsChanged = true;
+                    continue;
                 }
+                if (ReferenceEquals(next.materials, current.materials))
+                {
+                    next.materials = (MaterialSnapshot[])current.materials.Clone();
+                }
+                next.materials[i] = material;
+                idChanged |= idDiffers;
+                stateChanged |= stateDiffers;
             }
-            if (materialsChanged)
+            if (idChanged)
             {
-                next.elementSet = SetEntityElementSet(update, current.entity, geometry, next.materials);
+                SetEntityElementSet(update, current.entity, geometry, next.materials);
+            }
+            else if (stateChanged)
+            {
+                for (int i = 0; i < current.materials.Length; ++i)
+                {
+                    MaterialSnapshot material = next.materials[i];
+                    if (material.id != 0 && !material.state.Equals(current.materials[i].state))
+                    {
+                        update.SetMaterialState(material.id, material.state);
+                    }
+                }
             }
             if (renderPriority != current.priority)
             {
@@ -259,7 +274,7 @@ namespace InfinityTech.Component
             {
                 state.materials[i] = ReadMaterial(geometry.elementSlot[i]);
             }
-            state.elementSet = SetEntityElementSet(update, state.entity, geometry, state.materials);
+            SetEntityElementSet(update, state.entity, geometry, state.materials);
             if (mobility == EMeshMobility.Dynamic)
             {
                 update.SetEntityMobility(state.entity, transform, state.localBounds);
@@ -267,7 +282,7 @@ namespace InfinityTech.Component
             return state;
         }
 
-        MeshElementSetId SetEntityElementSet(in MeshWorldUpdate update, MeshEntityId entity, GeometryState geometry, MaterialSnapshot[] snapshots)
+        void SetEntityElementSet(in MeshWorldUpdate update, MeshEntityId entity, GeometryState geometry, MaterialSnapshot[] snapshots)
         {
             int elementCount = geometry.elementLod.Length;
             if (s_ElementScratch.Length < elementCount)
@@ -287,7 +302,7 @@ namespace InfinityTech.Component
                     materialState = material.state
                 };
             }
-            return update.SetEntityElementSet(entity, asset.BuildLodChain(), new ReadOnlySpan<MeshElementDesc>(s_ElementScratch, 0, elementCount));
+            update.SetEntityElementSet(entity, asset.BuildLodChain(), new ReadOnlySpan<MeshElementDesc>(s_ElementScratch, 0, elementCount));
         }
 
         static bool SameCounts(int[] a, int[] b)

@@ -63,7 +63,7 @@ Conventions are uniform choices, not principles; static checks enforce them.
 | GPU record | Same name in C# and HLSL (a pass cbuffer adds `CBV_`), tagged `// GPU-RECORD: <HlslStruct> <hlsl file>` | `LightRecord` |
 | Handle | `Handle` suffix | `TextureHandle` |
 | Render-graph type | `RG` prefix | `RGBuilder` |
-| Job | `*Job` suffix | `MeshDrawGatherJob` |
+| Job | `*Job` suffix | `MeshCellCullingJob` |
 | Private instance field | `m_` + PascalCase | `m_RGBuilder` |
 | Static field | `s_` prefix; IDs, keywords and samplers are `static readonly` | `s_NameID` |
 | Shader property IDs | One ID per property name; shared names on a `*ShaderIDs` holder | `PassShaderIDs.SRV_DepthTexture` |

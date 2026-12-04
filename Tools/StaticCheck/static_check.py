@@ -23,7 +23,7 @@ Checks
   meshbindings     mesh shader globals and the C# property IDs that bind them form a closed set
   meshsubmit       mesh raster submission only draws: no dispatch, upload or allocation inside Submit
   meshpasses       pipeline pass files leave backend choice and native renderer lists to their owners; shadow passes cull
-                   every light view with MeshOccluder.None
+                   every light view with CullMeshViews and construct no occluder
   meshmechanism    the mesh mechanism names no pipeline concept: no shader IDs of the pipeline, capture or view kinds, and no
                    Camera outside the world's diagnostic counters
   meshvisibility   a view's CPU visibility is evaluated once: draw-list code filters it and names no culling or LOD selection,

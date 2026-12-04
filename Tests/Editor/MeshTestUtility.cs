@@ -193,7 +193,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
         }
 
-        /// <summary>Evaluates <see cref="MeshCulling"/> directly over explicit synthetic entities, LOD chains and bounds.</summary>
+        /// <summary>Reference, not a second culling authority. Evaluates <see cref="MeshCulling"/> directly over explicit synthetic entities, LOD chains and bounds.</summary>
         internal static void CullExplicitOnCPU(MeshEntity[] entityArray, MeshLODChain[] chainArray, BoundingBox[] boundArray, in MeshCullingContext context,
             out uint[] viewMask, out uint[] lodSelection)
         {

@@ -706,8 +706,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             }
         }
 
-        // A commit between two lists of one view gives the later list a newer snapshot and candidates past the earlier list's
-        // entity count. The view's words cover the world when it is evaluated, so the later list still reads its candidates.
+        // A commit between two lists of one view gives the later list a newer snapshot and entity slots past the earlier list's
+        // entity count. The view's words cover the world when it is evaluated, so the later list still reads its entity slots.
         [Test]
         public void CPUVisibility_CoversListsRecordedAfterACommit()
         {
@@ -1056,8 +1056,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             }
         }
 
-        // View independence: an occluder belongs to the view culled with it; a view culled with MeshOccluder.None in the same
-        // graph reads no other view's occluder. That light views are culled with MeshOccluder.None is guaranteed at their call
+        // View independence: an occluder belongs to the view culled with it. A frustum view in the same
+        // graph reads no other view's occluder. Light views are batch-culled as frustum descriptors; that is guaranteed at their call
         // sites (CascadeShadowPass, LocalShadowPass) and checked by static_check meshpasses.
         [Test]
         public void Views_AreIndependent_AFrustumViewReadsNoOtherViewsOccluder()

@@ -73,8 +73,8 @@ namespace InfinityTech.Rendering.MeshPipeline
     }
 
     /// <summary>
-    /// The cached commands of one <see cref="MeshPassDesc"/>: maps deduplicated set elements to pass commands, tracks per-set
-    /// stable/fading worst-case instance bounds, and tracks per-entity membership in O(dirty entities + dirty sets).
+    /// The cached commands of one <see cref="MeshPassDesc"/>: maps deduplicated set elements to pass commands and tracks per-set
+    /// stable/fading worst-case instance bounds. Membership is derived from the entity record and this set table.
     /// </summary>
     internal sealed class MeshPassCache : IDisposable
     {
@@ -87,13 +87,11 @@ namespace InfinityTech.Rendering.MeshPipeline
         readonly uint m_RouteMask;
         NativeList<int> m_ElementToCommand;
         NativeList<PassElementSetInfo> m_SetInfo;
-        NativeList<int> m_EntityActiveSet;
         NativeList<MeshDrawCommand> m_Commands;
         NativeList<uint3> m_CommandGeometry;
         readonly List<MeshDrawCommandBinding> m_Bindings = new List<MeshDrawCommandBinding>(64);
         NativeParallelHashMap<MeshDrawCommandKey, int> m_Lookup;
         NativeList<int> m_FreeCommands;
-        NativeList<int> m_PendingEntities;
         NativeList<int> m_RebuildSets;
         NativeList<PassElementSetInfo> m_RebuildOldInfo;
         NativeList<PendingEntityTransition> m_EntityTransitions;
@@ -139,6 +137,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         internal NativeArray<int> elementToCommand => m_ElementToCommand.AsArray();
+        internal NativeArray<PassElementSetInfo> setInfo => m_SetInfo.AsArray();
         internal NativeArray<MeshDrawCommand> commands => m_Commands.AsArray();
         internal NativeArray<uint3> commandGeometry => m_CommandGeometry.AsArray();
         internal BufferHandle elementToCommandBufferHandle => m_ElementToCommandBufferHandle;
@@ -161,12 +160,10 @@ namespace InfinityTech.Rendering.MeshPipeline
                     }
             m_ElementToCommand = new NativeList<int>(256, Allocator.Persistent);
             m_SetInfo = new NativeList<PassElementSetInfo>(64, Allocator.Persistent);
-            m_EntityActiveSet = new NativeList<int>(1024, Allocator.Persistent);
             m_Commands = new NativeList<MeshDrawCommand>(64, Allocator.Persistent);
             m_CommandGeometry = new NativeList<uint3>(64, Allocator.Persistent);
             m_Lookup = new NativeParallelHashMap<MeshDrawCommandKey, int>(64, Allocator.Persistent);
             m_FreeCommands = new NativeList<int>(16, Allocator.Persistent);
-            m_PendingEntities = new NativeList<int>(64, Allocator.Persistent);
             m_RebuildSets = new NativeList<int>(32, Allocator.Persistent);
             m_RebuildOldInfo = new NativeList<PassElementSetInfo>(32, Allocator.Persistent);
             m_EntityTransitions = new NativeList<PendingEntityTransition>(64, Allocator.Persistent);
@@ -178,15 +175,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         public MeshDrawCommandBinding GetBinding(int command) => m_Bindings[command];
 
-        public bool IsMember(int entityIndex)
-        {
-            if ((uint)entityIndex >= (uint)m_EntityActiveSet.Length)
-            {
-                return false;
-            }
-            int setIndex = m_EntityActiveSet[entityIndex];
-            return (uint)setIndex < (uint)m_SetInfo.Length && m_SetInfo[setIndex].hasAny != 0;
-        }
+        public bool IsMember(in MeshEntity entity) => MeshPassMembership.IsMember(entity, desc.requireEntityFlags, m_SetInfo.AsArray());
 
         internal void ReportMissing(int command)
         {
@@ -205,7 +194,6 @@ namespace InfinityTech.Rendering.MeshPipeline
         {
             m_ElementToCommand.Clear();
             m_SetInfo.Clear();
-            m_EntityActiveSet.Clear();
             m_Commands.Clear();
             m_CommandGeometry.Clear();
             m_Lookup.Clear();
@@ -218,13 +206,13 @@ namespace InfinityTech.Rendering.MeshPipeline
             maxFadingInstanceCount = 0;
             commandCount = 0;
 
-            var allEntities = new NativeList<int>(math.max(1, world.entityHighWater), Allocator.Temp);
+            var changes = new NativeList<MeshEntityChange>(math.max(1, world.entityHighWater), Allocator.Temp);
             var allSets = new NativeList<int>(math.max(1, world.elementSetHighWater), Allocator.Temp);
             for (int e = 0; e < world.entityHighWater; ++e)
             {
                 if (world.IsEntitySlotLive(e))
                 {
-                    allEntities.Add(e);
+                    changes.Add(new MeshEntityChange { index = e, hasOld = 0, hasNew = 1, newRecord = world.entities[e] });
                 }
             }
             for (int s = 0; s < world.elementSetHighWater; ++s)
@@ -236,8 +224,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             try
             {
-                Prepare(world, allEntities.AsArray(), allSets.AsArray());
-                Apply(world);
+                Prepare(world, changes.AsArray(), allSets.AsArray());
+                Apply(world, changes.AsArray());
                 unchecked
                 {
                     m_SetTableRevision++;
@@ -247,7 +235,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             finally
             {
-                allEntities.Dispose();
+                changes.Dispose();
                 allSets.Dispose();
             }
         }
@@ -280,24 +268,14 @@ namespace InfinityTech.Rendering.MeshPipeline
         /// Resolves every command that active dirty sets will draw with, without changing cache state. Throws when an element's
         /// route enables this pass on an eligible entity set, but its mesh, submesh or shader pass cannot be drawn.
         /// </summary>
-        internal void Prepare(MeshWorld world, NativeArray<int> dirtyEntities, NativeArray<int> dirtySets)
+        internal void Prepare(MeshWorld world, NativeArray<MeshEntityChange> changes, NativeArray<int> dirtySets)
         {
             ClearPendingState();
-            NativeArray<MeshEntity> entities = world.entities;
-            for (int i = 0; i < dirtyEntities.Length; ++i)
+            for (int i = 0; i < changes.Length; ++i)
             {
-                int entityIndex = dirtyEntities[i];
-                m_PendingEntities.Add(entityIndex);
-                int oldSet = entityIndex < m_EntityActiveSet.Length ? m_EntityActiveSet[entityIndex] : -1;
-                int newSet = -1;
-                if (world.IsEntitySlotLive(entityIndex))
-                {
-                    MeshEntity entity = entities[entityIndex];
-                    if (entity.elementSetIndex >= 0 && (entity.desc.flags & desc.requireEntityFlags) == desc.requireEntityFlags)
-                    {
-                        newSet = entity.elementSetIndex;
-                    }
-                }
+                MeshEntityChange change = changes[i];
+                int oldSet = change.hasOld != 0 ? MeshPassMembership.PassSet(change.oldRecord, desc.requireEntityFlags) : -1;
+                int newSet = change.hasNew != 0 ? MeshPassMembership.PassSet(change.newRecord, desc.requireEntityFlags) : -1;
                 if (oldSet != newSet)
                 {
                     if (oldSet >= 0)
@@ -398,7 +376,6 @@ namespace InfinityTech.Rendering.MeshPipeline
         void ClearPendingState()
         {
             m_Prepared.Clear();
-            m_PendingEntities.Clear();
             m_RebuildSets.Clear();
             m_RebuildOldInfo.Clear();
             m_EntityTransitions.Clear();
@@ -412,14 +389,10 @@ namespace InfinityTech.Rendering.MeshPipeline
         /// Publishes prepared changes: updates entity set assignments, releases all replaced sets' commands before acquiring
         /// new commands so freed command slots reuse immediately, and advances revision only when this pass actually changes.
         /// </summary>
-        internal void Apply(MeshWorld world)
+        internal void Apply(MeshWorld world, NativeArray<MeshEntityChange> changes)
         {
             bool changed = false;
             bool setTableChanged = false;
-            while (m_EntityActiveSet.Length < world.entityHighWater)
-            {
-                m_EntityActiveSet.Add(-1);
-            }
             while (m_SetInfo.Length < world.elementSetHighWater)
             {
                 m_SetInfo.Add(default);
@@ -429,20 +402,11 @@ namespace InfinityTech.Rendering.MeshPipeline
                 m_ElementToCommand.Add(NoCommand);
             }
 
-            NativeArray<MeshEntity> entities = world.entities;
-            for (int i = 0; i < m_PendingEntities.Length; ++i)
+            for (int i = 0; i < changes.Length; ++i)
             {
-                int entityIndex = m_PendingEntities[i];
-                int oldSet = m_EntityActiveSet[entityIndex];
-                int newSet = -1;
-                if (world.IsEntitySlotLive(entityIndex))
-                {
-                    MeshEntity entity = entities[entityIndex];
-                    if (entity.elementSetIndex >= 0 && (entity.desc.flags & desc.requireEntityFlags) == desc.requireEntityFlags)
-                    {
-                        newSet = entity.elementSetIndex;
-                    }
-                }
+                MeshEntityChange change = changes[i];
+                int oldSet = change.hasOld != 0 ? MeshPassMembership.PassSet(change.oldRecord, desc.requireEntityFlags) : -1;
+                int newSet = change.hasNew != 0 ? MeshPassMembership.PassSet(change.newRecord, desc.requireEntityFlags) : -1;
                 if (oldSet == newSet)
                 {
                     continue;
@@ -473,7 +437,6 @@ namespace InfinityTech.Rendering.MeshPipeline
                         maxFadingInstanceCount += newInfo.maxFading;
                     }
                 }
-                m_EntityActiveSet[entityIndex] = newSet;
                 m_EntityTransitions.Add(new PendingEntityTransition { oldHasAny = oldHasAny, newSet = newSet });
             }
 
@@ -836,7 +799,6 @@ namespace InfinityTech.Rendering.MeshPipeline
         {
             long elementToCommandCpu = (long)m_ElementToCommand.Length * sizeof(int);
             long setInfoCpu = (long)m_SetInfo.Length * Marshal.SizeOf<PassElementSetInfo>();
-            long entityActiveSetCpu = (long)m_EntityActiveSet.Length * sizeof(int);
             long commandsCpu = (long)m_Commands.Length * Marshal.SizeOf<MeshDrawCommand>();
             long commandGeomCpu = (long)m_CommandGeometry.Length * Marshal.SizeOf<uint3>();
             long elementToCommandGpu = m_ElementToCommandBufferHandle.buffer != null
@@ -865,10 +827,9 @@ namespace InfinityTech.Rendering.MeshPipeline
                 setElementLength = m_ElementToCommand.Length,
                 elementToCommandCpuBytes = elementToCommandCpu,
                 setInfoCpuBytes = setInfoCpu,
-                entityActiveSetCpuBytes = entityActiveSetCpu,
                 commandsCpuBytes = commandsCpu,
                 commandGeometryCpuBytes = commandGeomCpu,
-                cpuTotalBytes = elementToCommandCpu + setInfoCpu + entityActiveSetCpu + commandsCpu + commandGeomCpu,
+                cpuTotalBytes = elementToCommandCpu + setInfoCpu + commandsCpu + commandGeomCpu,
                 elementToCommandGpuBytes = elementToCommandGpu,
                 gpuTotalBytes = elementToCommandGpu,
                 estimatedGpuListPayloadBytes = estGpuPayload,
@@ -886,12 +847,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_Disposed = true;
             m_ElementToCommand.Dispose();
             m_SetInfo.Dispose();
-            m_EntityActiveSet.Dispose();
             m_Commands.Dispose();
             m_CommandGeometry.Dispose();
             m_Lookup.Dispose();
             m_FreeCommands.Dispose();
-            m_PendingEntities.Dispose();
             m_RebuildSets.Dispose();
             m_RebuildOldInfo.Dispose();
             m_EntityTransitions.Dispose();

@@ -178,6 +178,67 @@ namespace InfinityTech.Rendering.Editor
             return new[] { arr };
         }
 
+        /// <summary>Deletes and recreates <see cref="RuntimeProbeRequest.churnPerFrame"/> probe objects, reusing their assets and materials.</summary>
+        internal static void Churn(RuntimeProbeRequest request, List<Object> owned, List<Transform> moving, List<Vector3> basePositions)
+        {
+            int count = request.churnPerFrame;
+            if (count <= 0)
+            {
+                return;
+            }
+            var probes = new List<GameObject>();
+            for (int i = 0; i < owned.Count; ++i)
+            {
+                if (owned[i] is GameObject go && go.GetComponent<MeshComponent>() != null)
+                {
+                    probes.Add(go);
+                }
+            }
+            if (probes.Count == 0)
+            {
+                return;
+            }
+            count = Mathf.Min(count, probes.Count);
+            for (int i = 0; i < count; ++i)
+            {
+                GameObject source = probes[i];
+                MeshComponent component = source.GetComponent<MeshComponent>();
+                MeshAsset asset = component.MeshAsset;
+                EMeshMobility mobility = component.Mobility;
+                ECastShadowMethod shadow = component.CastShadow;
+                Vector3 position = source.transform.position;
+                Vector3 scale = source.transform.localScale;
+                int materialCount = component.Materials.Length;
+                var materials = new Material[materialCount];
+                for (int m = 0; m < materialCount; ++m)
+                {
+                    materials[m] = component.Materials[m];
+                }
+                int movingIndex = moving.IndexOf(source.transform);
+                owned.Remove(source);
+                Object.DestroyImmediate(source);
+                if (movingIndex >= 0)
+                {
+                    moving.RemoveAt(movingIndex);
+                    basePositions.RemoveAt(movingIndex);
+                }
+                var replacement = new GameObject("InfinityRuntimeProbe") { hideFlags = HideFlags.DontSave };
+                replacement.transform.SetPositionAndRotation(position, Quaternion.identity);
+                replacement.transform.localScale = scale;
+                MeshComponent next = replacement.AddComponent<MeshComponent>();
+                next.Mobility = mobility;
+                next.MeshAsset = asset;
+                next.SetMaterials(materials);
+                next.CastShadow = shadow;
+                owned.Add(replacement);
+                if (mobility == EMeshMobility.Dynamic)
+                {
+                    moving.Add(replacement.transform);
+                    basePositions.Add(position);
+                }
+            }
+        }
+
         static void SpawnLights(RuntimeProbeRequest request, Vector3 gridCenter, float gridSpan, List<Object> owned)
         {
             if (request.directionalLightCount > 0)

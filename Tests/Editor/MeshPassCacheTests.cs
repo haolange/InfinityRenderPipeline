@@ -99,7 +99,8 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                         expectedMaxFading += expectedSetFading[entity.elementSetIndex];
                     }
                 }
-                Assert.AreEqual(expectedMember, cache.IsMember(e), $"{cache.desc}: entity {e} membership");
+                bool actualMember = world.IsEntitySlotLive(e) && cache.IsMember(world.entities[e]);
+                Assert.AreEqual(expectedMember, actualMember, $"{cache.desc}: entity {e} membership");
             }
 
             Assert.AreEqual(expectedMemberEntities, cache.memberEntityCount, $"{cache.desc}: memberEntityCount");
@@ -168,7 +169,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     MeshPassCache cache = world.GetPassCache(pass);
                     var actual = new List<int>();
                     for (int i = 0; i < entities.Length; ++i)
-                        if (cache.IsMember((int)entities[i].Index)) actual.Add(i);
+                        if (cache.IsMember(world.entities[(int)entities[i].Index])) actual.Add(i);
                     CollectionAssert.AreEqual(members, actual, cache.desc.ToString());
                     AssertMatchesRule(world, cache);
                 }
@@ -180,7 +181,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     update.SetEntityDesc(entities[0], MeshTestUtility.Desc(EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow));
                     update.Commit();
                 }
-                Assert.IsTrue(shadow.IsMember((int)entities[0].Index), "A required flag admits the entity.");
+                Assert.IsTrue(shadow.IsMember(world.entities[(int)entities[0].Index]), "A required flag admits the entity.");
 
                 uint shadowRevision = shadow.revision;
                 uint gbufferRevision = gbuffer.revision;
@@ -189,7 +190,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     update.SetMaterialState(lateId, MeshTestUtility.StateOf(late, 2000));
                     update.Commit();
                 }
-                Assert.IsTrue(gbuffer.IsMember((int)entities[3].Index), "A queue change into range admits the set.");
+                Assert.IsTrue(gbuffer.IsMember(world.entities[(int)entities[3].Index]), "A queue change into range admits the set.");
                 Assert.AreNotEqual(gbufferRevision, gbuffer.revision);
                 Assert.AreEqual(shadowRevision, shadow.revision, "An edit outside a pass leaves that pass unchanged.");
                 AssertMatchesRule(world, shadow);
@@ -261,15 +262,60 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 Assert.Greater(rollbacks, 0);
                 Assert.Greater(world.setElementCount, 0);
 
-                for (int pass = 0; pass < world.passes.Length; ++pass)
+                AssertPassesMatchFullBuild(world);
+            }
+        }
+
+        [Test]
+        public void OneEntity_EditedSeveralTimesInOneTransaction_MatchesAFullBuild()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                Mesh mesh = fixture.Mesh(1);
+                Material matA = fixture.Material(0, 0);
+                Material matB = fixture.Material(1, 0);
+                ulong meshId = MeshTestUtility.Id(mesh);
+                MeshEntityId entity;
+                using (MeshWorldUpdate update = world.BeginUpdate())
                 {
-                    var fresh = new MeshPassCache(world.passes[pass]);
-                    try
+                    entity = MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow);
+                    MeshTestUtility.SetSingleElement(update, entity, meshId, 0, MeshTestUtility.Id(matA), MeshTestUtility.StateOf(matA));
+                    update.Commit();
+                }
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    update.SetEntityDesc(entity, MeshTestUtility.Desc(EMeshEntityFlags.Visible));
+                    MeshTestUtility.SetSingleElement(update, entity, meshId, 0, MeshTestUtility.Id(matB), MeshTestUtility.StateOf(matB));
+                    MeshTestUtility.SetSingleElement(update, entity, meshId, 0, MeshTestUtility.Id(matA), MeshTestUtility.StateOf(matA));
+                    update.SetEntityDesc(entity, MeshTestUtility.Desc(EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow));
+                    update.Commit();
+                }
+                AssertPassesMatchFullBuild(world);
+            }
+        }
+
+        static void AssertPassesMatchFullBuild(MeshWorld world)
+        {
+            for (int pass = 0; pass < world.passes.Length; ++pass)
+            {
+                var fresh = new MeshPassCache(world.passes[pass]);
+                try
+                {
+                    fresh.Build(world);
+                    MeshPassCache incremental = world.GetPassCache(new MeshPassId(pass));
+                    AssertSameContent(world, incremental, fresh);
+                    int sets = math.max(fresh.setInfo.Length, incremental.setInfo.Length);
+                    for (int s = 0; s < sets; ++s)
                     {
-                        fresh.Build(world);
-                        AssertSameContent(world, world.GetPassCache(new MeshPassId(pass)), fresh);
+                        int freshEligible = s < fresh.setInfo.Length ? fresh.setInfo[s].eligibleEntityCount : 0;
+                        int incrementalEligible = s < incremental.setInfo.Length ? incremental.setInfo[s].eligibleEntityCount : 0;
+                        Assert.AreEqual(freshEligible, incrementalEligible, $"{incremental.desc}: set {s} eligibleEntityCount");
                     }
-                    finally { fresh.Dispose(); }
+                }
+                finally
+                {
+                    fresh.Dispose();
                 }
             }
         }

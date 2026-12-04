@@ -7,6 +7,16 @@ using InfinityTech.Core.Geometry;
 
 namespace InfinityTech.Rendering.MeshPipeline
 {
+    /// <summary>One entity's membership facts at the start and end of a transaction. The old record is the first undo entry.</summary>
+    internal struct MeshEntityChange
+    {
+        public int index;
+        public byte hasOld;
+        public byte hasNew;
+        public MeshEntity oldRecord;
+        public MeshEntity newRecord;
+    }
+
     internal struct SlotUndo<T> where T : unmanaged
     {
         public int index;
@@ -44,6 +54,8 @@ namespace InfinityTech.Rendering.MeshPipeline
         readonly List<PendingMobility> m_PendingMobility = new List<PendingMobility>(16);
         int m_SnapshotStructural;
         ulong m_SnapshotTransform;
+        int m_SnapshotStaticGrid;
+        int m_SnapshotDynamicGrid;
         int m_SnapshotLiveSetElementCount;
 
         internal bool isUpdating => m_TransactionOpen;
@@ -95,6 +107,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_TransactionGeneration++;
             m_SnapshotStructural = structuralRevision;
             m_SnapshotTransform = transformRevision;
+            m_SnapshotStaticGrid = staticGridRevision;
+            m_SnapshotDynamicGrid = dynamicGridRevision;
             m_SnapshotLiveSetElementCount = m_LiveSetElementCount;
             m_TransformDirty.CopyTo(m_SnapshotTransformWords);
             m_EntityDirty.CopyTo(m_SnapshotEntityWords);
@@ -311,6 +325,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             MarkEntityDirtyForPass(index);
             structuralRevision++;
             transformRevision++;
+            staticGridRevision++;
             return new MeshEntityId((uint)index, entityGeneration);
         }
 
@@ -327,6 +342,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             LogEntity(index);
             bool membershipChanged = entity.desc.flags != desc.flags;
+            bool gridFactChanged = ((entity.desc.flags ^ desc.flags) & EMeshEntityFlags.Visible) != 0
+                || entity.desc.layerMask != desc.layerMask
+                || entity.desc.sceneCullingMask != desc.sceneCullingMask
+                || entity.desc.renderingLayerMask != desc.renderingLayerMask;
             entity.desc = desc;
             m_Entities[index] = entity;
             m_EntityDirty.Mark(index);
@@ -334,7 +353,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 MarkEntityDirtyForPass(index);
             }
-            // Flags and masks both decide which entities cast into a light. One revision covers both.
+            if (gridFactChanged)
+            {
+                TouchOccupiedGrid(index);
+            }
             structuralRevision++;
         }
 
@@ -391,6 +413,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                     m_EntityDirty.Mark(entityIndex);
                     MarkEntityDirtyForPass(entityIndex);
                     structuralRevision++;
+                    TouchOccupiedGrid(entityIndex);
                 }
                 return MeshElementSetId.Invalid;
             }
@@ -514,12 +537,13 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
 
             MeshEntity entity = m_Entities[entityIndex];
-            if (entity.elementSetIndex != setIndex)
+            int previousSet = entity.elementSetIndex;
+            if (previousSet != setIndex)
             {
                 LogEntity(entityIndex);
-                if (entity.elementSetIndex >= 0)
+                if (previousSet >= 0)
                 {
-                    ReleaseElementSet(entity.elementSetIndex);
+                    ReleaseElementSet(previousSet);
                 }
                 LogElementSet(setIndex);
                 MeshElementSet set = m_ElementSets[setIndex];
@@ -530,6 +554,10 @@ namespace InfinityTech.Rendering.MeshPipeline
                 m_EntityDirty.Mark(entityIndex);
                 MarkEntityDirtyForPass(entityIndex);
                 structuralRevision++;
+                if ((previousSet < 0) != (setIndex < 0))
+                {
+                    TouchOccupiedGrid(entityIndex);
+                }
             }
             return new MeshElementSetId((uint)setIndex, m_ElementSets.GenerationOf(setIndex));
         }
@@ -564,6 +592,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_TransformDirty.Mark(index);
             m_EntityDirty.Mark(index);
             MarkEntityDirtyForPass(index);
+            TouchOccupiedGrid(index);
             structuralRevision++;
             transformRevision++;
         }
@@ -661,27 +690,69 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal void Commit(ulong generation)
         {
             RequireTransaction(generation);
-            NativeArray<int> dirtyEntities = m_DirtyPassEntities.AsArray();
-            NativeArray<int> dirtySets = m_DirtyPassSets.AsArray();
-            foreach (MeshPassCache cache in m_PassCaches)
-            {
-                cache.Prepare(this, dirtyEntities, dirtySets);
-            }
-
-            // Published: nothing below may roll back, so reclaimed slots can never be revived.
-            m_TransactionOpen = false;
+            var changes = new NativeList<MeshEntityChange>(math.max(1, m_DirtyPassEntities.Length), Allocator.Temp);
             try
             {
-                PublishCommit();
+                BuildPassChanges(changes);
+                NativeArray<MeshEntityChange> changeArray = changes.AsArray();
+                NativeArray<int> dirtySets = m_DirtyPassSets.AsArray();
+                foreach (MeshPassCache cache in m_PassCaches)
+                {
+                    cache.Prepare(this, changeArray, dirtySets);
+                }
+
+                // Published: nothing below may roll back, so reclaimed slots can never be revived.
+                m_TransactionOpen = false;
+                try
+                {
+                    PublishCommit(changeArray);
+                }
+                finally
+                {
+                    ClearTransactionState();
+                    PublishStats();
+                }
             }
             finally
             {
-                ClearTransactionState();
-                PublishStats();
+                changes.Dispose();
             }
         }
 
-        void PublishCommit()
+        void BuildPassChanges(NativeList<MeshEntityChange> changes)
+        {
+            for (int i = 0; i < m_DirtyPassEntities.Length; ++i)
+            {
+                int index = m_DirtyPassEntities[i];
+                bool found = false;
+                SlotUndo<MeshEntity> first = default;
+                for (int u = 0; u < m_EntityUndo.Length; ++u)
+                {
+                    if (m_EntityUndo[u].index != index)
+                    {
+                        continue;
+                    }
+                    first = m_EntityUndo[u];
+                    found = true;
+                    break;
+                }
+                if (!found)
+                {
+                    throw new InvalidOperationException($"Mesh entity {index} is dirty for a pass without an undo record.");
+                }
+                bool live = IsEntitySlotLive(index);
+                changes.Add(new MeshEntityChange
+                {
+                    index = index,
+                    hasOld = (byte)(first.wasLive ? 1 : 0),
+                    hasNew = (byte)(live ? 1 : 0),
+                    oldRecord = first.wasLive ? first.value : default,
+                    newRecord = live ? m_Entities[index] : default
+                });
+            }
+        }
+
+        void PublishCommit(NativeArray<MeshEntityChange> changes)
         {
             foreach (int entity in m_KilledEntities)
             {
@@ -702,7 +773,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             bool setsMutated = m_DirtyPassSets.Length > 0;
             foreach (MeshPassCache cache in m_PassCaches)
             {
-                cache.Apply(this);
+                cache.Apply(this, changes);
             }
             foreach (int setIndex in m_PendingZeroRefSets)
             {
@@ -769,6 +840,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             ReplayKeyed(ref m_Materials, m_MaterialUndo, m_MaterialLookup);
             structuralRevision = m_SnapshotStructural;
             transformRevision = m_SnapshotTransform;
+            staticGridRevision = m_SnapshotStaticGrid;
+            dynamicGridRevision = m_SnapshotDynamicGrid;
             m_LiveSetElementCount = m_SnapshotLiveSetElementCount;
             m_TransformDirty.Restore(m_SnapshotTransformWords);
             m_EntityDirty.Restore(m_SnapshotEntityWords);

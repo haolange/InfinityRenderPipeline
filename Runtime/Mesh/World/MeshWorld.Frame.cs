@@ -94,7 +94,14 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         /// <summary>Whether the entity slot has at least one member element in the pass (for example shadow casters).</summary>
-        internal bool IsPassMember(MeshPassId pass, int entityIndex) => GetPassCache(pass).IsMember(entityIndex);
+        internal bool IsPassMember(MeshPassId pass, int entityIndex)
+        {
+            if (!IsEntitySlotLive(entityIndex))
+            {
+                return false;
+            }
+            return GetPassCache(pass).IsMember(entities[entityIndex]);
+        }
 
         public void BeginCamera(Camera camera) => stats.BeginCamera(camera);
 

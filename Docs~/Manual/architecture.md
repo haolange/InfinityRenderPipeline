@@ -85,8 +85,11 @@ internal sealed class DepthOnlyPipeline : InfinityRenderPipelineBase
 
     private protected override void RecordCamera(in ViewContext context, CommandBuffer cmdBuffer)
     {
-        RGMeshViewHandle viewHandle = renderContext.graph.CullMeshView(new MeshViewDesc(context.mainCulling, default, MeshOccluder.None));
-        m_DepthPass.RasterDepth(context, viewHandle);
+        Span<MeshViewDesc> views = stackalloc MeshViewDesc[1];
+        views[0] = new MeshViewDesc(context.mainCulling, default);
+        Span<RGMeshViewHandle> viewHandles = stackalloc RGMeshViewHandle[1];
+        renderContext.graph.CullMeshViews(views, viewHandles);
+        m_DepthPass.RasterDepth(context, viewHandles[0]);
         // Present: FinalOutputPass.ImportCameraOutput, then RasterFinalOutput, then MarkProduced(EFrameFeature.Display).
     }
 }
@@ -117,7 +120,7 @@ A reader asks for a stage, for example `m_RGBuilder.scoper.QueryTexture(context.
 
 ## Mesh views and draw lists
 
-1. The pipeline culls views with `CullMeshViews` / `CullMeshView(new MeshViewDesc(cullingContext, motion, occluder))` and receives `RGMeshViewHandle`s. The desktop pipeline's `MeshOcclusionPass.CullMainViews` returns the camera's depth, recovery and main views; without two-stage occlusion they are one frustum view. Shadow passes batch-cull cascade slices and local faces with `MeshOccluder.None`.
+1. The pipeline culls views with `CullMeshViews` of two-argument `MeshViewDesc` values and receives `RGMeshViewHandle`s. `CullMeshViewOccluded` refines a handle against a Hi-Z occluder, and `CullMeshViewRemainder` derives a remainder view. The desktop pipeline's `MeshOcclusionPass.CullMainViews` returns the camera's depth, recovery and main views; without two-stage occlusion they are one frustum view. Shadow passes batch-cull cascade slices and local faces with `CullMeshViews`.
 2. A pass receives the view it draws as a parameter and creates its list with `CreateMeshDrawList(viewHandle, meshPass)`. A view holds one list per pass, and a pass that needs previous transforms needs a view with mesh motion.
 3. The raster pass consumes the list with `UseMeshDrawList` and draws it in execute with `SubmitMeshDrawList`.
 
