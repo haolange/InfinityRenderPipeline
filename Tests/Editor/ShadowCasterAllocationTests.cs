@@ -294,57 +294,53 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     };
                     var casters = new ShadowCasterBounds();
 
+                    // The light has one face, so each stale half costs one bounds query and one local query.
                     casters.Collect(world, InfinityMeshPasses.Shadow, 0);
                     AssertBoundsMatch(world, casters, light, camera);
+                    AssertQueryCounts(casters, 1, 1, "The first bounds query walks both halves.");
                     Assert.IsFalse(ReferenceLocal(world, light, camera, record, 128, 3f), "Every caster starts behind the local light.");
                     Assert.IsFalse(casters.HasLocalCaster(record, light, camera, 128, 3f));
-                    int staticQueries = casters.staticQueryCount;
-                    int dynamicQueries = casters.dynamicQueryCount;
-                    Assert.Greater(staticQueries, 0);
-                    Assert.Greater(dynamicQueries, 0);
+                    AssertQueryCounts(casters, 2, 2, "The first local query without a caster walks both halves.");
 
                     AssertBoundsMatch(world, casters, light, camera);
                     Assert.IsFalse(casters.HasLocalCaster(record, light, camera, 128, 3f));
-                    Assert.AreEqual(staticQueries, casters.staticQueryCount, "Unchanged grid revisions reuse the static half.");
-                    Assert.AreEqual(dynamicQueries, casters.dynamicQueryCount, "Unchanged grid revisions reuse the dynamic half.");
+                    AssertQueryCounts(casters, 2, 2, "Unchanged grid revisions reuse both halves.");
 
                     // Dynamic motion: only the dynamic half is queried again, and the union still equals the reference.
                     dynGo.transform.position = new Vector3(0f, 0f, 5f);
                     world.UpdateDynamicPoses();
                     casters.Collect(world, InfinityMeshPasses.Shadow, 1);
                     AssertBoundsMatch(world, casters, light, camera);
+                    AssertQueryCounts(casters, 2, 3, "Dynamic motion leaves the static bounds cached.");
                     Assert.IsTrue(ReferenceLocal(world, light, camera, record, 128, 3f), "The dynamic caster moved in front of the local light.");
                     Assert.IsTrue(casters.HasLocalCaster(record, light, camera, 128, 3f));
-                    Assert.AreEqual(staticQueries, casters.staticQueryCount, "Dynamic motion leaves the static half cached.");
-                    Assert.Greater(casters.dynamicQueryCount, dynamicQueries, "Dynamic motion queries the dynamic half again.");
-                    dynamicQueries = casters.dynamicQueryCount;
+                    AssertQueryCounts(casters, 2, 4, "Dynamic motion leaves the static local result cached.");
 
                     // A static pose write: only the static half is queried again. The static hit answers the local query.
                     world.WriteEntityPose(staticEntity, float4x4.Translate(inFront), new BoundingBox(inFront, extents));
                     casters.Collect(world, InfinityMeshPasses.Shadow, 2);
                     AssertBoundsMatch(world, casters, light, camera);
+                    AssertQueryCounts(casters, 3, 4, "A static pose write leaves the dynamic bounds cached.");
                     Assert.IsTrue(casters.HasLocalCaster(record, light, camera, 128, 3f));
-                    Assert.Greater(casters.staticQueryCount, staticQueries, "A static pose write queries the static half again.");
-                    Assert.AreEqual(dynamicQueries, casters.dynamicQueryCount, "A static pose write leaves the dynamic half cached.");
-                    staticQueries = casters.staticQueryCount;
+                    AssertQueryCounts(casters, 4, 4, "A static pose write queries the static local half and its hit skips the dynamic half.");
 
-                    // The dynamic caster leaves while the static hit still answers: the local query skips the dynamic half.
+                    // The dynamic caster leaves while the static hit still answers: the local query runs nothing.
                     dynGo.transform.position = new Vector3(-3f, 0f, -12f);
                     world.UpdateDynamicPoses();
                     casters.Collect(world, InfinityMeshPasses.Shadow, 3);
                     Assert.IsTrue(casters.HasLocalCaster(record, light, camera, 128, 3f));
-                    Assert.AreEqual(staticQueries, casters.staticQueryCount, "A cached static hit answers the local query.");
-                    Assert.AreEqual(dynamicQueries, casters.dynamicQueryCount, "A static hit skips the dynamic half.");
+                    AssertQueryCounts(casters, 4, 4, "A cached static hit answers the local query without the dynamic half.");
                     AssertBoundsMatch(world, casters, light, camera);
-                    dynamicQueries = casters.dynamicQueryCount;
+                    AssertQueryCounts(casters, 4, 5, "Dynamic motion queries the dynamic bounds again.");
 
                     // The static hit goes away: the skipped dynamic half is stale and must be queried at the current revision.
                     world.WriteEntityPose(staticEntity, float4x4.Translate(behind), new BoundingBox(behind, extents));
                     casters.Collect(world, InfinityMeshPasses.Shadow, 4);
                     Assert.IsFalse(ReferenceLocal(world, light, camera, record, 128, 3f), "Every caster is behind the local light again.");
                     Assert.IsFalse(casters.HasLocalCaster(record, light, camera, 128, 3f), "A skipped dynamic half is not reused past its revision.");
-                    Assert.Greater(casters.dynamicQueryCount, dynamicQueries, "The stale dynamic half is queried again.");
+                    AssertQueryCounts(casters, 5, 6, "Losing the static hit queries the skipped dynamic half again.");
                     AssertBoundsMatch(world, casters, light, camera);
+                    AssertQueryCounts(casters, 6, 6, "A static pose write leaves the dynamic bounds cached.");
                 }
             }
             finally
@@ -353,6 +349,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Object.DestroyImmediate(lightObject);
                 Object.DestroyImmediate(dynGo);
             }
+        }
+
+        static void AssertQueryCounts(ShadowCasterBounds casters, int expectedStatic, int expectedDynamic, string message)
+        {
+            Assert.AreEqual(expectedStatic, casters.staticQueryCount, message + " (static half queries)");
+            Assert.AreEqual(expectedDynamic, casters.dynamicQueryCount, message + " (dynamic half queries)");
         }
 
         static MeshEntityId AddCaster(in MeshWorldUpdate update, ulong meshId, ulong materialId, in MeshMaterialState state, float3 center, float3 extents,

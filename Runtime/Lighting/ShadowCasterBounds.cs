@@ -105,11 +105,13 @@ namespace InfinityTech.Rendering.LightPipeline
         readonly Dictionary<(ulong, ulong), int> m_LocalMap = new Dictionary<(ulong, ulong), int>();
         int m_Frame = int.MinValue;
         readonly Plane[] m_LocalPlanes = new Plane[6];
+        // One culling context per valid face of the local light being queried; both grid halves read the same contexts.
+        readonly MeshCullingContext[] m_LocalContexts = new MeshCullingContext[6];
 
         internal int BoundsSlotCount => m_BoundsCount;
         internal int LocalSlotCount => m_LocalCount;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        // Grid-half queries run since construction, for tests and probes.
+        // Grid-half queries run since construction, for tests.
         internal int staticQueryCount
         {
             get;
@@ -236,23 +238,30 @@ namespace InfinityTech.Rendering.LightPipeline
                     position = record.positionRange, forward = record.forward, right = record.right, shape = record.shape, area = record.area, flags = record.flags,
                     shadowNear = light.shadowNearPlane, spotAngle = light.spotAngle
                 };
-            if (!sameLight || stored.staticGrid != staticGrid)
+            bool staticStale = !sameLight || stored.staticGrid != staticGrid;
+            bool dynamicStale = !stored.dynamicKnown || stored.dynamicGrid != dynamicGrid;
+            // A static caster already answers the query, so the dynamic half is asked only when the static half has none.
+            // A skipped dynamic half keeps the revision it last ran at and is asked again once the static hit is gone.
+            if (staticStale || (!stored.staticFound && dynamicStale))
             {
-                stored.staticFound = QueryLocal(record, light, sceneMask, renderingMask, tileResolution, guardTexels, false);
-                stored.staticGrid = staticGrid;
-            }
-            bool found = stored.staticFound;
-            // A static caster already answers the query. The dynamic half keeps the result of the revision it last ran at.
-            if (!found)
-            {
-                if (!stored.dynamicKnown || stored.dynamicGrid != dynamicGrid)
+                using (LightCpuMarkers.s_CasterQuery.Auto())
                 {
-                    stored.dynamicFound = QueryLocal(record, light, sceneMask, renderingMask, tileResolution, guardTexels, true);
-                    stored.dynamicGrid = dynamicGrid;
-                    stored.dynamicKnown = true;
+                    int contextCount = BuildLocalContexts(record, light, sceneMask, renderingMask, tileResolution, guardTexels);
+                    if (staticStale)
+                    {
+                        stored.staticFound = QueryLocalHalf(contextCount, false);
+                        stored.staticGrid = staticGrid;
+                    }
+                    if (!stored.staticFound && dynamicStale)
+                    {
+                        stored.dynamicFound = QueryLocalHalf(contextCount, true);
+                        stored.dynamicGrid = dynamicGrid;
+                        stored.dynamicKnown = true;
+                    }
                 }
-                found = stored.dynamicFound;
             }
+            // Without a static hit the dynamic half is current here: it was either fresh or just queried.
+            bool found = stored.staticFound || stored.dynamicFound;
             stored.frame = m_Frame;
             if (slot >= 0)
             {
@@ -266,28 +275,35 @@ namespace InfinityTech.Rendering.LightPipeline
             return found;
         }
 
-        // Whether any face of the local light sees a member of one grid half.
-        bool QueryLocal(in LightRecord record, Light light, ulong sceneMask, uint renderingMask, int tileResolution, float guardTexels, bool dynamicHalf)
+        // Writes the culling context of every valid face of the local light into m_LocalContexts and returns their count.
+        int BuildLocalContexts(in LightRecord record, Light light, ulong sceneMask, uint renderingMask, int tileResolution, float guardTexels)
         {
-            using (LightCpuMarkers.s_CasterQuery.Auto())
+            int contextCount = 0;
+            int faces = LightRecordPack.LocalShadowSliceCount(record);
+            for (int face = 0; face < faces; ++face)
             {
-                int faces = LightRecordPack.LocalShadowSliceCount(record);
-                for (int face = 0; face < faces; ++face)
+                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, light, face, tileResolution, guardTexels);
+                if (!frustum.valid)
                 {
-                    ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, light, face, tileResolution, guardTexels);
-                    if (!frustum.valid)
-                    {
-                        continue;
-                    }
-                    GeometryUtility.CalculateFrustumPlanes(frustum.projection * frustum.view, m_LocalPlanes);
-                    MeshCullingContext context = MeshCullingContext.Create(m_LocalPlanes, light.cullingMask, sceneMask, renderingMask, true, s_QueryLod);
-                    if (RunQuery(context, true, dynamicHalf).found != 0)
-                    {
-                        return true;
-                    }
+                    continue;
                 }
-                return false;
+                GeometryUtility.CalculateFrustumPlanes(frustum.projection * frustum.view, m_LocalPlanes);
+                m_LocalContexts[contextCount++] = MeshCullingContext.Create(m_LocalPlanes, light.cullingMask, sceneMask, renderingMask, true, s_QueryLod);
             }
+            return contextCount;
+        }
+
+        // Whether any face context sees a member of one grid half.
+        bool QueryLocalHalf(int contextCount, bool dynamicHalf)
+        {
+            for (int i = 0; i < contextCount; ++i)
+            {
+                if (RunQuery(m_LocalContexts[i], true, dynamicHalf).found != 0)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         ShadowCasterQueryOutput RunQuery(in MeshCullingContext context, bool stopAtFirst, bool dynamicHalf)

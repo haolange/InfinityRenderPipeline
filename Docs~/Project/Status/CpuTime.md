@@ -25,24 +25,22 @@ Separately, a moving camera misses the atmosphere view lookup almost every frame
 
 ## What happens now
 
-### Caster list
+### Caster query
 
-`ShadowCasterBounds` keeps the entity index list. It rebuilds the list only when `MeshWorld.structuralRevision` changes. [ARCHITECTURE](../../../ARCHITECTURE.md) defines that revision and who reads it.
-
-Same world, same revision: `Collect` returns. It does not scan entities.
+`ShadowCasterBounds` keeps no entity list. `Collect` completes the cell grid build once, and each light queries the grid in a Burst job. [ARCHITECTURE](../../../ARCHITECTURE.md) defines the grid revisions and who advances them.
 
 ### Bounds and local lights
 
-A stored bounds answer is reused when all of these still match:
+A slot stores one answer per grid half. The static answer is reused when all of these still match:
 
-- the structural revision
-- `transformRevision` (poses and bounds)
+- `staticGridRevision`
+- the shadow pass revision
 - the light's culling mask and rendering mask
 - the camera's scene mask
 
-A stored local-light answer also checks the light's pose, range, spot angle, and the shadow tile size. A light that moves is recalculated. A light that stays put is not.
+The dynamic answer is reused on the same facts with `dynamicGridRevision` in place of `staticGridRevision`. Moving dynamic entities therefore repeats only the dynamic query.
 
-The recalculation is the same managed loop as before. These scenes did not show that loop as a cost, so it was not moved to a Burst job.
+A stored local-light answer also checks the light's pose, range, spot angle, and the shadow tile size. A light that moves is recalculated. A light that stays put is not. A local light asks the dynamic half only when the static half has no caster.
 
 ### Atmosphere observer
 
