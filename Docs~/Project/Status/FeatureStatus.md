@@ -2,6 +2,23 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Managed-code variant diagnostic gate — `ad44d69c`, 2026-12-05
+
+`DEVELOPMENT_BUILD` is replaced by `UNITY_ENABLE_CHECKS` everywhere the symbol still governed compilation. The Editor install `6000.6.11f1` has no local manual. The shipped script reference is `Unity.app/Contents/Resources/Scripting/Managed/UnityEngine/UnityEditor.CoreModule.xml`.
+
+- **Checked**, quoted: "Compiles C# code with optimizations. Defines UNITY_ENABLE_CHECKS, UNITY_ASSERTIONS and all the same defines as ManagedCodeVariant.Instrumented. Used for running the game with extra checks enabled."
+- **Instrumented**, quoted: "Compiles C# code with optimizations. Defines UNITY_INCLUDE_INSTRUMENTATION and ENABLE_PROFILER. Used for profiling."
+- **Debug**, quoted: "Compiles C# code without optimizations. Defines DEBUG and all the same defines as ManagedCodeVariant.Checked. Used for debugging the code with a debugger."
+- **Release**, quoted: "Compiles C# code with optimizations. Used for running with all unnecessary code paths disabled and for shipping releases to users."
+- **Upgrade guide** ([Unity 6.6](https://docs.unity.com/en-us/engine/6000.6/manual/upgrade-guides/upgrade-guide-unity66)), quoted: "UNITY_ENABLE_CHECKS replaces the extra safety checks and assertions meaning of DEVELOPMENT_BUILD, and UNITY_INCLUDE_INSTRUMENTATION replaces the profiling and diagnostic logging meaning." The same page says both new symbols are always defined in the Editor, and that the old defines are removed in Unity 6.8.
+- **Variants page** ([managed code variants](https://docs.unity.com/en-us/engine/6000.6/manual/building-and-publishing/managed-code-variants)): Release defines none. Before 6.6, the Development Build option "included the equivalent of the Checked managed code variant." For the time being that option "still defines UNITY_ASSERTIONS and UNITY_INCLUDE_INSTRUMENTATION."
+- **Choice**: the upgrade guide assigns validation and the Rendering Debugger to `UNITY_ENABLE_CHECKS`, and profiler instrumentation to `UNITY_INCLUDE_INSTRUMENTATION`, so this package uses `UNITY_ENABLE_CHECKS`.
+- **Editor probe**: Unity `6000.6.11f1`, owned Editor, InfinityExample. `CompilationPipeline` defines on Runtime, Validation, Editor and Tests include `UNITY_EDITOR`, `DEBUG`, `UNITY_ENABLE_CHECKS`, `UNITY_INCLUDE_INSTRUMENTATION`, `UNITY_ASSERTIONS` and `ENABLE_PROFILER`. `DEVELOPMENT_BUILD` is not defined. `PlayerSettings.GetManagedCodeVariant` for Standalone and for the active StandaloneOSX target is Release. That asset was not edited. A player keeps these diagnostics only on Checked or Debug.
+- **T2**: A clean compile of `d5b8aa92` on that Editor reported 201 unique `UAC0009` locations and the existing `CS0618` pair at `InfinityLightEditor.cs` line 683. After `ad44d69c` the new log window has 0 `UAC0009`, those same two `CS0618` warnings, and no C# errors. `Unity.RenderPipelines.Infinity.Validation.dll` compiled and loaded.
+- **T3**: `static_check.py` `0 error(s), 0 warning(s)`. `test_static_check.py` `55/55`.
+- **T4**: EditMode assembly `Unity.RenderPipelines.Infinity.Tests`, 1133 tests, 1120 passed, 12 failed, 1 skipped, 72.3 s. The failures are the `c659cd7f` categories: `TemporalResolveGpuTests` 9, `CubemapArraySamplingGpuTests.ArrayPrefilter_MatchesNativeCubeWithTheSameMipZeroInput`, `RenderGraphInputAttachmentGpuTests.ColorInputAttachment_NativeMatchesFallbackBitForBit`, and `SSGITemporalResponseGpuTests.LightingStep_RespondsWithoutSeparatingConfidenceFromRadiance`. The skip is `RenderGraphQueueGpuTests.CrossQueueHazardsAndPhysicalReuse_PreserveValues`.
+- **TODO(UNVERIFIED)**: a Development Player on Checked or Debug. No player was built. The restored `Scene_Spazon` crashed this Editor in `GameView.OnGUI` while formatting the known Burst `NullReferenceException` in `MeshStateAllocateCore`; the compile and the suite ran with no scene loaded.
+
 ### Shadow caster halves and grid completion — on `22fe31c`, 2026-12-05
 
 Initially written without an Editor. The merged tree was subsequently compiled on macOS as recorded below.
