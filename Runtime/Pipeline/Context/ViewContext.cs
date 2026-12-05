@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly EHistoryReset historyReset;
         internal readonly TemporalFrameRequirements temporalRequirements;
         internal readonly bool postProcessingEnabled, sceneLightingEnabled;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal readonly EDebugView debugView;
 #endif
         internal readonly OutputTransformDecision outputDecision;
@@ -37,7 +37,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal CameraSetup(Camera camera, CameraFrameState state, CameraRenderPolicy policy, in ResolvedFrameSettings frameSettings,
             in CameraDimensionDescriptor dimensions, EHistoryReset historyReset, bool postProcessingEnabled,
             bool sceneLightingEnabled,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             EDebugView debugView,
 #endif
             in OutputTransformDecision outputDecision, in VolumeSnapshot volumes, in AtmosphereParameter atmosphere,
@@ -52,7 +52,7 @@ namespace InfinityTech.Rendering.Pipeline
             this.historyReset = historyReset;
             this.postProcessingEnabled = postProcessingEnabled;
             this.sceneLightingEnabled = sceneLightingEnabled;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             this.debugView = debugView;
 #endif
             this.outputDecision = outputDecision;
@@ -117,7 +117,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly EHistoryReset historyReset;
         internal readonly TemporalFrameRequirements temporalRequirements;
         internal readonly bool postProcessingEnabled, sceneLightingEnabled;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal readonly EDebugView debugView;
 #endif
         internal readonly OutputTransformDecision outputDecision;
@@ -157,7 +157,7 @@ namespace InfinityTech.Rendering.Pipeline
             temporalRequirements = setup.temporalRequirements;
             postProcessingEnabled = setup.postProcessingEnabled;
             sceneLightingEnabled = setup.sceneLightingEnabled;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             debugView = setup.debugView;
 #endif
             outputDecision = setup.outputDecision;
@@ -165,7 +165,7 @@ namespace InfinityTech.Rendering.Pipeline
             atmosphere = setup.atmosphere;
             skyLight = setup.skyLight;
             features = setup.state.features;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             sceneColor = new SceneColorKeys(setup.state.features, setup.temporalActive, setup.debugView != EDebugView.None);
 #else
             sceneColor = new SceneColorKeys(setup.state.features, setup.temporalActive);

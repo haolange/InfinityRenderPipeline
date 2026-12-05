@@ -241,7 +241,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public NativeList<MeshGridEntry> scratch;
         public NativeList<MeshGridCell> cells;
         public NativeList<int> cellEntities;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         public NativeArray<int> buildCount;
 #endif
 
@@ -249,7 +249,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         {
             MeshGridBuildCore.Build(dynamic, entities, entityGenerations, entityToDynamic, dynamicToEntity, bounds,
                 ref entries, ref scratch, ref cells, ref cellEntities);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (buildCount.IsCreated)
             {
                 buildCount[0]++;
@@ -277,7 +277,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         int m_ScheduledStatic = int.MinValue;
         int m_ScheduledDynamic = int.MinValue;
         bool m_Disposed;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         NativeArray<int> m_StaticBuildCount;
         NativeArray<int> m_DynamicBuildCount;
 #endif
@@ -291,7 +291,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal NativeList<MeshGridCell> dynamicCellList => m_DynamicCells;
         internal NativeList<int> dynamicCellEntityList => m_DynamicEntities;
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal int staticBuildCount => m_StaticBuildCount[0];
         internal int dynamicBuildCount => m_DynamicBuildCount[0];
 
@@ -312,7 +312,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_StaticScratch = new NativeList<MeshGridEntry>(1024, Allocator.Persistent);
             m_DynamicEntries = new NativeList<MeshGridEntry>(256, Allocator.Persistent);
             m_DynamicScratch = new NativeList<MeshGridEntry>(256, Allocator.Persistent);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             m_StaticBuildCount = new NativeArray<int>(1, Allocator.Persistent, NativeArrayOptions.ClearMemory);
             m_DynamicBuildCount = new NativeArray<int>(1, Allocator.Persistent, NativeArrayOptions.ClearMemory);
 #endif
@@ -335,7 +335,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             if (staticStale)
             {
                 staticJob = ScheduleHalf(world, false, m_StaticEntries, m_StaticScratch, m_StaticCells, m_StaticEntities,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     m_StaticBuildCount,
 #endif
                     prior);
@@ -344,7 +344,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             if (dynamicStale)
             {
                 dynamicJob = ScheduleHalf(world, true, m_DynamicEntries, m_DynamicScratch, m_DynamicCells, m_DynamicEntities,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     m_DynamicBuildCount,
 #endif
                     prior);
@@ -363,7 +363,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         JobHandle ScheduleHalf(MeshWorld world, bool dynamic, NativeList<MeshGridEntry> entries, NativeList<MeshGridEntry> scratch,
             NativeList<MeshGridCell> cells, NativeList<int> cellEntities,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             NativeArray<int> buildCount,
 #endif
             JobHandle dependsOn)
@@ -380,7 +380,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 scratch = scratch,
                 cells = cells,
                 cellEntities = cellEntities,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 buildCount = buildCount,
 #endif
             };
@@ -421,7 +421,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_StaticScratch.Dispose();
             m_DynamicEntries.Dispose();
             m_DynamicScratch.Dispose();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             m_StaticBuildCount.Dispose();
             m_DynamicBuildCount.Dispose();
 #endif

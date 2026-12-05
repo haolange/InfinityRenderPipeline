@@ -44,7 +44,7 @@ namespace InfinityTech.Rendering.Pipeline
             public Vector4 scaleBias, outputTransfer;
             public int shaderPass, sourceWidth, sourceHeight;
             public RGTextureHandle srcTextureHandle;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             public RenderCaptureSession captureSession;
             public NativeDisplayProbe displayProbe;
 #endif
@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.Pipeline
                     : new Vector4((int)EOutputEncodePolicy.LinearTarget, 0, 100, 0),
                 shaderPass = shaderPass
             };
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (finalTarget)
             {
                 var capture = RenderCaptureService.current;
@@ -83,10 +83,10 @@ namespace InfinityTech.Rendering.Pipeline
             commands.SetGlobalVector(InfinityShaderIDs.ScaleBias, data.scaleBias);
         }
 
-        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("UNITY_ENABLE_CHECKS")]
         internal static void CompleteFinalOutput(in FinalOutputPassData data, in RGRasterEncoder commands)
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             data.captureSession?.RecordPresent(null, data.viewport, data.scaleBias, data.sourceWidth, data.sourceHeight, true);
             if (data.displayProbe != null)
                 commands.IssuePluginEventAndData(data.displayProbe.callback, 0, data.displayProbe.payload);
@@ -107,7 +107,7 @@ namespace InfinityTech.Rendering.Pipeline
                 ref FinalOutputPassData passData = ref passHandle.GetPassData();
                 passData = PrepareFinalOutput(context, sourceHandle, finalTarget, m_Resources.blitPasses.finalOutput);
                 passData.srcTextureHandle = passHandle.ReadTexture(sourceHandle);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 if (passData.displayProbe != null)
                 {
                     passHandle.SetQueueObserver(passData.displayProbe);

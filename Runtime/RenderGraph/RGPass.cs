@@ -38,7 +38,7 @@ namespace InfinityTech.Rendering.RenderGraph
         void OnQueueFailed();
     }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
     // Graph-wide diagnostics hook: told when each pass has recorded its commands and when its segment was queued.
     internal interface IRGExecutionObserver
     {

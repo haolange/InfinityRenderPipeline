@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.Temporal;
 using UnityEngine.Rendering;

@@ -6,7 +6,7 @@ namespace InfinityTech.Rendering.Pipeline
     // the name is the shared contract, so its ID exists once here.
     internal static class PassShaderIDs
     {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal static readonly int Capture_SSRTileClass = Shader.PropertyToID("Capture_SSRTileClass");
 #endif
         internal static readonly int InfinityHasProbes = Shader.PropertyToID("_InfinityHasProbes");

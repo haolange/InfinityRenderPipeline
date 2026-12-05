@@ -49,7 +49,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly TextureCapacityState displayCapacity = new TextureCapacityState();
         public bool executeSucceeded;
         public bool requiresHistoryReset;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         public bool loggedOutputDecision;
 #endif
         public bool hasResolvedBackbufferFormat;
@@ -116,7 +116,7 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 return EHistoryReset.NotTemporal;
             }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (PipelineDiagnostics.LocksHistoryReset(camera))
             {
                 return EHistoryReset.Locked;

@@ -37,8 +37,8 @@ Checks
   docfacts         no sentence of 80 or more characters appears in both AGENTS.md and ARCHITECTURE.md
   legacyresidue    no [Obsolete], FormerlySerializedAs or Legacy/Deprecated/Compat/Migrate identifier in package code
   unusedtypes      every type declared in Runtime is referenced outside its declaration
-  assemblies       Infinity assemblies grant InternalsVisibleTo to each Infinity consumer; diagnostics exist only in Editor/Development builds
-  diagnostics      runtime code reaches capture and diagnostics symbols only inside #if UNITY_EDITOR || DEVELOPMENT_BUILD
+  assemblies       Infinity assemblies grant InternalsVisibleTo to each Infinity consumer; diagnostics exist only for UNITY_EDITOR or UNITY_ENABLE_CHECKS
+  diagnostics      runtime code reaches capture and diagnostics symbols only inside #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
   layering         lower runtime layers never name an upper layer's namespace (dependencies point down)
   staticid         setup-time IDs, tags, keywords and samplers are static readonly, never mutable statics
   hotpathlookup    pass, mesh and lighting code resolves no kernel, keyword, shader pass or property ID by name outside a static readonly initializer
@@ -1199,7 +1199,7 @@ def check_unused_types(repo, out):
                 out.append(('ERROR', 'unusedtypes', f'{rel}: type {name} has no reference outside its declaration'))
 
 
-DIAGNOSTICS_CONSTRAINT = 'UNITY_EDITOR || DEVELOPMENT_BUILD'
+DIAGNOSTICS_CONSTRAINT = 'UNITY_EDITOR || UNITY_ENABLE_CHECKS'
 
 
 def check_assemblies(repo, out):
@@ -1257,10 +1257,10 @@ def check_diagnostics(repo, out):
     for p in all_files(os.path.join(repo, 'Runtime'), {'.cs'}):
         rel = os.path.relpath(p, repo).replace('\\', '/')
         if rel.startswith('Runtime/Validation/'):
-            continue  # the Validation assembly is itself constrained to Editor and Development builds
+            continue  # the Validation assembly is itself constrained to UNITY_EDITOR or UNITY_ENABLE_CHECKS
         for number, line, guarded in diagnostic_guarded_lines(code_only(read(p))):
             if not guarded and DIAGNOSTIC_SYMBOLS.search(line):
-                out.append(('ERROR', 'diagnostics', f'{rel}:{number}: diagnostics outside #if UNITY_EDITOR || DEVELOPMENT_BUILD'))
+                out.append(('ERROR', 'diagnostics', f'{rel}:{number}: diagnostics outside #if UNITY_EDITOR || UNITY_ENABLE_CHECKS'))
 
 
 # Each lower runtime directory and the namespaces above it that it must not name.
@@ -1296,7 +1296,7 @@ def check_static_ids(repo, out):
 
 HOT_PATH_DIRS = ('Runtime/Pipeline/Pass', 'Runtime/Mesh', 'Runtime/Lighting', 'Runtime/Reflection', 'Runtime/Decal', 'Runtime/AnalyticShadow', 'Runtime/Spatial', 'Runtime/Temporal')
 HOT_PATH_LOOKUPS = re.compile(r'\b(FindKernel|HasKernel|FindPass)\s*\(|\bnew\s+LocalKeyword\s*\(')
-DIAGNOSTICS_FILE = re.compile(r'^\ufeff?#if UNITY_EDITOR \|\| DEVELOPMENT_BUILD\s*$', re.M)
+DIAGNOSTICS_FILE = re.compile(r'^\ufeff?#if UNITY_EDITOR \|\| UNITY_ENABLE_CHECKS\s*$', re.M)
 
 def check_hot_path_lookups(repo, out):
     for top in HOT_PATH_DIRS:

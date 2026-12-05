@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.Pipeline
         readonly GBufferPass m_GBufferPass;
         readonly MotionPass m_MotionPass;
         readonly HalfResDownsamplePass m_HalfResDownsamplePass;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         readonly RenderCapturePass m_RenderCapturePass;
         readonly DebugViewPass m_DebugViewPass;
 #endif
@@ -82,17 +82,17 @@ namespace InfinityTech.Rendering.Pipeline
                 m_GBufferPass = new GBufferPass(graph, settings, InfinityMeshPasses.GBuffer);
                 m_MotionPass = new MotionPass(graph, resources, settings, InfinityMeshPasses.Motion);
                 m_HalfResDownsamplePass = new HalfResDownsamplePass(graph, resources);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 m_RenderCapturePass = new RenderCapturePass(graph, resources);
                 m_DebugViewPass = new DebugViewPass(graph, resources);
 #endif
                 m_RTAOPass = new RTAOPass(graph, resources, renderContext.rayTracing
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_RenderCapturePass
 #endif
                     );
                 m_GTAOPass = new GTAOPass(graph, resources
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_RenderCapturePass
 #endif
                     );
@@ -115,7 +115,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_FogCompositePass = new FogCompositePass(graph, resources, settings);
                 m_ColorPyramidPass = new ColorPyramidPass(graph, resources);
                 m_TemporalReconstructionPass = new TemporalReconstructionPass(graph, resources
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_RenderCapturePass
 #endif
                     );
@@ -123,7 +123,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_PostProcessingPass = new PostProcessingPass(graph, resources, m_FinalOutputPass);
                 m_UIOverlayPass = new UIOverlayPass(graph);
                 m_UtilityPass = new UtilityPass(graph, resources, m_PostProcessingPass, m_UIOverlayPass, m_FinalOutputPass
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_DebugViewPass, m_RenderCapturePass
 #endif
                     );
@@ -317,7 +317,7 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 m_DeferredShadingPass.RasterDeferredShading(context);
             }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             using (PipelineCpuMarkers.s_RecordRecordDeferredLightingCapture.Auto())
             {
                 m_RenderCapturePass.RecordDeferredLightingCapture(context);
@@ -339,7 +339,7 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 m_AtmosphericSkyFogPass.ComputeAtmosphericSkyAndFog(context);
             }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             using (PipelineCpuMarkers.s_RecordRecordLightingCapture.Auto())
             {
                 m_RenderCapturePass.RecordLightingCapture(context);

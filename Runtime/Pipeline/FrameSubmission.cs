@@ -18,14 +18,14 @@ namespace InfinityTech.Rendering.Pipeline
         public void Queue(CommandBuffer commands) => m_Context.ExecuteCommandBuffer(commands);
         public void Submit()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             using (new PipelineFrameMeasurement.NativeSubmitScope(true))
 #endif
             {
                 m_Context.Submit();
             }
             NativeSubmitted = true;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             PipelineDiagnostics.AfterNativeSubmit();
 #endif
         }

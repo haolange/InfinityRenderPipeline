@@ -78,7 +78,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         {
             if (build.draws.Length == 0)
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 stats?.RecordDrawList(cache.desc.token, "CPUDirect", viewIndex, 0, 0, 0L,
                     BufferBytes(instancesHandle), BufferBytes(fadesHandle));
 #endif
@@ -127,7 +127,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
                 marker.End(commands);
             }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             stats?.RecordDrawList(cache.desc.token, "CPUDirect", viewIndex, drawCalls, build.instanceCount, 0L,
                 BufferBytes(instancesHandle), BufferBytes(fadesHandle));
 #endif

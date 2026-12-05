@@ -188,7 +188,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             commands.SetBufferData(payload.viewMaskHandle.buffer, viewMask, 0, 0, count);
             commands.SetBufferData(payload.lodSelectionHandle.buffer, lodSelection, 0, 0, count);
             stats.uploadedBytes += (long)count * sizeof(uint) * 2;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             stats.viewUploadPasses++;
 #endif
         }
@@ -358,7 +358,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             int drawCount = build.draws.Length;
             if (drawCount == 0)
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 stats?.RecordDrawList(cache.desc.token, "GPUIndirect", viewIndex, 0, 0,
                     BufferBytes(payload.indirectArgsHandle), BufferBytes(payload.instanceToEntityHandle), BufferBytes(payload.instanceFadeHandle));
 #endif
@@ -409,7 +409,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
                 marker.End(commands);
             }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             stats?.RecordDrawList(cache.desc.token, "GPUIndirect", viewIndex, drawCalls, build.instanceCount,
                 BufferBytes(payload.indirectArgsHandle), BufferBytes(payload.instanceToEntityHandle), BufferBytes(payload.instanceFadeHandle));
 #endif

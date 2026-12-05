@@ -794,7 +794,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_UploadedSetTableRevision = uint.MaxValue;
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal MeshPassMemorySnapshot ReadMemorySnapshot()
         {
             long elementToCommandCpu = (long)m_ElementToCommand.Length * sizeof(int);

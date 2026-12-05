@@ -92,7 +92,7 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal struct AmbientOcclusionDenoiseDispatchData
     {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         public RenderCapturePass.CaptureStageSnapshot traceSnapshot;
         public RenderCapturePass.CaptureStageSnapshot spatialXSnapshot;
         public RenderCapturePass.CaptureStageSnapshot spatialYSnapshot;
@@ -240,7 +240,7 @@ namespace InfinityTech.Rendering.Pipeline
             InfinityRenderPipelineResources resources,
             in AmbientOcclusionDenoiseTargets targets,
             in OcclusionParameters parameters
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , RenderCapturePass renderCapturePass
 #endif
             ) where TPassData : struct
@@ -287,7 +287,7 @@ namespace InfinityTech.Rendering.Pipeline
                 data.temporalPackedHandle = passHandle.CreatePassLocalTexture(temporalPackedDsc);
             }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (renderCapturePass != null)
             {
                 bool rtaoTemporal = targets.useHitDistance && targets.useTemporal;
@@ -309,7 +309,7 @@ namespace InfinityTech.Rendering.Pipeline
             InfinityRenderPipelineResources resources,
             in AmbientOcclusionDenoiseTargets targets,
             in OcclusionParameters parameters
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , RenderCapturePass renderCapturePass
 #endif
             )
@@ -318,11 +318,11 @@ namespace InfinityTech.Rendering.Pipeline
                 graph.AddComputePass<AmbientOcclusionDenoiseDispatchData>(ProfilingSampler.Get(CustomSamplerId.ComputeAmbientOcclusionDenoise));
             ref AmbientOcclusionDenoiseDispatchData passData = ref passHandle.GetPassData();
             passData = BindPassResources(passHandle, resources, in targets, in parameters
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 , renderCapturePass
 #endif
                 );
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (renderCapturePass != null)
             {
                 passData.traceSnapshot = renderCapturePass.PrepareStageSnapshot(passHandle, ECaptureBuffer.AOTrace, targets.traceOcclusionHandle);
@@ -336,7 +336,7 @@ namespace InfinityTech.Rendering.Pipeline
                 cmdEncoder.SetKeyword(data.ssaoShader, data.fullResKeyword, data.fullRes);
                 cmdEncoder.SetKeyword(data.ssaoShader, data.hitDistanceKeyword, data.useHitDistance);
                 cmdEncoder.SetComputeConstantBufferParam(data.ssaoShader, AmbientOcclusionDenoiseUtilityData.CBV_OcclusionParametersID, data.parametersHandle);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 data.traceSnapshot.Record(cmdEncoder, data.traceOcclusionHandle);
 #endif
                 Dispatch(cmdEncoder, in data);
@@ -394,7 +394,7 @@ namespace InfinityTech.Rendering.Pipeline
                 cmdEncoder.SetComputeTextureParam(shader, temporal, temporalOutputID, temporalOutputHandle);
                 cmdEncoder.DispatchCompute(shader, temporal, traceGroupsX, traceGroupsY, 1);
                 cmdEncoder.EndSample(AmbientOcclusionDenoiseUtilityData.AOTemporalSampler);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 data.temporalSnapshot.Record(cmdEncoder, temporalOutputHandle);
 #endif
                 spatialSourceHandle = temporalOutputHandle;
@@ -411,7 +411,7 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeTextureParam(shader, atrousHistory, AmbientOcclusionDenoiseUtilityData.SRV_OcclusionPackedTextureID, data.temporalPackedHandle);
                     cmdEncoder.SetComputeTextureParam(shader, atrousHistory, AmbientOcclusionDenoiseUtilityData.UAV_OcclusionPackedTextureID, data.pendingOcclusionHandle);
                     cmdEncoder.DispatchCompute(shader, atrousHistory, traceGroupsX, traceGroupsY, 1);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     data.spatialXSnapshot.Record(cmdEncoder, data.pendingOcclusionHandle);
 #endif
 
@@ -420,7 +420,7 @@ namespace InfinityTech.Rendering.Pipeline
                     DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 2u, data.pendingOcclusionHandle, data.pendingOcclusionHandle, data.traceOcclusionHandle);
                     DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 4u, data.traceOcclusionHandle, data.pendingOcclusionHandle, data.spatialTempHandle);
                     DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 8u, data.spatialTempHandle, data.pendingOcclusionHandle, data.traceOcclusionHandle);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     data.spatialYSnapshot.Record(cmdEncoder, data.traceOcclusionHandle);
 #endif
                 }
@@ -429,13 +429,13 @@ namespace InfinityTech.Rendering.Pipeline
                     int atrous = data.spatialAtrousKernel;
                     cmdEncoder.SetComputeIntParam(shader, AmbientOcclusionDenoiseUtilityData.AO_HitDistChannelID, 0);
                     DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 1u, data.traceOcclusionHandle, data.hitDistanceHandle, data.spatialTempHandle);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     data.spatialXSnapshot.Record(cmdEncoder, data.spatialTempHandle);
 #endif
                     DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 2u, data.spatialTempHandle, data.hitDistanceHandle, data.traceOcclusionHandle);
                     DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 4u, data.traceOcclusionHandle, data.hitDistanceHandle, data.spatialTempHandle);
                     DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 8u, data.spatialTempHandle, data.hitDistanceHandle, data.traceOcclusionHandle);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     data.spatialYSnapshot.Record(cmdEncoder, data.traceOcclusionHandle);
 #endif
                 }
@@ -451,7 +451,7 @@ namespace InfinityTech.Rendering.Pipeline
                 cmdEncoder.SetComputeTextureParam(shader, spatialX, AmbientOcclusionDenoiseUtilityData.UAV_SpatialTextureID, data.spatialTempHandle);
                 cmdEncoder.DispatchCompute(shader, spatialX, traceGroupsX, traceGroupsY, 1);
                 cmdEncoder.EndSample(AmbientOcclusionDenoiseUtilityData.AOSpatialXSampler);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 data.spatialXSnapshot.Record(cmdEncoder, data.spatialTempHandle);
 #endif
 
@@ -463,7 +463,7 @@ namespace InfinityTech.Rendering.Pipeline
                 cmdEncoder.SetComputeTextureParam(shader, spatialY, AmbientOcclusionDenoiseUtilityData.UAV_SpatialTextureID, data.traceOcclusionHandle);
                 cmdEncoder.DispatchCompute(shader, spatialY, traceGroupsX, traceGroupsY, 1);
                 cmdEncoder.EndSample(AmbientOcclusionDenoiseUtilityData.AOSpatialYSampler);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 data.spatialYSnapshot.Record(cmdEncoder, data.traceOcclusionHandle);
 #endif
             }

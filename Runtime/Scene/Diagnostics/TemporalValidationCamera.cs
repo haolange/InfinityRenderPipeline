@@ -9,7 +9,7 @@ namespace InfinityTech.Component
         public float amplitude = 1.5f;
         public float period = 4.0f;
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         Vector3 m_Origin;
         bool m_HasOrigin;
 

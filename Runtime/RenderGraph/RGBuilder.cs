@@ -149,7 +149,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
         internal T[] GetTempArray<T>(int count) => m_ObjectPool.GetTempArray<T>(count);
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         // Set by a diagnostics session; null otherwise.
         internal static IRGExecutionObserver executionObserver;
 #endif

@@ -17,26 +17,26 @@ namespace InfinityTech.Rendering.Pipeline
     {
         readonly RGBuilder m_RGBuilder;
         readonly InfinityRenderPipelineResources m_Resources;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         readonly RenderCapturePass m_RenderCapturePass;
 #endif
 
         internal GTAOPass(RGBuilder graph, InfinityRenderPipelineResources resources
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , RenderCapturePass renderCapturePass
 #endif
             )
         {
             m_RGBuilder = graph;
             m_Resources = resources;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             m_RenderCapturePass = renderCapturePass;
 #endif
         }
 
         struct GTAOPassData
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             public RenderCapturePass.CaptureStageSnapshot traceSnapshot;
 #endif
             public int traceKernel;
@@ -80,11 +80,11 @@ namespace InfinityTech.Rendering.Pipeline
                 passData = default;
                 passData.traceKernel = m_Resources.kernels.occlusionTrace.index;
                 passData.denoise = AmbientOcclusionDenoise.BindPassResources(passHandle, m_Resources, in targets, in parameters
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_RenderCapturePass
 #endif
                     );
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 passData.traceSnapshot = m_RenderCapturePass.PrepareStageSnapshot(passHandle, ECaptureBuffer.AOTrace, targets.traceOcclusionHandle);
 #endif
                 passHandle.EnablePassCulling(false);
@@ -103,7 +103,7 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_OcclusionTexture, passData.denoise.traceOcclusionHandle);
                     cmdEncoder.DispatchCompute(shader, trace, passData.denoise.traceGroups.x, passData.denoise.traceGroups.y, 1);
                     cmdEncoder.EndSample(GTAOPassUtilityData.GTAOTraceSampler);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     passData.traceSnapshot.Record(cmdEncoder, passData.denoise.traceOcclusionHandle);
 #endif
 

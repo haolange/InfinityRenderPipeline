@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Unity.Mathematics;

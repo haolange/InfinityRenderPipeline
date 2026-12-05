@@ -25,7 +25,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public int viewCullingJobs;
         public long uploadedBytes;
         internal Camera camera;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         public int viewUploadPasses;
         public long lodEvaluations;
         public long planeTests;
@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             drawListProductions = 0;
             drawListKernelDispatches = 0;
             viewCullingJobs = 0;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             viewUploadPasses = 0;
             lodEvaluations = 0;
             planeTests = 0;
@@ -49,7 +49,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 #endif
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal void RecordDrawList(string passToken, string backend, int viewIndex, int drawCount, int instanceCount,
             long indirectArgsBytes, long instanceToEntityBytes, long instanceFadeBytes)
         {

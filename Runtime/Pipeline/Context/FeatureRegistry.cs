@@ -127,7 +127,7 @@ namespace InfinityTech.Rendering.Pipeline
                 kernels = k => new[]
                 {
                     k.ssrClearArgs, k.ssrClassify, k.ssrTrace, k.ssrResolve, k.ssrTemporal, k.ssrBilateral,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     k.ssrDebug,
 #endif
                 },
@@ -141,7 +141,7 @@ namespace InfinityTech.Rendering.Pipeline
                 kernels = k => new[]
                 {
                     k.ssgiTrace, k.ssgiTemporal, k.ssgiSpatial, k.ssgiSpatialPoisson, k.ssgiUpsample,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     k.ssgiTraceDebug,
 #endif
                 },
@@ -154,7 +154,7 @@ namespace InfinityTech.Rendering.Pipeline
                 kernels = k => new[]
                 {
                     k.temporalAntiAliasing,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     k.temporalAntiAliasingDebug,
 #endif
                 }

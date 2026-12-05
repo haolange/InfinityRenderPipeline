@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public RGBufferHandle viewMaskHandle;
         public RGBufferHandle lodSelectionHandle;
         public int gpuEntityCount;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         public NativeList<int> diagnosticCounters;
         public bool statsRecorded;
 #endif
@@ -162,7 +162,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         readonly List<NativeList<uint>> m_BatchViewMasks = new List<NativeList<uint>>(8);
         readonly List<NativeList<uint>> m_BatchLodSelections = new List<NativeList<uint>>(8);
         int m_BatchBufferCount;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         readonly List<NativeList<int>> m_BatchCounters = new List<NativeList<int>>(8);
 #endif
         int m_GraphGeneration = 1;
@@ -571,11 +571,11 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 MeshViewBatch batch = m_Batches[batchIndex];
                 RentBatchCPUArrays(m_World.entityHighWater, out batch.cpuViewMask, out batch.cpuLodSelection
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , out batch.diagnosticCounters
 #endif
                 );
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 batch.diagnosticCounters[0] = 0;
                 batch.diagnosticCounters[1] = 0;
                 int* counterPtr = (int*)batch.diagnosticCounters.GetUnsafePtr();
@@ -592,7 +592,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                     batch.allFilterRenderingLayers,
                     batch.cpuViewMask,
                     batch.cpuLodSelection,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     counterPtr,
 #endif
                     default);
@@ -603,7 +603,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         void RentBatchCPUArrays(int entityCount, out NativeArray<uint> viewMask, out NativeArray<uint> lodSelection
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , out NativeList<int> counters
 #endif
         )
@@ -612,7 +612,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 m_BatchViewMasks.Add(new NativeList<uint>(math.max(1, entityCount), Allocator.Persistent));
                 m_BatchLodSelections.Add(new NativeList<uint>(math.max(1, entityCount), Allocator.Persistent));
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 var counter = new NativeList<int>(2, Allocator.Persistent);
                 counter.Resize(2, NativeArrayOptions.ClearMemory);
                 m_BatchCounters.Add(counter);
@@ -625,7 +625,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             lods.Resize(entityCount, NativeArrayOptions.UninitializedMemory);
             viewMask = masks.AsArray();
             lodSelection = lods.AsArray();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             counters = m_BatchCounters[slot];
 #endif
         }
@@ -638,7 +638,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 return;
             }
             batch.cullingJob.Complete();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (!batch.statsRecorded && batch.diagnosticCounters.IsCreated)
             {
                 int lods = batch.diagnosticCounters[0];
@@ -740,7 +740,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             int viewIndex = ViewOfList(drawsHandle.index);
             if (record.state == EMeshDrawListState.Empty)
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 m_World.stats.RecordDrawList(record.cache.desc.token, record.backend == EMeshDrawBackendPolicy.GPUIndirect ? "GPUIndirect" : "CPUDirect", viewIndex, 0, 0, 0L, 0L, 0L);
 #endif
                 return;
@@ -842,7 +842,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             m_BatchViewMasks.Clear();
             m_BatchLodSelections.Clear();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             foreach (NativeList<int> counters in m_BatchCounters)
             {
                 counters.Dispose();

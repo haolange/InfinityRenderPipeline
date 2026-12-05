@@ -110,7 +110,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
         internal int BoundsSlotCount => m_BoundsCount;
         internal int LocalSlotCount => m_LocalCount;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         // Grid-half queries run since construction, for tests.
         internal int staticQueryCount
         {
@@ -310,7 +310,7 @@ namespace InfinityTech.Rendering.LightPipeline
         {
             MeshEntityGrid grid = m_World.grid;
             MeshPassCache cache = m_World.GetPassCache(m_ShadowPass);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (dynamicHalf)
             {
                 dynamicQueryCount++;
