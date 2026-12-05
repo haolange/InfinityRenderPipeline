@@ -34,6 +34,7 @@ namespace InfinityTech.Rendering.Editor
         public int localShadowLightCount;
         public bool enableSceneMeshShadows;
         public int warmupFrames = 32;
+        public int churnPerFrame;
         public int workerSampleFrames;
         public bool sampleGpuFrameTiming = true;
         public bool moveCamera;
@@ -147,8 +148,8 @@ namespace InfinityTech.Rendering.Editor
         {
             if (request == null || string.IsNullOrEmpty(request.outputDirectory) || !Path.IsPathRooted(request.outputDirectory) || Directory.Exists(request.outputDirectory))
                 throw new ArgumentException("A new absolute outputDirectory is required.");
-            if (request.count < 0 || request.movingRatio < 0 || request.movingRatio > 1 || request.translucentRatio < 0 || request.translucentRatio > 1)
-                throw new ArgumentException("count must be non-negative and the ratios must lie in [0, 1].");
+            if (request.count < 0 || request.churnPerFrame < 0 || request.movingRatio < 0 || request.movingRatio > 1 || request.translucentRatio < 0 || request.translucentRatio > 1)
+                throw new ArgumentException("count and churnPerFrame must be non-negative and the ratios must lie in [0, 1].");
             if (request.windowsSeconds == null || request.windowsSeconds.Length == 0 || request.windowsSeconds[0] <= 0 || request.windowsSeconds.Last() > 600.0f)
                 throw new ArgumentException("windowsSeconds must be positive, ascending and end at or before 600 seconds.");
             if (request.moveCamera && request.cameraPathRadius <= 0.0f)
@@ -252,6 +253,7 @@ namespace InfinityTech.Rendering.Editor
             PumpPlayerLoop();
             try
             {
+                RuntimeProbeContent.Churn(m_Request, m_Owned, m_Moving, m_BasePositions);
                 Move();
                 ++m_Frame;
                 if (!m_Sampling)

@@ -128,6 +128,18 @@ namespace InfinityTech.Rendering.MeshPipeline
             get;
             private set;
         }
+        /// <summary>Static cell-grid generation. Motion of a dynamic entity does not change it.</summary>
+        internal int staticGridRevision
+        {
+            get;
+            private set;
+        }
+        /// <summary>Dynamic cell-grid generation.</summary>
+        internal int dynamicGridRevision
+        {
+            get;
+            private set;
+        }
         internal ulong setRangesRevision
         {
             get;
@@ -152,6 +164,27 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal NativeArray<int> entityToDynamic => m_EntityToDynamic.AsArray();
         internal NativeArray<int> dynamicToEntity => m_DynamicToEntity.AsArray();
         internal MeshEntityGrid grid => m_Grid;
+
+        /// <summary>Schedules a cell-grid rebuild when either grid revision is newer than the published build. Does not wait.</summary>
+        internal void ScheduleGridBuild() => m_Grid.ScheduleBuild(this);
+
+        void TouchOccupiedGrid(int entityIndex)
+        {
+            if (m_EntityToDynamic[entityIndex] >= 0)
+            {
+                dynamicGridRevision++;
+            }
+            else
+            {
+                staticGridRevision++;
+            }
+        }
+
+        void TouchBothGrids()
+        {
+            staticGridRevision++;
+            dynamicGridRevision++;
+        }
         internal NativeArray<MeshElementSet> elementSets => m_ElementSets.Items;
         internal NativeArray<uint> elementSetGenerations => m_ElementSets.Generations;
         internal NativeArray<MeshElementSetElement> setElements => m_SetElements.AsArray();
@@ -281,6 +314,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             if (m_EntityToDynamic[index] < 0)
             {
                 staticPoseRevision++;
+                staticGridRevision++;
             }
             transformRevision++;
         }
@@ -373,10 +407,12 @@ namespace InfinityTech.Rendering.MeshPipeline
                 entityWords = m_EntityDirty.Words(m_Entities.HighWater),
                 changedCount = changedCount
             }.Schedule(handle);
+            // Last reader of the pose jobs: the caller reads changedCount before record.
             handle.Complete();
             if (changedCount[0] > 0)
             {
                 transformRevision++;
+                dynamicGridRevision++;
             }
             changed.Dispose();
             changedCount.Dispose();
@@ -388,7 +424,11 @@ namespace InfinityTech.Rendering.MeshPipeline
             if (slot >= 0)
             {
                 m_DynamicTransforms[slot] = transform;
-                m_DynamicLocalBounds[slot] = localBounds;
+                if (!m_DynamicLocalBounds[slot].Equals(localBounds))
+                {
+                    m_DynamicLocalBounds[slot] = localBounds;
+                    dynamicGridRevision++;
+                }
                 return;
             }
             m_EntityToDynamic[entity] = m_DynamicToEntity.Length;
@@ -397,6 +437,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_DynamicLocalBounds.Add(localBounds);
             staticPoseRevision++;
             transformRevision++;
+            TouchBothGrids();
         }
 
         void UnregisterDynamic(int entity)
@@ -418,6 +459,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_EntityToDynamic[entity] = -1;
             staticPoseRevision++;
             transformRevision++;
+            TouchBothGrids();
         }
 
         public bool IsDynamic(MeshEntityId id) => IsAlive(id) && m_EntityToDynamic[(int)id.Index] >= 0;

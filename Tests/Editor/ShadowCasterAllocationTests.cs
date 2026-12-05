@@ -2,6 +2,7 @@ using NUnit.Framework;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Core;
 using InfinityTech.Core.Geometry;
 using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.MeshPipeline;
@@ -174,6 +175,174 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
                 Object.DestroyImmediate(cameraObject);
             }
+        }
+
+        [Test]
+        public void CasterQuery_MatchesEligibleMemberBounds()
+        {
+            GameObject cameraObject = null, lightObject = null, otherLightObject = null, dynGo = null;
+            try
+            {
+                using (var fixture = new MeshWorldFixture())
+                {
+                    MeshWorld world = fixture.world;
+                    Mesh mesh = fixture.Mesh(1);
+                    Material material = fixture.Material(0, 0);
+                    ulong meshId = MeshTestUtility.Id(mesh);
+                    ulong materialId = MeshTestUtility.Id(material);
+                    MeshMaterialState state = MeshTestUtility.StateOf(material);
+                    cameraObject = new GameObject("Caster query camera");
+                    lightObject = new GameObject("Caster query light");
+                    otherLightObject = new GameObject("Caster query other light");
+                    dynGo = new GameObject("Caster query dynamic");
+                    Camera camera = cameraObject.AddComponent<Camera>();
+                    Light light = lightObject.AddComponent<Light>();
+                    light.cullingMask = 1;
+                    light.renderingLayerMask = 1;
+                    light.range = 40;
+                    Light other = otherLightObject.AddComponent<Light>();
+                    other.cullingMask = 4;
+                    other.renderingLayerMask = 1;
+                    dynGo.transform.position = new Vector3(-20f, 2f, 6f);
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        AddCaster(update, meshId, materialId, state, new float3(0, 0, 0), new float3(0.5f), EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow, 1, 1);
+                        AddCaster(update, meshId, materialId, state, new float3(4, 1, -2), new float3(0.25f), EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow, 1, 1);
+                        AddCaster(update, meshId, materialId, state, new float3(80, 0, 0), new float3(0.5f), EMeshEntityFlags.Visible, 1, 1);
+                        AddCaster(update, meshId, materialId, state, new float3(100, 0, 0), new float3(0.5f), EMeshEntityFlags.CastShadow, 1, 1);
+                        AddCaster(update, meshId, materialId, state, new float3(3, 0, 3), new float3(0.5f), EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow, 2, 1);
+                        AddCaster(update, meshId, materialId, state, new float3(-8, 0, 8), new float3(24, 24, 24), EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow, 1, 1);
+                        MeshEntityId dynamicEntity = update.CreateEntity(float4x4.Translate((float3)dynGo.transform.position),
+                            new BoundingBox((float3)dynGo.transform.position, new float3(0.5f)),
+                            MeshTestUtility.Desc(EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow, layerMask: 1, renderingLayerMask: 1));
+                        MeshTestUtility.SetSingleElement(update, dynamicEntity, meshId, 0, materialId, state);
+                        update.SetEntityMobility(dynamicEntity, dynGo.transform, new BoundingBox(float3.zero, new float3(0.5f)));
+                        update.Commit();
+                    }
+                    dynGo.transform.position = new Vector3(1f, 0f, 5f);
+                    world.UpdateDynamicPoses();
+                    var casters = new ShadowCasterBounds();
+                    casters.Collect(world, InfinityMeshPasses.Shadow, 0);
+                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertBoundsMatch(world, casters, other, camera);
+                    var record = new LightRecord
+                    {
+                        flags = LightRecordFlags.SpotCone | LightRecordFlags.EnableShadow,
+                        positionRange = new Vector4(0, 0, 0, 40),
+                        forward = new Vector4(0, 0, 1, 0.7f),
+                        right = new Vector4(1, 0, 0, 0),
+                        area = new Vector4(2, 2, 0, 0)
+                    };
+                    Assert.AreEqual(ReferenceLocal(world, light, camera, record, 128, 3f), casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    Assert.AreEqual(ReferenceLocal(world, other, camera, record, 128, 3f), casters.HasLocalCaster(record, other, camera, 128, 3f));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(cameraObject);
+                Object.DestroyImmediate(lightObject);
+                Object.DestroyImmediate(otherLightObject);
+                Object.DestroyImmediate(dynGo);
+            }
+        }
+
+        static void AddCaster(in MeshWorldUpdate update, ulong meshId, ulong materialId, in MeshMaterialState state, float3 center, float3 extents,
+            EMeshEntityFlags flags, int layerMask, uint renderingLayerMask)
+        {
+            MeshEntityId entity = update.CreateEntity(float4x4.Translate(center), new BoundingBox(center, extents),
+                MeshTestUtility.Desc(flags, layerMask, renderingLayerMask));
+            MeshTestUtility.SetSingleElement(update, entity, meshId, 0, materialId, state);
+        }
+
+        static void AssertBoundsMatch(MeshWorld world, ShadowCasterBounds casters, Light light, Camera camera)
+        {
+            bool actualFound = casters.TryGetBounds(light, camera, out Bounds actual);
+            bool expectedFound = ReferenceBounds(world, light, camera, out Bounds expected);
+            Assert.AreEqual(expectedFound, actualFound, light.name);
+            if (expectedFound)
+            {
+                Assert.AreEqual(expected.center, actual.center, light.name);
+                Assert.AreEqual(expected.size, actual.size, light.name);
+            }
+        }
+
+        static bool ReferenceBounds(MeshWorld world, Light light, Camera camera, out Bounds bounds)
+        {
+            ulong sceneMask = CameraSceneCulling.Mask(camera);
+            uint renderingMask = RenderingLayerUtility.Validate(unchecked((uint)light.renderingLayerMask));
+            var context = MeshCullingContext.Create(System.ReadOnlySpan<Plane>.Empty, light.cullingMask, sceneMask, renderingMask, true,
+                new MeshLODProjection { origin = float3.zero, scale = 1f, bias = 1f });
+            return UnionMembers(world, context, out bounds);
+        }
+
+        static bool ReferenceLocal(MeshWorld world, Light light, Camera camera, in LightRecord record, int tileResolution, float guardTexels)
+        {
+            ulong sceneMask = CameraSceneCulling.Mask(camera);
+            uint renderingMask = RenderingLayerUtility.Validate(unchecked((uint)light.renderingLayerMask));
+            var planes = new Plane[6];
+            var lod = new MeshLODProjection { origin = float3.zero, scale = 1f, bias = 1f };
+            int faces = LightRecordPack.LocalShadowSliceCount(record);
+            for (int face = 0; face < faces; ++face)
+            {
+                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, light, face, tileResolution, guardTexels);
+                if (!frustum.valid)
+                {
+                    continue;
+                }
+                GeometryUtility.CalculateFrustumPlanes(frustum.projection * frustum.view, planes);
+                var context = MeshCullingContext.Create(planes, light.cullingMask, sceneMask, renderingMask, true, lod);
+                if (UnionMembers(world, context, out _))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Reference, not a second culling authority: the same membership and bounds math as the grid query.
+        static bool UnionMembers(MeshWorld world, in MeshCullingContext context, out Bounds bounds)
+        {
+            MeshPassCache cache = world.GetPassCache(InfinityMeshPasses.Shadow);
+            bool found = false;
+            float3 bmin = default;
+            float3 bmax = default;
+            for (int e = 0; e < world.entityHighWater; ++e)
+            {
+                if ((world.entityGenerations[e] & 1u) == 0u)
+                {
+                    continue;
+                }
+                MeshEntity entity = world.entities[e];
+                if (!cache.IsMember(entity) || !MeshCulling.Eligible(entity.desc, context))
+                {
+                    continue;
+                }
+                BoundingBox bound = world.entityBounds[e];
+                if (MeshCulling.OutsidePlanes(context, bound))
+                {
+                    continue;
+                }
+                float3 cmin = bound.center - bound.extents;
+                float3 cmax = bound.center + bound.extents;
+                if (found)
+                {
+                    bmin = math.min(bmin, cmin);
+                    bmax = math.max(bmax, cmax);
+                }
+                else
+                {
+                    bmin = cmin;
+                    bmax = cmax;
+                    found = true;
+                }
+            }
+            if (!found)
+            {
+                bounds = default;
+                return false;
+            }
+            bounds = new Bounds((Vector3)((bmin + bmax) * 0.5f), (Vector3)(bmax - bmin));
+            return true;
         }
     }
 }

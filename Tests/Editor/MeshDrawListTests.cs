@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using Unity.Collections;
+using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -39,6 +40,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             var commandOrder = new NativeArray<int>(new[] { 2, 0 }, Allocator.Temp);
             var commandGeometry = new NativeArray<uint3>(new[] { new uint3(3, 0, 0), default, new uint3(6, 3, 1) }, Allocator.Temp);
             var chunkCounts = new NativeArray<int>(chunkCount * commandHW * 2, Allocator.Temp);
+            var sums = new NativeArray<int>(commandHW * 2, Allocator.Temp);
             var draws = new NativeList<MeshDrawCall>(8, Allocator.Temp);
             var totals = new NativeArray<int>(2, Allocator.Temp);
             var slotInfo = new NativeArray<uint4>(commandHW, Allocator.Temp);
@@ -49,7 +51,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 chunkCounts[(0 * commandHW + 2) * 2 + 1] = 2;
                 chunkCounts[(1 * commandHW + 2) * 2 + 1] = 3;
                 chunkCounts[(0 * commandHW + 0) * 2 + 0] = 4;
-                MeshStateAllocateCore.Execute(true, commandOrder, commandGeometry, chunkCounts, chunkCount, commandHW,
+                MeshStateAllocateCore.Execute(true, commandOrder, commandGeometry, chunkCounts, sums, chunkCount, commandHW,
                     ref draws, totals, slotInfo, ref indirectArgs);
 
                 Assert.AreEqual(2, draws.Length, "Empty command-range pairs emit zero draw calls.");
@@ -66,6 +68,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 commandOrder.Dispose();
                 commandGeometry.Dispose();
                 chunkCounts.Dispose();
+                sums.Dispose();
                 draws.Dispose();
                 totals.Dispose();
                 slotInfo.Dispose();
@@ -513,6 +516,163 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     lodNative.Dispose();
                     foreach (GraphicsBuffer buffer in buffers) buffer.Release();
                     Object.DestroyImmediate(shader);
+                }
+            }
+        }
+
+        [Test]
+        public void StateCount_ClearsADirtyRowBeforeCounting()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                Mesh mesh = fixture.Mesh(1);
+                Material material = fixture.Material(0, 0);
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    MeshEntityId entity = MeshTestUtility.CreateEntity(update, new float3(1, 0, 0));
+                    MeshTestUtility.SetSingleElement(update, entity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material));
+                    update.Commit();
+                }
+                MeshPassCache cache = world.GetPassCache(InfinityMeshPasses.GBuffer);
+                MeshCullingContext context = MeshTestUtility.CameraContext();
+                MeshTestUtility.CullBatchOnCPU(world, new[] { context }, out uint[] viewMask, out uint[] lodSelection, out _, out _);
+                int entityCount = world.entityHighWater;
+                int commandHighWater = math.max(1, cache.commandHighWater);
+                int words = commandHighWater * 2;
+                var masks = new NativeArray<uint>(viewMask, Allocator.TempJob);
+                var lods = new NativeArray<uint>(lodSelection, Allocator.TempJob);
+                var dirty = new NativeArray<int>(words, Allocator.TempJob);
+                var clean = new NativeArray<int>(words, Allocator.TempJob);
+                try
+                {
+                    for (int i = 0; i < words; ++i)
+                    {
+                        dirty[i] = 9;
+                    }
+                    ScheduleCount(world, cache, masks, lods, entityCount, commandHighWater, dirty).Complete();
+                    ScheduleCount(world, cache, masks, lods, entityCount, commandHighWater, clean).Complete();
+                    bool counted = false;
+                    for (int i = 0; i < words; ++i)
+                    {
+                        Assert.AreEqual(clean[i], dirty[i], $"row {i}");
+                        Assert.Less(dirty[i], 9, $"row {i} kept its uninitialized value");
+                        counted |= dirty[i] > 0;
+                    }
+                    Assert.IsTrue(counted, "The visible entity increments a command.");
+                }
+                finally
+                {
+                    masks.Dispose();
+                    lods.Dispose();
+                    dirty.Dispose();
+                    clean.Dispose();
+                }
+            }
+        }
+
+        static JobHandle ScheduleCount(MeshWorld world, MeshPassCache cache, NativeArray<uint> masks, NativeArray<uint> lods,
+            int entityCount, int commandHighWater, NativeArray<int> chunkCounts)
+        {
+            return new MeshStateCountJob
+            {
+                entities = world.entities,
+                elementSets = world.elementSets,
+                elementToCommand = cache.elementToCommand,
+                viewMask = masks,
+                lodSelection = lods,
+                entityCount = entityCount,
+                chunkSize = entityCount,
+                commandHighWater = commandHighWater,
+                viewBitMask = 1u,
+                requireEntityFlags = cache.desc.requireEntityFlags,
+                ditherLod = cache.desc.ditherLODTransitions,
+                chunkCounts = chunkCounts
+            }.Schedule(1, 1, default);
+        }
+
+        [Test]
+        public void FadeBand_InstanceCountStaysWithinThePassCapacity()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                Mesh mesh = fixture.Mesh(2);
+                Material[] materials = { fixture.Material(0, 0), fixture.Material(1, 0) };
+                MeshLODChain chain = MeshLODChain.Create(new[] { 0.5f, 0f }, 0.2f);
+                const int count = 4;
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    for (int i = 0; i < count; ++i)
+                    {
+                        var center = new float3(0.91f, i * 0.01f, 0f);
+                        MeshEntityId entity = MeshTestUtility.CreateEntity(update, center, EMeshEntityFlags.Visible);
+                        var elements = new MeshElementDesc[4];
+                        int index = 0;
+                        for (int lod = 0; lod < 2; ++lod)
+                        {
+                            for (int subMesh = 0; subMesh < 2; ++subMesh)
+                            {
+                                Material material = materials[(subMesh + lod) % materials.Length];
+                                elements[index++] = new MeshElementDesc
+                                {
+                                    meshId = MeshTestUtility.Id(mesh),
+                                    submesh = subMesh,
+                                    level = (byte)lod,
+                                    materialId = MeshTestUtility.Id(material),
+                                    materialState = MeshTestUtility.StateOf(material)
+                                };
+                            }
+                        }
+                        update.SetEntityElementSet(entity, chain, elements);
+                    }
+                    update.Commit();
+                }
+
+                MeshCullingContext context = MeshTestUtility.CameraContext();
+                MeshTestUtility.CullBatchOnCPU(world, new[] { context }, out uint[] viewMask, out uint[] lodSelection, out _, out _);
+                for (int e = 0; e < world.entityHighWater; ++e)
+                {
+                    if ((world.entityGenerations[e] & 1u) == 0u)
+                    {
+                        continue;
+                    }
+                    Assert.AreNotEqual(0u, viewMask[e] == 0u ? 0u : lodSelection[e], $"entity {e} is visible");
+                    uint fadeBits = lodSelection[e] >> MeshLODSelection.FadeShift;
+                    Assert.AreNotEqual(MeshLODSelection.StableFade, fadeBits, $"entity {e} is inside the LOD transition band");
+                }
+
+                MeshPassCache cache = world.GetPassCache(InfinityMeshPasses.GBuffer);
+                MeshDrawListBuild cpu = MeshTestUtility.BuildOnCPU(world, InfinityMeshPasses.GBuffer, context);
+                try
+                {
+                    Assert.LessOrEqual(cpu.instanceCount, cache.maxInstanceCount);
+                    Assert.LessOrEqual(cpu.fadeCount, cache.maxFadingInstanceCount);
+                    Assert.Greater(cpu.fadeCount, 0);
+                }
+                finally
+                {
+                    cpu.Dispose();
+                }
+
+                if (!world.gpuBackend.isSupported)
+                {
+                    return;
+                }
+                var masks = new NativeArray<uint>(viewMask, Allocator.TempJob);
+                var lods = new NativeArray<uint>(lodSelection, Allocator.TempJob);
+                MeshDrawListBuild gpu = MeshDrawListBuild.ScheduleStateGPU(cache, world, masks, lods, 1u, default);
+                try
+                {
+                    gpu.job.Complete();
+                    Assert.LessOrEqual(gpu.instanceCount, cache.maxInstanceCount);
+                    Assert.LessOrEqual(gpu.fadeCount, cache.maxFadingInstanceCount);
+                }
+                finally
+                {
+                    gpu.Dispose();
+                    masks.Dispose();
+                    lods.Dispose();
                 }
             }
         }

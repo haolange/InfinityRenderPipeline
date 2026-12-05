@@ -29,6 +29,7 @@ namespace InfinityTech.Rendering.LightPipeline
         internal static readonly ProfilerMarker s_Contact = Define("Light.Contact");
         internal static readonly ProfilerMarker s_EnsureCapacity = Define("Light.EnsureCapacity");
         internal static readonly ProfilerMarker s_CollectCasters = Define("Shadow.CollectCasters");
+        internal static readonly ProfilerMarker s_CasterQuery = Define("Shadow.CasterQuery");
         internal static readonly ProfilerMarker s_FitCascade = Define("Shadow.FitCascade");
         internal static readonly ProfilerMarker s_AllocateLocal = Define("Shadow.AllocateLocal");
     }

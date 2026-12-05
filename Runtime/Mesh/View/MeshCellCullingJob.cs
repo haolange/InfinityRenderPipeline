@@ -30,13 +30,13 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// tests; entities visible to zero views skip LOD evaluation.
     /// </summary>
     [BurstCompile]
-    internal unsafe struct MeshCellCullingJob : IJobParallelFor
+    internal unsafe struct MeshCellCullingJob : IJobParallelForDefer
     {
         public const int MaxBatchViews = 32;
         public const int BatchSize = 8;
 
-        [ReadOnly] public NativeArray<MeshGridCell> cells;
-        [ReadOnly] public NativeArray<int> cellEntities;
+        [ReadOnly] public NativeList<MeshGridCell> cells;
+        [ReadOnly] public NativeList<int> cellEntities;
         [ReadOnly] public NativeArray<MeshEntity> entities;
         [ReadOnly] public NativeArray<MeshElementSet> elementSets;
         [ReadOnly] public NativeArray<BoundingBox> bounds;
@@ -183,7 +183,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         static JobHandle ScheduleCells(
-            NativeArray<MeshGridCell> cells, NativeArray<int> cellEntities, MeshWorld world,
+            NativeList<MeshGridCell> cells, NativeList<int> cellEntities, MeshWorld world,
             NativeArray<MeshCullingContext> contexts, int contextOffset, int viewCount,
             in MeshLODProjection projection, uint unionLayerMask, ulong unionSceneMask, uint unionRenderingLayerMask, bool allFilterRenderingLayers,
             NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
@@ -212,7 +212,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 counters = counters
 #endif
-            }.Schedule(cells.Length, BatchSize, dependsOn);
+            }.Schedule(cells, BatchSize, dependsOn);
         }
 
         public static JobHandle Schedule(MeshWorld world, NativeArray<MeshCullingContext> contexts, int contextOffset, int viewCount,
@@ -227,37 +227,28 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 return dependsOn;
             }
-            world.grid.EnsureUpdated(world);
-            JobHandle handle = new MeshClearCullingArraysJob
+            JobHandle build = world.grid.ScheduleBuild(world);
+            JobHandle ready = JobHandle.CombineDependencies(build, new MeshClearCullingArraysJob
             {
                 viewMask = viewMask,
                 lodSelection = lodSelection
-            }.Schedule(dependsOn);
-
-            NativeArray<MeshGridCell> staticCells = world.grid.staticCells;
-            if (staticCells.Length > 0)
-            {
-                handle = ScheduleCells(staticCells, world.grid.staticEntities, world, contexts, contextOffset, viewCount,
-                    projection, unionLayerMask, unionSceneMask, unionRenderingLayerMask, allFilterRenderingLayers,
-                    viewMask, lodSelection,
+            }.Schedule(dependsOn));
+            // Both halves write the same view and LOD arrays. The dynamic job waits for the static job.
+            JobHandle staticCull = ScheduleCells(world.grid.staticCellList, world.grid.staticCellEntityList, world, contexts, contextOffset, viewCount,
+                projection, unionLayerMask, unionSceneMask, unionRenderingLayerMask, allFilterRenderingLayers,
+                viewMask, lodSelection,
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                    counters,
+                counters,
 #endif
-                    handle);
-            }
-
-            NativeArray<MeshGridCell> dynamicCells = world.grid.dynamicCells;
-            if (dynamicCells.Length > 0)
-            {
-                handle = ScheduleCells(dynamicCells, world.grid.dynamicEntities, world, contexts, contextOffset, viewCount,
-                    projection, unionLayerMask, unionSceneMask, unionRenderingLayerMask, allFilterRenderingLayers,
-                    viewMask, lodSelection,
+                ready);
+            JobHandle handle = ScheduleCells(world.grid.dynamicCellList, world.grid.dynamicCellEntityList, world, contexts, contextOffset, viewCount,
+                projection, unionLayerMask, unionSceneMask, unionRenderingLayerMask, allFilterRenderingLayers,
+                viewMask, lodSelection,
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                    counters,
+                counters,
 #endif
-                    handle);
-            }
-
+                staticCull);
+            world.grid.RetainReader(handle);
             return handle;
         }
     }

@@ -18,16 +18,10 @@ namespace InfinityTech.Rendering.MeshPipeline
         public uint unionRenderingLayerMask;
     }
 
-    internal struct MeshGridEntry : IComparable<MeshGridEntry>
+    internal struct MeshGridEntry
     {
         public ulong key;
         public int entity;
-
-        public int CompareTo(MeshGridEntry other)
-        {
-            int cmp = key.CompareTo(other.key);
-            return cmp != 0 ? cmp : entity.CompareTo(other.entity);
-        }
     }
 
     internal static class MeshGridBuildCore
@@ -57,6 +51,118 @@ namespace InfinityTech.Rendering.MeshPipeline
             return (ux << 40) | (uy << 20) | uz;
         }
 
+        public static void Build(
+            bool dynamic,
+            in NativeArray<MeshEntity> entities,
+            in NativeArray<uint> generations,
+            in NativeArray<int> entityToDynamic,
+            in NativeArray<int> dynamicToEntity,
+            in NativeArray<BoundingBox> bounds,
+            ref NativeList<MeshGridEntry> entries,
+            ref NativeList<MeshGridEntry> scratch,
+            ref NativeList<MeshGridCell> cells,
+            ref NativeList<int> cellEntities)
+        {
+            entries.Clear();
+            if (!dynamic)
+            {
+                for (int e = 0; e < entities.Length; ++e)
+                {
+                    if ((generations[e] & 1u) == 0u || entityToDynamic[e] >= 0)
+                    {
+                        continue;
+                    }
+                    AddIfMember(e, entities, bounds, ref entries);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < dynamicToEntity.Length; ++i)
+                {
+                    int e = dynamicToEntity[i];
+                    if ((generations[e] & 1u) == 0u)
+                    {
+                        continue;
+                    }
+                    AddIfMember(e, entities, bounds, ref entries);
+                }
+            }
+            RadixSort(ref entries, ref scratch);
+            EmitCells(ref entries, entities, bounds, ref cells, ref cellEntities);
+        }
+
+        static void AddIfMember(int entity, in NativeArray<MeshEntity> entities, in NativeArray<BoundingBox> bounds, ref NativeList<MeshGridEntry> entries)
+        {
+            MeshEntity record = entities[entity];
+            if (record.elementSetIndex < 0 || (record.desc.flags & EMeshEntityFlags.Visible) == 0)
+            {
+                return;
+            }
+            entries.Add(new MeshGridEntry
+            {
+                key = ComputeKey(bounds[entity]),
+                entity = entity
+            });
+        }
+
+        // Stable LSD radix: entity index first, then the cell key, so equal keys keep ascending entity order.
+        static unsafe void RadixSort(ref NativeList<MeshGridEntry> entries, ref NativeList<MeshGridEntry> scratch)
+        {
+            int count = entries.Length;
+            if (count <= 1)
+            {
+                return;
+            }
+            scratch.Resize(count, NativeArrayOptions.UninitializedMemory);
+            bool inScratch = false;
+            for (int shift = 0; shift < 32; shift += 8)
+            {
+                inScratch = CountingPass(ref entries, ref scratch, count, shift, false, inScratch);
+            }
+            for (int shift = 0; shift < 64; shift += 8)
+            {
+                inScratch = CountingPass(ref entries, ref scratch, count, shift, true, inScratch);
+            }
+            if (inScratch)
+            {
+                for (int i = 0; i < count; ++i)
+                {
+                    entries[i] = scratch[i];
+                }
+            }
+        }
+
+        static unsafe bool CountingPass(ref NativeList<MeshGridEntry> entries, ref NativeList<MeshGridEntry> scratch, int count, int shift, bool key, bool inScratch)
+        {
+            NativeArray<MeshGridEntry> src = inScratch ? scratch.AsArray() : entries.AsArray();
+            NativeArray<MeshGridEntry> dst = inScratch ? entries.AsArray() : scratch.AsArray();
+            int* hist = stackalloc int[256];
+            for (int d = 0; d < 256; ++d)
+            {
+                hist[d] = 0;
+            }
+            for (int i = 0; i < count; ++i)
+            {
+                hist[Digit(src[i], shift, key)]++;
+            }
+            int sum = 0;
+            for (int d = 0; d < 256; ++d)
+            {
+                int n = hist[d];
+                hist[d] = sum;
+                sum += n;
+            }
+            for (int i = 0; i < count; ++i)
+            {
+                dst[hist[Digit(src[i], shift, key)]++] = src[i];
+            }
+            return !inScratch;
+        }
+
+        static byte Digit(in MeshGridEntry entry, int shift, bool key)
+            => key ? (byte)(entry.key >> shift) : (byte)((uint)entry.entity >> shift);
+
+        // entries are already ordered by (key, entity). Oversized keys stay one entity per cell.
         public static void EmitCells(
             ref NativeList<MeshGridEntry> entries,
             in NativeArray<MeshEntity> entities,
@@ -71,8 +177,6 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 return;
             }
-
-            entries.AsArray().Sort();
 
             int cursor = 0;
             while (cursor < count)
@@ -125,79 +229,38 @@ namespace InfinityTech.Rendering.MeshPipeline
     }
 
     [BurstCompile]
-    internal struct MeshBuildStaticGridJob : IJob
+    internal struct MeshBuildGridJob : IJob
     {
+        public bool dynamic;
         [ReadOnly] public NativeArray<MeshEntity> entities;
         [ReadOnly] public NativeArray<uint> entityGenerations;
         [ReadOnly] public NativeArray<int> entityToDynamic;
-        [ReadOnly] public NativeArray<BoundingBox> bounds;
-        public NativeList<MeshGridEntry> entries;
-        public NativeList<MeshGridCell> cells;
-        public NativeList<int> cellEntities;
-
-        public void Execute()
-        {
-            entries.Clear();
-            for (int e = 0; e < entities.Length; ++e)
-            {
-                if ((entityGenerations[e] & 1u) == 0u || entityToDynamic[e] >= 0)
-                {
-                    continue;
-                }
-                MeshEntity record = entities[e];
-                if (record.elementSetIndex < 0 || (record.desc.flags & EMeshEntityFlags.Visible) == 0)
-                {
-                    continue;
-                }
-                entries.Add(new MeshGridEntry
-                {
-                    key = MeshGridBuildCore.ComputeKey(bounds[e]),
-                    entity = e
-                });
-            }
-            MeshGridBuildCore.EmitCells(ref entries, entities, bounds, ref cells, ref cellEntities);
-        }
-    }
-
-    [BurstCompile]
-    internal struct MeshBuildDynamicGridJob : IJob
-    {
         [ReadOnly] public NativeArray<int> dynamicToEntity;
-        [ReadOnly] public NativeArray<MeshEntity> entities;
-        [ReadOnly] public NativeArray<uint> entityGenerations;
         [ReadOnly] public NativeArray<BoundingBox> bounds;
         public NativeList<MeshGridEntry> entries;
+        public NativeList<MeshGridEntry> scratch;
         public NativeList<MeshGridCell> cells;
         public NativeList<int> cellEntities;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        public NativeArray<int> buildCount;
+#endif
 
         public void Execute()
         {
-            entries.Clear();
-            for (int i = 0; i < dynamicToEntity.Length; ++i)
+            MeshGridBuildCore.Build(dynamic, entities, entityGenerations, entityToDynamic, dynamicToEntity, bounds,
+                ref entries, ref scratch, ref cells, ref cellEntities);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (buildCount.IsCreated)
             {
-                int e = dynamicToEntity[i];
-                if ((entityGenerations[e] & 1u) == 0u)
-                {
-                    continue;
-                }
-                MeshEntity record = entities[e];
-                if (record.elementSetIndex < 0 || (record.desc.flags & EMeshEntityFlags.Visible) == 0)
-                {
-                    continue;
-                }
-                entries.Add(new MeshGridEntry
-                {
-                    key = MeshGridBuildCore.ComputeKey(bounds[e]),
-                    entity = e
-                });
+                buildCount[0]++;
             }
-            MeshGridBuildCore.EmitCells(ref entries, entities, bounds, ref cells, ref cellEntities);
+#endif
         }
     }
 
     /// <summary>
-    /// Separately cached static and dynamic spatial cell grids for multi-view CPU culling. Static cells rebuild only on
-    /// structural changes or static pose writes; dynamic cells rebuild on structural changes or dynamic transform updates.
+    /// Separately cached static and dynamic spatial cell grids. Each half rebuilds only when its own revision changes,
+    /// on a worker, after the facts it reads have been published.
     /// </summary>
     internal sealed class MeshEntityGrid : IDisposable
     {
@@ -205,16 +268,32 @@ namespace InfinityTech.Rendering.MeshPipeline
         NativeList<int> m_StaticEntities;
         NativeList<MeshGridCell> m_DynamicCells;
         NativeList<int> m_DynamicEntities;
-        NativeList<MeshGridEntry> m_ScratchEntries;
-        int m_StaticStructuralRevision = -1;
-        ulong m_StaticPoseRevision = ulong.MaxValue;
-        int m_DynamicStructuralRevision = -1;
-        ulong m_DynamicTransformRevision = ulong.MaxValue;
+        NativeList<MeshGridEntry> m_StaticEntries;
+        NativeList<MeshGridEntry> m_StaticScratch;
+        NativeList<MeshGridEntry> m_DynamicEntries;
+        NativeList<MeshGridEntry> m_DynamicScratch;
+        JobHandle m_BuildHandle;
+        JobHandle m_Readers;
+        int m_ScheduledStatic = int.MinValue;
+        int m_ScheduledDynamic = int.MinValue;
         bool m_Disposed;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        NativeArray<int> m_StaticBuildCount;
+        NativeArray<int> m_DynamicBuildCount;
+#endif
+
+        internal NativeArray<MeshGridCell> staticCells => m_StaticCells.AsArray();
+        internal NativeArray<int> staticEntities => m_StaticEntities.AsArray();
+        internal NativeArray<MeshGridCell> dynamicCells => m_DynamicCells.AsArray();
+        internal NativeArray<int> dynamicEntities => m_DynamicEntities.AsArray();
+        internal NativeList<MeshGridCell> staticCellList => m_StaticCells;
+        internal NativeList<int> staticCellEntityList => m_StaticEntities;
+        internal NativeList<MeshGridCell> dynamicCellList => m_DynamicCells;
+        internal NativeList<int> dynamicCellEntityList => m_DynamicEntities;
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        internal int staticBuildCount { get; private set; }
-        internal int dynamicBuildCount { get; private set; }
+        internal int staticBuildCount => m_StaticBuildCount[0];
+        internal int dynamicBuildCount => m_DynamicBuildCount[0];
 
         internal long ReadCpuBytes()
         {
@@ -223,67 +302,94 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 #endif
 
-        internal NativeArray<MeshGridCell> staticCells => m_StaticCells.AsArray();
-        internal NativeArray<int> staticEntities => m_StaticEntities.AsArray();
-        internal NativeArray<MeshGridCell> dynamicCells => m_DynamicCells.AsArray();
-        internal NativeArray<int> dynamicEntities => m_DynamicEntities.AsArray();
-
         internal MeshEntityGrid()
         {
             m_StaticCells = new NativeList<MeshGridCell>(64, Allocator.Persistent);
             m_StaticEntities = new NativeList<int>(1024, Allocator.Persistent);
             m_DynamicCells = new NativeList<MeshGridCell>(16, Allocator.Persistent);
             m_DynamicEntities = new NativeList<int>(256, Allocator.Persistent);
-            m_ScratchEntries = new NativeList<MeshGridEntry>(1024, Allocator.Persistent);
+            m_StaticEntries = new NativeList<MeshGridEntry>(1024, Allocator.Persistent);
+            m_StaticScratch = new NativeList<MeshGridEntry>(1024, Allocator.Persistent);
+            m_DynamicEntries = new NativeList<MeshGridEntry>(256, Allocator.Persistent);
+            m_DynamicScratch = new NativeList<MeshGridEntry>(256, Allocator.Persistent);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            m_StaticBuildCount = new NativeArray<int>(1, Allocator.Persistent, NativeArrayOptions.ClearMemory);
+            m_DynamicBuildCount = new NativeArray<int>(1, Allocator.Persistent, NativeArrayOptions.ClearMemory);
+#endif
         }
 
-        internal void EnsureUpdated(MeshWorld world)
+        internal JobHandle ScheduleBuild(MeshWorld world)
         {
-            if (m_StaticStructuralRevision != world.structuralRevision || m_StaticPoseRevision != world.staticPoseRevision)
+            bool staticStale = m_ScheduledStatic != world.staticGridRevision;
+            bool dynamicStale = m_ScheduledDynamic != world.dynamicGridRevision;
+            if (!staticStale && !dynamicStale)
             {
-                new MeshBuildStaticGridJob
-                {
-                    entities = world.entities,
-                    entityGenerations = world.entityGenerations,
-                    entityToDynamic = world.entityToDynamic,
-                    bounds = world.entityBounds,
-                    entries = m_ScratchEntries,
-                    cells = m_StaticCells,
-                    cellEntities = m_StaticEntities
-                }.Run();
-                m_StaticStructuralRevision = world.structuralRevision;
-                m_StaticPoseRevision = world.staticPoseRevision;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                staticBuildCount++;
-#endif
+                return m_BuildHandle;
             }
 
-            if (m_DynamicStructuralRevision != world.structuralRevision || m_DynamicTransformRevision != world.transformRevision)
+            JobHandle prior = JobHandle.CombineDependencies(m_BuildHandle, m_Readers);
+            m_Readers = default;
+
+            JobHandle staticJob = default;
+            JobHandle dynamicJob = default;
+            if (staticStale)
             {
-                if (world.dynamicEntityCount == 0)
-                {
-                    m_DynamicCells.Clear();
-                    m_DynamicEntities.Clear();
-                }
-                else
-                {
-                    new MeshBuildDynamicGridJob
-                    {
-                        dynamicToEntity = world.dynamicToEntity,
-                        entities = world.entities,
-                        entityGenerations = world.entityGenerations,
-                        bounds = world.entityBounds,
-                        entries = m_ScratchEntries,
-                        cells = m_DynamicCells,
-                        cellEntities = m_DynamicEntities
-                    }.Run();
-                }
-                m_DynamicStructuralRevision = world.structuralRevision;
-                m_DynamicTransformRevision = world.transformRevision;
+                staticJob = ScheduleHalf(world, false, m_StaticEntries, m_StaticScratch, m_StaticCells, m_StaticEntities,
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                dynamicBuildCount++;
+                    m_StaticBuildCount,
 #endif
+                    prior);
+                m_ScheduledStatic = world.staticGridRevision;
             }
+            if (dynamicStale)
+            {
+                dynamicJob = ScheduleHalf(world, true, m_DynamicEntries, m_DynamicScratch, m_DynamicCells, m_DynamicEntities,
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    m_DynamicBuildCount,
+#endif
+                    prior);
+                m_ScheduledDynamic = world.dynamicGridRevision;
+            }
+            if (staticStale && dynamicStale)
+            {
+                m_BuildHandle = JobHandle.CombineDependencies(staticJob, dynamicJob);
+            }
+            else
+            {
+                m_BuildHandle = staticStale ? staticJob : dynamicJob;
+            }
+            return m_BuildHandle;
+        }
+
+        JobHandle ScheduleHalf(MeshWorld world, bool dynamic, NativeList<MeshGridEntry> entries, NativeList<MeshGridEntry> scratch,
+            NativeList<MeshGridCell> cells, NativeList<int> cellEntities,
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            NativeArray<int> buildCount,
+#endif
+            JobHandle dependsOn)
+        {
+            var job = new MeshBuildGridJob
+            {
+                dynamic = dynamic,
+                entities = world.entities,
+                entityGenerations = world.entityGenerations,
+                entityToDynamic = world.entityToDynamic,
+                dynamicToEntity = world.dynamicToEntity,
+                bounds = world.entityBounds,
+                entries = entries,
+                scratch = scratch,
+                cells = cells,
+                cellEntities = cellEntities,
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                buildCount = buildCount,
+#endif
+            };
+            return job.Schedule(dependsOn);
+        }
+
+        internal void RetainReader(JobHandle reader)
+        {
+            m_Readers = m_Readers.IsCompleted ? reader : JobHandle.CombineDependencies(m_Readers, reader);
         }
 
         public void Dispose()
@@ -293,11 +399,20 @@ namespace InfinityTech.Rendering.MeshPipeline
                 return;
             }
             m_Disposed = true;
+            m_BuildHandle.Complete();
+            m_Readers.Complete();
             m_StaticCells.Dispose();
             m_StaticEntities.Dispose();
             m_DynamicCells.Dispose();
             m_DynamicEntities.Dispose();
-            m_ScratchEntries.Dispose();
+            m_StaticEntries.Dispose();
+            m_StaticScratch.Dispose();
+            m_DynamicEntries.Dispose();
+            m_DynamicScratch.Dispose();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            m_StaticBuildCount.Dispose();
+            m_DynamicBuildCount.Dispose();
+#endif
         }
     }
 }

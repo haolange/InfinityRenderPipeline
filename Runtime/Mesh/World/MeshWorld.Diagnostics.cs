@@ -31,7 +31,6 @@ namespace InfinityTech.Rendering.MeshPipeline
         public int setElementLength;
         public long elementToCommandCpuBytes;
         public long setInfoCpuBytes;
-        public long entityActiveSetCpuBytes;
         public long commandsCpuBytes;
         public long commandGeometryCpuBytes;
         public long cpuTotalBytes;

@@ -344,5 +344,149 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 }
             }
         }
+
+        [Test]
+        public void CellGrid_RebuildsOnlyWhenAGridFactChanges_AndMatchesBruteForce()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                Mesh mesh = fixture.Mesh(1);
+                Material matA = fixture.Material(0, 0);
+                Material matB = fixture.Material(1, 0);
+                var dynGo = new GameObject("GridFactDynamic");
+                try
+                {
+                    MeshEntityId staticEntity;
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        staticEntity = MeshTestUtility.CreateEntity(update, new float3(1, 0, 0));
+                        MeshTestUtility.SetSingleElement(update, staticEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(matA), MeshTestUtility.StateOf(matA));
+                        MeshEntityId dynamicEntity = MeshTestUtility.CreateEntity(update, new float3(2, 0, 0));
+                        MeshTestUtility.SetSingleElement(update, dynamicEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(matA), MeshTestUtility.StateOf(matA));
+                        update.SetEntityMobility(dynamicEntity, dynGo.transform, MeshTestUtility.Bound(float3.zero));
+                        update.Commit();
+                    }
+
+                    MeshCullingContext context = MeshTestUtility.CameraContext();
+                    AssertGridMatchesBruteForce(world, context);
+                    int static0 = world.grid.staticBuildCount;
+                    int dynamic0 = world.grid.dynamicBuildCount;
+
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        update.SetMaterialState(MeshTestUtility.Id(matA), MeshTestUtility.StateOf(matA, matA.renderQueue + 1));
+                        update.Commit();
+                    }
+                    AssertGridMatchesBruteForce(world, context);
+                    Assert.AreEqual(static0, world.grid.staticBuildCount, "SetMaterialState leaves the static grid.");
+
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        MeshTestUtility.SetSingleElement(update, staticEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(matB), MeshTestUtility.StateOf(matB));
+                        update.Commit();
+                    }
+                    AssertGridMatchesBruteForce(world, context);
+                    Assert.AreEqual(static0, world.grid.staticBuildCount, "A set-to-set change leaves the static grid.");
+
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        update.SetEntityPriority(staticEntity, 7);
+                        update.Commit();
+                    }
+                    AssertGridMatchesBruteForce(world, context);
+                    Assert.AreEqual(static0, world.grid.staticBuildCount, "SetEntityPriority leaves the static grid.");
+
+                    dynGo.transform.position = new Vector3(6f, 0f, 1f);
+                    world.UpdateDynamicPoses();
+                    AssertGridMatchesBruteForce(world, context);
+                    Assert.AreEqual(static0, world.grid.staticBuildCount, "Dynamic motion leaves the static grid.");
+                    Assert.AreEqual(dynamic0 + 1, world.grid.dynamicBuildCount, "Dynamic motion rebuilds the dynamic grid.");
+                    int dynamic1 = world.grid.dynamicBuildCount;
+
+                    world.WriteEntityPose(staticEntity, float4x4.Translate(new float3(3, 0, 0)), MeshTestUtility.Bound(new float3(3, 0, 0)));
+                    AssertGridMatchesBruteForce(world, context);
+                    Assert.AreEqual(static0 + 1, world.grid.staticBuildCount, "A static pose write rebuilds the static grid.");
+                    Assert.AreEqual(dynamic1, world.grid.dynamicBuildCount, "A static pose write leaves the dynamic grid.");
+                    int static1 = world.grid.staticBuildCount;
+
+                    MeshEntityId created;
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        created = MeshTestUtility.CreateEntity(update, new float3(-4, 0, 2), EMeshEntityFlags.Visible, layerMask: 1);
+                        MeshTestUtility.SetSingleElement(update, created, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(matA), MeshTestUtility.StateOf(matA));
+                        update.Commit();
+                    }
+                    AssertGridMatchesBruteForce(world, context);
+                    Assert.Greater(world.grid.staticBuildCount, static1, "Create rebuilds the static grid.");
+                    int static2 = world.grid.staticBuildCount;
+
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        update.SetEntityDesc(created, MeshTestUtility.Desc(EMeshEntityFlags.Visible, layerMask: 2));
+                        update.Commit();
+                    }
+                    AssertGridMatchesBruteForce(world, context);
+                    Assert.Greater(world.grid.staticBuildCount, static2, "A layer-mask change rebuilds the occupied half.");
+                    int static3 = world.grid.staticBuildCount;
+
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        update.SetEntityDesc(created, MeshTestUtility.Desc(EMeshEntityFlags.None, layerMask: 2));
+                        update.Commit();
+                    }
+                    AssertGridMatchesBruteForce(world, context);
+                    Assert.Greater(world.grid.staticBuildCount, static3, "Clearing Visible rebuilds the occupied half.");
+                    int static4 = world.grid.staticBuildCount;
+
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        update.RemoveEntity(created);
+                        update.Commit();
+                    }
+                    AssertGridMatchesBruteForce(world, context);
+                    Assert.Greater(world.grid.staticBuildCount, static4, "Delete rebuilds the occupied half.");
+
+                    var mover = new GameObject("Mobility");
+                    try
+                    {
+                        int staticBefore = world.grid.staticBuildCount;
+                        int dynamicBefore = world.grid.dynamicBuildCount;
+                        using (MeshWorldUpdate update = world.BeginUpdate())
+                        {
+                            update.SetEntityMobility(staticEntity, mover.transform, MeshTestUtility.Bound(float3.zero));
+                            update.Commit();
+                        }
+                        AssertGridMatchesBruteForce(world, context);
+                        Assert.Greater(world.grid.staticBuildCount, staticBefore, "Mobility rebuilds the static grid.");
+                        Assert.Greater(world.grid.dynamicBuildCount, dynamicBefore, "Mobility rebuilds the dynamic grid.");
+                    }
+                    finally
+                    {
+                        Object.DestroyImmediate(mover);
+                    }
+                }
+                finally
+                {
+                    Object.DestroyImmediate(dynGo);
+                }
+            }
+        }
+
+        static void AssertGridMatchesBruteForce(MeshWorld world, in MeshCullingContext context)
+        {
+            uint[] actual = MeshTestUtility.CullOnCPU(world, context);
+            for (int e = 0; e < world.entityHighWater; ++e)
+            {
+                uint expected = 0u;
+                if ((world.entityGenerations[e] & 1u) != 0u)
+                {
+                    MeshEntity record = world.entities[e];
+                    MeshLODChain chain = record.elementSetIndex >= 0 ? world.elementSets[record.elementSetIndex].lod : default;
+                    expected = MeshCulling.Evaluate(record, chain, world.entityBounds[e], context, context.ReadLODProjection());
+                }
+                Assert.AreEqual(expected, actual[e], $"entity {e} parity");
+            }
+        }
     }
 }

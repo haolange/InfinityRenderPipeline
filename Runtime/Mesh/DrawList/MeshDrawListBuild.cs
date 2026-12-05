@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Jobs;
+using Unity.Jobs.LowLevel.Unsafe;
 using Unity.Mathematics;
 using InfinityTech.Core.Geometry;
 
@@ -140,6 +141,11 @@ namespace InfinityTech.Rendering.MeshPipeline
             int begin = chunk * chunkSize;
             int end = math.min(entityCount, begin + chunkSize);
             int chunkBase = chunk * commandHighWater * 2;
+            int row = commandHighWater * 2;
+            for (int i = 0; i < row; ++i)
+            {
+                chunkCounts[chunkBase + i] = 0;
+            }
             for (int entity = begin; entity < end; ++entity)
             {
                 if ((viewMask[entity] & viewBitMask) == 0u)
@@ -200,6 +206,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             in NativeArray<int> commandOrder,
             in NativeArray<uint3> commandGeometry,
             NativeArray<int> chunkCounts,
+            NativeArray<int> sums,
             int chunkCount,
             int commandHighWater,
             ref NativeList<MeshDrawCall> draws,
@@ -217,6 +224,20 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
             }
 
+            int row = commandHighWater * 2;
+            for (int i = 0; i < row; ++i)
+            {
+                sums[i] = 0;
+            }
+            for (int c = 0; c < chunkCount; ++c)
+            {
+                int chunkBase = c * row;
+                for (int i = 0; i < row; ++i)
+                {
+                    sums[i] += chunkCounts[chunkBase + i];
+                }
+            }
+
             int runningOffset = 0;
             int totalStable = 0;
             for (int range = 0; range < 2; ++range)
@@ -224,27 +245,14 @@ namespace InfinityTech.Rendering.MeshPipeline
                 for (int i = 0; i < commandOrder.Length; ++i)
                 {
                     int cmd = commandOrder[i];
-                    int sum = 0;
-                    for (int c = 0; c < chunkCount; ++c)
-                    {
-                        sum += chunkCounts[(c * commandHighWater + cmd) * 2 + range];
-                    }
+                    int sumIndex = cmd * 2 + range;
+                    int sum = sums[sumIndex];
+                    sums[sumIndex] = runningOffset;
                     if (sum == 0)
                     {
                         continue;
                     }
-                    if (!gpu)
-                    {
-                        int cursor = runningOffset;
-                        for (int c = 0; c < chunkCount; ++c)
-                        {
-                            int idx = (c * commandHighWater + cmd) * 2 + range;
-                            int n = chunkCounts[idx];
-                            chunkCounts[idx] = cursor;
-                            cursor += n;
-                        }
-                    }
-                    else
+                    if (gpu)
                     {
                         uint drawIndex = (uint)draws.Length;
                         uint4 info = commandSlotInfo[cmd];
@@ -282,6 +290,17 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
             }
             totals[1] = runningOffset - totalStable;
+
+            for (int c = 0; c < chunkCount; ++c)
+            {
+                int chunkBase = c * row;
+                for (int i = 0; i < row; ++i)
+                {
+                    int count = chunkCounts[chunkBase + i];
+                    chunkCounts[chunkBase + i] = sums[i];
+                    sums[i] += count;
+                }
+            }
         }
     }
 
@@ -290,6 +309,7 @@ namespace InfinityTech.Rendering.MeshPipeline
     {
         [ReadOnly] public NativeArray<int> commandOrder;
         public NativeArray<int> chunkCounts;
+        public NativeArray<int> sums;
         public int chunkCount;
         public int commandHighWater;
         public NativeList<MeshDrawCall> draws;
@@ -300,7 +320,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             NativeArray<uint3> noGeom = default;
             NativeArray<uint4> noSlotInfo = default;
             NativeList<uint> noArgs = default;
-            MeshStateAllocateCore.Execute(false, commandOrder, noGeom, chunkCounts, chunkCount, commandHighWater,
+            MeshStateAllocateCore.Execute(false, commandOrder, noGeom, chunkCounts, sums, chunkCount, commandHighWater,
                 ref draws, totals, noSlotInfo, ref noArgs);
         }
     }
@@ -310,7 +330,8 @@ namespace InfinityTech.Rendering.MeshPipeline
     {
         [ReadOnly] public NativeArray<int> commandOrder;
         [ReadOnly] public NativeArray<uint3> commandGeometry;
-        [ReadOnly] public NativeArray<int> chunkCounts;
+        public NativeArray<int> chunkCounts;
+        public NativeArray<int> sums;
         public int chunkCount;
         public int commandHighWater;
         public NativeList<MeshDrawCall> draws;
@@ -320,7 +341,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         public void Execute()
         {
-            MeshStateAllocateCore.Execute(true, commandOrder, commandGeometry, chunkCounts, chunkCount, commandHighWater,
+            MeshStateAllocateCore.Execute(true, commandOrder, commandGeometry, chunkCounts, sums, chunkCount, commandHighWater,
                 ref draws, totals, commandSlotInfo, ref indirectArgs);
         }
     }
@@ -552,6 +573,7 @@ namespace InfinityTech.Rendering.MeshPipeline
     {
         public bool isState;
         public NativeArray<int> chunkCounts;
+        public NativeArray<int> allocateSums;
         public NativeArray<int> totals;
         public NativeArray<uint4> commandSlotInfo;
         public NativeList<uint> indirectArgs;
@@ -570,8 +592,9 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         static void ComputeChunks(int entityCount, int cmdHW, out int chunkCount, out int chunkSize)
         {
-            int targetChunks = entityCount <= 0 ? 1 : math.clamp((entityCount + 1023) / 1024, 1, 64);
             int maxChunksByMem = math.max(1, (4 * 1024 * 1024) / (math.max(1, cmdHW) * 2 * sizeof(int)));
+            int workers = math.max(1, JobsUtility.JobWorkerCount);
+            int targetChunks = entityCount <= 0 ? 1 : math.min(workers, entityCount);
             chunkCount = math.min(targetChunks, maxChunksByMem);
             chunkSize = entityCount <= 0 ? 0 : math.max(1, (entityCount + chunkCount - 1) / chunkCount);
         }
@@ -604,7 +627,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             var build = new MeshDrawListBuild
             {
                 isState = true,
-                chunkCounts = new NativeArray<int>(chunkCount * cmdHW * 2, Allocator.TempJob, NativeArrayOptions.ClearMemory),
+                chunkCounts = new NativeArray<int>(chunkCount * cmdHW * 2, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
+                allocateSums = new NativeArray<int>(cmdHW * 2, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
                 totals = new NativeArray<int>(2, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
                 draws = new NativeList<MeshDrawCall>(maxDraws, Allocator.TempJob),
                 instanceToEntity = new NativeArray<uint>(instCap, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
@@ -631,6 +655,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 commandOrder = commandOrder,
                 chunkCounts = build.chunkCounts,
+                sums = build.allocateSums,
                 chunkCount = chunkCount,
                 commandHighWater = cmdHW,
                 draws = build.draws,
@@ -675,7 +700,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             var build = new MeshDrawListBuild
             {
                 isState = true,
-                chunkCounts = new NativeArray<int>(chunkCount * cmdHW * 2, Allocator.TempJob, NativeArrayOptions.ClearMemory),
+                chunkCounts = new NativeArray<int>(chunkCount * cmdHW * 2, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
+                allocateSums = new NativeArray<int>(cmdHW * 2, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
                 totals = new NativeArray<int>(2, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
                 commandSlotInfo = new NativeArray<uint4>(cmdHW, Allocator.TempJob, NativeArrayOptions.UninitializedMemory),
                 indirectArgs = new NativeList<uint>(maxDraws * 5, Allocator.TempJob),
@@ -703,6 +729,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 commandOrder = commandOrder,
                 commandGeometry = cache.commandGeometry,
                 chunkCounts = build.chunkCounts,
+                sums = build.allocateSums,
                 chunkCount = chunkCount,
                 commandHighWater = cmdHW,
                 draws = build.draws,
@@ -774,6 +801,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             if (chunkCounts.IsCreated)
             {
                 chunkCounts.Dispose();
+            }
+            if (allocateSums.IsCreated)
+            {
+                allocateSums.Dispose();
             }
             if (totals.IsCreated)
             {

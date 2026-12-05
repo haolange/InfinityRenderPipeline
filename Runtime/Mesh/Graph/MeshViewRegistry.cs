@@ -667,8 +667,12 @@ namespace InfinityTech.Rendering.MeshPipeline
         {
             CompleteBatchCulling(batchIndex);
             MeshViewBatch batch = m_Batches[batchIndex];
-            int count = math.min(batch.gpuEntityCount, batch.cpuViewMask.Length);
-            m_World.gpuBackend.UploadViewBatch(commands, batch.gpuPayload, batch.cpuViewMask, batch.cpuLodSelection, count, m_World.stats);
+            if (batch.gpuEntityCount > batch.cpuViewMask.Length || batch.gpuEntityCount > batch.cpuLodSelection.Length)
+            {
+                throw new InvalidOperationException(
+                    $"Mesh view batch {batchIndex} uploads {batch.gpuEntityCount} entities into masks of {batch.cpuViewMask.Length} and LOD selections of {batch.cpuLodSelection.Length}.");
+            }
+            m_World.gpuBackend.UploadViewBatch(commands, batch.gpuPayload, batch.cpuViewMask, batch.cpuLodSelection, batch.gpuEntityCount, m_World.stats);
         }
 
         internal void Upload(int index, CommandBuffer commands)
