@@ -50,7 +50,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public bool allFilterRenderingLayers;
         [NativeDisableParallelForRestriction] public NativeArray<uint> viewMask;
         [NativeDisableParallelForRestriction] public NativeArray<uint> lodSelection;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         [NativeDisableUnsafePtrRestriction] public int* counters;
 #endif
 
@@ -64,7 +64,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 return;
             }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             int localLodEvaluations = 0;
             int localPlaneTests = 0;
 #endif
@@ -79,7 +79,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 {
                     continue;
                 }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 localPlaneTests++;
 #endif
                 int classification = MeshCulling.ClassifyPlanes(context, cell.bounds);
@@ -101,7 +101,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             uint activeMask = insideMask | intersectMask;
             if (activeMask == 0u)
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 if (counters != null && localPlaneTests > 0)
                 {
                     Interlocked.Add(ref counters[1], localPlaneTests);
@@ -142,7 +142,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                         mask |= bit;
                         continue;
                     }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     localPlaneTests++;
 #endif
                     if (!MeshCulling.OutsidePlanes(context, bound))
@@ -155,7 +155,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 {
                     continue;
                 }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 localLodEvaluations++;
 #endif
                 MeshLODSelection.Select(elementSets[record.elementSetIndex].lod, bound, projection, out byte level, out float fade);
@@ -167,7 +167,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
             }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (counters != null)
             {
                 if (localLodEvaluations > 0)
@@ -187,7 +187,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             NativeArray<MeshCullingContext> contexts, int contextOffset, int viewCount,
             in MeshLODProjection projection, uint unionLayerMask, ulong unionSceneMask, uint unionRenderingLayerMask, bool allFilterRenderingLayers,
             NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             int* counters,
 #endif
             JobHandle dependsOn)
@@ -209,7 +209,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 allFilterRenderingLayers = allFilterRenderingLayers,
                 viewMask = viewMask,
                 lodSelection = lodSelection,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 counters = counters
 #endif
             }.Schedule(cells, BatchSize, dependsOn);
@@ -218,7 +218,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public static JobHandle Schedule(MeshWorld world, NativeArray<MeshCullingContext> contexts, int contextOffset, int viewCount,
             in MeshLODProjection projection, uint unionLayerMask, ulong unionSceneMask, uint unionRenderingLayerMask, bool allFilterRenderingLayers,
             NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             int* counters,
 #endif
             JobHandle dependsOn = default)
@@ -237,14 +237,14 @@ namespace InfinityTech.Rendering.MeshPipeline
             JobHandle staticCull = ScheduleCells(world.grid.staticCellList, world.grid.staticCellEntityList, world, contexts, contextOffset, viewCount,
                 projection, unionLayerMask, unionSceneMask, unionRenderingLayerMask, allFilterRenderingLayers,
                 viewMask, lodSelection,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 counters,
 #endif
                 ready);
             JobHandle handle = ScheduleCells(world.grid.dynamicCellList, world.grid.dynamicCellEntityList, world, contexts, contextOffset, viewCount,
                 projection, unionLayerMask, unionSceneMask, unionRenderingLayerMask, allFilterRenderingLayers,
                 viewMask, lodSelection,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 counters,
 #endif
                 staticCull);

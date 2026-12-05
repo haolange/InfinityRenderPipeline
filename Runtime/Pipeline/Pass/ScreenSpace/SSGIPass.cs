@@ -126,7 +126,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle historyNarrowHandle;
             public RGTextureHandle historyNarrowConfidenceHandle;
             public RGTextureHandle occlusionHandle;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             public RGTextureHandle rayHitHandle;
             public bool captureRayHit;
             public int traceDebugKernel;
@@ -173,7 +173,7 @@ namespace InfinityTech.Rendering.Pipeline
             const int divisor = 2;
             int2 tileCount = ScreenSpaceTraceUtility.TileCount(traceResolution);
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             var capture = RenderCaptureService.current;
             bool captureRayHit = capture != null && capture.CaptureThisFrame && capture.Captures(ECaptureBuffer.SSGIRayHit);
             RGTextureHandle rayHitHandle = captureRayHit ? m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGIRayHitBuffer,
@@ -183,7 +183,7 @@ namespace InfinityTech.Rendering.Pipeline
                 ScreenSpaceRadiance.CreateDescriptor(workWidth, workHeight, SSGIPassUtilityData.TraceRadianceName, divisor));
             RGTextureHandle traceConfidenceHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGITraceConfidenceBuffer,
                 ScreenSpaceRadiance.CreateConfidenceDescriptor(workWidth, workHeight, SSGIPassUtilityData.TraceConfidenceName, divisor));
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             bool captureDistance = capture != null && capture.CaptureThisFrame && capture.Captures(ECaptureBuffer.SSGIHitDistance);
             RGTextureHandle hitDistanceHandle = captureDistance ? m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSGIHitDistanceBuffer,
                 SSRPassUtilityData.CreateDescriptor(workWidth, workHeight, SSGIPassUtilityData.HitDistanceName, GraphicsFormat.R32_SFloat, FilterMode.Point, divisor)) : default;
@@ -320,7 +320,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.historyNarrowHandle = twoPhase ? passHandle.ReadTexture(historyNarrowHandle) : default;
                 passData.historyNarrowConfidenceHandle = twoPhase ? passHandle.ReadTexture(historyNarrowConfidenceHandle) : default;
                 passData.occlusionHandle = hasAO ? passHandle.ReadTexture(occlusionHandle) : default;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 passData.captureRayHit = captureRayHit;
                 passData.traceDebugKernel = m_Resources.kernels.ssgiTraceDebug.index;
                 passData.rayHitHandle = captureRayHit ? passHandle.WriteTexture(rayHitHandle) : default;
@@ -368,7 +368,7 @@ namespace InfinityTech.Rendering.Pipeline
 
                     cmdEncoder.BeginSample(SSGIPassUtilityData.SSGITraceSampler);
                     int trace = passData.traceKernel;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     if (passData.captureRayHit)
                     {
                         trace = passData.traceDebugKernel;
@@ -383,7 +383,7 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.RankingTileID, passData.rankingTile, TextureView.Whole(passData.rankingTile));
                     cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.ScramblingTileID, passData.scramblingTile, TextureView.Whole(passData.scramblingTile));
                     cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.OwenScrambledSobolID, passData.owenScrambledSobol, TextureView.Whole(passData.owenScrambledSobol));
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     if (passData.captureRayHit)
                     {
                         cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_RayHit, passData.rayHitHandle);

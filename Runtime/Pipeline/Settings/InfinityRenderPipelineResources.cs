@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.Pipeline
         // Why each feature cannot record for reasons that depend only on these resources (null when it can).
         internal string[] featureResourceReasons => m_ShaderResources.featureResourceReasons;
         internal TemporalReconstructionSystem temporalPlanner => m_ShaderResources.temporalPlanner;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal CaptureKernels captureKernels => m_ShaderResources.captureKernels;
 #endif
 
@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.Pipeline
             internal readonly BlitShaderPasses blitPasses;
             internal readonly string[] featureResourceReasons;
             internal readonly TemporalReconstructionSystem temporalPlanner;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             internal readonly CaptureKernels captureKernels;
 #endif
 #if UNITY_EDITOR
@@ -58,7 +58,7 @@ namespace InfinityTech.Rendering.Pipeline
                 featureResourceReasons = FeatureRegistry.ResolveResourceSupport(kernels, resources.textures);
                 FeatureRegistry.RequireProducerSupport(featureResourceReasons, resources.m_RequiredProducers);
                 temporalPlanner = new TemporalReconstructionSystem(BuildTemporalCapabilities(kernels, resources.textures));
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 captureKernels = new CaptureKernels(resources.shaders);
 #endif
             }

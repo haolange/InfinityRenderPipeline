@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.Pipeline
         readonly RGBuilder m_RGBuilder;
         readonly InfinityRenderPipelineResources m_Resources;
         readonly InfinityRayTracingEnvironment m_RayTracing;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         readonly RenderCapturePass m_RenderCapturePass;
 #endif
 
@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGBuilder graph,
             InfinityRenderPipelineResources resources,
             InfinityRayTracingEnvironment rayTracing
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , RenderCapturePass renderCapturePass
 #endif
             )
@@ -48,7 +48,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_RGBuilder = graph;
             m_Resources = resources;
             m_RayTracing = rayTracing;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             m_RenderCapturePass = renderCapturePass;
 #endif
         }
@@ -81,7 +81,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             if (!context.features.ShouldRecord(EFrameFeature.RTAO))
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 InfinityDebugDisplaySettings.current.lighting.rayTracingBackend = m_RayTracing != null ? m_RayTracing.BackendKind : ERayTracingBackend.Unavailable;
                 InfinityDebugDisplaySettings.current.lighting.rtaoBlockReason = m_RayTracing != null ? m_RayTracing.BlockReason : string.Empty;
 #endif
@@ -95,7 +95,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             InfinityRayTracingEnvironment env = m_RayTracing;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             InfinityDebugDisplaySettings.current.lighting.rayTracingBackend = env != null ? env.BackendKind : ERayTracingBackend.Unavailable;
             InfinityDebugDisplaySettings.current.lighting.rtaoBlockReason = env != null ? env.BlockReason : string.Empty;
 #endif
@@ -188,7 +188,7 @@ namespace InfinityTech.Rendering.Pipeline
             };
 
             AmbientOcclusionDenoise.RecordStandalonePass(m_RGBuilder, m_Resources, in targets, in denoiseParameters
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 , m_RenderCapturePass
 #endif
                 );

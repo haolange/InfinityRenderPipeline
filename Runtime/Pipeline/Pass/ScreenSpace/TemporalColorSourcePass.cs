@@ -108,7 +108,7 @@ namespace InfinityTech.Rendering.Pipeline
             };
             temporalState.temporalColorView = source;
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.TemporalColorSourceBuffer, source.colorHandle);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             RenderCaptureService.current?.RecordTemporalColorState(context.camera, source, context.temporalRequirements.isUpscaling);
 #endif
             {

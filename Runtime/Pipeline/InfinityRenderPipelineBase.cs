@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.Pipeline
             int phaseCount = math.max(1, temporalRequirements.jitterPhaseCount);
             rawFrameIndex = m_CommittedFrames;
             frameIndex = rawFrameIndex % phaseCount;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (historyReset == EHistoryReset.Locked)
             {
                 rawFrameIndex = 0;
@@ -298,7 +298,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_InstalledQualityProfile = asset.qualityVolumeProfile;
                 VolumeManager.instance.Initialize(resources.defaultVolumeProfile, m_InstalledQualityProfile);
                 m_OwnsVolumeManager = true;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 InfinityDebugDisplaySettings.EnsureRegistered();
 #endif
 
@@ -315,7 +315,7 @@ namespace InfinityTech.Rendering.Pipeline
         // The frame belongs to the base; a derived pipeline contributes only its RecordCamera.
         protected sealed override void Render(ScriptableRenderContext scriptableRenderContext, List<Camera> cameras)
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             PipelineDiagnostics.BeginFrame(cameras);
 #endif
             var frameContext = new FrameContext(scriptableRenderContext);
@@ -323,7 +323,7 @@ namespace InfinityTech.Rendering.Pipeline
             bool submitted = false;
             bool frameValid = false;
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             using (new PipelineFrameMeasurement.Scope(false, PipelineFrameMeasurement.enabled ? PipelineFrameMeasurement.CameraTypesOf(cameras) : 0))
 #endif
             using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.FrameRendering)))
@@ -391,7 +391,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             PipelineDiagnostics.EndFrame(new PipelineFrameResult(renderContext.cameras.states, frameValid, submitted, firstCameraException,
                 renderContext.graph.RetiredResourceCount, renderContext.sceneWorld.lights.context.RetiredBufferCount, renderContext.graph.CanRetireSubmittedResources));
 #endif
@@ -465,14 +465,14 @@ namespace InfinityTech.Rendering.Pipeline
                         graph.debugLabel = RGDebugSession.captureEnabled ? camera.name : null;
                         graph.Execute(scriptableRenderContext, cmdBuffer);
                         state.executeSucceeded = true;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                         PipelineDiagnostics.AfterCamera(camera, true, null);
 #endif
                     }
                 }
                 catch (Exception exception)
                 {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     PipelineDiagnostics.AfterCamera(camera, false, exception);
 #endif
                     // A queue failure may follow an accepted write but precede OnQueued; each owner decides what it keeps.
@@ -554,7 +554,7 @@ namespace InfinityTech.Rendering.Pipeline
             FeatureSupportContext featureSupport = ResolveFeatureSupport(policy, frameSettings, volumes);
             bool requiresMotion = policy.temporal;
             bool requiresHiZ = policy.temporal;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             EDebugView debugView = InfinityDebugDisplaySettings.current.ResolveDebugView(camera);
             if (debugView == EDebugView.MotionMagnitude)
             {
@@ -573,7 +573,7 @@ namespace InfinityTech.Rendering.Pipeline
                 requiresMotion = requiresMotion, requiresHiZ = requiresHiZ, volumes = volumes,
                 decalCount = renderContext.sceneWorld.decals.table.count, support = featureSupport
             });
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             InfinityDebugDisplaySettings.current.rendering.lastFeatures = state.features;
             InfinityDebugDisplaySettings.current.rendering.lastFrameSettings = frameSettings;
             InfinityDebugDisplaySettings.current.rendering.hasFrameSettings = true;
@@ -592,11 +592,11 @@ namespace InfinityTech.Rendering.Pipeline
 
             var setup = new CameraSetup(camera, state, policy, frameSettings, dimensions, historyReset,
                 policy.postProcessing && CoreUtils.ArePostProcessesEnabled(camera), !CoreUtils.IsSceneLightingDisabled(camera),
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 debugView,
 #endif
                 ResolveOutputDecision(camera, state), volumes, atmosphere, featureSupport, temporalRequirements, skyLight);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             PipelineDiagnostics.BeforeCamera(frameContext, setup);
 #endif
             return setup;
@@ -609,7 +609,7 @@ namespace InfinityTech.Rendering.Pipeline
                 state.hasResolvedBackbufferFormat, state.lastResolvedBackbufferFormat);
             state.lastResolvedBackbufferFormat = decision.backbufferFormat;
             state.hasResolvedBackbufferFormat = decision.backbufferFormat != UnityEngine.Experimental.Rendering.GraphicsFormat.None;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (!state.loggedOutputDecision)
             {
                 Debug.Log($"[InfinityRP] Present camera={camera.name} type={camera.cameraType} format={decision.backbufferFormat} colorSpace={decision.colorSpace} policy={decision.policy} authority={(decision.displayTransferAuthority ? "DisplayTransferCapability" : "TextureFormat")}");
@@ -740,7 +740,7 @@ namespace InfinityTech.Rendering.Pipeline
                             shadowMoments = setup.policy.shadows && (shadowAllocator.CascadeUsesMoments || shadowAllocator.LocalMomentSliceCount > 0),
                         }, setup.featureSupport);
                     }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     InfinityDebugDisplaySettingsLighting lightingDebug = InfinityDebugDisplaySettings.current.lighting;
                     lightingDebug.lastDirectionalCount = lightContext.DirectionalLightCount;
                     lightingDebug.lastLocalCount = lightContext.LocalLightCount;
@@ -788,7 +788,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             MeshWorld world = renderContext.sceneWorld.meshes;
             EMeshDrawBackendPolicy requestedBackend = assetPolicy;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             InfinityDebugDisplaySettingsMesh debug = InfinityDebugDisplaySettings.current.mesh;
             EMeshDrawBackendPolicy? diagnosticOverride = null;
             if (PipelineDiagnostics.TryOverrideBackend(camera, out EMeshDrawBackendPolicy diagnosticBackend))
@@ -797,7 +797,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
             world.requestedBackend = requestedBackend;
             world.BeginCamera(camera);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             debug.requestedBackend = world.requestedBackend;
             // The backend of every pass that does not need strict back-to-front order; translucent color is always CPU.
             debug.actualBackend = world.SelectBackend(EMeshSortKey.State);
@@ -811,7 +811,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         /// <summary>A diagnostics override wins, then the Rendering Debugger, then the asset.</summary>
         internal static EMeshDrawBackendPolicy ResolveMeshBackend(EMeshDrawBackendPolicy? diagnosticOverride, EMeshDrawBackendPolicy? debugOverride,
             EMeshDrawBackendPolicy assetPolicy)
@@ -1015,7 +1015,7 @@ namespace InfinityTech.Rendering.Pipeline
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void InvokeProxyUpdate()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             using (new PipelineFrameMeasurement.Scope(true, 0))
 #endif
             using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.ProxyUpdate)))
@@ -1023,13 +1023,13 @@ namespace InfinityTech.Rendering.Pipeline
                 // One scene transaction across the modules, then poses: explicit static notifications and every dynamic transform.
                 SceneWorld sceneWorld = renderContext.sceneWorld;
                 sceneWorld.Update();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 using (new PipelineFrameMeasurement.Section(1))
 #endif
                 {
                     sceneWorld.ApplyStaticPoses();
                 }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 using (new PipelineFrameMeasurement.Section(0))
 #endif
                 {
@@ -1060,12 +1060,12 @@ namespace InfinityTech.Rendering.Pipeline
             bool ownsSharedResources = s_GlobalStateOwner == this;
             if (ownsSharedResources)
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 PipelineFrameMeasurement.Dispose();
 #endif
                 Release(RestoreHdrTonemapping);
             }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (ownsSharedResources) Release(PipelineDiagnostics.PipelineDisposed);
 #endif
             // Pass-owned pool resources return before this (the derived Dispose). A failed construction reaches here

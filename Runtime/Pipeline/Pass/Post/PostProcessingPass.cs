@@ -472,7 +472,7 @@ namespace InfinityTech.Rendering.Pipeline
                 }
                 passData.combineLUTHandle = passHandle.ReadTexture(lutHandle);
                 passData.exposureEVHandle = passHandle.ReadTexture(exposureHandle);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 if (passData.output.displayProbe != null)
                 {
                     passHandle.SetQueueObserver(passData.output.displayProbe);

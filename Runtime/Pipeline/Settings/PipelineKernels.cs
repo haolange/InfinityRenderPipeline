@@ -41,7 +41,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel ssrResolve;
         internal readonly ComputeKernel ssrTemporal;
         internal readonly ComputeKernel ssrBilateral;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal readonly ComputeKernel ssrDebug;
 #endif
 
@@ -50,7 +50,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel ssgiSpatial;
         internal readonly ComputeKernel ssgiSpatialPoisson;
         internal readonly ComputeKernel ssgiUpsample;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal readonly ComputeKernel ssgiTraceDebug;
 #endif
 
@@ -58,7 +58,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel temporalColorMip;
 
         internal readonly ComputeKernel temporalAntiAliasing;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal readonly ComputeKernel temporalAntiAliasingDebug;
 #endif
         internal readonly ComputeKernel stpSetup;
@@ -106,7 +106,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel exposureReduce;
         internal readonly ComputeKernel combineLut;
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         // Indexed by EDebugViewKernel.
         internal readonly ComputeKernel[] debugView;
 #endif
@@ -172,7 +172,7 @@ namespace InfinityTech.Rendering.Pipeline
             ssrResolve = ComputeKernel.Resolve(shaders.ssrShader, ssr, "SSRResolve");
             ssrTemporal = ComputeKernel.Resolve(shaders.ssrShader, ssr, "SSRTemporal");
             ssrBilateral = ComputeKernel.Resolve(shaders.ssrShader, ssr, "SSRBilateral");
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             ssrDebug = ComputeKernel.Resolve(shaders.ssrShader, ssr, "SSRDebug");
 #endif
 
@@ -182,7 +182,7 @@ namespace InfinityTech.Rendering.Pipeline
             ssgiSpatial = ComputeKernel.Resolve(shaders.ssgiShader, ssgi, "SSGISpatial");
             ssgiSpatialPoisson = ComputeKernel.Resolve(shaders.ssgiShader, ssgi, "SSGISpatialPoisson");
             ssgiUpsample = ComputeKernel.Resolve(shaders.ssgiShader, ssgi, "SSGIUpsample");
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             ssgiTraceDebug = ComputeKernel.Resolve(shaders.ssgiShader, ssgi, "SSGITraceDebug");
 #endif
 
@@ -192,7 +192,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             const string taa = Source + nameof(InfinityRenderPipelineRuntimeShaders.taaShader);
             temporalAntiAliasing = ComputeKernel.Resolve(shaders.taaShader, taa, "Main");
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             temporalAntiAliasingDebug = ComputeKernel.Resolve(shaders.taaShader, taa, "MainDebug");
 #endif
 
@@ -249,7 +249,7 @@ namespace InfinityTech.Rendering.Pipeline
             exposureReduce = ComputeKernel.Resolve(shaders.postProcessingShader, post, "ExposureReduce");
             combineLut = ComputeKernel.Resolve(shaders.combineLUTShader, Source + nameof(InfinityRenderPipelineRuntimeShaders.combineLUTShader), "MainCS");
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             const string debugViewShader = Source + nameof(InfinityRenderPipelineRuntimeShaders.debugViewShader);
             debugView = new ComputeKernel[]
             {
@@ -293,7 +293,7 @@ namespace InfinityTech.Rendering.Pipeline
             Require(filterCubeToArray, filterArrayToArray,
                 transmittanceLUT, multiScatteringLUT, skyViewLUT, aerialPerspectiveLUT, atmosphereCubemap, sunBuffer,
                 atmosphereComposite, atmosphereSHProject, atmosphereSHReduce, previewStudioCubemap, previewSkyComposite, combineLut);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             Require(debugView);
 #endif
         }

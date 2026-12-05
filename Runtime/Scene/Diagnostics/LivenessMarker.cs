@@ -6,7 +6,7 @@ namespace InfinityTech.Component
     [AddComponentMenu("InfinityRenderer/Liveness Marker")]
     public class LivenessMarker : MonoBehaviour
     {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         void Update()
         {
             if (!Application.isPlaying)

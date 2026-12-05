@@ -30,7 +30,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal ETemporalBackend Backend => ETemporalBackend.Native;
         ETemporalBackend ITemporalExecutionBackend.Backend => ETemporalBackend.Native;
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         readonly RenderCapturePass m_RenderCapturePass;
 
         internal NativeTemporalBackend(RenderCapturePass renderCapturePass = null)
@@ -50,7 +50,7 @@ namespace InfinityTech.Rendering.Pipeline
             internal static readonly int HistorySampleCountID = Shader.PropertyToID("NativeTemporalSampleCount");
             internal static readonly int SRV_HistorySampleCount = Shader.PropertyToID("SRV_HistorySampleCount");
             internal static readonly int UAV_HistorySampleCount = Shader.PropertyToID("UAV_HistorySampleCount");
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             internal static readonly int UAV_TAADiagnostics = Shader.PropertyToID("UAV_TAADiagnostics");
             internal static readonly int UAV_TAAReprojection = Shader.PropertyToID("UAV_TAAReprojection");
 #endif
@@ -80,7 +80,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle reactiveMaskHandle;
             public RGTextureHandle historyWriteHandle;
             public RGTextureHandle outputHandle;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             public bool writeDiagnostics;
             public RGTextureHandle diagnosticsHandle;
             public RGTextureHandle reprojectionHandle;
@@ -96,7 +96,7 @@ namespace InfinityTech.Rendering.Pipeline
             int2 displaySize = requirements.displaySize;
             int2 renderSize = requirements.renderSize;
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             RenderCaptureSession session = RenderCaptureService.current;
             bool captureActive = session != null && session.CaptureThisFrame;
             bool writeDiagnostics = captureActive
@@ -154,7 +154,7 @@ namespace InfinityTech.Rendering.Pipeline
                     ? passHandle.WriteTexture(executionContext.outputHandle)
                     : default;
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 passData.writeDiagnostics = writeDiagnostics;
                 if (captureActive && session.Captures(ECaptureBuffer.TemporalAccumulation))
                 {
@@ -180,7 +180,7 @@ namespace InfinityTech.Rendering.Pipeline
 
                 passHandle.SetExecuteFunc((in NativeTemporalPassData data, in RGComputeEncoder cmdEncoder) =>
                 {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     data.inputSnapshot.Record(cmdEncoder, data.colorHandle);
                     data.historySnapshot.Record(cmdEncoder, data.historyReadHandle);
 #endif
@@ -203,7 +203,7 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, NativeShaderIDs.UAV_SharpenedColorTexture, data.outputHandle);
                     }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     if (data.writeDiagnostics)
                     {
                         cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, NativeShaderIDs.UAV_TAADiagnostics, data.diagnosticsHandle);

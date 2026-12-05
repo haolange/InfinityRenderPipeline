@@ -23,14 +23,14 @@ namespace InfinityTech.Rendering.Pipeline
         // Only the Editor overlay depth reads a blit pass index.
         readonly InfinityRenderPipelineResources m_Resources;
 #endif
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         readonly DebugViewPass m_DebugViewPass;
         readonly RenderCapturePass m_RenderCapturePass;
 #endif
 
         internal UtilityPass(RGBuilder graph, InfinityRenderPipelineResources resources, PostProcessingPass postProcessingPass, UIOverlayPass uiOverlayPass,
             FinalOutputPass finalOutputPass
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , DebugViewPass debugViewPass, RenderCapturePass renderCapturePass
 #endif
             )
@@ -42,7 +42,7 @@ namespace InfinityTech.Rendering.Pipeline
 #if UNITY_EDITOR
             m_Resources = resources;
 #endif
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             m_DebugViewPass = debugViewPass;
             m_RenderCapturePass = renderCapturePass;
 #endif
@@ -181,7 +181,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 #endif
             bool debugOutput = false, linearCapture = false;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             debugOutput = context.debugView != EDebugView.None;
             var capture = RenderCaptureService.current;
             linearCapture = capture != null && !capture.Finished && capture.request.Matches(context.camera) &&
@@ -193,7 +193,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_PostProcessingPass.RasterPostProcessing(context, plan, targetHandle);
             if (plan.linearIntermediate)
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 m_DebugViewPass.ComputeDebugView(context);
 #endif
 #if UNITY_EDITOR
@@ -215,7 +215,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     m_UIOverlayPass.RasterUIOverlay(context, m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DisplayColorBuffer), false);
                 }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 m_RenderCapturePass.RecordNormalFrameCapture(context);
 #endif
                 m_FinalOutputPass.RasterFinalOutput(context, m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DisplayColorBuffer), targetHandle, true);
@@ -227,7 +227,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     m_UIOverlayPass.RasterUIOverlay(context, targetHandle, true);
                 }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 m_RenderCapturePass.RecordNormalFrameCapture(context);
 #endif
             }

@@ -57,7 +57,7 @@ namespace InfinityTech.Rendering.Pipeline
         ComputeBloom,
         RasterPostCombine,
         ComputeExposure,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         ComputeDebugView,
 #endif
         RasterWireOverlay,

@@ -49,7 +49,7 @@ class StaticCheckTests(unittest.TestCase):
                    '        if (count < 0)\n'
                    '            throw new System.ArgumentException(\n'
                    '                $"count {count} is negative");\n'
-                   '#if UNITY_EDITOR || DEVELOPMENT_BUILD\n'
+                   '#if UNITY_EDITOR || UNITY_ENABLE_CHECKS\n'
                    '        UnityEngine.Debug.Log($"record {count}");\n'
                    '#endif\n'
                    '    }\n'
@@ -155,7 +155,7 @@ class StaticCheckTests(unittest.TestCase):
     def test_assembly_consumer_needs_internals_and_validation_stays_diagnostic(self):
         self.write('Runtime/R.asmdef', '{"name": "Unity.RenderPipelines.Infinity.Runtime", "references": []}')
         self.write('Runtime/AssemblyInfo.cs', '[assembly: InternalsVisibleTo("Unity.RenderPipelines.Infinity.Validation")]')
-        self.write('Runtime/Validation/V.asmdef', '{"name": "Unity.RenderPipelines.Infinity.Validation", "references": ["Unity.RenderPipelines.Infinity.Runtime"], "defineConstraints": ["UNITY_EDITOR || DEVELOPMENT_BUILD"]}')
+        self.write('Runtime/Validation/V.asmdef', '{"name": "Unity.RenderPipelines.Infinity.Validation", "references": ["Unity.RenderPipelines.Infinity.Runtime"], "defineConstraints": ["UNITY_EDITOR || UNITY_ENABLE_CHECKS"]}')
         out = []
         static_check.check_assemblies(str(self.repo), out)
         self.assertEqual([], out)
@@ -166,18 +166,18 @@ class StaticCheckTests(unittest.TestCase):
         self.assertEqual({'assemblies'}, {o[1] for o in out})
 
     def test_diagnostics_outside_their_build_guard_fail(self):
-        self.write('Runtime/Pass.cs', '#if UNITY_EDITOR || DEVELOPMENT_BUILD\nRenderCaptureService.Tick();\n#else\nint x;\n#endif\n')
+        self.write('Runtime/Pass.cs', '#if UNITY_EDITOR || UNITY_ENABLE_CHECKS\nRenderCaptureService.Tick();\n#else\nint x;\n#endif\n')
         self.write('Runtime/Validation/V.cs', 'RenderCaptureService.Tick();')
         out = []
         static_check.check_diagnostics(str(self.repo), out)
         self.assertEqual([], out)
-        self.write('Runtime/Pass.cs', '#if UNITY_EDITOR || DEVELOPMENT_BUILD\nint x;\n#else\nRenderCaptureService.Tick();\n#endif\nPipelineDiagnostics.EndFrame(r);\n')
+        self.write('Runtime/Pass.cs', '#if UNITY_EDITOR || UNITY_ENABLE_CHECKS\nint x;\n#else\nRenderCaptureService.Tick();\n#endif\nPipelineDiagnostics.EndFrame(r);\n')
         static_check.check_diagnostics(str(self.repo), out)
-        self.assertEqual(['Runtime/Pass.cs:4: diagnostics outside #if UNITY_EDITOR || DEVELOPMENT_BUILD',
-                          'Runtime/Pass.cs:6: diagnostics outside #if UNITY_EDITOR || DEVELOPMENT_BUILD'], [o[2] for o in out])
+        self.assertEqual(['Runtime/Pass.cs:4: diagnostics outside #if UNITY_EDITOR || UNITY_ENABLE_CHECKS',
+                          'Runtime/Pass.cs:6: diagnostics outside #if UNITY_EDITOR || UNITY_ENABLE_CHECKS'], [o[2] for o in out])
 
     def test_debug_views_and_debugger_state_stay_diagnostic(self):
-        self.write('Runtime/Pass.cs', 'int shaderField = shaders.debugViewShader;\n#if UNITY_EDITOR || DEVELOPMENT_BUILD\n'
+        self.write('Runtime/Pass.cs', 'int shaderField = shaders.debugViewShader;\n#if UNITY_EDITOR || UNITY_ENABLE_CHECKS\n'
                    'bool run = context.debugView != EDebugView.None;\nInfinityDebugDisplaySettings.current.mesh.entityCount = 1;\n#endif\n')
         out = []
         static_check.check_diagnostics(str(self.repo), out)
@@ -218,7 +218,7 @@ class StaticCheckTests(unittest.TestCase):
         self.write('Runtime/Pipeline/Pass/A.cs', 'static class AData {\n    static readonly int ID_A = Shader.PropertyToID("A");\n'
                                                  '    static readonly int[] s_B = { Shader.PropertyToID("B0"), Shader.PropertyToID("B1") };\n}\n'
                                                  'void Record() { Bind(AData.ID_A); } // FindKernel("x") in a comment')
-        self.write('Runtime/Pipeline/Pass/D.cs', '#if UNITY_EDITOR || DEVELOPMENT_BUILD\nvoid Capture(string n) { int id = Shader.PropertyToID("Capture_" + n); }\n#endif')
+        self.write('Runtime/Pipeline/Pass/D.cs', '#if UNITY_EDITOR || UNITY_ENABLE_CHECKS\nvoid Capture(string n) { int id = Shader.PropertyToID("Capture_" + n); }\n#endif')
         out = []
         static_check.check_hot_path_lookups(str(self.repo), out)
         self.assertEqual([], out)

@@ -110,7 +110,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return generation;
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal long UsedBytes()
         {
             int stride = System.Runtime.InteropServices.Marshal.SizeOf<T>();

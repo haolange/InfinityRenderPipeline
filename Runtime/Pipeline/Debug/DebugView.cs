@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
 namespace InfinityTech.Rendering.Pipeline
 {
     // Values are mirrored as DEBUGVIEW_* defines in Shaders/Library/DebugViewModes.hlsl.

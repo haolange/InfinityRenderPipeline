@@ -206,7 +206,7 @@ namespace InfinityTech.Rendering.Pipeline
                 });
             }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             RenderCaptureSession session = RenderCaptureService.current;
             if (session != null && session.CaptureThisFrame && session.Captures(ECaptureBuffer.TemporalAccumulation))
             {

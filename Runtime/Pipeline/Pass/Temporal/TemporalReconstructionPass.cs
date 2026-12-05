@@ -148,7 +148,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal TemporalReconstructionPass(
             RGBuilder graph,
             InfinityRenderPipelineResources resources
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , RenderCapturePass renderCapturePass = null
 #endif
         )
@@ -158,7 +158,7 @@ namespace InfinityTech.Rendering.Pipeline
             int slotCount = Enum.GetValues(typeof(ETemporalBackend)).Length;
             m_Backends = new ITemporalExecutionBackend[slotCount];
             RegisterBackend(new NativeTemporalBackend(
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 renderCapturePass
 #endif
             ));

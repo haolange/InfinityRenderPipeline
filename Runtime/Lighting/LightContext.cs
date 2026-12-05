@@ -101,7 +101,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
         int m_DirectionalCount;
         int m_LocalCount;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         int m_UnsupportedShapeCount;
         int m_DistanceCulledCount;
 #endif
@@ -188,7 +188,7 @@ namespace InfinityTech.Rendering.LightPipeline
         // The sun record traces contact shadows.
         internal bool SunHasContactShadow => m_SunRecordIndex >= 0 && m_SunRecordIndex < m_Records.Length
             && (m_Records[m_SunRecordIndex].flags & LightRecordFlags.EnableContactShadow) != 0;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         // Visible lights skipped because their shape is invalid (for example a zero-area rect) or their native type is
         // unknown; the Rendering Debugger counts them, nothing substitutes them.
         internal int UnsupportedShapeCount => m_UnsupportedShapeCount;
@@ -235,7 +235,7 @@ namespace InfinityTech.Rendering.LightPipeline
             m_LocalCandidates.Clear();
             m_DirectionalCount = 0;
             m_LocalCount = 0;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             m_UnsupportedShapeCount = 0;
             m_DistanceCulledCount = 0;
 #endif
@@ -313,7 +313,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
                     if (!LightShapeUtility.IsSupportedNativeType(visible.lightType))
                     {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                         m_UnsupportedShapeCount++;
 #endif
                         continue;
@@ -324,7 +324,7 @@ namespace InfinityTech.Rendering.LightPipeline
                     LightSourceShape shape = LightRecordPack.ResolveShape(light, ext);
                     if (!LightRecordPack.TryPack(visible, light, ext, shape, i, cameraPosition, out LightRecord record))
                     {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                         if (LightShapeUtility.IsValid(shape))
                         {
                             m_DistanceCulledCount++;

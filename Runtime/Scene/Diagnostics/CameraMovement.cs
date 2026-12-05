@@ -24,7 +24,7 @@ namespace InfinityTech.Component.Utility
         [SerializeField]
         private bool DisableFPSLimit = false;
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         private bool m_inputCaptured;
         private float m_yaw;
         private float m_pitch;

@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly RGResourceKey display;
 
         internal SceneColorKeys(FrameFeatureSet features, bool temporalActive
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , bool debugView
 #endif
             )
@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline
             fogged = features.ShouldRecord(EFrameFeature.VolumetricFog) || features.ShouldRecord(EFrameFeature.VolumetricCloud)
                 ? InfinityShaderIDs.FoggedSceneColorBuffer : opaque;
             resolved = temporalActive ? InfinityShaderIDs.TemporalOutputBuffer : fogged;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             display = debugView ? InfinityShaderIDs.DebugViewBuffer : InfinityShaderIDs.PostProcessBuffer;
 #else
             display = InfinityShaderIDs.PostProcessBuffer;

@@ -615,7 +615,7 @@ namespace InfinityTech.Rendering.RenderGraph
                             subpassSamplesOpen = false;
                         }
                         PostPassExecute(ref graphContext, ref info, ref inNativeRenderPass);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                         executionObserver?.PassRecorded(info.pass.name);
 #endif
                     }
@@ -756,7 +756,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 graphicsCommands.Clear();
             }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             if (executionObserver != null)
             {
                 for (int i = 0; i < passes.Count; ++i)

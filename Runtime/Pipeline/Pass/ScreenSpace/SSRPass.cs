@@ -54,7 +54,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly ProfilingSampler SSRResolveSampler = new ProfilingSampler("SSR_Resolve");
         internal static readonly ProfilingSampler SSRTemporalSampler = new ProfilingSampler("SSR_Temporal");
         internal static readonly ProfilingSampler SSRBilateralSampler = new ProfilingSampler("SSR_Bilateral");
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal static readonly ProfilingSampler SSRDebugSampler = new ProfilingSampler("SSR_Debug");
 #endif
         // Tile classes; also the order of the argument triplets and of the tile list segments.
@@ -85,7 +85,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int UAV_OutputConfidenceID = Shader.PropertyToID("UAV_OutputConfidence");
         internal static readonly int SRV_HistoryRadianceConfidenceID = Shader.PropertyToID("SRV_HistoryRadianceConfidence");
         internal static readonly int SSR_SpatialStepID = Shader.PropertyToID("SSR_SpatialStep");
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal static readonly int UAV_DebugID = Shader.PropertyToID("UAV_Debug");
 #endif
 
@@ -96,7 +96,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal const string OutputName = "SSRTexture";
         internal const string HistoryRadianceName = "HistorySSRRadiance";
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal const string DebugName = "SSRDebug";
 
         internal static bool IsDebugView(EDebugView view) =>
@@ -174,7 +174,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle spatialVarianceAHandle;
             public RGTextureHandle spatialVarianceBHandle;
             public int spatialPasses;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             public RGTextureHandle debugHandle;
             public bool runDebug;
             public int debugKernel;
@@ -200,14 +200,14 @@ namespace InfinityTech.Rendering.Pipeline
             int maxTiles = tileCount.x * tileCount.y;
             // The debug kernel reads SSR_DebugMode only; a release build writes 0.
             int debugMode = 0;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             debugMode = (int)context.debugView;
             bool runDebug = SSRPassUtilityData.IsDebugView(context.debugView);
 #endif
             int spatialPasses = math.clamp(settings.spatialPasses, 0, 3);
             bool runSpatial = spatialPasses > 0;
             bool directResolve = !settings.halfResolution && math.max(1, settings.resolveSamples) <= 1;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             RenderCaptureSession rayCapture = RenderCaptureService.current;
             bool captureRayHit = context.debugView == EDebugView.SSRRayHit
                 || (rayCapture != null && rayCapture.CaptureThisFrame && rayCapture.request.Matches(context.camera) && rayCapture.Captures(ECaptureBuffer.SSRRayHit));
@@ -225,7 +225,7 @@ namespace InfinityTech.Rendering.Pipeline
                 ScreenSpaceRadiance.CreateConfidenceOcclusionDescriptor(workWidth, workHeight, "SSRResolvedConfidence", divisor));
             RGTextureHandle hitDistanceHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SSRHitDistanceBuffer,
                 SSRPassUtilityData.CreateDescriptor(workWidth, workHeight, "SSRHitDistance", GraphicsFormat.R16_SFloat, FilterMode.Point, divisor));
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             RGTextureHandle debugHandle = default;
             if (runDebug)
             {
@@ -336,7 +336,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.tileArgsHandle = passHandle.CreatePassLocalBuffer(new BufferDescriptor(3, sizeof(uint), GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Structured) { name = "SSRTileArgs" });
                 passData.tileListHandle = passHandle.CreatePassLocalBuffer(new BufferDescriptor(maxTiles, sizeof(uint), GraphicsBuffer.Target.Structured) { name = "SSRTileList" });
                 TextureDescriptor tileClassDescriptor = SSRPassUtilityData.CreateDescriptor(tileCount.x, tileCount.y, "SSRTileClass", GraphicsFormat.R32_UInt, FilterMode.Point, 8 * (settings.halfResolution ? 2 : 1));
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 RenderCaptureSession capture = RenderCaptureService.current;
                 bool captureTileClass = capture != null && capture.CaptureThisFrame && capture.request.Matches(context.camera)
                     && capture.Captures(ECaptureBuffer.SSRTileClass);
@@ -385,7 +385,7 @@ namespace InfinityTech.Rendering.Pipeline
                     ? passHandle.CreatePassLocalTexture(ScreenSpaceRadiance.CreateVarianceDescriptor(workWidth, workHeight, "SSRVarianceScratchB", FilterMode.Point, divisor))
                     : default;
                 passData.outputHandle = passData.filteredHandle;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 passData.runDebug = runDebug;
                 passData.debugHandle = runDebug ? passHandle.WriteTexture(debugHandle) : default;
                 passData.debugKernel = m_Resources.kernels.ssrDebug.index;
@@ -500,7 +500,7 @@ namespace InfinityTech.Rendering.Pipeline
                         }
                         cmdEncoder.EndSample(SSRPassUtilityData.SSRBilateralSampler);
                     }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     if (passData.runDebug)
                     {
                         cmdEncoder.BeginSample(SSRPassUtilityData.SSRDebugSampler);

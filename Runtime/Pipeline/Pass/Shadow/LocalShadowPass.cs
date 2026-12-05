@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.Pipeline
             int sliceCount = allocator.LocalSliceCount;
             if (sliceCount == 0)
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 InfinityDebugDisplaySettingsLighting lightingDebug = InfinityDebugDisplaySettings.current.lighting;
                 lightingDebug.lastCachedShadowTiles = 0;
                 lightingDebug.lastCachedShadowRenders = 0;
@@ -365,7 +365,7 @@ namespace InfinityTech.Rendering.Pipeline
                     loadCount++;
                 }
             }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             ShadowAllocator allocator = context.lights.ShadowAllocator;
             InfinityDebugDisplaySettingsLighting lightingDebug = InfinityDebugDisplaySettings.current.lighting;
             lightingDebug.lastCachedShadowTiles = saveCount + loadCount;
