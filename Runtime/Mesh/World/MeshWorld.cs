@@ -307,6 +307,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 return;
             }
+            m_Grid.Complete();
             m_EntityTransforms[index] = localToWorld;
             m_EntityBounds[index] = bounds;
             m_TransformDirty.Mark(index);
@@ -315,6 +316,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 staticPoseRevision++;
                 staticGridRevision++;
+            }
+            else
+            {
+                dynamicGridRevision++;
             }
             transformRevision++;
         }
@@ -388,6 +393,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 return;
             }
+            m_Grid.Complete();
             // Both live until the jobs complete inside this call (AGENTS R17: TempJob across scheduled jobs).
             var changed = new NativeArray<byte>(count, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
             var changedCount = new NativeArray<int>(1, Allocator.TempJob);

@@ -392,6 +392,19 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_Readers = m_Readers.IsCompleted ? reader : JobHandle.CombineDependencies(m_Readers, reader);
         }
 
+        /// <summary>
+        /// Completes the scheduled build and every retained reader. The build reads the world's entity tables and the readers
+        /// read the cell lists, so the world calls this before it writes those tables. The handles reset, so a repeated call
+        /// returns at once and a later <see cref="ScheduleBuild"/> of an unchanged grid hands out no dependency.
+        /// </summary>
+        internal void Complete()
+        {
+            m_BuildHandle.Complete();
+            m_BuildHandle = default;
+            m_Readers.Complete();
+            m_Readers = default;
+        }
+
         public void Dispose()
         {
             if (m_Disposed)
@@ -399,8 +412,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 return;
             }
             m_Disposed = true;
-            m_BuildHandle.Complete();
-            m_Readers.Complete();
+            Complete();
             m_StaticCells.Dispose();
             m_StaticEntities.Dispose();
             m_DynamicCells.Dispose();
