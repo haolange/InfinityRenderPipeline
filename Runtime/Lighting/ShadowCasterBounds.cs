@@ -19,7 +19,11 @@ namespace InfinityTech.Rendering.LightPipeline
         public float3 bmax;
     }
 
-    /// <summary>Exact shadow-pass members on the cell grid. A directional query unions bounds; a local query stops at the first hit.</summary>
+    /// <summary>
+    /// Exact shadow-pass members on one half of the cell grid (static or dynamic). A directional query unions bounds; a
+    /// local query stops at the first hit. A half without a member leaves the bounds at their empty extremes, which a
+    /// min/max union with the other half ignores.
+    /// </summary>
     [BurstCompile]
     struct ShadowCasterQueryJob : IJob
     {
@@ -27,10 +31,8 @@ namespace InfinityTech.Rendering.LightPipeline
         public MeshCullingContext context;
         public EMeshEntityFlags requireFlags;
         [ReadOnly] public NativeArray<PassElementSetInfo> setInfo;
-        [ReadOnly] public NativeArray<MeshGridCell> staticCells;
-        [ReadOnly] public NativeArray<int> staticEntities;
-        [ReadOnly] public NativeArray<MeshGridCell> dynamicCells;
-        [ReadOnly] public NativeArray<int> dynamicEntities;
+        [ReadOnly] public NativeArray<MeshGridCell> cells;
+        [ReadOnly] public NativeArray<int> cellEntities;
         [ReadOnly] public NativeArray<MeshEntity> entities;
         [ReadOnly] public NativeArray<BoundingBox> bounds;
         public NativeArray<ShadowCasterQueryOutput> result;
@@ -39,15 +41,11 @@ namespace InfinityTech.Rendering.LightPipeline
         {
             float3 bmin = new float3(float.MaxValue);
             float3 bmax = new float3(-float.MaxValue);
-            int found = Walk(staticCells, staticEntities, ref bmin, ref bmax);
-            if (found == 0 || stopAtFirst == 0)
-            {
-                found |= Walk(dynamicCells, dynamicEntities, ref bmin, ref bmax);
-            }
+            int found = Walk(ref bmin, ref bmax);
             result[0] = new ShadowCasterQueryOutput { found = found, bmin = bmin, bmax = bmax };
         }
 
-        int Walk(NativeArray<MeshGridCell> cells, NativeArray<int> cellEntities, ref float3 bmin, ref float3 bmax)
+        int Walk(ref float3 bmin, ref float3 bmax)
         {
             int found = 0;
             for (int c = 0; c < cells.Length; ++c)
@@ -90,8 +88,9 @@ namespace InfinityTech.Rendering.LightPipeline
     }
 
     // Shadow casters are the entities with members in the shadow caster pass the pipeline names.
-    // A slot is addressed by light id and scene mask. Its generation is the static grid revision, the dynamic grid
-    // revision and the shadow pass revision. A slot that was not queried for more than one frame is dropped.
+    // A slot is addressed by light id and scene mask and holds one result per grid half. The static half is queried again
+    // when the static grid revision changes, the dynamic half when the dynamic grid revision changes, and both when the
+    // shadow pass revision or the light's own facts change. A slot that was not queried for more than one frame is dropped.
     internal sealed class ShadowCasterBounds
     {
         static readonly MeshLODProjection s_QueryLod = new MeshLODProjection { origin = float3.zero, scale = 1f, bias = 1f };
@@ -106,9 +105,24 @@ namespace InfinityTech.Rendering.LightPipeline
         readonly Dictionary<(ulong, ulong), int> m_LocalMap = new Dictionary<(ulong, ulong), int>();
         int m_Frame = int.MinValue;
         readonly Plane[] m_LocalPlanes = new Plane[6];
+        // One culling context per valid face of the local light being queried; both grid halves read the same contexts.
+        readonly MeshCullingContext[] m_LocalContexts = new MeshCullingContext[6];
 
         internal int BoundsSlotCount => m_BoundsCount;
         internal int LocalSlotCount => m_LocalCount;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // Grid-half queries run since construction, for tests.
+        internal int staticQueryCount
+        {
+            get;
+            private set;
+        }
+        internal int dynamicQueryCount
+        {
+            get;
+            private set;
+        }
+#endif
 
         internal static bool ExcludesStatic(Light light, ShadowmaskMode shadowmaskMode)
         {
@@ -142,7 +156,6 @@ namespace InfinityTech.Rendering.LightPipeline
 
         internal bool TryGetBounds(Light light, Camera camera, out Bounds bounds)
         {
-            bounds = default;
             ulong sceneMask = CameraSceneCulling.Mask(camera);
             uint renderingMask = RenderingLayerUtility.Validate(unchecked((uint)light.renderingLayerMask));
             ulong lightId = UnityEntityId.ToUInt64(light);
@@ -150,18 +163,34 @@ namespace InfinityTech.Rendering.LightPipeline
             int dynamicGrid = m_World.dynamicGridRevision;
             uint passRevision = m_World.GetPassCache(m_ShadowPass).revision;
             int slot = m_BoundsMap.TryGetValue((lightId, sceneMask), out int boundsSlot) ? boundsSlot : -1;
-            if (slot >= 0 && SameBounds(m_Bounds[slot], staticGrid, dynamicGrid, passRevision, light, renderingMask))
+            bool sameLight = slot >= 0 && SameBoundsLight(m_Bounds[slot], passRevision, light, renderingMask);
+            BoundsSlot stored = sameLight
+                ? m_Bounds[slot]
+                : new BoundsSlot
+                {
+                    lightId = lightId, sceneMask = sceneMask, passRevision = passRevision,
+                    cullingMask = light.cullingMask, renderingMask = renderingMask
+                };
+            bool staticStale = !sameLight || stored.staticGrid != staticGrid;
+            bool dynamicStale = !sameLight || stored.dynamicGrid != dynamicGrid;
+            if (staticStale || dynamicStale)
             {
-                m_Bounds[slot].frame = m_Frame;
-                bounds = m_Bounds[slot].bounds;
-                return m_Bounds[slot].found;
+                using (LightCpuMarkers.s_CasterQuery.Auto())
+                {
+                    MeshCullingContext context = MeshCullingContext.Create(ReadOnlySpan<Plane>.Empty, light.cullingMask, sceneMask, renderingMask, true, s_QueryLod);
+                    if (staticStale)
+                    {
+                        stored.staticHalf = RunQuery(context, false, false);
+                        stored.staticGrid = staticGrid;
+                    }
+                    if (dynamicStale)
+                    {
+                        stored.dynamicHalf = RunQuery(context, false, true);
+                        stored.dynamicGrid = dynamicGrid;
+                    }
+                }
             }
-            bool found = QueryBounds(light.cullingMask, sceneMask, renderingMask, out bounds);
-            var stored = new BoundsSlot
-            {
-                lightId = lightId, sceneMask = sceneMask, staticGrid = staticGrid, dynamicGrid = dynamicGrid, passRevision = passRevision,
-                cullingMask = light.cullingMask, renderingMask = renderingMask, found = found, bounds = bounds, frame = m_Frame
-            };
+            stored.frame = m_Frame;
             if (slot >= 0)
             {
                 m_Bounds[slot] = stored;
@@ -171,7 +200,23 @@ namespace InfinityTech.Rendering.LightPipeline
                 Add(ref m_Bounds, ref m_BoundsCount, stored);
                 m_BoundsMap.Add((lightId, sceneMask), m_BoundsCount - 1);
             }
-            return found;
+            return UnionHalves(stored.staticHalf, stored.dynamicHalf, out bounds);
+        }
+
+        // A half without a member holds the empty extremes, so the min/max union equals the bounds of the other half.
+        static bool UnionHalves(in ShadowCasterQueryOutput staticHalf, in ShadowCasterQueryOutput dynamicHalf, out Bounds bounds)
+        {
+            if (staticHalf.found == 0 && dynamicHalf.found == 0)
+            {
+                bounds = default;
+                return false;
+            }
+            float3 bmin = math.min(staticHalf.bmin, dynamicHalf.bmin);
+            float3 bmax = math.max(staticHalf.bmax, dynamicHalf.bmax);
+            float3 center = (bmin + bmax) * 0.5f;
+            float3 size = bmax - bmin;
+            bounds = new Bounds((Vector3)center, (Vector3)size);
+            return true;
         }
 
         internal bool HasLocalCaster(in LightRecord record, Light light, Camera camera, int tileResolution, float guardTexels)
@@ -183,35 +228,41 @@ namespace InfinityTech.Rendering.LightPipeline
             int dynamicGrid = m_World.dynamicGridRevision;
             uint passRevision = m_World.GetPassCache(m_ShadowPass).revision;
             int slot = m_LocalMap.TryGetValue((lightId, sceneMask), out int localSlot) ? localSlot : -1;
-            if (slot >= 0 && SameLocal(m_Local[slot], record, light, renderingMask, tileResolution, guardTexels, staticGrid, dynamicGrid, passRevision))
-            {
-                m_Local[slot].frame = m_Frame;
-                return m_Local[slot].found;
-            }
-            bool found;
-            using (LightCpuMarkers.s_CasterQuery.Auto())
-            {
-                found = false;
-                int faces = LightRecordPack.LocalShadowSliceCount(record);
-                for (int face = 0; face < faces && !found; ++face)
+            bool sameLight = slot >= 0 && SameLocalLight(m_Local[slot], record, light, renderingMask, tileResolution, guardTexels, passRevision);
+            LocalSlot stored = sameLight
+                ? m_Local[slot]
+                : new LocalSlot
                 {
-                    ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, light, face, tileResolution, guardTexels);
-                    if (!frustum.valid)
+                    lightId = lightId, sceneMask = sceneMask, passRevision = passRevision,
+                    cullingMask = light.cullingMask, renderingMask = renderingMask, tileResolution = tileResolution, guardTexels = guardTexels,
+                    position = record.positionRange, forward = record.forward, right = record.right, shape = record.shape, area = record.area, flags = record.flags,
+                    shadowNear = light.shadowNearPlane, spotAngle = light.spotAngle
+                };
+            bool staticStale = !sameLight || stored.staticGrid != staticGrid;
+            bool dynamicStale = !stored.dynamicKnown || stored.dynamicGrid != dynamicGrid;
+            // A static caster already answers the query, so the dynamic half is asked only when the static half has none.
+            // A skipped dynamic half keeps the revision it last ran at and is asked again once the static hit is gone.
+            if (staticStale || (!stored.staticFound && dynamicStale))
+            {
+                using (LightCpuMarkers.s_CasterQuery.Auto())
+                {
+                    int contextCount = BuildLocalContexts(record, light, sceneMask, renderingMask, tileResolution, guardTexels);
+                    if (staticStale)
                     {
-                        continue;
+                        stored.staticFound = QueryLocalHalf(contextCount, false);
+                        stored.staticGrid = staticGrid;
                     }
-                    GeometryUtility.CalculateFrustumPlanes(frustum.projection * frustum.view, m_LocalPlanes);
-                    MeshCullingContext context = MeshCullingContext.Create(m_LocalPlanes, light.cullingMask, sceneMask, renderingMask, true, s_QueryLod);
-                    found = RunQuery(context, true).found != 0;
+                    if (!stored.staticFound && dynamicStale)
+                    {
+                        stored.dynamicFound = QueryLocalHalf(contextCount, true);
+                        stored.dynamicGrid = dynamicGrid;
+                        stored.dynamicKnown = true;
+                    }
                 }
             }
-            var stored = new LocalSlot
-            {
-                lightId = lightId, sceneMask = sceneMask, staticGrid = staticGrid, dynamicGrid = dynamicGrid, passRevision = passRevision,
-                cullingMask = light.cullingMask, renderingMask = renderingMask, tileResolution = tileResolution, guardTexels = guardTexels,
-                position = record.positionRange, forward = record.forward, right = record.right, shape = record.shape, area = record.area, flags = record.flags,
-                shadowNear = light.shadowNearPlane, spotAngle = light.spotAngle, found = found, frame = m_Frame
-            };
+            // Without a static hit the dynamic half is current here: it was either fresh or just queried.
+            bool found = stored.staticFound || stored.dynamicFound;
+            stored.frame = m_Frame;
             if (slot >= 0)
             {
                 m_Local[slot] = stored;
@@ -224,28 +275,51 @@ namespace InfinityTech.Rendering.LightPipeline
             return found;
         }
 
-        bool QueryBounds(int cullingMask, ulong sceneMask, uint renderingMask, out Bounds bounds)
+        // Writes the culling context of every valid face of the local light into m_LocalContexts and returns their count.
+        int BuildLocalContexts(in LightRecord record, Light light, ulong sceneMask, uint renderingMask, int tileResolution, float guardTexels)
         {
-            using (LightCpuMarkers.s_CasterQuery.Auto())
+            int contextCount = 0;
+            int faces = LightRecordPack.LocalShadowSliceCount(record);
+            for (int face = 0; face < faces; ++face)
             {
-                MeshCullingContext context = MeshCullingContext.Create(ReadOnlySpan<Plane>.Empty, cullingMask, sceneMask, renderingMask, true, s_QueryLod);
-                ShadowCasterQueryOutput output = RunQuery(context, false);
-                if (output.found == 0)
+                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, light, face, tileResolution, guardTexels);
+                if (!frustum.valid)
                 {
-                    bounds = default;
-                    return false;
+                    continue;
                 }
-                float3 center = (output.bmin + output.bmax) * 0.5f;
-                float3 size = output.bmax - output.bmin;
-                bounds = new Bounds((Vector3)center, (Vector3)size);
-                return true;
+                GeometryUtility.CalculateFrustumPlanes(frustum.projection * frustum.view, m_LocalPlanes);
+                m_LocalContexts[contextCount++] = MeshCullingContext.Create(m_LocalPlanes, light.cullingMask, sceneMask, renderingMask, true, s_QueryLod);
             }
+            return contextCount;
         }
 
-        ShadowCasterQueryOutput RunQuery(in MeshCullingContext context, bool stopAtFirst)
+        // Whether any face context sees a member of one grid half.
+        bool QueryLocalHalf(int contextCount, bool dynamicHalf)
+        {
+            for (int i = 0; i < contextCount; ++i)
+            {
+                if (RunQuery(m_LocalContexts[i], true, dynamicHalf).found != 0)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        ShadowCasterQueryOutput RunQuery(in MeshCullingContext context, bool stopAtFirst, bool dynamicHalf)
         {
             MeshEntityGrid grid = m_World.grid;
             MeshPassCache cache = m_World.GetPassCache(m_ShadowPass);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (dynamicHalf)
+            {
+                dynamicQueryCount++;
+            }
+            else
+            {
+                staticQueryCount++;
+            }
+#endif
             var output = new NativeArray<ShadowCasterQueryOutput>(1, Allocator.TempJob);
             try
             {
@@ -255,10 +329,8 @@ namespace InfinityTech.Rendering.LightPipeline
                     context = context,
                     requireFlags = cache.desc.requireEntityFlags,
                     setInfo = cache.setInfo,
-                    staticCells = grid.staticCells,
-                    staticEntities = grid.staticEntities,
-                    dynamicCells = grid.dynamicCells,
-                    dynamicEntities = grid.dynamicEntities,
+                    cells = dynamicHalf ? grid.dynamicCells : grid.staticCells,
+                    cellEntities = dynamicHalf ? grid.dynamicEntities : grid.staticEntities,
                     entities = m_World.entities,
                     bounds = m_World.entityBounds,
                     result = output
@@ -276,8 +348,7 @@ namespace InfinityTech.Rendering.LightPipeline
             internal ulong lightId, sceneMask;
             internal int staticGrid, dynamicGrid, cullingMask;
             internal uint passRevision, renderingMask;
-            internal bool found;
-            internal Bounds bounds;
+            internal ShadowCasterQueryOutput staticHalf, dynamicHalf;
             internal int frame;
         }
 
@@ -288,17 +359,18 @@ namespace InfinityTech.Rendering.LightPipeline
             internal uint passRevision, renderingMask;
             internal float guardTexels, shadowNear, spotAngle;
             internal Vector4 position, forward, right, shape, area;
-            internal bool found;
+            // dynamicKnown: dynamicFound is the result at dynamicGrid. False until the dynamic half first runs for this light.
+            internal bool staticFound, dynamicFound, dynamicKnown;
             internal int frame;
         }
 
-        static bool SameBounds(in BoundsSlot slot, int staticGrid, int dynamicGrid, uint passRevision, Light light, uint renderingMask)
-            => slot.staticGrid == staticGrid && slot.dynamicGrid == dynamicGrid && slot.passRevision == passRevision
-                && slot.cullingMask == light.cullingMask && slot.renderingMask == renderingMask;
+        // The facts of the light and the pass that both halves depend on. The grid revisions are compared per half.
+        static bool SameBoundsLight(in BoundsSlot slot, uint passRevision, Light light, uint renderingMask)
+            => slot.passRevision == passRevision && slot.cullingMask == light.cullingMask && slot.renderingMask == renderingMask;
 
-        static bool SameLocal(in LocalSlot slot, in LightRecord record, Light light, uint renderingMask, int tileResolution, float guardTexels,
-            int staticGrid, int dynamicGrid, uint passRevision)
-            => slot.staticGrid == staticGrid && slot.dynamicGrid == dynamicGrid && slot.passRevision == passRevision
+        static bool SameLocalLight(in LocalSlot slot, in LightRecord record, Light light, uint renderingMask, int tileResolution, float guardTexels,
+            uint passRevision)
+            => slot.passRevision == passRevision
                 && slot.cullingMask == light.cullingMask && slot.renderingMask == renderingMask
                 && slot.tileResolution == tileResolution && slot.guardTexels == guardTexels
                 && slot.flags == record.flags && slot.shadowNear == light.shadowNearPlane && slot.spotAngle == light.spotAngle

@@ -103,6 +103,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 throw new InvalidOperationException("A MeshWorldUpdate transaction is already open.");
             }
+            m_Grid.Complete();
             m_TransactionOpen = true;
             m_TransactionGeneration++;
             m_SnapshotStructural = structuralRevision;

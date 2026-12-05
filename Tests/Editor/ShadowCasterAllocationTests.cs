@@ -246,12 +246,124 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void AddCaster(in MeshWorldUpdate update, ulong meshId, ulong materialId, in MeshMaterialState state, float3 center, float3 extents,
+        [Test]
+        public void CasterQuery_ReusesTheStaticHalf_WhenOnlyDynamicEntitiesMove()
+        {
+            GameObject cameraObject = null, lightObject = null, dynGo = null;
+            try
+            {
+                using (var fixture = new MeshWorldFixture())
+                {
+                    MeshWorld world = fixture.world;
+                    Mesh mesh = fixture.Mesh(1);
+                    Material material = fixture.Material(0, 0);
+                    ulong meshId = MeshTestUtility.Id(mesh);
+                    ulong materialId = MeshTestUtility.Id(material);
+                    MeshMaterialState state = MeshTestUtility.StateOf(material);
+                    cameraObject = new GameObject("Caster half camera");
+                    lightObject = new GameObject("Caster half light");
+                    dynGo = new GameObject("Caster half dynamic");
+                    Camera camera = cameraObject.AddComponent<Camera>();
+                    Light light = lightObject.AddComponent<Light>();
+                    light.cullingMask = 1;
+                    light.renderingLayerMask = 1;
+                    light.range = 20;
+                    const EMeshEntityFlags casterFlags = EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow;
+                    // The local light sits at the origin and faces +Z. Every caster starts behind it.
+                    var behind = new float3(0, 0, -6);
+                    var inFront = new float3(0, 0, 9);
+                    var extents = new float3(0.5f);
+                    dynGo.transform.position = new Vector3(-3f, 0f, -12f);
+                    MeshEntityId staticEntity;
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        staticEntity = AddCaster(update, meshId, materialId, state, behind, extents, casterFlags, 1, 1);
+                        AddCaster(update, meshId, materialId, state, new float3(4, 1, -9), new float3(0.25f), casterFlags, 1, 1);
+                        MeshEntityId dynamicEntity = AddCaster(update, meshId, materialId, state, (float3)dynGo.transform.position, extents, casterFlags, 1, 1);
+                        update.SetEntityMobility(dynamicEntity, dynGo.transform, new BoundingBox(float3.zero, extents));
+                        update.Commit();
+                    }
+                    world.UpdateDynamicPoses();
+                    var record = new LightRecord
+                    {
+                        flags = LightRecordFlags.SpotCone | LightRecordFlags.EnableShadow,
+                        positionRange = new Vector4(0, 0, 0, 20),
+                        forward = new Vector4(0, 0, 1, 0.7f),
+                        right = new Vector4(1, 0, 0, 0),
+                        area = new Vector4(2, 2, 0, 0)
+                    };
+                    var casters = new ShadowCasterBounds();
+
+                    // The light has one face, so each stale half costs one bounds query and one local query.
+                    casters.Collect(world, InfinityMeshPasses.Shadow, 0);
+                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertQueryCounts(casters, 1, 1, "The first bounds query walks both halves.");
+                    Assert.IsFalse(ReferenceLocal(world, light, camera, record, 128, 3f), "Every caster starts behind the local light.");
+                    Assert.IsFalse(casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    AssertQueryCounts(casters, 2, 2, "The first local query without a caster walks both halves.");
+
+                    AssertBoundsMatch(world, casters, light, camera);
+                    Assert.IsFalse(casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    AssertQueryCounts(casters, 2, 2, "Unchanged grid revisions reuse both halves.");
+
+                    // Dynamic motion: only the dynamic half is queried again, and the union still equals the reference.
+                    dynGo.transform.position = new Vector3(0f, 0f, 5f);
+                    world.UpdateDynamicPoses();
+                    casters.Collect(world, InfinityMeshPasses.Shadow, 1);
+                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertQueryCounts(casters, 2, 3, "Dynamic motion leaves the static bounds cached.");
+                    Assert.IsTrue(ReferenceLocal(world, light, camera, record, 128, 3f), "The dynamic caster moved in front of the local light.");
+                    Assert.IsTrue(casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    AssertQueryCounts(casters, 2, 4, "Dynamic motion leaves the static local result cached.");
+
+                    // A static pose write: only the static half is queried again. The static hit answers the local query.
+                    world.WriteEntityPose(staticEntity, float4x4.Translate(inFront), new BoundingBox(inFront, extents));
+                    casters.Collect(world, InfinityMeshPasses.Shadow, 2);
+                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertQueryCounts(casters, 3, 4, "A static pose write leaves the dynamic bounds cached.");
+                    Assert.IsTrue(casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    AssertQueryCounts(casters, 4, 4, "A static pose write queries the static local half and its hit skips the dynamic half.");
+
+                    // The dynamic caster leaves while the static hit still answers: the local query runs nothing.
+                    dynGo.transform.position = new Vector3(-3f, 0f, -12f);
+                    world.UpdateDynamicPoses();
+                    casters.Collect(world, InfinityMeshPasses.Shadow, 3);
+                    Assert.IsTrue(casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    AssertQueryCounts(casters, 4, 4, "A cached static hit answers the local query without the dynamic half.");
+                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertQueryCounts(casters, 4, 5, "Dynamic motion queries the dynamic bounds again.");
+
+                    // The static hit goes away: the skipped dynamic half is stale and must be queried at the current revision.
+                    world.WriteEntityPose(staticEntity, float4x4.Translate(behind), new BoundingBox(behind, extents));
+                    casters.Collect(world, InfinityMeshPasses.Shadow, 4);
+                    Assert.IsFalse(ReferenceLocal(world, light, camera, record, 128, 3f), "Every caster is behind the local light again.");
+                    Assert.IsFalse(casters.HasLocalCaster(record, light, camera, 128, 3f), "A skipped dynamic half is not reused past its revision.");
+                    AssertQueryCounts(casters, 5, 6, "Losing the static hit queries the skipped dynamic half again.");
+                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertQueryCounts(casters, 6, 6, "A static pose write leaves the dynamic bounds cached.");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(cameraObject);
+                Object.DestroyImmediate(lightObject);
+                Object.DestroyImmediate(dynGo);
+            }
+        }
+
+        static void AssertQueryCounts(ShadowCasterBounds casters, int expectedStatic, int expectedDynamic, string message)
+        {
+            Assert.AreEqual(expectedStatic, casters.staticQueryCount, message + " (static half queries)");
+            Assert.AreEqual(expectedDynamic, casters.dynamicQueryCount, message + " (dynamic half queries)");
+        }
+
+        static MeshEntityId AddCaster(in MeshWorldUpdate update, ulong meshId, ulong materialId, in MeshMaterialState state, float3 center, float3 extents,
             EMeshEntityFlags flags, int layerMask, uint renderingLayerMask)
         {
             MeshEntityId entity = update.CreateEntity(float4x4.Translate(center), new BoundingBox(center, extents),
                 MeshTestUtility.Desc(flags, layerMask, renderingLayerMask));
             MeshTestUtility.SetSingleElement(update, entity, meshId, 0, materialId, state);
+            return entity;
         }
 
         static void AssertBoundsMatch(MeshWorld world, ShadowCasterBounds casters, Light light, Camera camera)

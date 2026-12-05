@@ -2,6 +2,15 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Shadow caster halves and grid completion — on `22fe31c`, 2026-12-05
+
+Written without an Editor. Nothing below was compiled or run in Unity.
+
+- **Code**: `ShadowCasterBounds` holds one result per grid half in each slot. The static half is queried again when `staticGridRevision` changes and the dynamic half when `dynamicGridRevision` changes, so dynamic motion no longer repeats the walk over every static entity (the 0.2235 ms per call recorded below). `WriteEntityPose` advances `dynamicGridRevision` for a dynamic entity. `BeginUpdate`, `WriteEntityPose` and `UpdateDynamicPoses` call `MeshEntityGrid.Complete` before they write, which completes a grid build that no view consumed.
+- **Tests added, not run**: `CasterQuery_ReusesTheStaticHalf_WhenOnlyDynamicEntitiesMove`, `GridBuild_WithoutAReader_CompletesBeforeTheNextWorldWrite`, and a dynamic pose-write step in `CellGrid_RebuildsOnlyWhenAGridFactChanges_AndMatchesBruteForce`.
+- **Static gate**: `static_check.py` `0 error(s), 0 warning(s)`. `test_static_check.py` `55/55`. One independent source review of the diff found no compile or logic defect; its four findings (one marker scope per local light, face contexts built once for both halves, exact query-count assertions, counter comment) are applied.
+- **TODO(UNVERIFIED)**: C# compilation on both Editors; the `Mesh` and `ShadowCasterAllocationTests` EditMode fixtures; `Shadow.CasterQuery` on S100K-rich with 1% dynamic entities against the 0.1 ms per light ceiling; images. The image differences and the missing Count, Alloc and Write samples recorded below are unchanged by this entry.
+
 ### Mesh drawing closeout — `c659cd7f`, 2026-12-05
 
 Measured on `c659cd7f`. Unity `6000.6.11f1`, Release, Game view only. Mac: Metal, Apple M3 Max, 1653×930. Windows: Direct3D 12, NVIDIA GeForce RTX 5090, 3840×2160. The probe budgets were not changed after these misses.

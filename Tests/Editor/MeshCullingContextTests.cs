@@ -358,11 +358,12 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 try
                 {
                     MeshEntityId staticEntity;
+                    MeshEntityId dynamicEntity;
                     using (MeshWorldUpdate update = world.BeginUpdate())
                     {
                         staticEntity = MeshTestUtility.CreateEntity(update, new float3(1, 0, 0));
                         MeshTestUtility.SetSingleElement(update, staticEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(matA), MeshTestUtility.StateOf(matA));
-                        MeshEntityId dynamicEntity = MeshTestUtility.CreateEntity(update, new float3(2, 0, 0));
+                        dynamicEntity = MeshTestUtility.CreateEntity(update, new float3(2, 0, 0));
                         MeshTestUtility.SetSingleElement(update, dynamicEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(matA), MeshTestUtility.StateOf(matA));
                         update.SetEntityMobility(dynamicEntity, dynGo.transform, MeshTestUtility.Bound(float3.zero));
                         update.Commit();
@@ -409,6 +410,12 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     Assert.AreEqual(static0 + 1, world.grid.staticBuildCount, "A static pose write rebuilds the static grid.");
                     Assert.AreEqual(dynamic1, world.grid.dynamicBuildCount, "A static pose write leaves the dynamic grid.");
                     int static1 = world.grid.staticBuildCount;
+
+                    // A pose write addresses a dynamic entity too: its bounds leave the view while its cell would still be inside.
+                    world.WriteEntityPose(dynamicEntity, float4x4.Translate(new float3(6, 0, 1)), MeshTestUtility.Bound(new float3(60, 0, 1)));
+                    AssertGridMatchesBruteForce(world, context);
+                    Assert.AreEqual(static1, world.grid.staticBuildCount, "A dynamic pose write leaves the static grid.");
+                    Assert.AreEqual(dynamic1 + 1, world.grid.dynamicBuildCount, "A dynamic pose write rebuilds the dynamic grid.");
 
                     MeshEntityId created;
                     using (MeshWorldUpdate update = world.BeginUpdate())
@@ -465,6 +472,55 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     {
                         Object.DestroyImmediate(mover);
                     }
+                }
+                finally
+                {
+                    Object.DestroyImmediate(dynGo);
+                }
+            }
+        }
+
+        [Test]
+        public void GridBuild_WithoutAReader_CompletesBeforeTheNextWorldWrite()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                Mesh mesh = fixture.Mesh(1);
+                Material material = fixture.Material(0, 0);
+                var dynGo = new GameObject("GridBuildDynamic");
+                try
+                {
+                    MeshEntityId staticEntity;
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        staticEntity = MeshTestUtility.CreateEntity(update, new float3(1, 0, 0));
+                        MeshTestUtility.SetSingleElement(update, staticEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material));
+                        MeshEntityId dynamicEntity = MeshTestUtility.CreateEntity(update, new float3(2, 0, 0));
+                        MeshTestUtility.SetSingleElement(update, dynamicEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material));
+                        update.SetEntityMobility(dynamicEntity, dynGo.transform, MeshTestUtility.Bound(float3.zero));
+                        update.Commit();
+                    }
+
+                    // No culling job and no caster query reads these builds, so nothing but the world completes them.
+                    // A world write beside an unfinished build throws from the job safety system.
+                    world.ScheduleGridBuild();
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        MeshEntityId created = MeshTestUtility.CreateEntity(update, new float3(-3, 0, 2));
+                        MeshTestUtility.SetSingleElement(update, created, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material));
+                        update.Commit();
+                    }
+
+                    world.ScheduleGridBuild();
+                    world.WriteEntityPose(staticEntity, float4x4.Translate(new float3(3, 0, 0)), MeshTestUtility.Bound(new float3(3, 0, 0)));
+
+                    world.ScheduleGridBuild();
+                    dynGo.transform.position = new Vector3(5f, 0f, -1f);
+                    world.UpdateDynamicPoses();
+
+                    world.ScheduleGridBuild();
+                    AssertGridMatchesBruteForce(world, MeshTestUtility.CameraContext());
                 }
                 finally
                 {
