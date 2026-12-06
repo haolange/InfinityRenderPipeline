@@ -8,6 +8,7 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using InfinityTech.Component;
 using InfinityTech.Rendering.LightPipeline;
+using InfinityTech.Rendering.MaterialPipeline;
 using InfinityTech.Rendering.Pipeline;
 using InfinityTech.Rendering.Pipeline.Editor;
 
@@ -149,6 +150,36 @@ namespace InfinityTech.Rendering.Editor
                         Undo.RecordObject(light, "Realtime Only Light");
                         light.lightmapBakeType = LightmapBakeType.Realtime;
                         EditorUtility.SetDirty(light);
+                    }
+                },
+            },
+            new InfinityWizardCheck
+            {
+                title = "Wind zones registered",
+                description = "Every WindZone in the loaded scenes has Infinity Additional Wind Zone Data, which registers it with the pipeline's wind.",
+                scope = EWizardScope.Scene,
+                isSatisfied = () => UnregisteredWindZones().Count == 0,
+                fix = () =>
+                {
+                    foreach (WindZone zone in UnregisteredWindZones())
+                    {
+                        InfinityAdditionalWindZoneData.GetOrCreate(zone, true);
+                    }
+                },
+            },
+            new InfinityWizardCheck
+            {
+                title = "Wind surfaces are not batched statically",
+                description = "Static batching merges meshes into world space, so wind would bend them about the world origin instead of each object's pivot.",
+                scope = EWizardScope.Scene,
+                isSatisfied = () => StaticallyBatchedWindRenderers().Count == 0,
+                fix = () =>
+                {
+                    foreach (Renderer renderer in StaticallyBatchedWindRenderers())
+                    {
+                        GameObject go = renderer.gameObject;
+                        Undo.RecordObject(go, "Clear Batching Static");
+                        GameObjectUtility.SetStaticEditorFlags(go, GameObjectUtility.GetStaticEditorFlags(go) & ~StaticEditorFlags.BatchingStatic);
                     }
                 },
             },
@@ -311,6 +342,13 @@ namespace InfinityTech.Rendering.Editor
 
         static List<Material> ConvertibleSceneMaterials() => LoadedSceneComponents<Renderer>()
             .SelectMany(r => r.sharedMaterials).Where(m => InfinityMaterialUpgraders.Find(m) != null).Distinct().ToList();
+
+        static List<WindZone> UnregisteredWindZones() => LoadedSceneComponents<WindZone>()
+            .Where(zone => !zone.TryGetComponent(out InfinityAdditionalWindZoneData _)).ToList();
+
+        static List<Renderer> StaticallyBatchedWindRenderers() => LoadedSceneComponents<Renderer>()
+            .Where(r => GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)
+                && r.sharedMaterials.Any(MaterialRouteUtility.DisplacesVertices)).ToList();
 
         static List<Light> UnbakeableLightmappedLights() => LoadedSceneComponents<Light>()
             .Where(l => l.lightmapBakeType != LightmapBakeType.Realtime && !LightShapeUtility.IsBakeable(ShapeOf(l))).ToList();

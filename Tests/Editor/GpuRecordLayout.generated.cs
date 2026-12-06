@@ -259,5 +259,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             // ReflectionUniform in Shaders/Library/Lighting/ReflectionProbes.hlsl
             Assert.AreEqual(48, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Reflection.ReflectionUniform>());
         }
+
+        [Test]
+        public void WindUniform_MatchesHlslByteSize()
+        {
+            // WindUniform in Shaders/Library/Geometry/WindDeformation.hlsl
+            Assert.AreEqual(368, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.SceneModules.WindUniform>());
+        }
     }
 }

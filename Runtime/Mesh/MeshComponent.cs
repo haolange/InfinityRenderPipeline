@@ -60,6 +60,8 @@ namespace InfinityTech.Component
             public int[] subMeshCounts;
             public uint geometryRevision;
             public Bounds localBounds;
+            // The largest vertex displacement (meters) of the drawn materials, which localBounds includes.
+            public float displacement;
             public EMeshMobility mobility;
             public MeshEntityDesc desc;
             public int priority;
@@ -163,15 +165,18 @@ namespace InfinityTech.Component
                 return;
             }
 
-            MeshEntityDesc desc = BuildDesc();
             GeometryState geometry = m_Geometry;
-            if (!alive || !ReferenceEquals(current.asset, asset) || !SameCounts(current.subMeshCounts, geometry.subMeshCounts) || current.geometryRevision != geometry.revision)
+            float displacement = VertexDisplacement(geometry);
+            MeshEntityDesc desc = BuildDesc(displacement > 0.0f);
+            // A changed displacement changes the entity's bounds, which only creation writes.
+            if (!alive || !ReferenceEquals(current.asset, asset) || !SameCounts(current.subMeshCounts, geometry.subMeshCounts) || current.geometryRevision != geometry.revision
+                || current.displacement != displacement)
             {
                 if (alive)
                 {
                     update.RemoveEntity(current.entity);
                 }
-                Stage(Create(world, update, desc));
+                Stage(Create(world, update, desc, displacement));
                 return;
             }
 
@@ -251,11 +256,12 @@ namespace InfinityTech.Component
             m_Staged = false;
         }
 
-        SyncState Create(MeshWorld world, in MeshWorldUpdate update, in MeshEntityDesc desc)
+        SyncState Create(MeshWorld world, in MeshWorldUpdate update, in MeshEntityDesc desc, float displacement)
         {
             GeometryState geometry = m_Geometry;
             float4x4 localToWorld = transform.localToWorldMatrix;
-            m_BoundBox = BoundingBox.Transform(geometry.bounds, localToWorld);
+            Bounds localBounds = DisplacedBounds(geometry.bounds, displacement);
+            m_BoundBox = BoundingBox.Transform(localBounds, localToWorld);
             int elementCount = geometry.elementLod.Length;
             var state = new SyncState
             {
@@ -265,7 +271,8 @@ namespace InfinityTech.Component
                 asset = asset,
                 subMeshCounts = geometry.subMeshCounts,
                 geometryRevision = geometry.revision,
-                localBounds = geometry.bounds,
+                localBounds = localBounds,
+                displacement = displacement,
                 mobility = mobility,
                 desc = desc,
                 priority = renderPriority
@@ -406,7 +413,38 @@ namespace InfinityTech.Component
             return true;
         }
 
-        MeshEntityDesc BuildDesc()
+        // The largest vertex displacement among the materials the asset draws with (MaterialRouteUtility), 0 without one.
+        float VertexDisplacement(GeometryState geometry)
+        {
+            float displacement = 0.0f;
+            foreach (int slot in geometry.drawnSlots)
+            {
+                Material material = slot < materials.Length ? materials[slot] : null;
+                if (material != null)
+                {
+                    displacement = Mathf.Max(displacement, MaterialRouteUtility.ReadMeshDisplacement(material));
+                }
+            }
+            return displacement;
+        }
+
+        // The mesh bounds grown by the vertex displacement: in local space by the displacement over the smallest scale, so
+        // every world axis grows by at least the displacement at the scale the entity is created with.
+        Bounds DisplacedBounds(Bounds bounds, float displacement)
+        {
+            if (displacement <= 0.0f)
+            {
+                return bounds;
+            }
+            Vector3 scale = transform.lossyScale;
+            float smallest = Mathf.Max(Mathf.Min(Mathf.Abs(scale.x), Mathf.Min(Mathf.Abs(scale.y), Mathf.Abs(scale.z))), 1e-4f);
+            bounds.Expand(2.0f * displacement / smallest);
+            return bounds;
+        }
+
+        // A material that displaces vertices puts the entity in the motion pass whatever its motion setting: its vertices
+        // move without a transform change.
+        MeshEntityDesc BuildDesc(bool vertexDisplacement)
         {
             EMeshEntityFlags flags = EMeshEntityFlags.None;
             if (visible)
@@ -425,7 +463,7 @@ namespace InfinityTech.Component
             {
                 flags |= EMeshEntityFlags.AffectIndirect;
             }
-            if (motionVector == EMotionType.Object)
+            if (motionVector == EMotionType.Object || vertexDisplacement)
             {
                 flags |= EMeshEntityFlags.ObjectMotion;
             }

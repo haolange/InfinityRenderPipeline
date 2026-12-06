@@ -8,7 +8,7 @@ This container has no Unity Editor and no shader compiler it may run. What ran:
 
 - `Tools/StaticCheck/static_check.py --repo .`: 0 errors, 0 warnings, including the new `compositionsnapshot`, `sgparity` and `keywordguard` rules and the snapshot-aware `stencilmask`, `lightmode` and `lodither` rules.
 - `Tools/StaticCheck/test_static_check.py`: 60/60 passed (`TMPDIR` in the session scratch directory).
-- `dotnet run --project Tools/ShaderComposition~/Harness -- test`: 19/19 passed; `-- check`: every snapshot current.
+- `dotnet run --project Tools/ShaderComposition~/Harness -- test`: 21/21 passed; `-- check`: every snapshot current.
 - `Tools/TextureViews.py`: registry regenerated; `--write-gpu-record-layout`: `DiffusionProfileRecord` now in `Shading/DiffusionProfile.hlsl`.
 
 `TODO(UNVERIFIED)`, for the local Editor:
@@ -21,6 +21,7 @@ This container has no Unity Editor and no shader compiler it may run. What ran:
 6. `shader_check.py` and `shadergraph_check.py` with DXC against the snapshots, every pass and compute shader. Direct3D 12, Vulkan and Metal are each unverified.
 7. Raster reflection volumes (batch C): a box and a sphere volume with a cube, blend distance in meters, a box projection proxy; the atlas slot stays while probes come and go; disabling the volume removes its reflection; the upgrade converts an old volume's blend distance and moves its cube and intensity.
 8. Decals (batch D): `InfinityPipeline/Decal` with base, normal and mask maps on the DBuffer target, the GBuffer target with Replace Normal, and clustered, side by side with the same material (the look must match); each affect choice off in turn; a clustered decal whose map changes at runtime recopies; more distinct maps than Map Slots warns once and skips those decals; the copy passes appear once per new map in the Frame Debugger, bound to one mip and slice; a Shader Graph decal's Target popup. Image orientation of the copied maps is unverified on every graphics API.
+9. Wind (batch E): `WindTests`; a Foliage material on a MeshComponent and on a MeshRenderer under a directional and a spherical zone: the trunk leans without stretching, branches and leaves sway by vertex color, depth prepass and GBuffer agree (no `ZTest Equal` holes), shadows and motion vectors follow (no ghosting under TAA), the MeshComponent stays drawn at the screen edge with Max Displacement; whether Unity draws the MeshRenderer's motion vectors every frame from the material's `AlwaysRenderMotionVectors` override tag; the wizard's wind checks.
 
 ### Managed-code variant diagnostic gate — `ad44d69c`, 2026-12-05
 

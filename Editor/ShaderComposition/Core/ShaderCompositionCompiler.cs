@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.ShaderComposition
     {
         // The importer version of every .infinityshader: raise it with any change of the compiler's output or of what the
         // importer records, so Unity reimports. Tools/StaticCheck fails when the compiler sources change and this does not.
-        internal const int Version = 2;
+        internal const int Version = 3;
 
         internal static CompositionResult Compile(string path, ICompositionSourceProvider provider)
         {
@@ -113,6 +113,7 @@ namespace InfinityTech.Rendering.ShaderComposition
             }
             var forward = new List<string>();
             var textures = new List<string>();
+            var displacements = new List<string>();
             foreach (FeatureModel feature in shader.features)
             {
                 if (feature.forward)
@@ -122,6 +123,13 @@ namespace InfinityTech.Rendering.ShaderComposition
                 if (feature.autoTexture != null)
                 {
                     textures.Add(feature.autoTexture + ":" + feature.keywords[0]);
+                }
+                if (feature.displacement != null)
+                {
+                    foreach (string keyword in feature.keywords)
+                    {
+                        displacements.Add(keyword + ":" + feature.displacement);
+                    }
                 }
             }
             if (forward.Count > 0)
@@ -135,6 +143,10 @@ namespace InfinityTech.Rendering.ShaderComposition
             if (textures.Count > 0)
             {
                 tags.Add(new TagModel("InfinityTextureKeywords", string.Join(" ", textures)));
+            }
+            if (displacements.Count > 0)
+            {
+                tags.Add(new TagModel("InfinityVertexDisplacement", string.Join(" ", displacements)));
             }
             return tags;
         }

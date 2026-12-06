@@ -52,8 +52,9 @@ shading Surface
 **Components.** `geometry`, `surface` and `shading` name one HLSL file each and the inputs it needs.
 
 - `requires` lists stage inputs: vertex `normal`, `tangent`, `uv0`–`uv3`, `color`, `previousposition`; fragment
-  `position`, `normal`, `tangent`, `uv0`–`uv3`, `color`, `motion`, `frontface`. `when K1 || K2` makes a requirement
-  conditional on a keyword. `coverage requires` is what alpha clipping alone needs.
+  `position`, `normal`, `tangent`, `uv0`–`uv3`, `color`, `motion`, `frontface`. `when K1 || K2` makes the one input it
+  follows conditional on a keyword (`requires normal when _WIND, color when _WIND;`). A geometry's `requires` are vertex
+  inputs; a keyword no listed feature declares never holds. `coverage requires` is what alpha clipping alone needs.
 - `parameters` declares the component's material properties in groups. `group "Layer {i}" repeat 4` repeats a group with
   `{i}` replaced by 0..3.
 - A shading component declares the routes its shaders may take (`deferred`, `forward`) and the keyword that marks pixels
@@ -85,6 +86,7 @@ feature Coating
 | `stage fragment` | The keyword compiles in the fragment stage only. A feature that adds a stage input may not use it |
 | `forward` | The feature needs the forward route; the material takes it when the feature is on |
 | `auto _Texture` | The keyword follows an assigned texture (`MaterialKeywordUtility.ApplyTextureKeywords`) |
+| `displacement _Bound` | The feature moves vertices by at most the float property `_Bound` in meters: tag `InfinityVertexDisplacement`, read by `MaterialRouteUtility` (mesh entities enter the motion pass and grow their bounds; the material asks for motion vectors every frame). Not with `stage fragment` |
 | `option` | Drawn among the surface options instead of the feature toggles |
 | `owner engine` | Unity sets the keyword on the material (`multi_compile_local`); otherwise the material owns it (`shader_feature_local`) |
 | `requires …`, `parameters` | Inputs and properties that exist only in shaders that list the feature |
@@ -151,7 +153,8 @@ shader "InfinityPipeline/Surface"
   inspector preset. Presets are not stored on materials: the material's keywords decide which one the inspector shows.
 
 The compiler writes the routing tags (`InfinityRoutes`, `InfinityForwardKeywords`, `InfinitySubsurfaceKeyword`,
-`InfinityTextureKeywords`) from the shading component and the features; `MaterialRouteUtility` reads them.
+`InfinityTextureKeywords`, `InfinityVertexDisplacement`) from the shading component and the features;
+`MaterialRouteUtility` reads them.
 
 ## HLSL components
 

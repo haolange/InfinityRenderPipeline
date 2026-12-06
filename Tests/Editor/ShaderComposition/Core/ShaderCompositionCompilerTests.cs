@@ -338,6 +338,58 @@ shader ""InfinityPipeline/Test""
             StringAssert.Contains("#pragma instancing_options procedural:SetupInfinityInstance renderinglayer", result.shaderLab);
         }
 
+        // A feature that moves vertices: its displacement bound tags its keyword, and the geometry's vertex inputs it
+        // needs follow its keyword in every pass it reaches.
+        private const string k_SwayFeature = @"
+feature Sway
+{
+    keywords _SWAY;
+    displacement _SwayBound;
+    passes all;
+    parameters
+    {
+        group ""Sway""
+        {
+            float _SwayBound ""Bound"" = 1;
+        }
+    }
+}
+";
+
+        private static CompositionResult CompileWithSway(string feature)
+        {
+            string library = k_LibraryText.Replace("requires normal, tangent when _NORMALMAP || _ANISOTROPY;",
+                "requires normal, tangent when _NORMALMAP || _ANISOTROPY;\n    requires color when _SWAY;") + feature;
+            string shader = k_ShaderText.Replace("feature NormalMap, AlphaClip, Anisotropy, Subsurface, Holes;", "feature NormalMap, AlphaClip, Anisotropy, Subsurface, Holes, Sway;");
+            return Compile(shader, library);
+        }
+
+        [Test]
+        public void DisplacementFeature_TagsItsKeyword_AndSwitchesGeometryInputsInEveryPass()
+        {
+            CompositionResult result = CompileWithSway(k_SwayFeature);
+            Assert.IsTrue(result.succeeded, Diagnostics(result));
+            StringAssert.Contains("\"InfinityVertexDisplacement\" = \"_SWAY:_SwayBound\"", result.shaderLab);
+            Dictionary<string, string> passes = Passes(result.shaderLab);
+            foreach (string pass in new[] { "RasterDepthPass", "RasterGBufferPass", "RasterForwardPass" })
+            {
+                StringAssert.Contains("#pragma shader_feature_local _ _SWAY", passes[pass], pass);
+                StringAssert.Contains("#if defined(_SWAY)\n            #define INFINITY_ATTRIBUTE_COLOR 1\n            #endif", passes[pass], pass);
+            }
+        }
+
+        [Test]
+        public void Displacement_NamesAFloatParameter_OfAFeatureThatReachesTheVertexStage()
+        {
+            CompositionResult color = CompileWithSway(k_SwayFeature.Replace("displacement _SwayBound;", "displacement _BaseColor;"));
+            Assert.IsFalse(color.succeeded);
+            StringAssert.Contains("displacement '_BaseColor' of feature 'Sway' is not a float parameter of the shader", Diagnostics(color));
+
+            CompositionResult fragment = CompileWithSway(k_SwayFeature.Replace("passes all;", "stage fragment;\n    passes all;"));
+            Assert.IsFalse(fragment.succeeded);
+            StringAssert.Contains("a fragment-only feature cannot displace vertices", Diagnostics(fragment));
+        }
+
         [Test]
         public void Schema_ListsFeaturesPresetsAndRoutes()
         {

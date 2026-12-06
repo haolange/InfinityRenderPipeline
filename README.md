@@ -39,8 +39,8 @@ Assign an `InfinityRenderPipelineAsset` under Project Settings > Graphics and Qu
 - Atmosphere lookup tables from `AtmosphericalProfile`, sky image-based lighting, volumetric fog and volumetric clouds
 - Screen-space ambient occlusion, with ray-traced ambient occlusion when Unified Ray Tracing is ready
 - Stochastic screen-space reflection, and screen-space indirect diffuse that traces the accepted previous color
-- Composed materials (`.infinityshader`): Surface with anisotropy, coating, sheen, skin (screen-space or pre-integrated), transmission, a second specular lobe and iridescence; LayeredSurface, Hair, Unlit and Terrain; energy-compensated GGX from a runtime DFG table
-- Screen-space subsurface scattering, deferred decals, and three lit translucent stages
+- Composed materials (`.infinityshader`): Surface with anisotropy, coating, sheen, skin (screen-space or pre-integrated), transmission, a second specular lobe, iridescence and wind (WindZones, Foliage preset); LayeredSurface, Hair, Unlit and Terrain; energy-compensated GGX from a runtime DFG table
+- Screen-space subsurface scattering, DBuffer, GBuffer and clustered decals with base, normal and mask maps, raster reflection volumes, and three lit translucent stages
 - Temporal anti-aliasing or fixed-ratio super resolution, exposure, bloom, an ACES film curve, color grading, vignette, grain, and one output encode per camera target
 - Editor authoring: Shader Graph targets, inspectors, the Rendering Debugger, a render-graph viewer, material conversion and validation fixtures
 

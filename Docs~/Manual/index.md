@@ -17,6 +17,7 @@ Editor windows use Unity Editor styles. This manual describes their behavior. It
 - [Mesh content](mesh.md)
 - [Screen-space effects](screen-space.md)
 - [Decals](decals.md)
+- [Wind](wind.md)
 - [Volumes](volumes.md)
 - [Quality](quality.md)
 - [Materials](materials.md)

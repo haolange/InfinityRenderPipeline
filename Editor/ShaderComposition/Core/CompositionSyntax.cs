@@ -120,6 +120,8 @@ namespace InfinityTech.Rendering.ShaderComposition
         internal bool forward;
         internal bool option;
         internal string autoTexture;
+        // The float parameter that bounds the feature's vertex displacement in meters.
+        internal string displacement;
         internal readonly List<RequirementSyntax> requirements = new List<RequirementSyntax>();
         internal readonly List<ParameterGroupSyntax> parameters = new List<ParameterGroupSyntax>();
     }

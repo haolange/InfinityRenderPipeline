@@ -1,7 +1,9 @@
 // Geometry components of composed shaders.
 
-// Renderers and the mesh pipeline's procedural instances.
+// Renderers and the mesh pipeline's procedural instances. Wind deformation (Geometry/WindDeformation.hlsl) reads the
+// vertex normal and color.
 geometry Mesh
 {
     hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Geometry/MeshGeometry.hlsl";
+    requires normal when _WIND, color when _WIND;
 }

@@ -24,6 +24,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ProbeVolumeIntegration probeVolumes;
         internal readonly InfinityRayTracingEnvironment rayTracing;
         internal readonly CameraStateTable cameras;
+        // The scene wind (SceneWorld.wind) as every camera binds it.
+        internal readonly UniformBuffer<WindUniform> windUniform;
         // Pipeline-wide frame transactions in completion order; camera-owned ones live in CameraFrameState.
         internal readonly IFrameTransaction[] frameTransactions;
 
@@ -42,10 +44,11 @@ namespace InfinityTech.Rendering.Pipeline
                 probeVolumes = new ProbeVolumeIntegration(settings);
                 rayTracing = settings.enableRayTrace ? new InfinityRayTracingEnvironment(resourcePool) : null;
                 cameras = new CameraStateTable(resourcePool);
+                windUniform = new UniformBuffer<WindUniform>();
                 frameTransactions = new IFrameTransaction[]
                 {
                     atmosphereCache, shadingLookup, sceneWorld.lights.shadowCache, sceneWorld.lights.cookieAtlas, sceneWorld.probes.atlas,
-                    sceneWorld.decals.textures
+                    sceneWorld.decals.textures, sceneWorld.wind
                 };
             }
             catch (Exception constructionFailure)
@@ -67,6 +70,7 @@ namespace InfinityTech.Rendering.Pipeline
                 catch (Exception error) { failures.Add(error); }
             }
             if (graph != null) Release(graph.ClearRecordedGraph);
+            if (windUniform != null) Release(windUniform.Dispose);
             if (cameras != null) Release(cameras.Dispose);
             if (rayTracing != null) Release(rayTracing.Dispose);
             if (probeVolumes != null) Release(probeVolumes.Dispose);

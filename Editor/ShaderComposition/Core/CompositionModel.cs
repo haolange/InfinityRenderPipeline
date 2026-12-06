@@ -109,6 +109,9 @@ namespace InfinityTech.Rendering.ShaderComposition
         internal bool forward;
         internal bool option;
         internal string autoTexture;
+        // The float parameter bounding the vertex displacement (meters) of a feature that moves vertices: mesh entities
+        // using it enter the motion pass and grow their culling bounds by it (subshader tag InfinityVertexDisplacement).
+        internal string displacement;
         internal readonly List<RequirementModel> requirements = new List<RequirementModel>();
         internal CompositionLocation location;
 

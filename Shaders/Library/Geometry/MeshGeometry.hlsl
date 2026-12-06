@@ -5,6 +5,9 @@
 
 #include "../ShadowCaster.hlsl"
 #include "SurfaceGeometry.hlsl"
+#if defined(_WIND)
+#include "WindDeformation.hlsl"
+#endif
 
 // The geometry component of mesh surfaces: renderers and the mesh pipeline's procedural instances (GPUScene.hlsl sets
 // the instance's matrices, rendering layer and previous transform). A vertex input exists when a stage requires it
@@ -103,6 +106,11 @@ Varyings GeometryVertex(Attributes input)
 #if defined(INFINITY_MESH_NORMAL)
     float3 normalWS = normalize(mul(input.normalOS, (float3x3)unity_WorldToObject));
 #endif
+#if defined(_WIND)
+    // The geometry requires the normal and color under _WIND (Shaders/Composition/Geometry.infinityshaderlib). The pivot is
+    // the object's origin; the normal keeps its undeformed direction.
+    positionWS = WindDeform(CurrentWindFrame(), positionWS, UNITY_MATRIX_M._m03_m13_m23, normalWS, input.color);
+#endif
 #if defined(INFINITY_PASS_SHADOW)
     output.positionCS = ShadowCasterClipPosition(positionWS, normalWS);
 #else
@@ -147,8 +155,13 @@ Varyings GeometryVertex(Attributes input)
 #if defined(INFINITY_ATTRIBUTE_PREVIOUSPOSITION)
     previousPositionOS = unity_MotionVectorsParams.x > 0 ? input.previousPositionOS : previousPositionOS;
 #endif
+    float3 previousPositionWS = mul(unity_MatrixPreviousM, float4(previousPositionOS, 1.0)).xyz;
+#if defined(_WIND)
+    // The previous frame's wind about the previous pivot.
+    previousPositionWS = WindDeform(PreviousWindFrame(), previousPositionWS, unity_MatrixPreviousM._m03_m13_m23, normalWS, input.color);
+#endif
     output.currentPositionCS = mul(Matrix_ViewFlipYProj, float4(positionWS, 1.0));
-    output.previousPositionCS = mul(Matrix_LastViewFlipYProj, mul(unity_MatrixPreviousM, float4(previousPositionOS, 1.0)));
+    output.previousPositionCS = mul(Matrix_LastViewFlipYProj, float4(previousPositionWS, 1.0));
 #endif
     return output;
 }

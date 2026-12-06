@@ -130,13 +130,15 @@ namespace InfinityTech.Rendering.ShaderComposition
             ValidateParameterReferences(shader);
             foreach (FeatureModel feature in shader.features)
             {
-                if (feature.autoTexture == null)
-                {
-                    continue;
-                }
-                if (!shader.parameterByName.TryGetValue(feature.autoTexture, out ParameterModel texture) || !texture.isTexture)
+                if (feature.autoTexture != null
+                    && (!shader.parameterByName.TryGetValue(feature.autoTexture, out ParameterModel texture) || !texture.isTexture))
                 {
                     m_Diagnostics.Error(feature.location, "auto texture '" + feature.autoTexture + "' of feature '" + feature.name + "' is not a texture parameter of the shader");
+                }
+                if (feature.displacement != null
+                    && (!shader.parameterByName.TryGetValue(feature.displacement, out ParameterModel bound) || bound.type != EParameterType.Float))
+                {
+                    m_Diagnostics.Error(feature.location, "displacement '" + feature.displacement + "' of feature '" + feature.name + "' is not a float parameter of the shader");
                 }
             }
 
@@ -522,6 +524,7 @@ namespace InfinityTech.Rendering.ShaderComposition
                 forward = syntax.forward,
                 option = syntax.option,
                 autoTexture = syntax.autoTexture,
+                displacement = syntax.displacement,
                 location = syntax.location
             };
             feature.keywords.AddRange(syntax.keywords);
@@ -589,6 +592,10 @@ namespace InfinityTech.Rendering.ShaderComposition
             if (feature.fragmentOnly && syntax.requirements.Count > 0)
             {
                 m_Diagnostics.Error(syntax.location, "a fragment-only feature cannot change stage inputs; use stage all");
+            }
+            if (feature.fragmentOnly && feature.displacement != null)
+            {
+                m_Diagnostics.Error(syntax.location, "a fragment-only feature cannot displace vertices; use stage all");
             }
             ResolveRequirements(syntax.requirements, CompositionRequirements.fragment, feature.requirements, feature.keywords);
             return feature;

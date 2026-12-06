@@ -8,7 +8,7 @@ Assigning an Infinity pipeline asset selects the camera, light and Volume Profil
 
 | Tool | Menu | Behavior |
 |---|---|---|
-| Render Pipeline Wizard | Window > Infinity > Render Pipeline Wizard | Checks color space, graphics API, pipeline assignment, Global Settings, the default Volume profile, the SRP Batcher, mixed lighting, the baking sky, light-shape sync, realtime-only tube and line lights, and convertible materials. Fix and Fix All are explicit. |
+| Render Pipeline Wizard | Window > Infinity > Render Pipeline Wizard | Checks color space, graphics API, pipeline assignment, Global Settings, the default Volume profile, the SRP Batcher, mixed lighting, the baking sky, light-shape sync, realtime-only tube and line lights, registered wind zones, statically batched wind surfaces, and convertible materials. Fix and Fix All are explicit. |
 | Validate Default Volume Profile | Window > Infinity > Validate Default Volume Profile | Checks the Global Settings profile. A complete profile is left unchanged. An incomplete profile fails the check. |
 | Append missing Volume components | Window > Infinity > Append Missing Default Volume Components | Adds absent default-profile components. Existing components, identities and values stay. |
 | Material Conversion Wizard | Window > Infinity > Material Conversion Wizard | Converts checked Built-in, URP and HDRP materials in place. See [Materials](materials.md). |
@@ -25,7 +25,7 @@ Assigning an Infinity pipeline asset selects the camera, light and Volume Profil
 | Validation fixtures | Window > Infinity > Create … Fixture | Scenes for lights, shadows, cookies, probes, baked lighting, screen space, decals, translucency, temporal effects, output, volumes and UI. |
 | Image regression | Window > Infinity > Image Regression | Record Baselines and Run Comparison on fixture cameras in Play mode. Baselines live in `ImageBaselines/<graphics API>/` next to `Assets`. Reports live in `Library/InfinityImageRegression/`. |
 
-Create menus are GameObject > Light > Infinity, GameObject > Rendering > Infinity, GameObject > 3D Object > Infinity > MeshEntity, Assets > Create > Rendering > Infinity, and Assets > Create > Shader Graph > Infinity.
+Create menus are GameObject > Light > Infinity, GameObject > Rendering > Infinity (volumes, decal projector, reflection probes, light probe group, directional and spherical wind zones), GameObject > 3D Object > Infinity > MeshEntity, Assets > Create > Rendering > Infinity, and Assets > Create > Shader Graph > Infinity.
 
 Custom terrain sectors are rebuilt from Terrain Component > Rebuild Sector From Unity Terrain. The action supports Undo and multi-object editing. Saving a scene does not rebuild sectors. Disabling the component releases runtime storage and keeps the authored sectors.
 
@@ -50,6 +50,7 @@ The command-line adapter under `Editor/Cli` is compiled only with `INFINITY_UNIT
 | Terrain | General, and Rebuild Sector From Unity Terrain |
 | Additional reflection-probe data | Influence, Sphere Radius when the influence is a sphere, and Maximum Draw Distance / Fade |
 | Raster Reflection Volume | Source (Cubemap, Intensity), Influence (Shape, Blend Distance, Draw Order), Projection (Proxy, extents or radius, Custom Capture Origin); warns about a non-cube texture or a material without `RasterReflectionPass`. The Scene view draws the influence, fade band and projection proxy, with handles for the proxy and the capture origin |
+| Additional Wind Zone Data | Gust Wavelength, and which WindZone settings the wind reads. The Scene view draws the gust fronts of a directional zone |
 | Sky Light | Source Mode (`Atmosphere` or `Cubemap`), rotation, linear tint, diffuse/specular intensity, optional cubemap sky background with preserved Aerial Perspective, and priority |
 
 Edit all light settings in the Light inspector. Additional Light Data keeps its component header and leaves its expanded Inspector body empty. In Emission, the Color swatch and physical Intensity share one row with the supported photometric unit selector on the right (stacking cleanly on narrow inspectors); Lux display on non-box local lights exposes Lux At Distance, and Intensity Edit Mode chooses how shape or angle edits rescale canonical intensity. Turn on Use Temperature to combine the swatch with a color-temperature tint, drag the gradient bar, or enter a Kelvin value on its right. Continuous drags coalesce within one hotControl Undo group until mouse release or an intervening Undo group; switching a Mixed/Baked light to a Realtime-only combination (Line, Tube, Disk + Cone) prompts before applying both changes atomically.

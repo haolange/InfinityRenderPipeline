@@ -193,6 +193,33 @@ feature AlphaClip
     }
 }
 
+// Vertex features.
+
+// Wind zones bend the object about its pivot and sway branches and leaves (Shaders/Library/Geometry/WindDeformation.hlsl):
+// vertex color R weights the branch swing, G offsets its phase, B weights the leaf flutter. Every pass deforms alike, and
+// the deformation is clamped to _WindMaxDisplacement, by which mesh entities grow their culling bounds.
+feature Wind
+{
+    display "Wind";
+    keywords _WIND;
+    displacement _WindMaxDisplacement;
+    // Every pass that rasterizes the mesh in the world; Meta draws in lightmap space.
+    passes shadow, depth, gbuffer, forward, emissive, motion, translucent;
+    parameters
+    {
+        group "Wind"
+        {
+            float _WindTrunkBend "Trunk Bend" range(0, 2) tooltip("Meters the trunk leans at Trunk Height per unit of wind strength") = 0.3;
+            float _WindTrunkHeight "Trunk Height" range(0.5, 50) tooltip("Meters above the pivot where the lean equals Trunk Bend") = 5;
+            float _WindBranchAmplitude "Branch Amplitude" range(0, 1) tooltip("Meters per unit of wind strength, weighted by vertex color R") = 0.1;
+            float _WindBranchFrequency "Branch Frequency" range(0.1, 4) tooltip("Hz; vertex color G offsets the phase") = 1;
+            float _WindLeafAmplitude "Leaf Amplitude" range(0, 0.2) tooltip("Meters along the normal per unit of turbulence, weighted by vertex color B") = 0.02;
+            float _WindLeafFrequency "Leaf Frequency" range(1, 20) tooltip("Hz") = 6;
+            float _WindMaxDisplacement "Max Displacement" range(0, 5) tooltip("Meters; the deformation is clamped to it, and mesh culling bounds grow by it") = 1;
+        }
+    }
+}
+
 // Optical features of the Surface model.
 
 feature Anisotropy

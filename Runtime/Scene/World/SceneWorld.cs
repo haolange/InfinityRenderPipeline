@@ -30,6 +30,7 @@ namespace InfinityTech.Rendering.SceneModules
         public readonly AnalyticShadowModule analyticShadows;
         public readonly SkyLightModule skyLights;
         public readonly TerrainModule terrains;
+        public readonly WindModule wind;
 
         readonly List<MeshEntityId> m_PendingRemovals = new List<MeshEntityId>(64);
 
@@ -44,6 +45,7 @@ namespace InfinityTech.Rendering.SceneModules
             analyticShadows = new AnalyticShadowModule();
             skyLights = new SkyLightModule();
             terrains = new TerrainModule();
+            wind = new WindModule();
             // A new world knows none of the registered mesh components: every one syncs again from scratch. The tables
             // rebuild from their registries at the first Update because they start at no committed version.
             MeshComponent.ResyncAll();
@@ -61,6 +63,7 @@ namespace InfinityTech.Rendering.SceneModules
                 analyticShadows.Prepare();
                 skyLights.Prepare();
                 terrains.Prepare();
+                wind.Prepare();
                 CommitMeshEdits();
             }
             catch
@@ -71,6 +74,7 @@ namespace InfinityTech.Rendering.SceneModules
                 analyticShadows.Rollback();
                 skyLights.Rollback();
                 terrains.Rollback();
+                wind.Rollback();
                 throw;
             }
             lights.Commit();
@@ -79,6 +83,7 @@ namespace InfinityTech.Rendering.SceneModules
             analyticShadows.Commit();
             skyLights.Commit();
             terrains.Commit();
+            wind.Commit();
         }
 
         // An enable queued before a later disable must not resurrect the component: CompleteRegistration checks the epoch.

@@ -12,7 +12,7 @@ shader "InfinityPipeline/Surface"
     geometry Mesh;
     surface Standard;
     shading Surface;
-    feature NormalMap, MaskMap, OcclusionMap, EmissionMap, AlphaClip, Anisotropy, Coating, Sheen, Subsurface, Transmission, MultiLobe, Iridescence;
+    feature NormalMap, MaskMap, OcclusionMap, EmissionMap, AlphaClip, Wind, Anisotropy, Coating, Sheen, Subsurface, Transmission, MultiLobe, Iridescence;
     passes Opaque, Emissive, Translucent, Meta;
     meshinstancing;
     instancing "procedural:SetupInfinityInstance renderinglayer";
@@ -79,6 +79,19 @@ shader "InfinityPipeline/Surface"
         _SurfaceRoute = 1;
         _CoatMask = 1;
         _CoatRoughness = 0.05;
+    }
+
+    // Alpha-clipped two-sided leaves and grass in the wind, lit through from behind.
+    preset "Foliage"
+    {
+        feature AlphaClip;
+        feature Wind;
+        feature Transmission;
+        _SurfaceRoute = 1;
+        _CullMode = 0;
+        _Roughness = 0.6;
+        _SpecularLevel = 0.35;
+        _TransmissionColor = (0.45, 0.55, 0.2);
     }
 
     preset "Glass"

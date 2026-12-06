@@ -11,6 +11,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
         private sealed class MeshRoute
         {
             internal int route, stage, queue, emissive;
+            internal float displacement;
             internal Shader shader;
         }
         public const string EmissivePassName = "RasterEmissivePass";
@@ -55,7 +56,11 @@ namespace InfinityTech.Rendering.MaterialPipeline
         private static MeshRoute CaptureMeshRoute(Material material)
         {
             Read(material, out int route, out int stage);
-            return new MeshRoute { route = route, stage = stage, queue = material.renderQueue, shader = material.shader, emissive = EmissionActive(material) ? 1 : 0 };
+            return new MeshRoute
+            {
+                route = route, stage = stage, queue = material.renderQueue, shader = material.shader, emissive = EmissionActive(material) ? 1 : 0,
+                displacement = VertexDisplacement(material, ResolveRouting(material.shader))
+            };
         }
         internal static void ReadMeshRoute(Material material, out int route, out int stage, out int queue, out Shader shader)
         {
@@ -65,6 +70,10 @@ namespace InfinityTech.Rendering.MaterialPipeline
             queue = state.queue;
             shader = state.shader;
         }
+
+        // The vertex displacement bound (meters) the material's enabled displacement features declare, as of the last
+        // routing notification; 0 when no feature moves its vertices.
+        internal static float ReadMeshDisplacement(Material material) => s_MeshRoutes.GetValue(material, s_CreateMeshRoute).displacement;
 
         private static readonly int ID_SurfaceRoute          = Shader.PropertyToID("_SurfaceRoute");
         private static readonly int ID_TranslucentStage      = Shader.PropertyToID("_TranslucentStage");
@@ -87,11 +96,18 @@ namespace InfinityTech.Rendering.MaterialPipeline
             internal LocalKeyword[] forwardKeywords;
             internal LocalKeyword subsurfaceKeyword;
             internal bool hasSubsurfaceKeyword;
+            // Features that move vertices (tag InfinityVertexDisplacement, "_KEYWORD:_BoundProperty" pairs): the keyword and
+            // the float property that bounds its displacement in meters.
+            internal LocalKeyword[] displacementKeywords;
+            internal int[] displacementBounds;
         }
 
         private static readonly ShaderTagId s_RoutesTag = new ShaderTagId("InfinityRoutes");
         private static readonly ShaderTagId s_ForwardKeywordsTag = new ShaderTagId("InfinityForwardKeywords");
         private static readonly ShaderTagId s_SubsurfaceKeywordTag = new ShaderTagId("InfinitySubsurfaceKeyword");
+        private static readonly ShaderTagId s_VertexDisplacementTag = new ShaderTagId("InfinityVertexDisplacement");
+        // Unity renders motion vectors every frame for a renderer whose material carries this tag, as vertex animation needs.
+        private const string k_AlwaysRenderMotionVectorsTag = "AlwaysRenderMotionVectors";
         private static readonly Dictionary<Shader, ShaderRouting> s_ShaderRoutings = new Dictionary<Shader, ShaderRouting>();
 
         // A shader import can change a shader's routing tags; the next read resolves them again.
@@ -129,8 +145,43 @@ namespace InfinityTech.Rendering.MaterialPipeline
             {
                 routing.subsurfaceKeyword = new LocalKeyword(shader, subsurface);
             }
+            string[] displacements = TagWords(shader, s_VertexDisplacementTag);
+            routing.displacementKeywords = new LocalKeyword[displacements.Length];
+            routing.displacementBounds = new int[displacements.Length];
+            for (int index = 0; index < displacements.Length; ++index)
+            {
+                int separator = displacements[index].IndexOf(':');
+                if (separator <= 0 || separator == displacements[index].Length - 1)
+                {
+                    throw new InvalidOperationException($"Shader '{shader.name}' has a malformed InfinityVertexDisplacement entry '{displacements[index]}'.");
+                }
+                routing.displacementKeywords[index] = new LocalKeyword(shader, displacements[index].Substring(0, separator));
+                routing.displacementBounds[index] = Shader.PropertyToID(displacements[index].Substring(separator + 1));
+            }
             s_ShaderRoutings.Add(shader, routing);
             return routing;
+        }
+
+        // Whether a material of any shader enables a feature that moves its vertices: false for a shader without surface
+        // routing. Editor tools ask; the frame reads ReadMeshDisplacement.
+        internal static bool DisplacesVertices(Material material)
+        {
+            return material != null && material.shader != null && !string.IsNullOrEmpty(material.shader.FindSubshaderTagValue(0, s_RoutesTag).name)
+                && VertexDisplacement(material, ResolveRouting(material.shader)) > 0.0f;
+        }
+
+        // The largest bound among the enabled displacement features, 0 when none is enabled.
+        private static float VertexDisplacement(Material material, ShaderRouting routing)
+        {
+            float displacement = 0.0f;
+            for (int index = 0; index < routing.displacementKeywords.Length; ++index)
+            {
+                if (material.IsKeywordEnabled(routing.displacementKeywords[index]))
+                {
+                    displacement = Mathf.Max(displacement, material.GetFloat(routing.displacementBounds[index]));
+                }
+            }
+            return displacement;
         }
 
         // The space-separated words of a subshader tag; an absent tag has none.
@@ -226,6 +277,10 @@ namespace InfinityTech.Rendering.MaterialPipeline
             string renderType = opaque ? "Opaque" : "Transparent";
             if (material.GetTag("RenderType", false) != renderType)
                 material.SetOverrideTag("RenderType", renderType);
+            // Vertices that move without a transform change need motion vectors every frame; an empty value clears the tag.
+            string alwaysRenderMotion = VertexDisplacement(material, routing) > 0.0f ? "true" : "";
+            if (material.GetTag(k_AlwaysRenderMotionVectorsTag, false) != alwaysRenderMotion)
+                material.SetOverrideTag(k_AlwaysRenderMotionVectorsTag, alwaysRenderMotion);
             if (!opaque && material.renderQueue != (int)RenderQueue.Transparent)
                 material.renderQueue = (int)RenderQueue.Transparent;
             else if (opaque && material.renderQueue >= (int)RenderQueue.Transparent)
@@ -233,7 +288,8 @@ namespace InfinityTech.Rendering.MaterialPipeline
             NotifyRoutingChanged(material);
         }
 
-        // Raised once per effective route, stage, queue or shader change; mesh components invalidate their draw structure.
+        // Raised once per effective route, stage, queue, displacement or shader change; mesh components invalidate their
+        // draw structure.
         internal static event Action<Material> routingChanged;
 
         public static void NotifyRoutingChanged(Material material)
@@ -247,7 +303,9 @@ namespace InfinityTech.Rendering.MaterialPipeline
             int queue = material.renderQueue;
             int emissive = EmissionActive(material) ? 1 : 0;
             Shader shader = material.shader;
-            if (state.route == route && state.stage == stage && state.queue == queue && state.emissive == emissive && state.shader == shader)
+            float displacement = VertexDisplacement(material, ResolveRouting(shader));
+            if (state.route == route && state.stage == stage && state.queue == queue && state.emissive == emissive && state.shader == shader
+                && state.displacement == displacement)
             {
                 return;
             }
@@ -255,6 +313,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
             state.stage = stage;
             state.queue = queue;
             state.emissive = emissive;
+            state.displacement = displacement;
             state.shader = shader;
             routingChanged?.Invoke(material);
         }

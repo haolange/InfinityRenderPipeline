@@ -626,6 +626,12 @@ namespace InfinityTech.Rendering.ShaderComposition
                     EndItem();
                     return true;
                 }
+                if (AcceptWord("displacement"))
+                {
+                    ExpectIdentifier(out feature.displacement);
+                    EndItem();
+                    return true;
+                }
                 if (AcceptWord("requires"))
                 {
                     ParseRequirements(feature.requirements);

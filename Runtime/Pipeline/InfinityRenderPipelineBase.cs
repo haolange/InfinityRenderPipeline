@@ -356,6 +356,8 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         frameTransactions[i].BeginFrame();
                     }
+                    // The scene wind is built once per frame; every camera binds it (CullCamera).
+                    renderContext.sceneWorld.wind.Update(frameContext.frame, WindModule.SceneTime());
                     for (int i = 0; i < cameras.Count; ++i)
                     {
                         RenderCamera(frameContext, cameras[i], cameras, cmdBuffer, ref firstCameraException);
@@ -638,6 +640,8 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
 
                 setup.state.cameraUniform.SetUniformData(cmdBuffer, setup.dimensions.internalSize, setup.state.viewUniform);
+                // The scene wind of this frame: every pass that draws a _WIND surface reads it.
+                renderContext.windUniform.Upload(cmdBuffer, sceneWorld.wind.ResolveUniform());
                 // Adaptive Probe Volumes: CoreRP-owned resources, bound before culling and recording.
                 renderContext.probeVolumes.SetupCamera(cmdBuffer, camera, setup.state.volumeStack, setup.policy.temporal);
                 scriptableRenderContext.SetupCameraProperties(camera);

@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.Editor
 {
     /// <summary>
     /// GameObject/Light/Infinity (every light shape, authored in Unreal form and synced to the native Light),
-    /// GameObject/Rendering/Infinity (volumes, decal, reflection probes, light probe group) and
+    /// GameObject/Rendering/Infinity (volumes, decal, reflection probes, light probe group, wind zones) and
     /// Assets/Create/Rendering/Infinity (volume profile with the default components). Each object is created under the
     /// context object or at the Scene view pivot, selected, and undoable.
     /// </summary>
@@ -137,6 +137,23 @@ namespace InfinityTech.Rendering.Editor
                 data.influence = EReflectionProbeInfluence.Sphere;
                 data.sphereRadius = 5.0f;
             }
+            Finish(go, "Create " + name);
+        }
+
+        [MenuItem(RenderingMenu + "Wind Zone (Directional)", false, RenderingPriority + 60)]
+        static void CreateDirectionalWindZone(MenuCommand command) => CreateWindZone(command, "Wind Zone", WindZoneMode.Directional);
+
+        [MenuItem(RenderingMenu + "Wind Zone (Spherical)", false, RenderingPriority + 61)]
+        static void CreateSphericalWindZone(MenuCommand command) => CreateWindZone(command, "Wind Zone (Spherical)", WindZoneMode.Spherical);
+
+        // A WindZone with the data that registers it with the pipeline's wind.
+        static void CreateWindZone(MenuCommand command, string name, WindZoneMode mode)
+        {
+            GameObject go = Place(new GameObject(name), command);
+            WindZone zone = go.AddComponent<WindZone>();
+            zone.mode = mode;
+            zone.radius = 20.0f;
+            InfinityAdditionalWindZoneData.GetOrCreate(zone, false);
             Finish(go, "Create " + name);
         }
 

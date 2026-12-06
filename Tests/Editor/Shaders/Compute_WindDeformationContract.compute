@@ -1,0 +1,37 @@
+#pragma kernel WindDeformationContract
+
+#include "../../../Shaders/Library/Common.hlsl"
+
+// The Wind feature's material parameters, which a composition declares in UnityPerMaterial; the test sets them by name.
+float _WindTrunkBend;
+float _WindTrunkHeight;
+float _WindBranchAmplitude;
+float _WindBranchFrequency;
+float _WindLeafAmplitude;
+float _WindLeafFrequency;
+float _WindMaxDisplacement;
+
+#include "../../../Shaders/Library/Geometry/WindDeformation.hlsl"
+
+RWStructuredBuffer<float4> UAV_WindResults;
+
+[numthreads(1, 1, 1)]
+void WindDeformationContract(uint3 id : SV_DispatchThreadID)
+{
+    WindFrame current = CurrentWindFrame();
+    float3 pivot = float3(10.0, 0.0, 5.0);
+    float3 up = float3(0.0, 1.0, 0.0);
+
+    // The pivot itself does not move.
+    UAV_WindResults[0] = float4(WindDeform(current, pivot, pivot, up, 0.0), 0.0);
+    // A trunk vertex with no branch or leaf weight leans with the wind and keeps its distance to the pivot.
+    float3 top = WindDeform(current, pivot + float3(0.0, 4.0, 0.0), pivot, up, 0.0);
+    UAV_WindResults[1] = float4(top, length(top - pivot));
+    // Full weights with large amplitudes are clamped to the maximum displacement.
+    float3 vertex = pivot + float3(1.0, 2.0, 0.0);
+    float3 clamped = WindDeform(current, vertex, pivot, up, 1.0);
+    UAV_WindResults[2] = float4(clamped, length(clamped - vertex));
+    // The previous frame had no wind: the same trunk vertex stays in place.
+    float3 previous = WindDeform(PreviousWindFrame(), pivot + float3(0.0, 4.0, 0.0), pivot, up, 0.0);
+    UAV_WindResults[3] = float4(previous, 0.0);
+}

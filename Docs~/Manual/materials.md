@@ -35,8 +35,10 @@ keyword off. A script that assigns maps calls `MaterialKeywordUtility.ApplyTextu
 | Transmission | `_TRANSMISSION` | Thin sheets (leaves, paper) lit from behind |
 | Second Specular Lobe | `_MULTILOBE` | A second highlight at a scaled roughness, mixed with the first |
 | Iridescence | `_IRIDESCENCE` | A thin-film interference color |
+| Wind | `_WIND` | The scene's wind zones bend the mesh about its pivot and sway branches and leaves ([Wind](wind.md)); any route |
 
-Presets: Standard, Skin, Skin Pre-integrated, Cloth, Silk, Brushed Metal, Coated and Glass.
+Presets: Standard, Skin, Skin Pre-integrated, Cloth, Silk, Brushed Metal, Coated, Foliage (alpha clip, wind and
+transmission, two-sided) and Glass.
 
 ## Routes and stages
 
