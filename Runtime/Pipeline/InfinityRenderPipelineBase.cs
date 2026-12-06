@@ -702,7 +702,7 @@ namespace InfinityTech.Rendering.Pipeline
                     using (PipelineCpuMarkers.s_ProcessLightResolveProbes.Auto())
                     {
                         sceneWorld.probes.atlas.Configure(m_Settings.reflectionProbeResolution, m_Settings.maxReflectionProbes);
-                        // Raster reflection volumes are scene state: their slots and records update once per frame.
+                        // Raster reflection volumes acquire their pinned slots for every camera (Acquire is idempotent within a frame).
                         sceneWorld.probes.UpdateVolumes(frameContext.frame);
                         bool probesEnabled = setup.frameSettings.IsEnabled(EFrameSetting.ReflectionProbes);
                         sceneWorld.probes.context.Build(probesEnabled ? sceneWorld.probes.atlas : null, sceneWorld.probes.table,

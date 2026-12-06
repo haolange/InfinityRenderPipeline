@@ -29,7 +29,8 @@ by its own shader. The GameObject's transform is the volume: its unit cube mesh 
   render texture is refiltered every frame.
 - **Shape**: the box, or the largest sphere inside it. **Blend Distance** (meters) fades the reflection inside the border.
 - **Projection Proxy** and **Custom Capture Origin**: the same parallax correction as a probe; Auto projects onto the
-  influence shape. The Scene view draws the influence, the fade band and the proxy, with handles for the proxy and origin.
+  whole box or sphere, and a sphere proxy with radius 0 takes the sphere inside the box. The Scene view draws the
+  influence, the fade band and the proxy, with handles for the proxy and origin.
 - **Draw Order**: a higher order draws over a lower one.
 - The renderer's material uses `InfinityPipeline/RasterReflection` (or a shader with a `RasterReflectionPass` built on it).
 

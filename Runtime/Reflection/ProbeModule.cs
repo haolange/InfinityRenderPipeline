@@ -24,7 +24,7 @@ namespace InfinityTech.Rendering.Reflection
     /// <summary>
     /// The reflection module of the scene world: probe extension table, raster reflection volume table, prefiltered probe
     /// atlas, and per-camera clustered <see cref="ReflectionContext"/>. It is the only writer of a raster reflection
-    /// volume's renderer property block: once per frame it pins the volume's cube in the atlas and writes the volume's
+    /// volume's renderer property block: for every camera it pins the volume's cube in the atlas and writes the volume's
     /// record when it changed. A volume without a slot (no cube, probes disabled, atlas full) gets a record without a
     /// slice, which the shader skips.
     /// </summary>
@@ -49,9 +49,8 @@ namespace InfinityTech.Rendering.Reflection
         }
 
         readonly Dictionary<ulong, VolumeState> m_Volumes = new Dictionary<ulong, VolumeState>();
-        int m_VolumeFrame = int.MinValue;
 
-        // Volumes with an atlas slot this frame: the raster reflection pass records only when one exists.
+        // Volumes with an atlas slot for this camera: the raster reflection pass records only when one exists.
         public int RasterReflectionCount
         {
             get;
@@ -92,14 +91,11 @@ namespace InfinityTech.Rendering.Reflection
             rasterTable.Rollback();
         }
 
-        // Once per frame, after the atlas is configured: slots and records of every registered volume.
+        // For every camera, after the atlas is configured: slots and records of every registered volume. Each camera acquires
+        // again because the atlas transaction is per render call and a failed camera returns its reservations; Acquire
+        // queues nothing for a cube already pending this frame, and a record is written only when it changed.
         public void UpdateVolumes(int frame)
         {
-            if (frame == m_VolumeFrame)
-            {
-                return;
-            }
-            m_VolumeFrame = frame;
             int admitted = 0;
             foreach (InfinityRasterReflectionVolume volume in rasterTable.components)
             {
@@ -111,7 +107,8 @@ namespace InfinityTech.Rendering.Reflection
 
                 int firstSlice = -1;
                 Texture cube = volume.cubemap;
-                if (atlas.Enabled && cube != null && cube.dimension == TextureDimension.Cube)
+                bool isCube = cube != null && cube.dimension == TextureDimension.Cube;
+                if (atlas.Enabled && isCube)
                 {
                     var key = new ProbeCubeKey(id, UnityEntityId.ToUInt64(cube));
                     if (state.hasKey && !state.key.Equals(key))
@@ -134,7 +131,8 @@ namespace InfinityTech.Rendering.Reflection
                     state.hasKey = false;
                 }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                ReportRejection(volume, state, firstSlice >= 0 || cube == null || !atlas.Enabled);
+                // A texture that is not a cube is not a rejection: the inspector warns about it.
+                ReportRejection(volume, state, firstSlice >= 0 || !isCube || !atlas.Enabled);
 #endif
                 WriteRecord(state, VolumeRecord(volume, firstSlice, atlas.MipCount));
             }
@@ -187,12 +185,22 @@ namespace InfinityTech.Rendering.Reflection
                 radius = smallest - blend,
                 blendDistance = blend,
             };
+            // Auto projects onto the whole drawn shape, band included; a sphere proxy without a radius takes the inscribed one.
+            EReflectionProjectionProxy proxy = volume.projectionProxy;
+            Vector3 boxExtents = volume.projectionBoxExtents;
+            float sphereRadius = volume.projectionSphereRadius > 0.0f ? volume.projectionSphereRadius : smallest;
+            if (proxy == EReflectionProjectionProxy.Auto)
+            {
+                proxy = sphere ? EReflectionProjectionProxy.Sphere : EReflectionProjectionProxy.Box;
+                boxExtents = halfExtents;
+                sphereRadius = smallest;
+            }
             var projection = new ReflectionProjection
             {
-                proxy = volume.projectionProxy,
+                proxy = proxy,
                 autoProjects = true,
-                boxExtents = volume.projectionBoxExtents,
-                sphereRadius = volume.projectionSphereRadius,
+                boxExtents = boxExtents,
+                sphereRadius = sphereRadius,
                 captureWS = volume.useCustomCaptureOrigin ? center + rotation * volume.captureOriginOffset : center,
             };
             return ReflectionRecordPack.Build(influence, projection, volume.intensity, firstSlice, mipCount, 0.0f);

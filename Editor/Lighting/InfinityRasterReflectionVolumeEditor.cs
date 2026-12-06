@@ -102,31 +102,40 @@ namespace InfinityTech.Component.Editor
                 }
             }
 
+            // Each handle writes only its own value, so a sphere radius of 0 (the inscribed sphere) survives other edits.
             using (new Handles.DrawingScope(s_ProjectionColor, frame))
             {
-                EditorGUI.BeginChangeCheck();
-                Vector3 boxExtents = volume.projectionBoxExtents;
-                float sphereRadius = volume.projectionSphereRadius;
-                Vector3 origin = volume.captureOriginOffset;
                 if (volume.projectionProxy == EReflectionProjectionProxy.Box)
                 {
+                    Vector3 boxExtents = volume.projectionBoxExtents;
                     Handles.DrawWireCube(Vector3.zero, boxExtents * 2.0f);
+                    EditorGUI.BeginChangeCheck();
                     boxExtents = Handles.ScaleHandle(boxExtents, Vector3.zero, Quaternion.identity, HandleUtility.GetHandleSize(Vector3.zero));
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        Undo.RecordObject(volume, "Raster Reflection Volume Projection Box");
+                        volume.projectionBoxExtents = Vector3.Max(boxExtents, new Vector3(0.01f, 0.01f, 0.01f));
+                    }
                 }
                 else if (volume.projectionProxy == EReflectionProjectionProxy.Sphere)
                 {
-                    sphereRadius = Handles.RadiusHandle(Quaternion.identity, Vector3.zero, sphereRadius > 0.0f ? sphereRadius : smallest);
+                    EditorGUI.BeginChangeCheck();
+                    float sphereRadius = Handles.RadiusHandle(Quaternion.identity, Vector3.zero, volume.projectionSphereRadius > 0.0f ? volume.projectionSphereRadius : smallest);
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        Undo.RecordObject(volume, "Raster Reflection Volume Projection Sphere");
+                        volume.projectionSphereRadius = Mathf.Max(0.0f, sphereRadius);
+                    }
                 }
                 if (volume.useCustomCaptureOrigin)
                 {
-                    origin = Handles.PositionHandle(origin, Quaternion.identity);
-                }
-                if (EditorGUI.EndChangeCheck())
-                {
-                    Undo.RecordObject(volume, "Raster Reflection Volume Projection");
-                    volume.projectionBoxExtents = Vector3.Max(boxExtents, new Vector3(0.01f, 0.01f, 0.01f));
-                    volume.projectionSphereRadius = Mathf.Max(0.0f, sphereRadius);
-                    volume.captureOriginOffset = origin;
+                    EditorGUI.BeginChangeCheck();
+                    Vector3 origin = Handles.PositionHandle(volume.captureOriginOffset, Quaternion.identity);
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        Undo.RecordObject(volume, "Raster Reflection Volume Capture Origin");
+                        volume.captureOriginOffset = origin;
+                    }
                 }
             }
         }

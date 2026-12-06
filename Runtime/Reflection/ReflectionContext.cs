@@ -45,9 +45,10 @@ namespace InfinityTech.Rendering.Reflection
         // w = 1 sphere influence.
         public Vector4 parameters;
 
-        public bool Equals(ReflectionProbeRecord other) => worldToBox0 == other.worldToBox0 && worldToBox1 == other.worldToBox1
-            && worldToBox2 == other.worldToBox2 && extents == other.extents && capture == other.capture
-            && projection == other.projection && parameters == other.parameters;
+        // Exact, like GetHashCode (Vector4 == compares within 1e-5).
+        public bool Equals(ReflectionProbeRecord other) => worldToBox0.Equals(other.worldToBox0) && worldToBox1.Equals(other.worldToBox1)
+            && worldToBox2.Equals(other.worldToBox2) && extents.Equals(other.extents) && capture.Equals(other.capture)
+            && projection.Equals(other.projection) && parameters.Equals(other.parameters);
 
         public override bool Equals(object obj) => obj is ReflectionProbeRecord other && Equals(other);
 

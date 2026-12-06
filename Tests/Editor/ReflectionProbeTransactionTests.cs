@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         int Acquire(uint version, int frame = 1, bool realtime = false)
         {
-            Assert.IsTrue(m_Atlas.Acquire(Key, m_Texture, version, realtime, frame, out int slot));
+            Assert.IsTrue(m_Atlas.Acquire(Key, m_Texture, version, realtime, false, frame, out int slot));
             return slot;
         }
 
@@ -82,7 +82,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             AcceptQueuedUpload();
             const ulong secondId = 18;
             var secondKey = new ProbeCubeKey(8, secondId);
-            Assert.IsTrue(m_Atlas.Acquire(secondKey, m_Texture, 1, false, 1, out _));
+            Assert.IsTrue(m_Atlas.Acquire(secondKey, m_Texture, 1, false, false, 1, out _));
             Assert.AreEqual(1, m_Atlas.Uploads.Count);
             m_Atlas.DiscardUnproducedPending();
             Assert.AreEqual(0, m_Atlas.Uploads.Count);
@@ -170,12 +170,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             try
             {
                 Assert.AreNotEqual(m_Texture.graphicsFormat, changed.graphicsFormat);
-                Assert.IsTrue(m_Atlas.Acquire(Key, changed, 1, false, 2, out _));
+                Assert.IsTrue(m_Atlas.Acquire(Key, changed, 1, false, false, 2, out _));
                 Assert.AreEqual(1, m_Atlas.Uploads.Count);
                 AcceptQueuedUpload();
                 m_Atlas.CommitFrame();
                 m_Atlas.BeginFrame();
-                Assert.IsTrue(m_Atlas.Acquire(Key, changed, 1, false, 3, out _));
+                Assert.IsTrue(m_Atlas.Acquire(Key, changed, 1, false, false, 3, out _));
                 Assert.AreEqual(0, m_Atlas.Uploads.Count);
             }
             finally { Object.DestroyImmediate(changed); }

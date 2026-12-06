@@ -48,6 +48,41 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void Module_AcquiresForEveryCamera_SoAFailedCameraKeepsTheCubeFiltering()
+        {
+            var pool = new ResourcePool();
+            var module = new ProbeModule(pool);
+            Cubemap cube = CreateCube();
+            var go = new GameObject("RasterReflectionVolume");
+            try
+            {
+                go.AddComponent<InfinityRasterReflectionVolume>().cubemap = cube;
+                module.atlas.Configure(32, 2);
+                module.Prepare();
+                module.Commit();
+
+                module.atlas.BeginFrame();
+                module.UpdateVolumes(1);
+                Assert.AreEqual(1, module.atlas.Uploads.Count, "the first camera queues the filter");
+                // The camera fails before its filter pass is queued: the reservation returns, and the next camera of the same
+                // frame queues the filter again.
+                module.atlas.CameraFailed(false);
+                Assert.AreEqual(0, module.atlas.Uploads.Count);
+                module.UpdateVolumes(1);
+                Assert.AreEqual(1, module.atlas.Uploads.Count);
+                Assert.AreEqual(1, module.RasterReflectionCount);
+                module.atlas.CommitFrame();
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Object.DestroyImmediate(cube);
+                module.Dispose();
+                pool.Dispose();
+            }
+        }
+
+        [Test]
         public void Module_PinsASlot_AndWritesTheVolumeRecord_UntilTheVolumeLeaves()
         {
             var pool = new ResourcePool();
@@ -77,11 +112,24 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(0.0f, parameters.y % 6.0f);
                 // Half extents 2, 1, 3 m with the 0.5 m band inside them.
                 Assert.AreEqual(new Vector4(2, 1, 3, 0.5f), block.GetVector(ReflectionVolumeShaderIDs.Extents));
+                Assert.AreEqual(new Vector4(2, 1, 3, 0), block.GetVector(ReflectionVolumeShaderIDs.Projection), "Auto projects onto the whole drawn box");
+                Assert.AreEqual(1.0f, block.GetVector(ReflectionVolumeShaderIDs.Capture).w, "a box proxy");
                 module.atlas.CommitFrame();
 
-                // A second frame keeps the slot; the record is unchanged.
+                // A sphere proxy without a radius takes the sphere inside the box.
+                volume.projectionProxy = EReflectionProjectionProxy.Sphere;
+                volume.projectionSphereRadius = 0.0f;
                 module.atlas.BeginFrame();
                 module.UpdateVolumes(2);
+                go.GetComponent<MeshRenderer>().GetPropertyBlock(block);
+                Assert.AreEqual(1.0f, block.GetVector(ReflectionVolumeShaderIDs.Projection).x);
+                Assert.AreEqual(2.0f, block.GetVector(ReflectionVolumeShaderIDs.Capture).w, "a sphere proxy");
+                module.atlas.CommitFrame();
+                volume.projectionProxy = EReflectionProjectionProxy.Auto;
+
+                // A later frame keeps the slot; the record is unchanged.
+                module.atlas.BeginFrame();
+                module.UpdateVolumes(3);
                 go.GetComponent<MeshRenderer>().GetPropertyBlock(block);
                 Assert.AreEqual(parameters, block.GetVector(ReflectionVolumeShaderIDs.Parameters));
                 module.atlas.CommitFrame();
@@ -89,7 +137,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 // Without a cube the volume reflects nothing.
                 volume.cubemap = null;
                 module.atlas.BeginFrame();
-                module.UpdateVolumes(3);
+                module.UpdateVolumes(4);
                 Assert.AreEqual(0, module.RasterReflectionCount);
                 go.GetComponent<MeshRenderer>().GetPropertyBlock(block);
                 Assert.Less(block.GetVector(ReflectionVolumeShaderIDs.Parameters).y, 0.0f);
@@ -98,7 +146,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 // A disabled volume leaves the table; its renderer keeps a record without a slice.
                 volume.cubemap = cube;
                 module.atlas.BeginFrame();
-                module.UpdateVolumes(4);
+                module.UpdateVolumes(5);
                 module.atlas.CommitFrame();
                 volume.enabled = false;
                 module.Prepare();

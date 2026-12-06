@@ -86,6 +86,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             { EShaderKind.Terrain, new string[0] },
         };
 
+        // JsonUtility writes a missing reference as an empty object, never null: test it with HasAsset.
         [Serializable]
         sealed class AssetReference
         {
@@ -152,6 +153,15 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             public float intensity;
         }
 
+        // A RasterReflection material whose cube and intensity Capture copied into the records of its volumes. Apply removes
+        // the retired properties of these materials only.
+        [Serializable]
+        sealed class RetiredMaterialRecord
+        {
+            public string guid;
+            public string path;
+        }
+
         [Serializable]
         sealed class Manifest
         {
@@ -160,6 +170,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             public List<MaterialRecord> materials = new List<MaterialRecord>();
             public List<ReferenceRecord> references = new List<ReferenceRecord>();
             public List<VolumeRecord> volumes = new List<VolumeRecord>();
+            public List<RetiredMaterialRecord> retiredMaterials = new List<RetiredMaterialRecord>();
         }
 
         [Serializable]
@@ -211,7 +222,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 }
                 CaptureReferences(path, manifest.references);
             }
-            CaptureVolumes(manifest.volumes);
+            CaptureVolumes(manifest.volumes, manifest.retiredMaterials);
 
             string run = Path.Combine(ProjectRoot(), RunRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
             Directory.CreateDirectory(run);
@@ -296,9 +307,16 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             "Vector2f", "Vector3f", "Vector4f", "ColorRGBA", "Quaternionf", "Matrix4x4f", "string",
         };
 
-        // Volumes of every loaded scene and of every prefab asset; a scene that is not open is not captured.
-        static void CaptureVolumes(List<VolumeRecord> volumes)
+        // Volumes of every loaded scene and of every prefab asset. A scene with a volume must be open: Capture refuses before it
+        // records anything, since Apply retires the material values that volume would need.
+        static void CaptureVolumes(List<VolumeRecord> volumes, List<RetiredMaterialRecord> retiredMaterials)
         {
+            List<string> unloaded = UnloadedVolumeScenes();
+            if (unloaded.Count > 0)
+            {
+                throw new InvalidOperationException("Open these scenes (additively is enough) and run Capture again; they hold raster reflection volumes or cannot be read as text: "
+                    + string.Join(", ", unloaded));
+            }
             for (int index = 0; index < SceneManager.sceneCount; ++index)
             {
                 Scene scene = SceneManager.GetSceneAt(index);
@@ -308,7 +326,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 }
                 foreach (GameObject root in scene.GetRootGameObjects())
                 {
-                    CaptureVolumes(root, scene.path, volumes);
+                    CaptureVolumes(root, scene.path, volumes, retiredMaterials);
                 }
             }
             foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets" }))
@@ -317,12 +335,46 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 if (prefab != null)
                 {
-                    CaptureVolumes(prefab, path, volumes);
+                    CaptureVolumes(prefab, path, volumes, retiredMaterials);
                 }
             }
         }
 
-        static void CaptureVolumes(GameObject root, string path, List<VolumeRecord> volumes)
+        // Scene assets that are not loaded and reference the volume script, or are not text so that cannot be told.
+        static List<string> UnloadedVolumeScenes()
+        {
+            var result = new List<string>();
+            MonoScript script = MonoImporter.GetAllRuntimeMonoScripts().FirstOrDefault(s => s != null && s.GetClass()?.FullName == RasterReflectionVolumeType);
+            if (script == null || !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(script, out string scriptGuid, out long _))
+            {
+                return result;
+            }
+            var loaded = new HashSet<string>(StringComparer.Ordinal);
+            for (int index = 0; index < SceneManager.sceneCount; ++index)
+            {
+                Scene scene = SceneManager.GetSceneAt(index);
+                if (scene.isLoaded)
+                {
+                    loaded.Add(scene.path);
+                }
+            }
+            foreach (string guid in AssetDatabase.FindAssets("t:Scene", new[] { "Assets" }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (loaded.Contains(path))
+                {
+                    continue;
+                }
+                string text = File.ReadAllText(Path.Combine(ProjectRoot(), path));
+                if (!text.StartsWith("%YAML", StringComparison.Ordinal) || text.Contains("guid: " + scriptGuid))
+                {
+                    result.Add(path);
+                }
+            }
+            return result;
+        }
+
+        static void CaptureVolumes(GameObject root, string path, List<VolumeRecord> volumes, List<RetiredMaterialRecord> retiredMaterials)
         {
             foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
             {
@@ -332,6 +384,13 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 }
                 Vector3 scale = behaviour.transform.lossyScale;
                 Material material = behaviour.TryGetComponent(out MeshRenderer meshRenderer) ? meshRenderer.sharedMaterial : null;
+                AssetReference materialShader = Reference(material != null ? material.shader : null);
+                if (HasAsset(materialShader) && materialShader.guid == RasterReflectionShaderGuid
+                    && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(material, out string materialGuid, out long _)
+                    && !retiredMaterials.Any(m => m.guid == materialGuid))
+                {
+                    retiredMaterials.Add(new RetiredMaterialRecord { guid = materialGuid, path = AssetDatabase.GetAssetPath(material) });
+                }
                 volumes.Add(new VolumeRecord
                 {
                     globalObjectId = GlobalObjectId.GetGlobalObjectIdSlow(behaviour).ToString(),
@@ -343,6 +402,8 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 });
             }
         }
+
+        static bool HasAsset(AssetReference reference) => reference != null && !string.IsNullOrEmpty(reference.guid);
 
         static AssetReference Reference(UnityEngine.Object value)
         {
@@ -434,7 +495,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
 
             ApplyVolumes(manifest.volumes, report);
-            RetireRasterReflectionMaterials(report);
+            RetireRasterReflectionMaterials(manifest.retiredMaterials, report);
 
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(manifestPath), "apply-report.json"), JsonUtility.ToJson(report, true));
             return report;
@@ -507,7 +568,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             SetTexture(material, "_BaseMap", baseMap ? main : null, change);
             SetTextureTransform(material, "_BaseMap", new Vector2(baseTile, baseTile), Vector2.zero, change);
             SetTexture(material, "_NormalMap", normal, change);
-            if (normal?.texture != null && !Mathf.Approximately(baseTile, normalTile))
+            if (HasAsset(normal?.texture) && !Mathf.Approximately(baseTile, normalTile))
             {
                 change.warnings.Add($"The normal map tiled by {normalTile} now follows the base tiling {baseTile}.");
             }
@@ -538,11 +599,11 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             SetFloat(material, "_Metallic", 0, change);
             SetKeyword(material, "_SUBSURFACE_SCREENSPACE", change);
             SetKeyword(material, "_MULTILOBE", change);
-            if (normal?.texture != null && !Mathf.Approximately(baseTile, Float(record, "_NormalTile", 1)))
+            if (HasAsset(normal?.texture) && !Mathf.Approximately(baseTile, Float(record, "_NormalTile", 1)))
             {
                 change.warnings.Add($"The normal map tiling {Float(record, "_NormalTile", 1)} now follows the base tiling {baseTile}.");
             }
-            if (occlusion?.texture != null && AssetDatabase.LoadAssetAtPath<Texture2D>(AssetDatabase.GUIDToAssetPath(occlusion.texture.guid)) is Texture2D map
+            if (HasAsset(occlusion?.texture) && AssetDatabase.LoadAssetAtPath<Texture2D>(AssetDatabase.GUIDToAssetPath(occlusion.texture.guid)) is Texture2D map
                 && GraphicsFormatHasNoGreen(map))
             {
                 change.warnings.Add($"Occlusion map {map.name} has no green channel; Surface reads occlusion from G. Reimport it with RGB channels.");
@@ -556,48 +617,56 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         // Blend distance becomes meters (the old share of the unit cube times its smallest scale, the conservative axis);
-        // cube and intensity move from the volume's material to the component. Changed scenes are saved once.
+        // cube and intensity move from the volume's material to the component. A prefab instance whose property follows its
+        // source and would receive the source's own value is left to inherit it, so Apply adds no override. Changed scenes
+        // are saved once.
         static void ApplyVolumes(List<VolumeRecord> volumes, ApplyReport report)
         {
+            var byId = new Dictionary<string, VolumeRecord>(StringComparer.Ordinal);
+            foreach (VolumeRecord record in volumes)
+            {
+                byId[record.globalObjectId] = record;
+            }
             var changedScenes = new HashSet<Scene>();
             foreach (VolumeRecord record in volumes)
             {
                 var change = new AssetChange { path = record.path };
-                UnityEngine.Object volume = GlobalObjectId.TryParse(record.globalObjectId, out GlobalObjectId id) ? GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) : null;
+                UnityEngine.Object volume = Load(record.globalObjectId);
                 if (volume == null)
                 {
                     change.warnings.Add($"Volume {record.globalObjectId} is not loaded: open {record.path} and run Apply again.");
                     report.assets.Add(change);
                     continue;
                 }
+                VolumeRecord source = SourceRecord(volume, byId);
                 var serialized = new SerializedObject(volume);
-                float blend = record.blendDistance * record.smallestScale;
+                float blend = TargetBlend(record);
                 SerializedProperty blendDistance = serialized.FindProperty("blendDistance");
-                if (blendDistance.floatValue != blend)
+                if (blendDistance.floatValue != blend && !Inherits(blendDistance, source != null && TargetBlend(source) == blend))
                 {
                     blendDistance.floatValue = blend;
                     change.changes.Add($"blendDistance {record.blendDistance} (unit cube) -> {blend} m");
                 }
-                Texture cube = record.cubemap != null ? AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath(record.cubemap.guid)) : null;
+                Texture cube = TargetCube(record);
                 SerializedProperty cubemap = serialized.FindProperty("cubemap");
-                if (cubemap.objectReferenceValue != cube)
+                if (cubemap.objectReferenceValue != cube && !Inherits(cubemap, source != null && TargetCube(source) == cube))
                 {
                     cubemap.objectReferenceValue = cube;
                     change.changes.Add("cubemap = " + (cube != null ? cube.name : "None"));
                 }
-                if (record.cubemap != null && cube == null)
+                if (HasAsset(record.cubemap) && cube == null)
                 {
                     change.warnings.Add($"Cubemap {record.cubemap.name} ({record.cubemap.guid}) is missing.");
                 }
                 SerializedProperty intensity = serialized.FindProperty("intensity");
-                if (intensity.floatValue != record.intensity)
+                if (intensity.floatValue != record.intensity && !Inherits(intensity, source != null && source.intensity == record.intensity))
                 {
                     intensity.floatValue = record.intensity;
                     change.changes.Add($"intensity = {record.intensity}");
                 }
                 if (serialized.ApplyModifiedPropertiesWithoutUndo())
                 {
-                    var component = (Component)volume;
+                    var component = (UnityEngine.Component)volume;
                     if (component.gameObject.scene.IsValid())
                     {
                         EditorSceneManager.MarkSceneDirty(component.gameObject.scene);
@@ -621,13 +690,30 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static void RetireRasterReflectionMaterials(ApplyReport report)
+        static UnityEngine.Object Load(string globalObjectId)
+            => GlobalObjectId.TryParse(globalObjectId, out GlobalObjectId id) ? GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) : null;
+
+        // The record of the prefab object this volume instantiates, if Capture recorded it.
+        static VolumeRecord SourceRecord(UnityEngine.Object volume, Dictionary<string, VolumeRecord> byId)
         {
-            foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { "Assets" }))
+            UnityEngine.Object source = PrefabUtility.GetCorrespondingObjectFromSource(volume);
+            return source != null && byId.TryGetValue(GlobalObjectId.GetGlobalObjectIdSlow(source).ToString(), out VolumeRecord record) ? record : null;
+        }
+
+        // True when the property is not overridden and its source converts to the same value: the instance inherits it.
+        static bool Inherits(SerializedProperty property, bool sourceGivesSameValue) => sourceGivesSameValue && !property.prefabOverride;
+
+        static float TargetBlend(VolumeRecord record) => record.blendDistance * record.smallestScale;
+
+        static Texture TargetCube(VolumeRecord record)
+            => HasAsset(record.cubemap) ? AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath(record.cubemap.guid)) : null;
+
+        static void RetireRasterReflectionMaterials(List<RetiredMaterialRecord> materials, ApplyReport report)
+        {
+            foreach (RetiredMaterialRecord record in materials)
             {
-                var material = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
-                AssetReference shader = Reference(material != null ? material.shader : null);
-                if (shader == null || shader.guid != RasterReflectionShaderGuid)
+                var material = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(record.guid));
+                if (material == null)
                 {
                     continue;
                 }
@@ -689,8 +775,8 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
 
         static void SetTexture(Material material, string name, TextureValue value, AssetChange change)
         {
-            Texture texture = value?.texture != null ? AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath(value.texture.guid)) : null;
-            if (value?.texture != null && texture == null)
+            Texture texture = HasAsset(value?.texture) ? AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath(value.texture.guid)) : null;
+            if (HasAsset(value?.texture) && texture == null)
             {
                 change.warnings.Add($"{name}: texture {value.texture.name} ({value.texture.guid}) is missing.");
             }
