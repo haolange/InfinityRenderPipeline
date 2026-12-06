@@ -33,8 +33,8 @@ SurfaceData EvaluateSurface(SurfaceGeometry geometry)
     surface.fiberTangentWS = _FiberDirection < 0.5 ? geometry.tangentWS : geometry.bitangentWS;
 #if defined(_FLOWMAP)
     float2 flow = InfinitySampleSurface2D(_FlowMap, sampler_FlowMap, uv).rg * 2 - 1;
-    // A mid-grey sample has no direction: the fiber keeps the mesh direction.
-    if (dot(flow, flow) > 1e-8)
+    // A mid-grey sample has no direction (128/255 decodes to about 0.004 per channel): the fiber keeps the mesh direction.
+    if (dot(flow, flow) > 1e-4)
     {
         surface.fiberTangentWS = TangentToWorldNormal(geometry, float3(flow, 0));
     }

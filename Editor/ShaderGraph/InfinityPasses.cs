@@ -249,10 +249,22 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             stages = KeywordShaderStage.Fragment,
         };
 
+        // An additive translucent stage keeps the whole scene behind it (TranslucentShading.hlsl).
+        static readonly KeywordDescriptor TranslucentAdditive = new KeywordDescriptor
+        {
+            displayName = "Additive Translucency",
+            referenceName = "INFINITY_TRANSLUCENT_ADDITIVE",
+            type = KeywordType.Boolean,
+            definition = KeywordDefinition.Predefined,
+            scope = KeywordScope.Local,
+            stages = KeywordShaderStage.Fragment,
+        };
+
         static DefineCollection Defines(InfinityTarget target)
         {
             var defines = new DefineCollection();
             if (target.alphaClip) defines.Add(AlphaTestOn, 1);
+            if (target.translucent && target.blendMode == InfinityBlendMode.Additive) defines.Add(TranslucentAdditive, 1);
             return defines;
         }
 

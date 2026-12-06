@@ -28,18 +28,18 @@ float4 SampleVolumetricFog(float2 screenUV, float linearDepth)
 }
 
 
-// Volumetric fog and aerial perspective in front of a T0 surface whose color is premultiplied by its blend alpha. The
-// surface's own light is attenuated; the in-scatter in front of it is added for the share alpha of the fogged scene
-// behind that the blend removes (Blend One OneMinusSrcAlpha), so the destination keeps it exactly once.
-float3 ApplyT0Fog(float3 premultipliedColor, float alpha, float2 screenUV, float linearDepth)
+// Volumetric fog and aerial perspective in front of a T0 surface whose color is premultiplied. The surface's own light
+// is attenuated; the in-scatter in front of it is added for the share of the fogged scene behind that the blend removes
+// (scatterWeight: the blend alpha under One OneMinusSrcAlpha, 0 under One One), so the destination keeps it once.
+float3 ApplyT0Fog(float3 premultipliedColor, float scatterWeight, float2 screenUV, float linearDepth)
 {
     float4 fog = SampleVolumetricFog(screenUV, linearDepth);
-    float3 color = premultipliedColor * fog.a + alpha * fog.rgb;
+    float3 color = premultipliedColor * fog.a + scatterWeight * fog.rgb;
 #if defined(_AERIAL_PERSPECTIVE)
     float3 aerial = SampleAtmosphereAerialLUT(_AtmosphereAerialPerspectiveLUT, screenUV, linearDepth, VolFog_AerialDistance).rgb;
     float sliceT = saturate(sqrt(linearDepth / max(VolFog_AerialDistance, 1.0)));
     float transmittance = InfinitySampleLevelTrilinear(_AtmosphereAerialTransmittance, Global_trilinear_clamp_sampler, float3(screenUV, sliceT), 0);
-    color = color * transmittance + alpha * aerial;
+    color = color * transmittance + scatterWeight * aerial;
 #endif
     return color;
 }

@@ -56,7 +56,13 @@ TranslucentFragmentOutput ShadeTranslucent(SurfaceGeometry geometry, SurfaceData
 #endif
     float3 premultiplied = coverage * color;
 #if defined(_VOLUMETRIC_FOG) || defined(_AERIAL_PERSPECTIVE)
-    premultiplied = ApplyT0Fog(premultiplied, alpha, screenUV, length(geometry.positionWS - ViewPositionWS()));
+#if defined(INFINITY_TRANSLUCENT_ADDITIVE)
+    // An additive blend (a Shader Graph option) removes nothing behind, so the in-scatter in front is already there.
+    float scatterWeight = 0;
+#else
+    float scatterWeight = alpha;
+#endif
+    premultiplied = ApplyT0Fog(premultiplied, scatterWeight, screenUV, length(geometry.positionWS - ViewPositionWS()));
 #endif
 
     TranslucentFragmentOutput output;
