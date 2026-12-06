@@ -20,8 +20,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
                 throw new ArgumentNullException(nameof(material));
             }
             Shader shader = material.shader;
-            string pairs = shader.FindSubshaderTagValue(0, s_TextureKeywordsTag).name;
-            foreach (string pair in pairs.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            foreach (string pair in MaterialRouteUtility.TagWords(shader, s_TextureKeywordsTag))
             {
                 int separator = pair.IndexOf(':');
                 if (separator <= 0 || separator == pair.Length - 1)

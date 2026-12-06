@@ -2,8 +2,8 @@ using System.IO;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
-using InfinityTech.Rendering.Editor;
 using InfinityTech.Rendering.ShaderComposition;
+using InfinityTech.Rendering.ShaderComposition.Editor;
 
 namespace InfinityTech.Rendering.Pipeline.Tests
 {

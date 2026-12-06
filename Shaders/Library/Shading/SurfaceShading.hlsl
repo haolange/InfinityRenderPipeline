@@ -11,6 +11,7 @@
 
 #include "../Common.hlsl"
 #include "../BSDF/Fresnel.hlsl"
+#include "../BSDF/Diffuse.hlsl"
 #include "../BSDF/Microfacet.hlsl"
 #include "../BSDF/Sheen.hlsl"
 #include "../BSDF/ThinFilm.hlsl"
@@ -208,7 +209,8 @@ float3 EvaluateEnvironmentSpecular(ShadingData shading, float3 positionWS, uint2
 {
     float3 reflectionNormal = shading.N;
 #if defined(_ANISOTROPY)
-    float3 grain = shading.surface.anisotropy >= 0 ? shading.T : shading.B;
+    // Positive anisotropy stretches the highlight along T (AnisotropicAlpha), so the brush grain runs along B.
+    float3 grain = shading.surface.anisotropy >= 0 ? shading.B : shading.T;
     reflectionNormal = AnisotropicReflectionNormal(grain, shading.N, shading.V, shading.surface.anisotropy, shading.base.perceptualRoughness);
 #endif
     float3 R = reflect(-shading.V, reflectionNormal);

@@ -171,15 +171,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        // Screen-space scattering reads the sideband after forward shading of opaque pixels.
+        // Screen-space scattering reads the sideband after forward shading of opaque pixels. The rejection comes before any
+        // write, including the forward route the scattering keyword would otherwise force.
         [Test]
-        public void Scattering_RejectsATranslucentStage()
+        public void Scattering_RejectsATranslucentStage_WithoutWriting()
         {
             Material skin = CreateSkinMaterial();
             try
             {
+                skin.SetFloat("_SurfaceRoute", 0);
                 skin.SetFloat("_TranslucentStage", 1);
+                string before = EditorJsonUtility.ToJson(skin);
                 Assert.Throws<InvalidOperationException>(() => MaterialRouteUtility.ApplyPassState(skin));
+                Assert.AreEqual(before, EditorJsonUtility.ToJson(skin));
             }
             finally
             {

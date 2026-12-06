@@ -15,9 +15,10 @@ afterwards. The same file compiles against the old and the new package.
 | Every serialized reference in `Assets/**/*.asset` and `*.mat` to a replaced shader | Repointed to the composed shader's main object. |
 | References to deleted package assets (the offline look-up table baker, its textures, `M_DefaultLit`, `M_ShadowScatter`) | Reported, never rewritten. |
 
-After the property moves, Apply runs the package's own `MaterialKeywordUtility.ApplyTextureKeywords` and
-`MaterialRouteUtility.ApplyPassState`, so texture keywords follow the assigned maps and the pass enables, route and stencil
-reference follow the material's features.
+After the property moves, Apply runs the package's own `MaterialKeywordUtility.ApplyTextureKeywords` on every
+non-terrain material and `MaterialRouteUtility.ApplyPassState` on Surface materials, so texture keywords follow the
+assigned maps and the pass enables, route and stencil reference follow the material's features. Unlit and terrain take no
+surface route.
 
 Apply reports what it cannot carry over instead of guessing: a normal map tiled differently from the base map (Surface
 tiles every map by `_BaseMap_ST`), a material variant whose overrides need review, and a single-channel occlusion map

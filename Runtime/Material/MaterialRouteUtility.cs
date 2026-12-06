@@ -117,7 +117,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
                 routing.routesDeferred |= route == "Deferred";
                 routing.routesForward |= route == "Forward";
             }
-            string[] forward = shader.FindSubshaderTagValue(0, s_ForwardKeywordsTag).name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string[] forward = TagWords(shader, s_ForwardKeywordsTag);
             routing.forwardKeywords = new LocalKeyword[forward.Length];
             for (int index = 0; index < forward.Length; ++index)
             {
@@ -131,6 +131,13 @@ namespace InfinityTech.Rendering.MaterialPipeline
             }
             s_ShaderRoutings.Add(shader, routing);
             return routing;
+        }
+
+        // The space-separated words of a subshader tag; an absent tag has none.
+        internal static string[] TagWords(Shader shader, ShaderTagId tag)
+        {
+            string value = shader.FindSubshaderTagValue(0, tag).name;
+            return string.IsNullOrEmpty(value) ? Array.Empty<string>() : value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         }
 
         // The first enabled keyword that requires the forward route, or null.
@@ -160,7 +167,11 @@ namespace InfinityTech.Rendering.MaterialPipeline
 
             surfaceRoute = ReadIndex(material, ID_SurfaceRoute, "_SurfaceRoute", 1);
             translucentStage = ReadIndex(material, ID_TranslucentStage, "_TranslucentStage", 3);
-            ShaderRouting routing = ResolveRouting(material.shader);
+            Validate(material, ResolveRouting(material.shader), surfaceRoute, translucentStage);
+        }
+
+        private static void Validate(Material material, ShaderRouting routing, int surfaceRoute, int translucentStage)
+        {
             if (surfaceRoute == 0 && !routing.routesDeferred)
                 throw new InvalidOperationException($"Material '{material.name}' takes the Deferred route, which shader '{material.shader.name}' does not offer.");
             if (surfaceRoute == 1 && !routing.routesForward)
@@ -189,15 +200,14 @@ namespace InfinityTech.Rendering.MaterialPipeline
         {
             if (material == null)
                 throw new ArgumentNullException(nameof(material));
+            // Every value is validated, including the route a forward-only shader or keyword requires, before any write.
             ShaderRouting routing = ResolveRouting(material.shader);
-            if (material.HasProperty(ID_SurfaceRoute))
-            {
-                float route = material.GetFloat(ID_SurfaceRoute);
-                float required = !routing.routesDeferred || ForwardKeyword(material, routing) != null ? 1 : !routing.routesForward ? 0 : route;
-                if (route != required)
-                    material.SetFloat(ID_SurfaceRoute, required);
-            }
-            Read(material, out int surfaceRoute, out int stage);
+            int route = ReadIndex(material, ID_SurfaceRoute, "_SurfaceRoute", 1);
+            int stage = ReadIndex(material, ID_TranslucentStage, "_TranslucentStage", 3);
+            int surfaceRoute = !routing.routesDeferred || ForwardKeyword(material, routing) != null ? 1 : !routing.routesForward ? 0 : route;
+            Validate(material, routing, surfaceRoute, stage);
+            if (surfaceRoute != route)
+                material.SetFloat(ID_SurfaceRoute, surfaceRoute);
             bool opaque = stage == 0;
             bool emissive = EmissionActive(material);
             // Both opaque routes write the GBuffer surface proxy for screen-space, ray-tracing and motion consumers.

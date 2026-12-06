@@ -90,6 +90,8 @@ SurfaceData EvaluateSurface(SurfaceGeometry geometry)
     accumulated += weights.w;
     surface = BlendSurface(surface, layer3, weights.w / max(accumulated, 1e-5));
 #endif
+    // Alpha clipping reads the first layer's alpha, as SurfaceCoverage does for the depth and shadow passes.
+    surface.coverage = layer0.coverage;
 #if defined(_COATING)
     surface.coatMask = _CoatMask;
     surface.coatRoughness = _CoatRoughness;

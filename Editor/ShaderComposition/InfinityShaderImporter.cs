@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using UnityEditor;
@@ -8,9 +9,10 @@ namespace InfinityTech.Rendering.ShaderComposition.Editor
 {
     /// <summary>
     /// Imports an .infinityshader: compiles the composition (Editor/ShaderComposition/Core) in memory and creates the
-    /// shader with ShaderUtil.CreateShaderAsset, which tracks the HLSL includes. The libraries and dependency shaders the
-    /// composition read are source dependencies; the importer version follows the compiler. A composition error is an
-    /// import error at its file and line, and the asset becomes an error shader that draws magenta, never a stale shader.
+    /// shader with ShaderUtil.CreateShaderAsset, which tracks the HLSL includes. Every library and dependency shader the
+    /// compiler asked for, readable or not, is a source dependency; the importer version follows the compiler. A
+    /// composition error is an import error at its file and line, and the asset becomes an error shader that draws
+    /// magenta, never a stale shader.
     /// Sub-assets: the material schema the inspector reads and the generated ShaderLab for review.
     /// </summary>
     [ScriptedImporter(ShaderCompositionCompiler.Version, Extension)]
@@ -19,11 +21,15 @@ namespace InfinityTech.Rendering.ShaderComposition.Editor
         internal const string Extension = "infinityshader";
         internal const string GeneratedName = "Generated";
 
-        // Reads composition sources through the asset database's physical paths, so package paths resolve like asset paths.
+        // Reads composition sources through the asset database's physical paths, so package paths resolve like asset paths,
+        // and records every path the compiler asked for, read or not.
         sealed class SourceProvider : ICompositionSourceProvider
         {
+            internal readonly HashSet<string> requested = new HashSet<string>(System.StringComparer.Ordinal);
+
             public bool TryRead(string path, out string text)
             {
+                requested.Add(path);
                 string physical = FileUtil.GetPhysicalPath(path);
                 if (string.IsNullOrEmpty(physical) || !File.Exists(physical))
                 {
@@ -64,12 +70,14 @@ namespace InfinityTech.Rendering.ShaderComposition.Editor
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
-            CompositionResult result = ShaderCompositionCompiler.Compile(ctx.assetPath, new SourceProvider());
-            foreach (CompositionInput input in result.inputs)
+            var sources = new SourceProvider();
+            CompositionResult result = ShaderCompositionCompiler.Compile(ctx.assetPath, sources);
+            // A library or dependency that could not be read is a dependency too: creating or fixing it reimports this shader.
+            foreach (string path in sources.requested)
             {
-                if (input.path != ctx.assetPath)
+                if (path != ctx.assetPath)
                 {
-                    ctx.DependsOnSourceAsset(input.path);
+                    ctx.DependsOnSourceAsset(path);
                 }
             }
             foreach (CompositionDiagnostic diagnostic in result.diagnostics)

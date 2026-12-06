@@ -166,7 +166,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             EditorUtility.RevealInFinder(path);
         }
 
-        internal static string Capture()
+        static string Capture()
         {
             var manifest = new Manifest { capturedAt = DateTime.UtcNow.ToString("o"), unityVersion = Application.unityVersion };
             foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { "Assets" }))
@@ -304,7 +304,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return latest;
         }
 
-        internal static ApplyReport Apply(string manifestPath)
+        static ApplyReport Apply(string manifestPath)
         {
             var manifest = JsonUtility.FromJson<Manifest>(File.ReadAllText(manifestPath));
             MethodInfo applyTextureKeywords = UtilityMethod("MaterialKeywordUtility", "ApplyTextureKeywords");
@@ -409,9 +409,13 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             {
                 RemoveKeyword(material, keyword, change);
             }
+            // Unlit and terrain take no surface route; only Surface materials have route and pass state.
             if (kind != EShaderKind.Terrain)
             {
                 applyTextureKeywords.Invoke(null, new object[] { material });
+            }
+            if (kind == EShaderKind.Lit || kind == EShaderKind.Skin)
+            {
                 applyPassState.Invoke(null, new object[] { material });
             }
         }

@@ -5,6 +5,7 @@
 
 #include "../TranslucentCommon.hlsl"
 #include "../TranslucentOutput.hlsl"
+#include "../Sideband.hlsl"
 #include "../Lighting/BakedLighting.hlsl"
 #include "../Lighting/ScreenSpaceLighting.hlsl"
 #include "../Lighting/LightIntegration.hlsl"
@@ -16,7 +17,7 @@
 //   a   = coverage
 // T1 samples the refracted scene from the color pyramid (_REFRACTION_PYRAMID). T0 and T2 have no pyramid: the scene
 // behind shows through the blend untinted, a = coverage * (1 - T * interface). T0 also applies volumetric fog and aerial
-// perspective to the surface.
+// perspective in front of the surface (ApplyT0Fog).
 struct TranslucentFragmentOutput
 {
     float4 color : SV_Target0;
@@ -53,12 +54,13 @@ TranslucentFragmentOutput ShadeTranslucent(SurfaceGeometry geometry, SurfaceData
 #else
     alpha = coverage * (1 - transmittance * Luminance(interfaceTransmittance));
 #endif
+    float3 premultiplied = coverage * color;
 #if defined(_VOLUMETRIC_FOG) || defined(_AERIAL_PERSPECTIVE)
-    color = ApplyT0Fog(color, alpha, screenUV, length(geometry.positionWS - ViewPositionWS())).rgb;
+    premultiplied = ApplyT0Fog(premultiplied, alpha, screenUV, length(geometry.positionWS - ViewPositionWS()));
 #endif
 
     TranslucentFragmentOutput output;
-    output.color = float4(coverage * color, alpha);
+    output.color = float4(premultiplied, alpha);
 #if defined(INFINITY_WRITE_REACTIVE_MASK)
     output.reactive = TranslucentReactive(alpha);
 #endif

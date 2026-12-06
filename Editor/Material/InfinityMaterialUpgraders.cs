@@ -78,11 +78,11 @@ namespace InfinityTech.Rendering.Editor
             string[] maps =
             {
                 "_MetallicGlossMap", "_SpecGlossMap", "_ParallaxMap", "_DetailAlbedoMap", "_DetailNormalMap",
-                "_DetailMask", "_MaskMap", "_HeightMap", "_DetailMap", "_CoatMask"
+                "_DetailMask", "_MaskMap", "_HeightMap", "_DetailMap", "_CoatMaskMap"
             };
             foreach (string map in maps)
             {
-                if (material.HasProperty(map) && material.GetTexture(map) != null)
+                if (material.HasTexture(map) && material.GetTexture(map) != null)
                 {
                     dropped.Add(map);
                 }
@@ -178,6 +178,13 @@ namespace InfinityTech.Rendering.Editor
             else
             {
                 destination.SetFloat("_SpecularLevel", 0.5f);
+            }
+
+            // The upgrader keeps same-named properties of the source; an HDRP mask map (A smoothness, B detail mask) has
+            // another layout than Surface's (A roughness), so it is dropped like the wizard reports.
+            if (m_Source == ESource.HighDefinitionLit)
+            {
+                destination.SetTexture("_MaskMap", null);
             }
 
             bool emissive = m_Source == ESource.HighDefinitionLit || source.IsKeywordEnabled("_EMISSION");

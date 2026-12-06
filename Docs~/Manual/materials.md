@@ -85,7 +85,7 @@ but not scattered. Skin uses roughness 0.45, specular level 0.35 (reflectance 0.
 roughness and its own tiling, and with **Layer Normal Maps** and **Layer Mask Maps** (R metallic, G occlusion, B height,
 A roughness) a normal and a mask map per layer. Assigning a **Blend Mask** texture paints layers 2, 3 and 4 over layer 1
 with its R, G and B; without one, the vertex color paints them. **Height Blend** sharpens each transition by the layers'
-mask heights and Height Offset. **Coating** adds one coat over the result.
+mask heights and Height Offset. **Coating** adds one coat over the result. Alpha Clip reads the first layer's base map alpha.
 
 ## Hair
 

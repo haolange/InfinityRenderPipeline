@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
-using InfinityTech.Component;
 using InfinityTech.Rendering.MaterialPipeline;
 using InfinityTech.Rendering.ShaderComposition.Editor;
 
@@ -77,7 +76,8 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        // The texture keywords and the route state of every edited material, and the mesh components that draw them.
+        // The texture keywords and, for a routed shader, the route state of every edited material; ApplyPassState notifies
+        // the mesh components that draw it.
         internal static void ApplyMaterialState(MaterialEditor materialEditor, bool routed)
         {
             foreach (Object target in materialEditor.targets)
@@ -89,7 +89,6 @@ namespace InfinityTech.Rendering.Editor
                     {
                         MaterialRouteUtility.ApplyPassState(material);
                     }
-                    MeshComponent.NotifyMaterialRoutingChanged(material);
                 }
             }
         }

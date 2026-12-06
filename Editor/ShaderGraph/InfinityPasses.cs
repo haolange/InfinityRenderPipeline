@@ -324,15 +324,17 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             return states;
         }
 
-        // Translucent stages blend color in target 0 and overwrite reactive and motion.
-        static RenderStateCollection TranslucentStates(InfinityTarget target)
+        // Translucent stages blend color in target 0 and overwrite reactive and motion. Lit stages write color premultiplied
+        // by coverage (ShadeTranslucent), so Alpha and Premultiply both blend One OneMinusSrcAlpha and Additive adds it;
+        // the unlit stage writes straight color and alpha.
+        static RenderStateCollection TranslucentStates(InfinityTarget target, bool premultipliedOutput)
         {
             string color;
             switch (target.blendMode)
             {
+                case InfinityBlendMode.Additive: color = premultipliedOutput ? "Blend 0 One One" : "Blend 0 SrcAlpha One"; break;
                 case InfinityBlendMode.Premultiply: color = "Blend 0 One OneMinusSrcAlpha"; break;
-                case InfinityBlendMode.Additive: color = "Blend 0 SrcAlpha One"; break;
-                default: color = "Blend 0 SrcAlpha OneMinusSrcAlpha"; break;
+                default: color = premultipliedOutput ? "Blend 0 One OneMinusSrcAlpha" : "Blend 0 SrcAlpha OneMinusSrcAlpha"; break;
             }
             return new RenderStateCollection
             {
@@ -443,24 +445,24 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             Pass(kRasterTranslucentDepthPass, "SHADERPASS_TRANSLUCENT_DEPTH", AlphaBlocks, PositionFields, DepthOnlyStates(target), Instanced, Defines(target), Includes(null, kDepthOnly), false);
 
         public static PassDescriptor RasterTranslucentT0Pass(InfinityTarget target) =>
-            Pass(kRasterTranslucentT0Pass, "SHADERPASS_TRANSLUCENT_T0", LitBlocks, SurfaceFields, TranslucentStates(target),
+            Pass(kRasterTranslucentT0Pass, "SHADERPASS_TRANSLUCENT_T0", LitBlocks, SurfaceFields, TranslucentStates(target, true),
                 With(new PragmaCollection { Instanced, BakedLightingKeywords },
                     Concat(new[] { "multi_compile _ INFINITY_WRITE_REACTIVE_MASK", "multi_compile _ _VOLUMETRIC_FOG", "multi_compile _ _AERIAL_PERSPECTIVE" }, LightingKeywords)),
                 Defines(target), Includes(kShading, kTranslucentPass), false);
 
         public static PassDescriptor RasterTranslucentT1Pass(InfinityTarget target) =>
-            Pass(kRasterTranslucentT1Pass, "SHADERPASS_TRANSLUCENT_T1", LitBlocks, SurfaceFields, TranslucentStates(target),
+            Pass(kRasterTranslucentT1Pass, "SHADERPASS_TRANSLUCENT_T1", LitBlocks, SurfaceFields, TranslucentStates(target, true),
                 With(new PragmaCollection { Instanced, BakedLightingKeywords },
                     Concat(new[] { "multi_compile _ INFINITY_WRITE_REACTIVE_MASK", "multi_compile _ _REFRACTION_PYRAMID" }, LightingKeywords)),
                 Defines(target), Includes(kShading, kTranslucentPass), false);
 
         public static PassDescriptor RasterTranslucentT2Pass(InfinityTarget target) =>
-            Pass(kRasterTranslucentT2Pass, "SHADERPASS_TRANSLUCENT_T2", LitBlocks, SurfaceFields, TranslucentStates(target),
+            Pass(kRasterTranslucentT2Pass, "SHADERPASS_TRANSLUCENT_T2", LitBlocks, SurfaceFields, TranslucentStates(target, true),
                 With(new PragmaCollection { Instanced, BakedLightingKeywords }, Concat(new[] { "multi_compile _ INFINITY_WRITE_REACTIVE_MASK" }, LightingKeywords)),
                 Defines(target), Includes(kShading, kTranslucentPass), true);
 
         public static PassDescriptor RasterTranslucentT2UnlitPass(InfinityTarget target) =>
-            Pass(kRasterTranslucentT2Pass, "SHADERPASS_TRANSLUCENT_T2", ColorBlocks, PositionFields, TranslucentStates(target), With(Instanced, "multi_compile _ INFINITY_WRITE_REACTIVE_MASK"),
+            Pass(kRasterTranslucentT2Pass, "SHADERPASS_TRANSLUCENT_T2", ColorBlocks, PositionFields, TranslucentStates(target, false), With(Instanced, "multi_compile _ INFINITY_WRITE_REACTIVE_MASK"),
                 Defines(target), Includes(kTranslucent, kUnlitPass), true);
 
         public static PassDescriptor Meta(InfinityTarget target) =>
