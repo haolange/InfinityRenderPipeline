@@ -53,7 +53,8 @@ namespace InfinityTech.Rendering.Reflection
     /// a slot or its contents, sampling format or Texture.updateCount changes. A realtime probe is filtered every frame
     /// it is visible (once per frame across cameras). Same transaction as the cookie atlas: filtering is pending until its
     /// pass is queued and the frame is submitted; a failed frame invalidates what it wrote. Slots of probes not used
-    /// this frame are reused least-recently-used.
+    /// this frame are reused least-recently-used; a pinned slot (a registered raster reflection volume) is never
+    /// reclaimed until its owner unpins or evicts it.
     /// </summary>
     internal sealed class ReflectionProbeAtlas : IFrameTransaction, IDisposable
     {
@@ -89,6 +90,7 @@ namespace InfinityTech.Rendering.Reflection
         {
             public int slot;
             public bool valid;
+            public bool pinned;
             public uint updateCount;
             public int lastUsedFrame;
             public bool pending;
@@ -179,8 +181,8 @@ namespace InfinityTech.Rendering.Reflection
         }
 
         // Slot of the probe's cube, queuing a filter pass when it is new, changed or realtime. False when disabled or
-        // every slot is in use this frame.
-        public bool Acquire(in ProbeCubeKey key, Texture source, uint updateCount, bool realtime, int frame, out int slot)
+        // every slot is in use this frame or pinned. A pinned entry keeps its slot across frames.
+        public bool Acquire(in ProbeCubeKey key, Texture source, uint updateCount, bool realtime, bool pinned, int frame, out int slot)
         {
             slot = -1;
             if (!Enabled)
@@ -198,6 +200,7 @@ namespace InfinityTech.Rendering.Reflection
             }
 
             entry.lastUsedFrame = frame;
+            entry.pinned = pinned;
             var sourceState = new SourceState(source);
             bool current = entry.pending
                 ? entry.pendingFrame == frame && entry.pendingUpdateCount == updateCount && entry.pendingSource.Equals(sourceState)
@@ -232,7 +235,7 @@ namespace InfinityTech.Rendering.Reflection
             int oldest = int.MaxValue;
             foreach (KeyValuePair<ProbeCubeKey, Entry> pair in m_Entries)
             {
-                if (pair.Value.lastUsedFrame >= frame || pair.Value.pending)
+                if (pair.Value.lastUsedFrame >= frame || pair.Value.pending || pair.Value.pinned)
                 {
                     continue;
                 }
@@ -250,6 +253,25 @@ namespace InfinityTech.Rendering.Reflection
             slot = m_Entries[victim].slot;
             m_Entries.Remove(victim);
             return true;
+        }
+
+        // Lets least-recently-used reuse reclaim the probe's pinned slots once they go unused (a volume whose cube changed).
+        public void Unpin(ulong probeId)
+        {
+            m_Scratch.Clear();
+            foreach (KeyValuePair<ProbeCubeKey, Entry> pair in m_Entries)
+            {
+                if (pair.Key.probeId == probeId && pair.Value.pinned)
+                {
+                    m_Scratch.Add(pair.Key);
+                }
+            }
+            for (int i = 0; i < m_Scratch.Count; ++i)
+            {
+                Entry entry = m_Entries[m_Scratch[i]];
+                entry.pinned = false;
+                m_Entries[m_Scratch[i]] = entry;
+            }
         }
 
         // Immediately frees committed slots belonging to an unloaded or destroyed dynamic/realtime probe.

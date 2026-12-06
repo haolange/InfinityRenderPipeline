@@ -12,6 +12,8 @@ afterwards. The same file compiles against the old and the new package.
 | Materials on `InfinityPipeline/InfinitySkin` | The Skin preset of `InfinityPipeline/Surface`: `_SUBSURFACE_SCREENSPACE` and `_MULTILOBE`, `_MainTex` → `_BaseMap`, `_NormalTexture` → `_NormalMap`, `_OcclusionTexture` → `_OcclusionMap`; the profile index, lobe and occlusion values keep their names. |
 | Materials on `InfinityPipeline/Unlit` | `_MainTex` → `_BaseMap` with its scale and offset; `_Cutoff` → `_AlphaCutoff`. |
 | Materials on the four terrain shaders | The composed terrain shaders (same GUIDs); `_ZTest` and `_ZWrite` removed. |
+| Raster reflection volumes in the open scenes and in prefab assets | **Blend Distance** becomes meters: the old share of the unit cube times the volume's smallest scale. **Cubemap** and **Intensity** move from the volume's material (`_ReflectionCube`, `_Intensity`) to the component. Open every scene with volumes before both phases; a volume Apply cannot find is reported. |
+| Materials on `InfinityPipeline/RasterReflection` (formerly `InfinityRasterReflection`, same GUID) | `_ReflectionCube`, `_Intensity` and `_ReflectionBlendDistance` removed. |
 | Every serialized reference in `Assets/**/*.asset` and `*.mat` to a replaced shader | Repointed to the composed shader's main object. |
 | References to deleted package assets (the offline look-up table baker, its textures, `M_DefaultLit`, `M_ShadowScatter`) | Reported, never rewritten. |
 
@@ -28,12 +30,12 @@ tiles every map by `_BaseMap_ST`), a material variant whose overrides need revie
 
 1. Close every other Editor on the project and commit or back up the working tree. Capture a baseline:
    `python3 Tools/AssetBaseline.py capture --project <project> --package <package> --run <project>/intermediate/infinity-asset-upgrade/baseline`.
-2. On the **old** package, copy the script into `Assets/Editor/`, let it compile and run **Tools > Infinity Asset Upgrade >
-   1. Capture (old package)**. It writes `<project>/intermediate/infinity-asset-upgrade/<run>/manifest.json` and changes
+2. On the **old** package, copy the script into `Assets/Editor/`, let it compile, open the scenes that contain raster
+   reflection volumes and run **Tools > Infinity Asset Upgrade > 1. Capture (old package)**. It writes `<project>/intermediate/infinity-asset-upgrade/<run>/manifest.json` and changes
    nothing.
 3. Switch the project to the **new** package and wait for import. Materials show a missing shader until the next step.
-4. Run **Tools > Infinity Asset Upgrade > 2. Apply (new package)**. It saves only the assets it changed and writes
-   `apply-report.json` beside the manifest, listing every change and warning per asset.
+4. With the same scenes open, run **Tools > Infinity Asset Upgrade > 2. Apply (new package)**. It saves only the assets
+   and scenes it changed and writes `apply-report.json` beside the manifest, listing every change and warning per asset.
 5. Run Apply again: the report must list no change (`changedAssets` 0).
 6. Compare against the baseline (`python3 Tools/AssetBaseline.py compare --run <baseline run>`): the delta is exactly the
    assets in the report. The composed shaders' main object identifier change in material `m_Shader` references is the

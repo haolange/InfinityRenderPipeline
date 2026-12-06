@@ -1,6 +1,6 @@
 // GGX prefiltering of cubemaps into cube arrays (6 slices per cube, AtmosphereCommon CubemapFaceDirection layout),
 // shared by the sky (Compute_AtmosphericLUT output) and the reflection probe atlas. Mip m holds roughness
-// m / (mipCount - 1), matching SkySpecular / SampleReflectionProbe. Filtered importance sampling reads the
+// m / (mipCount - 1), matching SkySpecular / SampleReflectionAtlas. Filtered importance sampling reads the
 // source mip whose texel solid angle matches each sample's lobe footprint (Krivanek and Colbert 2008).
 //   FilterCubeToArray:  a TextureCube (baked / custom / realtime probe) -> slices [base, base + 6) at mip m.
 //   FilterArrayToArray: a cube array (the sky, mip 0 only) -> slices [base, base + 6) at mip m.

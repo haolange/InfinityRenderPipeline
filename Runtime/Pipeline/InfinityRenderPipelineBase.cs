@@ -702,9 +702,11 @@ namespace InfinityTech.Rendering.Pipeline
                     using (PipelineCpuMarkers.s_ProcessLightResolveProbes.Auto())
                     {
                         sceneWorld.probes.atlas.Configure(m_Settings.reflectionProbeResolution, m_Settings.maxReflectionProbes);
-                        sceneWorld.probes.context.Build(
-                            setup.frameSettings.IsEnabled(EFrameSetting.ReflectionProbes) ? sceneWorld.probes.atlas : null,
-                            sceneWorld.probes.table, sceneWorld.probes.rasterTable.count, cullingResults, camera, setup.dimensions.internalSize, frameContext.frame);
+                        // Raster reflection volumes are scene state: their slots and records update once per frame.
+                        sceneWorld.probes.UpdateVolumes(frameContext.frame);
+                        bool probesEnabled = setup.frameSettings.IsEnabled(EFrameSetting.ReflectionProbes);
+                        sceneWorld.probes.context.Build(probesEnabled ? sceneWorld.probes.atlas : null, sceneWorld.probes.table,
+                            probesEnabled ? sceneWorld.probes.RasterReflectionCount : 0, cullingResults, camera, setup.dimensions.internalSize, frameContext.frame);
                     }
                     sceneWorld.decals.context.Build(sceneWorld.decals.table, camera, setup.dimensions.internalSize);
                     m_AnalyticLights.Clear();

@@ -6,9 +6,10 @@ clustered light list and blends them per pixel in Deferred and Forward shading:
 - **Priority**: probes are sorted by **Importance** (higher first), then by volume (smaller first). A pixel takes
   probes front to back until their weights reach 1; the remainder comes from the atmosphere sky.
 - **Influence**: the probe box (with **Blend Distance** as a fade band) or, with *Infinity Additional Reflection Probe
-  Data* → Influence = Sphere, a sphere of **Sphere Radius** (0 = the largest half extent of the box).
-- **Box Projection** corrects the reflection against the probe box (sphere influence uses an axis-aligned cube of the sphere radius for projection).
-- Probes are axis aligned; rotation is not supported.
+  Data* → Influence, a sphere of **Sphere Radius** (0 = the largest half extent of the box) or an **Oriented Box** that
+  follows the probe's rotation.
+- **Box Projection** corrects the reflection against the probe box. *Infinity Additional Reflection Probe Data* can set an
+  independent **Projection Proxy** (box or sphere) and a custom capture origin.
 
 Probe cubes are GGX-filtered into one atlas whose face size and slot count are on the RP Asset (**Reflection Probe
 Resolution**, **Max Reflection Probes**; 0 disables probes). A baked or custom cube is filtered once when its contents or sampling format changes; a
@@ -17,5 +18,24 @@ priority ones are skipped.
 
 Probe captures render with the RP Asset's reflection-probe Frame Settings (no SSR, SSGI, AO or contact shadows by
 default) and store HDR radiance without exposure or tonemapping.
+
+## Raster reflection volumes
+
+A **Raster Reflection Volume** (*Add Component > InfinityRenderer > Raster Reflection Volume*) places one cube in a box you
+draw yourself, for reflections a probe list cannot express: a room-shaped reflection, a hand-made cube, an effect shaped
+by its own shader. The GameObject's transform is the volume: its unit cube mesh scaled and rotated by the transform.
+
+- **Cubemap** and **Intensity**: the cube it reflects. It is filtered into the probe atlas like a baked probe; a cube
+  render texture is refiltered every frame.
+- **Shape**: the box, or the largest sphere inside it. **Blend Distance** (meters) fades the reflection inside the border.
+- **Projection Proxy** and **Custom Capture Origin**: the same parallax correction as a probe; Auto projects onto the
+  influence shape. The Scene view draws the influence, the fade band and the proxy, with handles for the proxy and origin.
+- **Draw Order**: a higher order draws over a lower one.
+- The renderer's material uses `InfinityPipeline/RasterReflection` (or a shader with a `RasterReflectionPass` built on it).
+
+Volumes draw after the GBuffer and before deferred lighting. Deferred and forward surfaces put the volume's reflection
+over the probes and the sky; translucent surfaces do not read volumes. Each volume with a cube keeps one atlas slot while
+it is enabled, counted against **Max Reflection Probes**; when every slot is in use the volume draws nothing and the
+Editor warns.
 
 Verification state: see [FeatureStatus](../Project/Status/FeatureStatus.md).

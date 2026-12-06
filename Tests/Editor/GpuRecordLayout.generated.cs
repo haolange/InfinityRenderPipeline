@@ -249,7 +249,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void ReflectionProbeRecord_MatchesHlslByteSize()
         {
-            // ReflectionProbeRecord in Shaders/Library/Lighting/ReflectionProbes.hlsl
+            // ReflectionProbeRecord in Shaders/Library/Lighting/ReflectionProjection.hlsl
             Assert.AreEqual(112, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Reflection.ReflectionProbeRecord>());
         }
 

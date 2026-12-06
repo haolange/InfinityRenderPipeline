@@ -4,17 +4,20 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace InfinityTech.Rendering.Editor.AssetUpgrade
 {
     // One-time upgrade of a project's assets to the Infinity Shader material library (README.md beside this file). It
     // compiles against the old and the new package alike: it names no package type, reads assets through SerializedObject
     // property paths, and reaches the new package's material utilities by reflection.
-    //   Capture (old package): records every material on a replaced shader and every serialized reference to a replaced or
-    //                          deleted package asset into <project>/intermediate/infinity-asset-upgrade/<run>/manifest.json.
-    //   Apply (new package):   rewrites those materials and references from the newest manifest, saves only the assets it
-    //                          changed and writes apply-report.json beside the manifest. A second Apply changes nothing.
+    //   Capture (old package): records every material on a replaced shader, every serialized reference to a replaced or
+    //                          deleted package asset, and every raster reflection volume of the open scenes and the prefab
+    //                          assets into <project>/intermediate/infinity-asset-upgrade/<run>/manifest.json.
+    //   Apply (new package):   rewrites them from the newest manifest, saves only the assets and scenes it changed and
+    //                          writes apply-report.json beside the manifest. A second Apply changes nothing.
     internal static class InfinityAssetUpgrade
     {
         const string MenuRoot = "Tools/Infinity Asset Upgrade/";
@@ -41,6 +44,12 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             { "3d29709e3f85bb049ac386852d78e79d", (EShaderKind.Terrain, "3d29709e3f85bb049ac386852d78e79d") },
             { "fb356b101ead4f38b70032c72b11f545", (EShaderKind.Terrain, "fb356b101ead4f38b70032c72b11f545") },
         };
+
+        // InfinityPipeline/RasterReflection (Shaders/Surface/RasterReflection.shader, the former InfinityRasterReflection):
+        // its cube, intensity and blend distance moved from the material to InfinityRasterReflectionVolume.
+        const string RasterReflectionShaderGuid = "c4863904c5864c41ae182a1514c1b236";
+        const string RasterReflectionVolumeType = "InfinityTech.Component.InfinityRasterReflectionVolume";
+        static readonly string[] s_RetiredRasterReflectionProperties = { "_ReflectionCube", "_Intensity", "_ReflectionBlendDistance" };
 
         // Deleted package assets: the offline look-up table baker, its outputs and orphaned materials.
         static readonly Dictionary<string, string> s_DeletedAssets = new Dictionary<string, string>
@@ -130,6 +139,19 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             public AssetReference target;
         }
 
+        // A raster reflection volume as the old package stored it: blend distance as a share of its unit cube, cube and
+        // intensity on its material.
+        [Serializable]
+        sealed class VolumeRecord
+        {
+            public string globalObjectId;
+            public string path;
+            public float blendDistance;
+            public float smallestScale;
+            public AssetReference cubemap;
+            public float intensity;
+        }
+
         [Serializable]
         sealed class Manifest
         {
@@ -137,6 +159,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             public string unityVersion;
             public List<MaterialRecord> materials = new List<MaterialRecord>();
             public List<ReferenceRecord> references = new List<ReferenceRecord>();
+            public List<VolumeRecord> volumes = new List<VolumeRecord>();
         }
 
         [Serializable]
@@ -188,12 +211,13 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 }
                 CaptureReferences(path, manifest.references);
             }
+            CaptureVolumes(manifest.volumes);
 
             string run = Path.Combine(ProjectRoot(), RunRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
             Directory.CreateDirectory(run);
             string manifestPath = Path.Combine(run, "manifest.json");
             File.WriteAllText(manifestPath, JsonUtility.ToJson(manifest, true));
-            Debug.Log($"Infinity asset upgrade: captured {manifest.materials.Count} material(s) and {manifest.references.Count} reference(s) into {manifestPath}.");
+            Debug.Log($"Infinity asset upgrade: captured {manifest.materials.Count} material(s), {manifest.references.Count} reference(s) and {manifest.volumes.Count} raster reflection volume(s) into {manifestPath}.");
             return manifestPath;
         }
 
@@ -271,6 +295,54 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             "float", "double", "int", "bool", "char", "UInt8", "SInt8", "UInt16", "SInt16", "UInt32", "SInt32", "UInt64", "SInt64",
             "Vector2f", "Vector3f", "Vector4f", "ColorRGBA", "Quaternionf", "Matrix4x4f", "string",
         };
+
+        // Volumes of every loaded scene and of every prefab asset; a scene that is not open is not captured.
+        static void CaptureVolumes(List<VolumeRecord> volumes)
+        {
+            for (int index = 0; index < SceneManager.sceneCount; ++index)
+            {
+                Scene scene = SceneManager.GetSceneAt(index);
+                if (!scene.isLoaded)
+                {
+                    continue;
+                }
+                foreach (GameObject root in scene.GetRootGameObjects())
+                {
+                    CaptureVolumes(root, scene.path, volumes);
+                }
+            }
+            foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets" }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (prefab != null)
+                {
+                    CaptureVolumes(prefab, path, volumes);
+                }
+            }
+        }
+
+        static void CaptureVolumes(GameObject root, string path, List<VolumeRecord> volumes)
+        {
+            foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (behaviour == null || behaviour.GetType().FullName != RasterReflectionVolumeType)
+                {
+                    continue;
+                }
+                Vector3 scale = behaviour.transform.lossyScale;
+                Material material = behaviour.TryGetComponent(out MeshRenderer meshRenderer) ? meshRenderer.sharedMaterial : null;
+                volumes.Add(new VolumeRecord
+                {
+                    globalObjectId = GlobalObjectId.GetGlobalObjectIdSlow(behaviour).ToString(),
+                    path = path,
+                    blendDistance = new SerializedObject(behaviour).FindProperty("blendDistance").floatValue,
+                    smallestScale = Mathf.Min(Mathf.Abs(scale.x), Mathf.Min(Mathf.Abs(scale.y), Mathf.Abs(scale.z))),
+                    cubemap = material != null && material.HasTexture("_ReflectionCube") ? Reference(material.GetTexture("_ReflectionCube")) : null,
+                    intensity = material != null && material.HasFloat("_Intensity") ? material.GetFloat("_Intensity") : 1.0f,
+                });
+            }
+        }
 
         static AssetReference Reference(UnityEngine.Object value)
         {
@@ -360,6 +432,9 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                     report.assets.Add(change);
                 }
             }
+
+            ApplyVolumes(manifest.volumes, report);
+            RetireRasterReflectionMaterials(report);
 
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(manifestPath), "apply-report.json"), JsonUtility.ToJson(report, true));
             return report;
@@ -478,6 +553,94 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         {
             return UnityEngine.Experimental.Rendering.GraphicsFormatUtility.GetComponentCount(texture.graphicsFormat) == 1
                 && !UnityEngine.Experimental.Rendering.GraphicsFormatUtility.IsAlphaOnlyFormat(texture.graphicsFormat);
+        }
+
+        // Blend distance becomes meters (the old share of the unit cube times its smallest scale, the conservative axis);
+        // cube and intensity move from the volume's material to the component. Changed scenes are saved once.
+        static void ApplyVolumes(List<VolumeRecord> volumes, ApplyReport report)
+        {
+            var changedScenes = new HashSet<Scene>();
+            foreach (VolumeRecord record in volumes)
+            {
+                var change = new AssetChange { path = record.path };
+                UnityEngine.Object volume = GlobalObjectId.TryParse(record.globalObjectId, out GlobalObjectId id) ? GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) : null;
+                if (volume == null)
+                {
+                    change.warnings.Add($"Volume {record.globalObjectId} is not loaded: open {record.path} and run Apply again.");
+                    report.assets.Add(change);
+                    continue;
+                }
+                var serialized = new SerializedObject(volume);
+                float blend = record.blendDistance * record.smallestScale;
+                SerializedProperty blendDistance = serialized.FindProperty("blendDistance");
+                if (blendDistance.floatValue != blend)
+                {
+                    blendDistance.floatValue = blend;
+                    change.changes.Add($"blendDistance {record.blendDistance} (unit cube) -> {blend} m");
+                }
+                Texture cube = record.cubemap != null ? AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath(record.cubemap.guid)) : null;
+                SerializedProperty cubemap = serialized.FindProperty("cubemap");
+                if (cubemap.objectReferenceValue != cube)
+                {
+                    cubemap.objectReferenceValue = cube;
+                    change.changes.Add("cubemap = " + (cube != null ? cube.name : "None"));
+                }
+                if (record.cubemap != null && cube == null)
+                {
+                    change.warnings.Add($"Cubemap {record.cubemap.name} ({record.cubemap.guid}) is missing.");
+                }
+                SerializedProperty intensity = serialized.FindProperty("intensity");
+                if (intensity.floatValue != record.intensity)
+                {
+                    intensity.floatValue = record.intensity;
+                    change.changes.Add($"intensity = {record.intensity}");
+                }
+                if (serialized.ApplyModifiedPropertiesWithoutUndo())
+                {
+                    var component = (Component)volume;
+                    if (component.gameObject.scene.IsValid())
+                    {
+                        EditorSceneManager.MarkSceneDirty(component.gameObject.scene);
+                        changedScenes.Add(component.gameObject.scene);
+                    }
+                    else
+                    {
+                        EditorUtility.SetDirty(volume);
+                        AssetDatabase.SaveAssetIfDirty(volume);
+                    }
+                    report.changedAssets += 1;
+                }
+                if (change.changes.Count > 0 || change.warnings.Count > 0)
+                {
+                    report.assets.Add(change);
+                }
+            }
+            foreach (Scene scene in changedScenes)
+            {
+                EditorSceneManager.SaveScene(scene);
+            }
+        }
+
+        static void RetireRasterReflectionMaterials(ApplyReport report)
+        {
+            foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { "Assets" }))
+            {
+                var material = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
+                AssetReference shader = Reference(material != null ? material.shader : null);
+                if (shader == null || shader.guid != RasterReflectionShaderGuid)
+                {
+                    continue;
+                }
+                var change = new AssetChange { path = AssetDatabase.GetAssetPath(material) };
+                RemoveRetired(material, s_RetiredRasterReflectionProperties, change);
+                if (change.changes.Count > 0)
+                {
+                    EditorUtility.SetDirty(material);
+                    AssetDatabase.SaveAssetIfDirty(material);
+                    report.changedAssets += 1;
+                    report.assets.Add(change);
+                }
+            }
         }
 
         static bool ApplyReference(ReferenceRecord record, AssetChange change)

@@ -21,6 +21,6 @@ void Compare(uint3 id : SV_DispatchThreadID)
     probe.worldToBox2 = float4(0, 0, 1, 0);
     probe.parameters = float4(0.37, 6, 4, 0);
     Results[id.x * 3] = float4(SampleCubemapArraySeamless(TestArray, 0, s.xyz, saturate(s.w / 4) * 4), 1);
-    Results[id.x * 3 + 1] = float4(SampleReflectionProbe(probe, s.xyz, s.w / 4), 1);
+    Results[id.x * 3 + 1] = float4(SampleReflectionAtlas(SRV_ReflectionProbeAtlas, probe, s.xyz, s.w / 4), 1);
     Results[id.x * 3 + 2] = TestCube.SampleLevel(Global_trilinear_clamp_sampler, s.xyz, s.w);
 }

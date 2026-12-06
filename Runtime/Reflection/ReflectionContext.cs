@@ -25,10 +25,11 @@ namespace InfinityTech.Rendering.Reflection
         public static readonly RGResourceKey ProbeClusterIndexBuffer = new RGResourceKey("_ProbeClusterIndexBuffer");
     }
 
-    // One reflection probe of the camera's priority-ordered list (higher importance, then smaller volume).
-    // GPU-RECORD: ReflectionProbeRecord Shaders/Library/Lighting/ReflectionProbes.hlsl
+    // One prefiltered atlas cube placed in the world: a reflection probe of the camera's priority-ordered list (higher
+    // importance, then smaller volume) or a raster reflection volume (ProbeModule). ReflectionRecordPack builds both.
+    // GPU-RECORD: ReflectionProbeRecord Shaders/Library/Lighting/ReflectionProjection.hlsl
     [StructLayout(LayoutKind.Sequential)]
-    internal struct ReflectionProbeRecord
+    internal struct ReflectionProbeRecord : IEquatable<ReflectionProbeRecord>
     {
         // World to influence-box space (rows of a 3x4 affine).
         public Vector4 worldToBox0;
@@ -36,12 +37,21 @@ namespace InfinityTech.Rendering.Reflection
         public Vector4 worldToBox2;
         // xyz = influence half extents including the blend band (sphere: radius in x); w = blend distance.
         public Vector4 extents;
-        // xyz = capture position in box space; w = 1 with parallax projection.
+        // xyz = capture position in box space; w = projection proxy: 0 none, 1 box, 2 sphere.
         public Vector4 capture;
         // xyz = projection half extents (sphere: radius in x); w = distance fade-out [0..1), 0 = full visibility.
         public Vector4 projection;
-        // x = intensity (HDR decode multiplier); y = first atlas slice; z = atlas mip count - 1; w = 1 sphere influence.
+        // x = intensity (HDR decode multiplier); y = first atlas slice, negative without a slot; z = atlas mip count - 1;
+        // w = 1 sphere influence.
         public Vector4 parameters;
+
+        public bool Equals(ReflectionProbeRecord other) => worldToBox0 == other.worldToBox0 && worldToBox1 == other.worldToBox1
+            && worldToBox2 == other.worldToBox2 && extents == other.extents && capture == other.capture
+            && projection == other.projection && parameters == other.parameters;
+
+        public override bool Equals(object obj) => obj is ReflectionProbeRecord other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(worldToBox0, worldToBox1, worldToBox2, extents, capture, projection, parameters);
     }
 
     // Camera-constant reflection cluster parameters uploaded once before the camera graph and bound globally.
@@ -259,73 +269,32 @@ namespace InfinityTech.Rendering.Reflection
                     bool realtime = component.mode == ReflectionProbeMode.Realtime;
                     // Static cubemaps deduplicate across probes by texture id (probeId == 0).
                     var key = new ProbeCubeKey(realtime ? UnityEntityId.ToUInt64(component) : 0ul, UnityEntityId.ToUInt64(texture));
-                    if (!atlas.Acquire(key, texture, texture.updateCount, realtime, frame, out int slot))
+                    if (!atlas.Acquire(key, texture, texture.updateCount, realtime, false, frame, out int slot))
                     {
                         continue;
                     }
 
-                    // Orthonormal world-to-box 3x4 affine rows (identity when axis-aligned, R^T when OrientedBox).
-                    Matrix4x4 rotMatrix = Matrix4x4.Rotate(Quaternion.Inverse(candidate.rotation));
-                    Vector3 row0 = new Vector3(rotMatrix.m00, rotMatrix.m01, rotMatrix.m02);
-                    Vector3 row1 = new Vector3(rotMatrix.m10, rotMatrix.m11, rotMatrix.m12);
-                    Vector3 row2 = new Vector3(rotMatrix.m20, rotMatrix.m21, rotMatrix.m22);
-                    Vector4 worldToBox0 = new Vector4(row0.x, row0.y, row0.z, -Vector3.Dot(row0, candidate.center));
-                    Vector4 worldToBox1 = new Vector4(row1.x, row1.y, row1.z, -Vector3.Dot(row1, candidate.center));
-                    Vector4 worldToBox2 = new Vector4(row2.x, row2.y, row2.z, -Vector3.Dot(row2, candidate.center));
-
-                    // Projection proxy is independent of influence shape when explicitly configured.
-                    float projectionMode;
-                    Vector4 projectionVec;
                     InfinityAdditionalReflectionProbeData ext = candidate.ext;
-                    EReflectionProjectionProxy proxyMode = ext != null ? ext.projectionProxy : EReflectionProjectionProxy.Auto;
-                    if (proxyMode == EReflectionProjectionProxy.None)
+                    var influence = new ReflectionInfluence
                     {
-                        projectionMode = 0.0f;
-                        projectionVec = new Vector4(0.0f, 0.0f, 0.0f, candidate.fadeOut);
-                    }
-                    else if (proxyMode == EReflectionProjectionProxy.Box)
-                    {
-                        projectionMode = 1.0f;
-                        Vector3 pe = Vector3.Max(ext.projectionBoxExtents, new Vector3(1e-3f, 1e-3f, 1e-3f));
-                        projectionVec = new Vector4(pe.x, pe.y, pe.z, candidate.fadeOut);
-                    }
-                    else if (proxyMode == EReflectionProjectionProxy.Sphere)
-                    {
-                        projectionMode = 2.0f;
-                        float pr = ext.projectionSphereRadius > 0.0f
-                            ? ext.projectionSphereRadius
-                            : (candidate.sphere ? candidate.radius : math.cmax(new float3(candidate.extents.x, candidate.extents.y, candidate.extents.z)));
-                        projectionVec = new Vector4(pr, 0.0f, 0.0f, candidate.fadeOut);
-                    }
-                    else
-                    {
-                        projectionMode = probe.isBoxProjection ? (candidate.sphere ? 2.0f : 1.0f) : 0.0f;
-                        projectionVec = candidate.sphere
-                            ? new Vector4(candidate.radius, 0.0f, 0.0f, candidate.fadeOut)
-                            : new Vector4(candidate.extents.x, candidate.extents.y, candidate.extents.z, candidate.fadeOut);
-                    }
-
-                    Vector3 captureWS = ext != null && ext.useCustomCaptureOrigin
-                        ? candidate.center + candidate.rotation * ext.captureOriginOffset
-                        : component.transform.position;
-                    Vector4 capturePos4 = new Vector4(captureWS.x, captureWS.y, captureWS.z, 1.0f);
-                    Vector3 captureLocal = new Vector3(
-                        Vector4.Dot(worldToBox0, capturePos4),
-                        Vector4.Dot(worldToBox1, capturePos4),
-                        Vector4.Dot(worldToBox2, capturePos4));
-
-                    var record = new ReflectionProbeRecord
-                    {
-                        worldToBox0 = worldToBox0,
-                        worldToBox1 = worldToBox1,
-                        worldToBox2 = worldToBox2,
-                        extents = candidate.sphere
-                            ? new Vector4(candidate.radius + candidate.blend, 0, 0, candidate.blend)
-                            : new Vector4(candidate.extents.x + candidate.blend, candidate.extents.y + candidate.blend, candidate.extents.z + candidate.blend, candidate.blend),
-                        capture = new Vector4(captureLocal.x, captureLocal.y, captureLocal.z, projectionMode),
-                        projection = projectionVec,
-                        parameters = new Vector4(probe.hdrData.x, slot * 6, atlas.MipCount - 1, candidate.sphere ? 1 : 0),
+                        center = candidate.center,
+                        rotation = candidate.rotation,
+                        extents = candidate.extents,
+                        sphere = candidate.sphere,
+                        radius = candidate.radius,
+                        blendDistance = candidate.blend,
                     };
+                    var projection = new ReflectionProjection
+                    {
+                        proxy = ext != null ? ext.projectionProxy : EReflectionProjectionProxy.Auto,
+                        autoProjects = probe.isBoxProjection,
+                        boxExtents = ext != null ? ext.projectionBoxExtents : Vector3.one,
+                        sphereRadius = ext != null ? ext.projectionSphereRadius : 0.0f,
+                        captureWS = ext != null && ext.useCustomCaptureOrigin
+                            ? candidate.center + candidate.rotation * ext.captureOriginOffset
+                            : component.transform.position,
+                    };
+                    ReflectionProbeRecord record = ReflectionRecordPack.Build(influence, projection, probe.hdrData.x, slot * 6, atlas.MipCount, candidate.fadeOut);
 
                     m_Admitted.Add(new AdmittedProbe
                     {
