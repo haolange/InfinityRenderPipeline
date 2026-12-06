@@ -121,5 +121,6 @@ Unlit, URP Lit / Complex Lit / Simple Lit / Unlit and HDRP Lit / Unlit materials
 - Metallic-gloss and HDRP mask maps (their channels differ from the Surface mask), detail, height and parallax maps are
   listed as dropped.
 
-Projects that used the previous InfinityLit, InfinitySkin, InfinityUnlit or terrain shaders upgrade with the one-time
-script in `Tools/AssetUpgrade~` (its README lists every property it moves).
+Projects that used the previous InfinityLit, InfinitySkin, InfinityUnlit, InfinityDecal or terrain shaders, raster
+reflection volumes or clustered decals upgrade with the one-time script in `Tools/AssetUpgrade~` (its README lists every
+property it moves).
