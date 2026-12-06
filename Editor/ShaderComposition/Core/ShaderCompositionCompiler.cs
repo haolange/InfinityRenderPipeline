@@ -26,6 +26,10 @@ namespace InfinityTech.Rendering.ShaderComposition
     // offline harness run the same code.
     internal static class ShaderCompositionCompiler
     {
+        // The importer version of every .infinityshader: raise it with any change of the compiler's output so Unity
+        // reimports. Tools/StaticCheck fails when the compiler sources change and this does not.
+        internal const int Version = 1;
+
         internal static CompositionResult Compile(string path, ICompositionSourceProvider provider)
         {
             var result = new CompositionResult(path);

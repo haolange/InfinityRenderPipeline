@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.Pipeline
         public bool isAvailableInPlayerBuild => true;
 
         // Blue-noise distributed Sobol sequence (Heitz et al. 2019), 256 samples per pixel over a 128x128 tile.
-        // Imported uncompressed single-channel; GetBNDSequenceSample (Montcalo.hlsl) decodes the bytes exactly.
+        // Imported uncompressed single-channel; GetBNDSequenceSample (MonteCarlo.hlsl) decodes the bytes exactly.
         [ResourcePath("Runtime/Resources/Textures/MonteCarlo/RankingTile256SPP.png")]
         public Texture2D blueNoiseRankingTile;
 

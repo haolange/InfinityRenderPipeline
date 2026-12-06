@@ -39,7 +39,8 @@ Assign an `InfinityRenderPipelineAsset` under Project Settings > Graphics and Qu
 - Atmosphere lookup tables from `AtmosphericalProfile`, sky image-based lighting, volumetric fog and volumetric clouds
 - Screen-space ambient occlusion, with ray-traced ambient occlusion when Unified Ray Tracing is ready
 - Stochastic screen-space reflection, and screen-space indirect diffuse that traces the accepted previous color
-- Screen-space subsurface scattering of skin (`InfinitySkin`, dual-lobe Beckmann specular), deferred decals, and three translucent stages
+- Composed materials (`.infinityshader`): Surface with anisotropy, coating, sheen, skin (screen-space or pre-integrated), transmission, a second specular lobe and iridescence; LayeredSurface, Hair, Unlit and Terrain; energy-compensated GGX from a runtime DFG table
+- Screen-space subsurface scattering, deferred decals, and three lit translucent stages
 - Temporal anti-aliasing or fixed-ratio super resolution, exposure, bloom, an ACES film curve, color grading, vignette, grain, and one output encode per camera target
 - Editor authoring: Shader Graph targets, inspectors, the Rendering Debugger, a render-graph viewer, material conversion and validation fixtures
 
@@ -53,7 +54,7 @@ A component draws a `MeshAsset`: one mesh per LOD level with its screen size, ma
 
 The asset field `meshBackendPolicy` selects the mesh backend. Auto uses GPU indirect drawing when the device supports compute and instancing, and CPU procedural drawing otherwise; translucent color passes, which need strict back-to-front order, always draw on the CPU. Every kernel of the mesh compute shader is required on both backends. The Rendering Debugger can override that choice for the session. CPU and GPU backends share the mesh world and the transform-version history.
 
-`InfinityLit` declares the SubShader tag `InfinityMeshInstancing = True`. Its procedural variant reads `InstanceToEntity`, `InstanceOffset`, `EntityTransforms`, `EntityRenderingLayers` and, for motion, `PreviousEntityTransforms` through `SetupInfinityInstance` in `GPUScene.hlsl`; opaque passes also read `MeshInstanceFade` and declare `multi_compile _ INFINITY_LOD_DITHER` for the LOD cross-fade. EditMode tests live under `Tests/Editor`.
+`InfinityPipeline/Surface`, `LayeredSurface`, `Hair` and Shader Graph Lit declare the SubShader tag `InfinityMeshInstancing = True`. Its procedural variant reads `InstanceToEntity`, `InstanceOffset`, `EntityTransforms`, `EntityRenderingLayers` and, for motion, `PreviousEntityTransforms` through `SetupInfinityInstance` in `GPUScene.hlsl`; opaque passes also read `MeshInstanceFade` and declare `multi_compile _ INFINITY_LOD_DITHER` for the LOD cross-fade. EditMode tests live under `Tests/Editor`.
 
 ## Native renderer content
 

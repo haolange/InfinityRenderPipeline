@@ -4,6 +4,7 @@
 
 #include "Common.hlsl"
 #include "Spatial/SpatialClusterList.hlsl"
+#include "Material/SurfaceData.hlsl"
 
 #define DECAL_AFFECT_ALBEDO   1u
 #define DECAL_AFFECT_NORMAL   2u
@@ -42,16 +43,8 @@ StructuredBuffer<DecalRecord> SRV_DecalRecords;
 StructuredBuffer<uint2> SRV_DecalClusterHeaders;
 StructuredBuffer<uint> SRV_DecalClusterIndices;
 
-void ApplyClusteredDecals(
-    uint2 pixelCoord,
-    float viewDepth,
-    float3 worldPos,
-    uint renderingLayer,
-    inout float3 albedo,
-    inout float3 normalWS,
-    inout float roughness,
-    inout float metallic,
-    inout float specular)
+// The clustered decals reaching pixelCoord over the material surface, in draw order.
+void ApplyClusteredDecals(uint2 pixelCoord, float viewDepth, float3 worldPos, uint renderingLayer, inout SurfaceData surface)
 {
     if (g_DecalCount <= 0)
     {
@@ -84,7 +77,7 @@ void ApplyClusteredDecals(
         if (rec.angleFadeParams.z > 0.0)
         {
             float3 projectorUp = rec.normalBlend.xyz;
-            coverage *= saturate(dot(normalWS, projectorUp) * rec.angleFadeParams.x + rec.angleFadeParams.y);
+            coverage *= saturate(dot(surface.normalWS, projectorUp) * rec.angleFadeParams.x + rec.angleFadeParams.y);
         }
         if (coverage <= 1e-4)
         {
@@ -94,18 +87,18 @@ void ApplyClusteredDecals(
         uint affectMask = (uint)rec.materialParams.w;
         if ((affectMask & DECAL_AFFECT_ALBEDO) != 0u)
         {
-            albedo = lerp(albedo, rec.albedoAlpha.rgb, coverage);
+            surface.baseColor = lerp(surface.baseColor, rec.albedoAlpha.rgb, coverage);
         }
         if ((affectMask & DECAL_AFFECT_NORMAL) != 0u)
         {
             float nWeight = coverage * saturate(rec.normalBlend.w);
-            normalWS = normalize(lerp(normalWS, rec.normalBlend.xyz, nWeight));
+            surface.normalWS = normalize(lerp(surface.normalWS, rec.normalBlend.xyz, nWeight));
         }
         if ((affectMask & DECAL_AFFECT_MATERIAL) != 0u)
         {
-            roughness = lerp(roughness, rec.materialParams.x, coverage);
-            metallic = lerp(metallic, rec.materialParams.y, coverage);
-            specular = lerp(specular, rec.materialParams.z, coverage);
+            surface.roughness = lerp(surface.roughness, rec.materialParams.x, coverage);
+            surface.metallic = lerp(surface.metallic, rec.materialParams.y, coverage);
+            surface.specularLevel = lerp(surface.specularLevel, rec.materialParams.z, coverage);
         }
     }
 }

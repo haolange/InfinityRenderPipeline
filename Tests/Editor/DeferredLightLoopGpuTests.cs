@@ -35,7 +35,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var initial = new Color(0.125f, 0.25f, 0.375f, 1f);
             // The endpoints survive Unity's material color-space conversion exactly.
             var emission = new Color(1f, 0f, 1f, 0f);
-            Shader shader = Shader.Find("InfinityPipeline/InfinityLit");
+            Shader shader = Shader.Find("InfinityPipeline/Surface");
             Assert.IsNotNull(shader);
             var material = new Material(shader);
             var mesh = new Mesh();
@@ -313,6 +313,23 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        // The production split-sum table, produced by the pipeline's own kernel so the expectations follow the shading model.
+        static RenderTexture ShadingLookup(List<UnityEngine.Object> owned)
+        {
+            var compute = AssetDatabase.LoadAssetAtPath<ComputeShader>("Packages/com.infinity.render-pipeline/Shaders/Pass/Lighting/Compute_ShadingLookup.compute");
+            Assert.IsNotNull(compute);
+            var lookup = new RenderTexture(new RenderTextureDescriptor(ShadingLookupTables.LookupSize, ShadingLookupTables.LookupSize,
+                ShadingLookupTables.LookupFormat, 0) { enableRandomWrite = true });
+            owned.Add(lookup);
+            Assert.IsTrue(lookup.Create());
+            int kernel = compute.FindKernel("ShadingLookupDFG");
+            using var commands = new CommandBuffer();
+            commands.SetComputeTextureParam(compute, kernel, "UAV_ShadingLookup", lookup);
+            commands.DispatchCompute(compute, kernel, (ShadingLookupTables.LookupSize + 7) / 8, (ShadingLookupTables.LookupSize + 7) / 8, 1);
+            Graphics.ExecuteCommandBuffer(commands);
+            return lookup;
+        }
+
         // One deferred dispatch: every pixel shares the same surface, geometry color and sideband.
         sealed class Fixture
         {
@@ -542,6 +559,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
                 material.SetTexture("SRV_CascadeShadowMap", black); material.SetTexture("SRV_LocalShadowMap", black);
                 material.SetTexture("_AtmosphereGGXPrefilter", environment);
+                material.SetTexture(PassShaderIDs.SRV_ShadingLookup, ShadingLookup(owned));
                 var weights = weightCases ? new[] { Vector2.zero, Vector2.one, new Vector2(0, 1), new Vector2(1, 0), new Vector2(.5f, 1), new Vector2(1, .5f) } : new[] { Vector2.one };
                 var results = new Color[weights.Length][];
                 for (int w = 0; w < weights.Length; ++w)
@@ -562,11 +580,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         cmd.SetGlobalTexture(PassShaderIDs.SRV_DepthTexture, depthStencil, RenderTextureSubElement.Depth);
                         // Global keywords, set in this buffer so a Game view render cannot change them before the draw.
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_SIDEBAND"), sideband);
-                        cmd.SetKeyword(new GlobalKeyword("DEFERRED_AO"), ao);
-                        cmd.SetKeyword(new GlobalKeyword("DEFERRED_SSGI"), ssgi);
-                        cmd.SetKeyword(new GlobalKeyword("DEFERRED_SSR"), ssr);
-                        cmd.SetKeyword(new GlobalKeyword("DEFERRED_CONTACT_SUN"), contact);
-                        cmd.SetKeyword(new GlobalKeyword("DEFERRED_CONTACT_MASK"), contact);
+                        cmd.SetKeyword(new GlobalKeyword("INFINITY_AO"), ao);
+                        cmd.SetKeyword(new GlobalKeyword("INFINITY_SSGI"), ssgi);
+                        cmd.SetKeyword(new GlobalKeyword("INFINITY_SSR"), ssr);
+                        cmd.SetKeyword(new GlobalKeyword("INFINITY_CONTACT_SUN"), contact);
+                        cmd.SetKeyword(new GlobalKeyword("INFINITY_CONTACT_MASK"), contact);
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_LIGHT_COOKIES"), true);
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_REFLECTION_PROBES"), true);
                         cmd.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, 3);
@@ -604,11 +622,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
                 }
                 Shader.DisableKeyword("INFINITY_SIDEBAND");
-                Shader.DisableKeyword("DEFERRED_AO");
-                Shader.DisableKeyword("DEFERRED_SSGI");
-                Shader.DisableKeyword("DEFERRED_SSR");
-                Shader.DisableKeyword("DEFERRED_CONTACT_SUN");
-                Shader.DisableKeyword("DEFERRED_CONTACT_MASK");
+                Shader.DisableKeyword("INFINITY_AO");
+                Shader.DisableKeyword("INFINITY_SSGI");
+                Shader.DisableKeyword("INFINITY_SSR");
+                Shader.DisableKeyword("INFINITY_CONTACT_SUN");
+                Shader.DisableKeyword("INFINITY_CONTACT_MASK");
                 Shader.DisableKeyword("INFINITY_LIGHT_COOKIES");
                 Shader.DisableKeyword("INFINITY_REFLECTION_PROBES");
                 RenderTexture.active = previous;

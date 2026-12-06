@@ -177,10 +177,6 @@ namespace InfinityTech.Rendering.ShaderComposition
             {
                 lines.Add("#define " + define + " 1");
             }
-            if (shader.meshInstancing)
-            {
-                lines.Add("#define INFINITY_MESH_INSTANCING 1");
-            }
 
             var vertex = new Dictionary<string, List<string>>();
             var fragment = new Dictionary<string, List<string>>();

@@ -1,0 +1,230 @@
+// Unity terrain: the engine's geometry and splat surface, the deferred Surface model and the passes the terrain draws.
+// The engine owns every terrain parameter ("engine": outside UnityPerMaterial, declared by the components themselves);
+// InfinityTerrainLitGUI follows the TerrainLayers for _MASKMAP, _NORMALMAP and _TERRAIN_BLEND_HEIGHT.
+
+geometry Terrain
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Geometry/TerrainGeometry.hlsl";
+}
+
+surface TerrainSplat
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Material/TerrainSurface.hlsl";
+    requires position, normal, uv0;
+    coverage requires uv0 when _ALPHATEST_ON;
+    parameters
+    {
+        group "Terrain"
+        {
+            float _HeightTransition "Height Transition" range(0, 1) engine = 0;
+            float _NumLayersCount "Total Layer Count" engine perrenderer = 1;
+            texture2D _Control "Control (RGBA)" engine = red;
+            texture2D _TerrainHolesTexture "Holes Map (RGB)" engine = white;
+        }
+        group "Layer {i}" repeat 4
+        {
+            texture2D _Splat{i} "Layer {i}" engine = grey;
+            texture2D _Normal{i} "Normal {i}" engine = bump;
+            texture2D _Mask{i} "Mask {i}" engine = grey;
+            float _Metallic{i} "Metallic {i}" range(0, 1) gamma engine = 0;
+            float _Smoothness{i} "Smoothness {i}" range(0, 1) engine = 0.5;
+        }
+    }
+}
+
+surface TerrainBase
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Material/TerrainBaseSurface.hlsl";
+    requires position, normal, uv0;
+    coverage requires uv0 when _ALPHATEST_ON;
+    parameters
+    {
+        group "Terrain"
+        {
+            texture2D _MainTex "Base Map (RGB)" engine = grey;
+            texture2D _MetallicTex "Metallic Map (RG)" engine = black;
+            texture2D _TerrainHolesTexture "Holes Map (RGB)" engine = white;
+        }
+    }
+}
+
+// Terrain is deferred only.
+shading TerrainSurface
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Shading/SurfaceShading.hlsl";
+    requires position, normal;
+    routes deferred;
+}
+
+feature TerrainNormalMap
+{
+    display "Layer Normal Maps";
+    keywords _NORMALMAP;
+    stage fragment;
+    passes gbuffer;
+}
+
+feature TerrainMaskMap
+{
+    display "Layer Mask Maps";
+    keywords _MASKMAP;
+    stage fragment;
+    passes gbuffer, basemap;
+}
+
+feature TerrainHeightBlend
+{
+    display "Height Blend";
+    keywords _TERRAIN_BLEND_HEIGHT;
+    stage fragment;
+    passes gbuffer, basemap;
+}
+
+feature TerrainPerPixelNormal
+{
+    display "Instanced Per-pixel Normal";
+    keywords _TERRAIN_INSTANCED_PERPIXEL_NORMAL;
+    option;
+    passes all;
+}
+
+// Terrain holes: the engine sets the keyword when the terrain has holes.
+feature TerrainHoles
+{
+    keywords _ALPHATEST_ON;
+    owner engine;
+    passes all;
+}
+
+pass TerrainDepth
+{
+    name "RasterDepthPass";
+    lightmode "RasterDepthPass";
+    kind depth;
+    state "ZTest LEqual", "ZWrite On", "Cull Back", "ColorMask 0";
+    stages coverage;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/DepthPass.hlsl";
+}
+
+pass TerrainShadowCaster
+{
+    name "ShadowCaster";
+    lightmode "ShadowCaster";
+    kind shadow;
+    state "ZTest LEqual", "ZWrite On", "Cull Back", "ColorMask 0";
+    stages coverage;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/DepthPass.hlsl";
+}
+
+// The depth prepass laid the terrain down; the GBuffer pass shades exactly those pixels.
+pass TerrainGBuffer
+{
+    name "RasterGBufferPass";
+    lightmode "RasterGBufferPass";
+    kind gbuffer;
+    state "ZTest Equal", "ZWrite Off", "Cull Back";
+    stencil
+    {
+        Ref 2;
+        ReadMask 6;
+        WriteMask 6;
+        Comp Always;
+        Pass Replace;
+    }
+    pragmas "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS",
+        "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_SIDEBAND";
+    stages surface, shading;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/GBufferPass.hlsl";
+}
+
+// Layers beyond the first four add their weighted base color to GBuffer A; normal, material, Scene Color and the
+// sideband keep the base pass.
+pass TerrainAddGBuffer
+{
+    name "RasterGBufferPass";
+    lightmode "RasterGBufferPass";
+    kind gbuffer;
+    state "ZTest Equal", "ZWrite Off", "Cull Back", "Blend One One", "ColorMask RGB 0", "ColorMask 0 1", "ColorMask 0 2", "ColorMask 0 3";
+    pragmas "multi_compile _ INFINITY_SIDEBAND";
+    define INFINITY_TERRAIN_ADD_PASS;
+    stages surface, shading;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/GBufferPass.hlsl";
+}
+
+pass TerrainMeta
+{
+    name "Meta";
+    lightmode "Meta";
+    kind meta;
+    state "Cull Off";
+    define INFINITY_META_LIGHTMAP_UV0;
+    stages surface;
+    vertex "MetaVertex";
+    fragment "MetaFragment";
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/MetaPass.hlsl";
+}
+
+// Basemap generation: the engine renders each group of four layers with Blend One [_DstBlend] into the targets the pass
+// tags name.
+pass TerrainBaseMapColor
+{
+    name "RasterTerrainBaseMapColorPass";
+    kind basemap;
+    state "ZTest Always", "Cull Off", "ZWrite Off", "Blend One [_DstBlend]";
+    tag "Name" = "_MainTex";
+    tag "Format" = "ARGB32";
+    tag "Size" = "1";
+    vertex "BaseMapVertex";
+    fragment "BaseMapColorFragment";
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/BaseMapPass.hlsl";
+}
+
+pass TerrainBaseMapMetallic
+{
+    name "RasterTerrainBaseMapMetallicPass";
+    kind basemap;
+    state "ZTest Always", "Cull Off", "ZWrite Off", "Blend One [_DstBlend]";
+    tag "Name" = "_MetallicTex";
+    tag "Format" = "RG16";
+    tag "Size" = "1/4";
+    vertex "BaseMapVertex";
+    fragment "BaseMapMetallicFragment";
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/BaseMapPass.hlsl";
+}
+
+passset TerrainOpaque { TerrainDepth, TerrainShadowCaster, TerrainGBuffer, TerrainMeta; }
+passset TerrainBaseMap { TerrainBaseMapColor, TerrainBaseMapMetallic; }

@@ -20,6 +20,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel cookieDownsample;
         internal readonly ComputeKernel filterCubeToArray;
         internal readonly ComputeKernel filterArrayToArray;
+        internal readonly ComputeKernel shadingLookup;
+        internal readonly ComputeKernel preIntegratedSkin;
 
         internal readonly ComputeKernel contactShadow;
         internal readonly ComputeKernel momentFromDepth;
@@ -148,6 +150,9 @@ namespace InfinityTech.Rendering.Pipeline
             const string cubeFilter = Source + nameof(InfinityRenderPipelineRuntimeShaders.cubeFilterShader);
             filterCubeToArray = ComputeKernel.Resolve(shaders.cubeFilterShader, cubeFilter, "FilterCubeToArray");
             filterArrayToArray = ComputeKernel.Resolve(shaders.cubeFilterShader, cubeFilter, "FilterArrayToArray");
+            const string shadingLookupSource = Source + nameof(InfinityRenderPipelineRuntimeShaders.shadingLookupShader);
+            shadingLookup = ComputeKernel.Resolve(shaders.shadingLookupShader, shadingLookupSource, "ShadingLookupDFG");
+            preIntegratedSkin = ComputeKernel.Resolve(shaders.shadingLookupShader, shadingLookupSource, "PreIntegratedSkin");
 
             contactShadow = ComputeKernel.Resolve(shaders.contactShadowShader, Source + nameof(InfinityRenderPipelineRuntimeShaders.contactShadowShader), "ContactShadowCS");
             const string moment = Source + nameof(InfinityRenderPipelineRuntimeShaders.shadowMomentShader);
@@ -290,7 +295,7 @@ namespace InfinityTech.Rendering.Pipeline
         // Kernels no feature gates record whenever their pass runs, so a missing one is a broken install.
         internal void RequireUngatedKernels()
         {
-            Require(filterCubeToArray, filterArrayToArray,
+            Require(filterCubeToArray, filterArrayToArray, shadingLookup, preIntegratedSkin,
                 transmittanceLUT, multiScatteringLUT, skyViewLUT, aerialPerspectiveLUT, atmosphereCubemap, sunBuffer,
                 atmosphereComposite, atmosphereSHProject, atmosphereSHReduce, previewStudioCubemap, previewSkyComposite, combineLut);
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS

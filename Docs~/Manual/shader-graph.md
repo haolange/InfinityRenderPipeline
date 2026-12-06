@@ -10,9 +10,7 @@ Blocks are Base Color, Normal (tangent space), Metallic, Roughness, Specular Lev
 - Translucent Stage: None, T0 (lit, before the refraction pyramid), T1 (refraction) or T2 (after refraction).
 - Blending Mode on translucent stages, Render Face, Alpha Clipping, Custom Editor GUI.
 
-Lit graphs use the InfinityLit passes: depth, GBuffer, emission, forward, motion, shadows, the translucent stages, and Meta for baking. A deferred opaque graph keeps `RasterEmissivePass` enabled, because emission is the graph output rather than `_EmissionColor`; a black output adds nothing. Lightmaps, shadowmask, light probes, light-probe proxy volumes, Adaptive Probe Volumes and decals apply to native renderer draws of those graphs. The graph material GUI edits routing. The Occlusion block scales the graph's baked or sky indirect diffuse; it never darkens emission or direct light. Lit graphs do not scatter: skin is the hand-written InfinitySkin shader.
-
-The hand-written InfinityLit shader does not have a metallic map. The graph Metallic block is a graph input. The runtime lit buffer stores reflectance.
+Lit graphs have the passes of `InfinityPipeline/Surface`: depth, GBuffer, emission, forward, motion, shadows, the translucent stages, and Meta for baking. Each graph pass hands its blocks to the same shading functions and the same Surface shading model as the composed shaders, so a graph and a Surface material with equal inputs shade alike, translucent stages included (lit and premultiplied). A deferred opaque graph keeps `RasterEmissivePass` enabled, because emission is the graph output rather than `_EmissionColor`; a black output adds nothing. Lightmaps, shadowmask, light probes, light-probe proxy volumes, Adaptive Probe Volumes and decals apply. Lit graphs carry `InfinityMeshInstancing`, so `MeshComponent` draws them with GPU Instancing on the material. The graph material GUI edits routing. The Occlusion block scales the graph's indirect diffuse; it never darkens emission or direct light. Lit graphs have none of Surface's optical features and do not scatter: use the Skin preset of `InfinityPipeline/Surface`.
 
 ## Unlit and Decal
 

@@ -9,21 +9,25 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class DepthStencilFormatTests
     {
+        // Terrain lays depth down in its own prepass; its GBuffer pass then tests ZTest Equal without writing depth, so the
+        // shaders expose no depth-state property.
         [TestCase("InfinityPipeline/TerrainLit")]
         [TestCase("Hidden/InfinityPipeline/TerrainLitBase")]
-        public void TerrainGBufferDefaultsToLessEqualAndWritesDepth(string shaderName)
+        public void TerrainDrawsADepthPrepassBeforeItsGBuffer(string shaderName)
         {
             Shader shader = Shader.Find(shaderName);
             Assert.IsNotNull(shader, shaderName);
             var material = new Material(shader);
             try
             {
-                int passIndex = material.FindPass("RasterGBufferPass");
-                Assert.GreaterOrEqual(passIndex, 0);
-                Assert.AreEqual(new ShaderTagId("RasterGBufferPass"), shader.FindPassTagValue(passIndex, new ShaderTagId("LightMode")));
-                Assert.AreEqual(-1, material.FindPass("RasterDepthPass"));
-                Assert.AreEqual((float)CompareFunction.LessEqual, material.GetFloat("_ZTest"));
-                Assert.AreEqual(1f, material.GetFloat("_ZWrite"));
+                int depthPass = material.FindPass("RasterDepthPass");
+                int gbufferPass = material.FindPass("RasterGBufferPass");
+                Assert.GreaterOrEqual(depthPass, 0);
+                Assert.GreaterOrEqual(gbufferPass, 0);
+                Assert.AreEqual(new ShaderTagId("RasterDepthPass"), shader.FindPassTagValue(depthPass, new ShaderTagId("LightMode")));
+                Assert.AreEqual(new ShaderTagId("RasterGBufferPass"), shader.FindPassTagValue(gbufferPass, new ShaderTagId("LightMode")));
+                Assert.AreEqual(-1, shader.FindPropertyIndex("_ZTest"));
+                Assert.AreEqual(-1, shader.FindPropertyIndex("_ZWrite"));
             }
             finally
             {

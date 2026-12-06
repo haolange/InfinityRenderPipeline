@@ -12,17 +12,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     public class MaterialUpgraderTests
     {
         [Test]
-        public void Standard_ConvertsToInfinityLit()
+        public void Standard_ConvertsToSurface()
         {
             Shader standard = Shader.Find("Standard");
-            if (standard == null || Shader.Find(InfinityMaterialUpgraders.LitShader) == null)
-                Assert.Ignore("Standard or InfinityLit shader unavailable.");
+            if (standard == null || Shader.Find(InfinityMaterialUpgraders.SurfaceShader) == null)
+                Assert.Ignore("Standard or Surface shader unavailable.");
 
             var material = new Material(standard);
             Material reference = null;
             try
             {
-                reference = new Material(Shader.Find(InfinityMaterialUpgraders.LitShader));
+                reference = new Material(Shader.Find(InfinityMaterialUpgraders.SurfaceShader));
                 material.SetColor("_Color", new Color(0.2f, 0.4f, 0.6f, 1));
                 // Unity's native color setter/getter round trip is not bit-identical to the input literal.
                 reference.SetColor("_BaseColor", material.GetColor("_Color"));
@@ -33,12 +33,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsNotNull(upgrader);
                 upgrader.Upgrade(material, MaterialUpgrader.UpgradeFlags.None);
 
-                Assert.AreEqual(InfinityMaterialUpgraders.LitShader, material.shader.name);
+                Assert.AreEqual(InfinityMaterialUpgraders.SurfaceShader, material.shader.name);
                 Assert.AreEqual(reference.GetColor("_BaseColor"), material.GetColor("_BaseColor"),
                     "Color conversion must match an independent native Material round trip exactly.");
                 Assert.AreEqual(0.2f, material.GetFloat("_Roughness"), 1e-5f, "Roughness = 1 - smoothness.");
-                Assert.AreEqual(0.3f, material.GetFloat("_Reflectance"), 1e-5f);
-                Assert.AreEqual(2.0f, material.GetFloat("_BaseColorTile"), 1e-5f);
+                Assert.AreEqual(0.3f, material.GetFloat("_Metallic"), 1e-5f);
+                Assert.AreEqual(new Vector2(2, 2), material.GetTextureScale("_BaseMap"), "The base map keeps its scale and offset.");
+                Assert.IsFalse(material.IsKeywordEnabled("_NORMALMAP"), "No normal map, no normal map keyword.");
                 Assert.AreEqual(0.0f, material.GetFloat("_TranslucentStage"));
                 Assert.IsNull(InfinityMaterialUpgraders.Find(material), "A converted material has no further upgrader.");
             }
@@ -79,7 +80,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 window.ConvertSelected();
                 Undo.FlushUndoRecordObjects();
                 Undo.CollapseUndoOperations(group);
-                Assert.AreEqual(InfinityMaterialUpgraders.LitShader, material.shader.name);
+                Assert.AreEqual(InfinityMaterialUpgraders.SurfaceShader, material.shader.name);
                 Assert.IsFalse(EditorUtility.IsDirty(material), "Converted material must be persisted.");
                 Assert.AreEqual(guid, AssetDatabase.AssetPathToGUID(root + "/Converted.mat"));
                 CollectionAssert.AreEqual(stored, File.ReadAllBytes(root + "/Unrelated.asset"));
@@ -107,7 +108,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             foreach (MaterialUpgrader upgrader in InfinityMaterialUpgraders.All)
             {
                 Assert.IsTrue(sources.Add(upgrader.OldShaderPath), upgrader.OldShaderPath + " has two upgraders.");
-                Assert.IsTrue(upgrader.NewShaderPath == InfinityMaterialUpgraders.LitShader || upgrader.NewShaderPath == InfinityMaterialUpgraders.UnlitShader);
+                Assert.IsTrue(upgrader.NewShaderPath == InfinityMaterialUpgraders.SurfaceShader || upgrader.NewShaderPath == InfinityMaterialUpgraders.UnlitShader);
             }
         }
     }

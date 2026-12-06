@@ -47,6 +47,9 @@ namespace InfinityTech.Rendering.Pipeline
         [ResourcePath("Shaders/Pass/Lighting/Compute_CubeFilter.compute")]
         public ComputeShader cubeFilterShader;
 
+        [ResourcePath("Shaders/Pass/Lighting/Compute_ShadingLookup.compute")]
+        public ComputeShader shadingLookupShader;
+
         [ResourcePath("Shaders/Pass/Lighting/Compute_LightCookie.compute")]
         public ComputeShader lightCookieShader;
 

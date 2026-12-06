@@ -73,10 +73,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             m_Occluder.layer = 31; m_Occluder.transform.position = new Vector3(1000, 1000, 1002); m_Occluder.transform.localScale = Vector3.one * 1.5f;
             var native = m_Occluder.GetComponent<Renderer>(); native.shadowCastingMode = ShadowCastingMode.Off;
             Assert.IsFalse(m_Occluder.TryGetComponent<MeshComponent>(out _), "Fixture occluder must use the native RendererList.");
-            m_NativeMaterial = new Material(Shader.Find("InfinityPipeline/InfinityLit")); native.sharedMaterial = m_NativeMaterial;
+            m_NativeMaterial = new Material(Shader.Find("InfinityPipeline/Surface")); native.sharedMaterial = m_NativeMaterial;
             m_MeshMaterial = MeshTestUtility.CreateRoutedMaterial(0, 0, "InfinityVisibility.MeshMaterial");
-            // GBuffer cannot repair a missing depth recovery draw in this fixture.
-            m_MeshMaterial.SetInt("_ZTest", (int)CompareFunction.Equal); m_MeshMaterial.SetInt("_ZWrite", 0);
             var mesh = m_Occluder.GetComponent<MeshFilter>().sharedMesh;
             using (var update = m_World.BeginUpdate())
             {

@@ -1,0 +1,24 @@
+// InfinityPipeline/TerrainLit: Unity terrain, four splat layers per pass, deferred. The engine draws the basemap shader
+// past the basemap distance, generates the basemaps with the basemap shader and adds layers beyond four with the add
+// pass shader.
+
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Terrain.infinityshaderlib";
+
+shader "InfinityPipeline/TerrainLit"
+{
+    category terrain;
+    geometry Terrain;
+    surface TerrainSplat;
+    shading TerrainSurface;
+    feature TerrainNormalMap, TerrainMaskMap, TerrainHeightBlend, TerrainPerPixelNormal, TerrainHoles;
+    passes TerrainOpaque;
+    instancing "assumeuniformscaling nomatrices nolightprobe nolightmap";
+    tag "Queue" = "Geometry-100";
+    tag "RenderType" = "Opaque";
+    tag "IgnoreProjector" = "False";
+    tag "TerrainCompatible" = "True";
+    dependency "BaseMapShader" = "Packages/com.infinity.render-pipeline/Shaders/Surface/TerrainLitBase.infinityshader";
+    dependency "BaseMapGenShader" = "Packages/com.infinity.render-pipeline/Shaders/Surface/TerrainLitBasemapGen.infinityshader";
+    dependency "AddPassShader" = "Packages/com.infinity.render-pipeline/Shaders/Surface/TerrainLitAdd.infinityshader";
+    inspector "InfinityTech.Rendering.Editor.InfinityTerrainLitGUI";
+}

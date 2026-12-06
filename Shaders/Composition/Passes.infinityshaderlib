@@ -1,0 +1,292 @@
+// The passes of composed mesh surfaces. Every pass includes the prologue, the shading model, the material block, the
+// geometry and surface components and its entry, in that order (Shaders/Library/Pass/PassCommon.hlsl). Render states
+// read a material property only when the shader declares it ("[_CullMode|Back]").
+
+pass Shadow
+{
+    name "RasterShadowPass";
+    lightmode "RasterShadowPass";
+    kind shadow;
+    state "ZTest LEqual", "ZWrite On", "Cull [_CullMode|Back]", "ColorMask 0";
+    pragmas "multi_compile _ INFINITY_LOD_DITHER";
+    stages coverage;
+    requires vertex normal;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/DepthPass.hlsl";
+}
+
+// Unity's CreateShadowRendererList looks up LightMode ShadowCaster.
+pass ShadowCaster
+{
+    name "ShadowCaster";
+    lightmode "ShadowCaster";
+    kind shadow;
+    state "ZTest LEqual", "ZWrite On", "Cull [_CullMode|Back]", "ColorMask 0";
+    stages coverage;
+    requires vertex normal;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/DepthPass.hlsl";
+}
+
+pass Depth
+{
+    name "RasterDepthPass";
+    lightmode "RasterDepthPass";
+    kind depth;
+    state "ZTest LEqual", "ZWrite On", "Cull [_CullMode|Back]", "ColorMask 0";
+    pragmas "multi_compile _ INFINITY_LOD_DITHER";
+    stages coverage;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/DepthPass.hlsl";
+}
+
+// Both opaque routes write the surface proxy. Stencil bit 1 admits a deferred pixel to deferred shading and bit 2 a
+// screen-space subsurface pixel to scattering (MaterialRouteUtility writes _StencilRefGBuffer: 2, 0 or 4).
+pass GBuffer
+{
+    name "RasterGBufferPass";
+    lightmode "RasterGBufferPass";
+    kind gbuffer;
+    state "ZTest Equal", "ZWrite Off", "Cull [_CullMode|Back]";
+    stencil
+    {
+        Ref "[_StencilRefGBuffer|2]";
+        ReadMask 6;
+        WriteMask 6;
+        Comp Always;
+        Pass Replace;
+    }
+    pragmas "multi_compile _ INFINITY_LOD_DITHER", "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS",
+        "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_SIDEBAND";
+    stages surface, shading;
+    requires fragment position, normal, uv1;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/GBufferPass.hlsl";
+}
+
+pass Forward
+{
+    name "RasterForwardPass";
+    lightmode "RasterForwardPass";
+    kind forward;
+    state "ZTest Equal", "ZWrite Off", "Cull [_CullMode|Back]", "ColorMask R 1";
+    pragmas "multi_compile _ INFINITY_LOD_DITHER", "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS",
+        "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_SIDEBAND",
+        "multi_compile _ INFINITY_AO", "multi_compile _ INFINITY_SSGI", "multi_compile _ INFINITY_SSR",
+        "multi_compile _ INFINITY_CONTACT_SUN", "multi_compile _ INFINITY_CONTACT_MASK", "multi_compile _ INFINITY_RASTER_REFLECTION",
+        "multi_compile _ INFINITY_ANALYTIC_SHADOW", "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP",
+        "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS", "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG",
+        "multi_compile _ INFINITY_LIGHT_COOKIES", "multi_compile _ INFINITY_REFLECTION_PROBES";
+    stages surface, shading;
+    requires fragment position, normal, uv1;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/ForwardPass.hlsl";
+}
+
+// A deferred pixel's emission after deferred shading; the stencil admits deferred pixels only (StencilBits.Deferred).
+pass Emissive
+{
+    name "RasterEmissivePass";
+    lightmode "RasterEmissivePass";
+    kind emissive;
+    state "ZTest Equal", "ZWrite Off", "Cull [_CullMode|Back]", "Blend One One";
+    stencil
+    {
+        Ref 2;
+        ReadMask 2;
+        WriteMask 0;
+        Comp Equal;
+        Pass Keep;
+    }
+    pragmas "multi_compile _ INFINITY_LOD_DITHER";
+    stages surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/EmissivePass.hlsl";
+}
+
+// Stencil bit 0 marks object motion for the camera motion pass.
+pass Motion
+{
+    name "MotionVectors";
+    lightmode "MotionVectors";
+    kind motion;
+    state "ZTest Equal", "ZWrite Off", "Cull [_CullMode|Back]";
+    stencil
+    {
+        Ref 1;
+        ReadMask 1;
+        WriteMask 1;
+        Comp Always;
+        Pass Replace;
+    }
+    pragmas "multi_compile _ INFINITY_LOD_DITHER";
+    requires vertex previousposition;
+    requires fragment motion;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/MotionPass.hlsl";
+}
+
+pass TranslucentDepth
+{
+    name "RasterTranslucentDepthPass";
+    lightmode "RasterTranslucentDepthPass";
+    kind depth;
+    state "ZTest LEqual", "ZWrite On", "Cull [_CullMode|Back]", "ColorMask 0";
+    stages coverage;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/DepthPass.hlsl";
+}
+
+pass TranslucentT0
+{
+    name "RasterTranslucentT0Pass";
+    lightmode "RasterTranslucentT0Pass";
+    kind translucent;
+    state "ZTest LEqual", "ZWrite Off", "Cull [_CullMode|Back]", "Blend 0 One OneMinusSrcAlpha", "Blend 1 One Zero", "Blend 2 One Zero";
+    pragmas "multi_compile _ INFINITY_WRITE_REACTIVE_MASK", "multi_compile _ _VOLUMETRIC_FOG", "multi_compile _ _AERIAL_PERSPECTIVE",
+        "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_ANALYTIC_SHADOW",
+        "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP", "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS",
+        "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG", "multi_compile _ INFINITY_LIGHT_COOKIES",
+        "multi_compile _ INFINITY_REFLECTION_PROBES";
+    stages surface, shading;
+    requires fragment position, normal, uv1, motion;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/TranslucentPass.hlsl";
+}
+
+pass TranslucentT1
+{
+    name "RasterTranslucentT1Pass";
+    lightmode "RasterTranslucentT1Pass";
+    kind translucent;
+    state "ZTest LEqual", "ZWrite Off", "Cull [_CullMode|Back]", "Blend 0 One OneMinusSrcAlpha", "Blend 1 One Zero", "Blend 2 One Zero";
+    pragmas "multi_compile _ INFINITY_WRITE_REACTIVE_MASK", "multi_compile _ _REFRACTION_PYRAMID",
+        "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_ANALYTIC_SHADOW",
+        "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP", "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS",
+        "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG", "multi_compile _ INFINITY_LIGHT_COOKIES",
+        "multi_compile _ INFINITY_REFLECTION_PROBES";
+    stages surface, shading;
+    requires fragment position, normal, uv1, motion;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/TranslucentPass.hlsl";
+}
+
+pass TranslucentT2
+{
+    name "RasterTranslucentT2Pass";
+    lightmode "RasterTranslucentT2Pass";
+    kind translucent;
+    state "ZTest LEqual", "ZWrite Off", "Cull [_CullMode|Back]", "Blend 0 One OneMinusSrcAlpha", "Blend 1 One Zero", "Blend 2 One Zero";
+    pragmas "multi_compile _ INFINITY_WRITE_REACTIVE_MASK",
+        "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_ANALYTIC_SHADOW",
+        "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP", "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS",
+        "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG", "multi_compile _ INFINITY_LIGHT_COOKIES",
+        "multi_compile _ INFINITY_REFLECTION_PROBES";
+    stages surface, shading;
+    requires fragment position, normal, uv1, motion;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/TranslucentPass.hlsl";
+}
+
+pass Meta
+{
+    name "Meta";
+    lightmode "Meta";
+    kind meta;
+    state "Cull Off";
+    stages surface;
+    requires fragment uv0;
+    vertex "MetaVertex";
+    fragment "MetaFragment";
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/MetaPass.hlsl";
+}
+
+// Unity's unlit pass and the T2 stage of an unlit surface: straight alpha on every target.
+pass Unlit
+{
+    name "SRPDefaultUnlit";
+    lightmode "SRPDefaultUnlit";
+    kind unlit;
+    state "ZWrite Off", "Cull [_CullMode|Off]", "Blend SrcAlpha OneMinusSrcAlpha";
+    pragmas "multi_compile_instancing";
+    stages surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/UnlitPass.hlsl";
+}
+
+pass UnlitT2
+{
+    name "RasterTranslucentT2Pass";
+    lightmode "RasterTranslucentT2Pass";
+    kind unlit;
+    state "ZWrite Off", "Cull [_CullMode|Off]", "Blend SrcAlpha OneMinusSrcAlpha";
+    pragmas "multi_compile_instancing", "multi_compile _ INFINITY_WRITE_REACTIVE_MASK";
+    define INFINITY_PASS_TRANSLUCENT_STAGE;
+    stages surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/UnlitPass.hlsl";
+}
+
+passset Opaque { Shadow, ShadowCaster, Depth, GBuffer, Forward, Motion; }
+passset Translucent { TranslucentDepth, TranslucentT0, TranslucentT1, TranslucentT2; }
+passset UnlitStages { Unlit, UnlitT2; }

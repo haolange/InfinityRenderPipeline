@@ -8,11 +8,12 @@ using InfinityTech.Rendering.MaterialPipeline;
 namespace InfinityTech.Rendering.Editor
 {
     /// <summary>
-    /// Material upgraders to InfinityLit / InfinityUnlit, registered with CoreRP's MaterialUpgrader registry (so
-    /// Edit/Rendering/Materials/Convert ... to Current SRP uses them) and listed by the Material Conversion Wizard.
-    /// InfinityLit is metallic / roughness with one base color map, one normal map and an emission color: smoothness
-    /// becomes 1 - roughness, the base map tiling x becomes _BaseColorTile, masks (metallic / occlusion / detail /
-    /// height maps) and emission maps have no InfinityLit input and are dropped (the wizard reports them).
+    /// Material upgraders to InfinityPipeline/Surface and InfinityPipeline/Unlit, registered with CoreRP's MaterialUpgrader
+    /// registry (so Edit/Rendering/Materials/Convert ... to Current SRP uses them) and listed by the Material Conversion
+    /// Wizard. Surface is metallic / roughness: smoothness becomes 1 - roughness; base, normal, occlusion and emission maps
+    /// keep their slot and the base map's scale and offset; alpha clipping becomes the Alpha Clip option. Packed maps whose
+    /// channels differ from Surface's mask map (metallic-gloss, HDRP mask) and detail, height and parallax maps are dropped
+    /// (the wizard reports them). The texture keywords follow the assigned maps (MaterialKeywordUtility).
     /// </summary>
     [SupportedOnRenderPipeline(typeof(InfinityRenderPipelineAsset))]
     sealed class InfinityMaterialUpgradersProvider : IMaterialUpgradersProvider
@@ -22,8 +23,8 @@ namespace InfinityTech.Rendering.Editor
 
     static class InfinityMaterialUpgraders
     {
-        public const string LitShader = "InfinityPipeline/InfinityLit";
-        public const string UnlitShader = "InfinityPipeline/InfinityUnlit";
+        public const string SurfaceShader = "InfinityPipeline/Surface";
+        public const string UnlitShader = "InfinityPipeline/Unlit";
 
         static List<MaterialUpgrader> s_All;
 
@@ -33,17 +34,17 @@ namespace InfinityTech.Rendering.Editor
         {
             return new List<MaterialUpgrader>
             {
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.BuiltinStandard, "Standard"),
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.BuiltinSpecular, "Standard (Specular setup)"),
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.BuiltinLegacy, "Legacy Shaders/Diffuse"),
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.BuiltinLegacy, "Legacy Shaders/Bumped Diffuse"),
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.BuiltinLegacy, "Legacy Shaders/Specular"),
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.BuiltinLegacy, "Legacy Shaders/Bumped Specular"),
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.UniversalLit, "Universal Render Pipeline/Lit"),
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.UniversalLit, "Universal Render Pipeline/Complex Lit"),
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.UniversalSimpleLit, "Universal Render Pipeline/Simple Lit"),
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.HighDefinitionLit, "HDRP/Lit"),
-                new InfinityLitUpgrader(InfinityLitUpgrader.ESource.HighDefinitionLit, "HDRP/LitTessellation"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.BuiltinStandard, "Standard"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.BuiltinSpecular, "Standard (Specular setup)"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.BuiltinLegacy, "Legacy Shaders/Diffuse"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.BuiltinLegacy, "Legacy Shaders/Bumped Diffuse"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.BuiltinLegacy, "Legacy Shaders/Specular"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.BuiltinLegacy, "Legacy Shaders/Bumped Specular"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.UniversalLit, "Universal Render Pipeline/Lit"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.UniversalLit, "Universal Render Pipeline/Complex Lit"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.UniversalSimpleLit, "Universal Render Pipeline/Simple Lit"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.HighDefinitionLit, "HDRP/Lit"),
+                new InfinitySurfaceUpgrader(InfinitySurfaceUpgrader.ESource.HighDefinitionLit, "HDRP/LitTessellation"),
                 new InfinityUnlitUpgrader("Unlit/Texture", "_MainTex", "_Color"),
                 new InfinityUnlitUpgrader("Unlit/Color", "_MainTex", "_Color"),
                 new InfinityUnlitUpgrader("Unlit/Transparent", "_MainTex", "_Color"),
@@ -70,14 +71,14 @@ namespace InfinityTech.Rendering.Editor
             return null;
         }
 
-        // Inputs of the source material InfinityLit cannot represent (reported by the wizard, not converted).
+        // Inputs of the source material Surface cannot represent (reported by the wizard, not converted).
         public static List<string> DroppedInputs(Material material)
         {
             var dropped = new List<string>();
             string[] maps =
             {
-                "_MetallicGlossMap", "_SpecGlossMap", "_OcclusionMap", "_ParallaxMap", "_DetailAlbedoMap", "_DetailNormalMap",
-                "_DetailMask", "_EmissionMap", "_MaskMap", "_EmissiveColorMap", "_HeightMap", "_DetailMap", "_CoatMask"
+                "_MetallicGlossMap", "_SpecGlossMap", "_ParallaxMap", "_DetailAlbedoMap", "_DetailNormalMap",
+                "_DetailMask", "_MaskMap", "_HeightMap", "_DetailMap", "_CoatMask"
             };
             foreach (string map in maps)
             {
@@ -86,19 +87,16 @@ namespace InfinityTech.Rendering.Editor
                     dropped.Add(map);
                 }
             }
-            if (material.HasProperty("_AlphaClip") && material.GetFloat("_AlphaClip") > 0.5f)
-            {
-                dropped.Add("alpha clipping");
-            }
-            if (material.HasProperty("_AlphaCutoffEnable") && material.GetFloat("_AlphaCutoffEnable") > 0.5f)
-            {
-                dropped.Add("alpha clipping");
-            }
-            if (material.IsKeywordEnabled("_ALPHATEST_ON"))
-            {
-                dropped.Add("alpha clipping");
-            }
             return dropped;
+        }
+
+        // Cutout sources: Built-in _Mode 1, URP _AlphaClip, HDRP _AlphaCutoffEnable, or the keyword itself.
+        internal static bool IsAlphaClipped(Material material)
+        {
+            return (material.HasProperty("_Mode") && Mathf.Approximately(material.GetFloat("_Mode"), 1.0f))
+                || (material.HasProperty("_AlphaClip") && material.GetFloat("_AlphaClip") > 0.5f)
+                || (material.HasProperty("_AlphaCutoffEnable") && material.GetFloat("_AlphaCutoffEnable") > 0.5f)
+                || material.IsKeywordEnabled("_ALPHATEST_ON");
         }
 
         // Transparent sources draw as translucent stage T0 (lit, before the refraction pyramid); opaque ones stay deferred.
@@ -123,7 +121,7 @@ namespace InfinityTech.Rendering.Editor
         }
     }
 
-    sealed class InfinityLitUpgrader : MaterialUpgrader
+    sealed class InfinitySurfaceUpgrader : MaterialUpgrader
     {
         public enum ESource
         {
@@ -136,34 +134,31 @@ namespace InfinityTech.Rendering.Editor
         }
 
         readonly ESource m_Source;
-        readonly string m_BaseMap;
 
-        public InfinityLitUpgrader(ESource source, string oldShader)
+        public InfinitySurfaceUpgrader(ESource source, string oldShader)
         {
             m_Source = source;
-            RenameShader(oldShader, InfinityMaterialUpgraders.LitShader, Finalize);
+            RenameShader(oldShader, InfinityMaterialUpgraders.SurfaceShader, Finalize);
             switch (source)
             {
                 case ESource.BuiltinStandard:
                 case ESource.BuiltinSpecular:
                 case ESource.BuiltinLegacy:
-                    m_BaseMap = "_MainTex";
+                    RenameTexture("_MainTex", "_BaseMap");
                     RenameColor("_Color", "_BaseColor");
-                    RenameTexture("_BumpMap", "_NormalTexture");
-                    RenameFloat("_Metallic", "_Reflectance");
+                    RenameTexture("_BumpMap", "_NormalMap");
+                    RenameFloat("_BumpScale", "_NormalScale");
+                    RenameFloat("_Cutoff", "_AlphaCutoff");
                     break;
                 case ESource.UniversalLit:
                 case ESource.UniversalSimpleLit:
-                    m_BaseMap = "_BaseMap";
-                    RenameTexture("_BaseMap", "_MainTex");
-                    RenameTexture("_BumpMap", "_NormalTexture");
-                    RenameFloat("_Metallic", "_Reflectance");
+                    RenameTexture("_BumpMap", "_NormalMap");
+                    RenameFloat("_BumpScale", "_NormalScale");
+                    RenameFloat("_Cutoff", "_AlphaCutoff");
                     break;
                 case ESource.HighDefinitionLit:
-                    m_BaseMap = "_BaseColorMap";
-                    RenameTexture("_BaseColorMap", "_MainTex");
-                    RenameTexture("_NormalMap", "_NormalTexture");
-                    RenameFloat("_Metallic", "_Reflectance");
+                    RenameTexture("_BaseColorMap", "_BaseMap");
+                    RenameTexture("_EmissiveColorMap", "_EmissionMap");
                     RenameColor("_EmissiveColor", "_EmissionColor");
                     break;
             }
@@ -176,7 +171,7 @@ namespace InfinityTech.Rendering.Editor
             if (m_Source == ESource.BuiltinSpecular || m_Source == ESource.BuiltinLegacy || m_Source == ESource.UniversalSimpleLit)
             {
                 // Specular color workflow: dielectric, with the specular level from the F0 luminance (0.5 = 4%).
-                destination.SetFloat("_Reflectance", 0.0f);
+                destination.SetFloat("_Metallic", 0.0f);
                 Color specular = source.HasProperty("_SpecColor") ? source.GetColor("_SpecColor") : new Color(0.2f, 0.2f, 0.2f);
                 destination.SetFloat("_SpecularLevel", Mathf.Clamp01(specular.grayscale / 0.08f));
             }
@@ -185,19 +180,16 @@ namespace InfinityTech.Rendering.Editor
                 destination.SetFloat("_SpecularLevel", 0.5f);
             }
 
-            if (source.HasProperty(m_BaseMap))
-            {
-                destination.SetFloat("_BaseColorTile", Mathf.Max(0.0f, source.GetTextureScale(m_BaseMap).x));
-            }
-
             bool emissive = m_Source == ESource.HighDefinitionLit || source.IsKeywordEnabled("_EMISSION");
-            Color emission = m_Source == ESource.HighDefinitionLit
-                ? (source.HasProperty("_EmissiveColor") ? source.GetColor("_EmissiveColor") : Color.black)
-                : (source.HasProperty("_EmissionColor") ? source.GetColor("_EmissionColor") : Color.black);
-            destination.SetColor("_EmissionColor", emissive ? emission : Color.black);
+            if (!emissive)
+            {
+                destination.SetColor("_EmissionColor", Color.black);
+                destination.SetTexture("_EmissionMap", null);
+            }
 
             destination.SetFloat("_SurfaceRoute", 0.0f);
             destination.SetFloat("_TranslucentStage", InfinityMaterialUpgraders.IsTransparent(source) ? 1.0f : 0.0f);
+            destination.SetKeyword(new LocalKeyword(destination.shader, "_ALPHATEST_ON"), InfinityMaterialUpgraders.IsAlphaClipped(source));
         }
 
         float Smoothness(Material source)
@@ -214,20 +206,11 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        // Runs on the upgraded material: the base color map toggle and the route pass state.
+        // Runs on the upgraded material: the texture keywords and the route pass state.
         static void Finalize(Material material)
         {
-            bool hasMap = material.GetTexture("_MainTex") != null;
-            material.SetFloat("UseBaseColorTex", hasMap ? 1.0f : 0.0f);
-            if (hasMap)
-            {
-                material.EnableKeyword("_UseAlbedoTex");
-            }
-            else
-            {
-                material.DisableKeyword("_UseAlbedoTex");
-            }
             material.renderQueue = -1;
+            MaterialKeywordUtility.ApplyTextureKeywords(material);
             MaterialRouteUtility.ApplyPassState(material);
         }
     }
@@ -237,9 +220,9 @@ namespace InfinityTech.Rendering.Editor
         public InfinityUnlitUpgrader(string oldShader, string baseMap, string baseColor)
         {
             RenameShader(oldShader, InfinityMaterialUpgraders.UnlitShader);
-            if (baseMap != "_MainTex")
+            if (baseMap != "_BaseMap")
             {
-                RenameTexture(baseMap, "_MainTex");
+                RenameTexture(baseMap, "_BaseMap");
             }
             if (baseColor != "_BaseColor")
             {

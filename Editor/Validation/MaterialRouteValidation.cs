@@ -79,7 +79,9 @@ namespace InfinityTech.Rendering.Editor
                     try
                     {
                         MaterialRouteUtility.Read(material, out item.route, out item.stage);
-                        string expected = item.stage == 0 ? (item.route == 0 ? "RasterGBufferPass" : "RasterForwardPass") : $"RasterTranslucentT{item.stage - 1}Pass";
+                        // Both opaque routes draw the GBuffer proxy; forward adds its shading pass; a translucent stage draws alone.
+                        string[] expected = item.stage != 0 ? new[] { $"RasterTranslucentT{item.stage - 1}Pass" }
+                            : item.route == 0 ? new[] { "RasterGBufferPass" } : new[] { "RasterGBufferPass", "RasterForwardPass" };
                         var enabled = new List<string>();
                         foreach (string pass in new[] { "RasterGBufferPass", "RasterForwardPass", "RasterTranslucentT0Pass", "RasterTranslucentT1Pass", "RasterTranslucentT2Pass" })
                             if (material.FindPass(pass) >= 0 && material.GetShaderPassEnabled(pass))
@@ -87,7 +89,7 @@ namespace InfinityTech.Rendering.Editor
                                 enabled.Add(pass);
                             }
                         item.enabledShadingPasses = enabled.ToArray();
-                        item.routeMatches = enabled.Count == 1 && enabled[0] == expected;
+                        item.routeMatches = enabled.Count == expected.Length && enabled.TrueForAll(pass => System.Array.IndexOf(expected, pass) >= 0);
                     }
                     catch (Exception error)
                     {

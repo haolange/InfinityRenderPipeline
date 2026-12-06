@@ -5,6 +5,7 @@ using UnityEngine.Rendering;
 namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
     // Assets/Create/Shader Graph/Infinity: new graphs with the Infinity target and the sub-target's blocks.
+    // Infinity/Shaders/Create Shader Graph Validation Graphs: the explicit validation command of the three sub-targets.
     static class InfinityShaderGraphMenus
     {
         const int kPriority = CoreUtils.Sections.section1 + CoreUtils.Priorities.assetsCreateShaderMenuPriority;
@@ -39,6 +40,33 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
                 BlockFields.SurfaceDescription.BaseColor, BlockFields.SurfaceDescription.NormalTS, BlockFields.SurfaceDescription.Metallic,
                 InfinityBlockFields.SurfaceDescription.Roughness, BlockFields.SurfaceDescription.Occlusion, BlockFields.SurfaceDescription.Alpha,
             });
+        }
+
+        // One graph per sub-target with every block it offers, written into a new InfinityShaderGraphValidation folder under
+        // the selected project folder (InfinityShaderGraphValidation.CreateGraphs never overwrites a graph), imported, and
+        // reported with its shader compiler message count.
+        [MenuItem("Infinity/Shaders/Create Shader Graph Validation Graphs")]
+        static void CreateValidationGraphs()
+        {
+            string selected = AssetDatabase.GetAssetPath(Selection.activeObject);
+            if (!AssetDatabase.IsValidFolder(selected) || !selected.StartsWith("Assets", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Select a folder under Assets to receive the validation graphs.");
+            }
+            string[] paths = InfinityShaderGraphValidation.CreateGraphs(selected + "/InfinityShaderGraphValidation");
+            foreach (string path in paths)
+            {
+                var shader = AssetDatabase.LoadAssetAtPath<UnityEngine.Shader>(path);
+                int messages = UnityEditor.ShaderUtil.GetShaderMessageCount(shader);
+                if (messages > 0)
+                {
+                    UnityEngine.Debug.LogError(path + ": " + messages + " shader compiler message(s).", shader);
+                }
+                else
+                {
+                    UnityEngine.Debug.Log(path + ": imported without shader compiler messages.", shader);
+                }
+            }
         }
 
         static void Create(Type subTarget, BlockFieldDescriptor[] blocks)

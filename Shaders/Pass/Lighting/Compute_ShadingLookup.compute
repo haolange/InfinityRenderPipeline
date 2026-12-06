@@ -1,0 +1,113 @@
+// The shading look-up tables of Shaders/Library/Shading/ShadingLookup.hlsl, produced by ShadingLookupPass:
+//   ShadingLookupDFG:  GGX split-sum scale and bias (Karis 2013) with the shading models' height-correlated visibility,
+//                      and the Charlie sheen directional albedo with the Neubelt visibility the sheen lobe evaluates.
+//   PreIntegratedSkin: one slice per diffusion profile; the Penner 2011 ring integral of the profile's Burley radial
+//                      distribution for each channel's shape distance (DiffusionShapeDistance).
+// Texel (0, 0) and (size - 1, size - 1) hold the exact ends of each axis, matching ShadingLookupUV.
+#pragma kernel ShadingLookupDFG
+#pragma kernel PreIntegratedSkin
+
+#include "../../Library/Common.hlsl"
+#include "../../Library/MonteCarlo.hlsl"
+#include "../../Library/BSDF/Microfacet.hlsl"
+#include "../../Library/BSDF/Sheen.hlsl"
+#include "../../Library/Shading/DiffusionProfile.hlsl"
+#include "../../Library/Shading/ShadingLookup.hlsl"
+
+#define SHADING_LOOKUP_SAMPLE_COUNT 1024
+#define PRE_INTEGRATED_SKIN_SAMPLE_COUNT 512
+
+RWTexture2D<float4> UAV_ShadingLookup;
+RWTexture2DArray<float4> UAV_PreIntegratedSkin;
+
+[numthreads(8, 8, 1)]
+void ShadingLookupDFG(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= SHADING_LOOKUP_SIZE))
+    {
+        return;
+    }
+    float2 coordinates = id.xy / float(SHADING_LOOKUP_SIZE - 1);
+    float NoV = max(coordinates.x, 1e-3);
+    float perceptualRoughness = coordinates.y;
+    float alpha = pow2(perceptualRoughness);
+    float alpha2 = pow2(alpha);
+    float3 V = float3(sqrt(1 - NoV * NoV), 0, NoV);
+
+    float scale = 0;
+    float bias = 0;
+    float sheen = 0;
+    for (uint i = 0; i < SHADING_LOOKUP_SAMPLE_COUNT; ++i)
+    {
+        float2 random = Hammersley(i, SHADING_LOOKUP_SAMPLE_COUNT);
+
+        // GGX: importance-sampled half vectors, pdf(L) = D * NoH / (4 * VoH), so D * Vis * NoL / pdf = Vis * 4 * NoL * VoH / NoH.
+        float3 H = ImportanceSampleGGX(random, perceptualRoughness).xyz;
+        float VoH = saturate(dot(V, H));
+        float3 L = 2 * VoH * H - V;
+        float NoL = saturate(L.z);
+        if (NoL > 0)
+        {
+            float weight = Vis_SmithJointApprox(NoL, NoV, alpha2) * 4 * NoL * VoH / max(saturate(H.z), 1e-4);
+            float fresnel = pow5(1 - VoH);
+            scale += (1 - fresnel) * weight;
+            bias += fresnel * weight;
+        }
+
+        // Sheen: uniform hemisphere directions, pdf(L) = 1 / (2 * Pi).
+        float3 sheenL = UniformSampleHemisphere(random).xyz;
+        float sheenNoL = saturate(sheenL.z);
+        float sheenNoH = saturate(normalize(V + sheenL).z);
+        sheen += D_Charlie(sheenNoH, alpha) * Vis_Neubelt(sheenNoL, NoV) * sheenNoL * Two_Pi;
+    }
+    float3 lookup = float3(scale, bias, sheen) / SHADING_LOOKUP_SAMPLE_COUNT;
+    UAV_ShadingLookup[id.xy] = float4(saturate(lookup), 1);
+}
+
+// Diffuse response of a ring of curvature radius r lit at angle theta, for a shape distance d in units of r
+// (relativeDistance = d / r). The ring parameter x = Pi * t * |t| concentrates samples near the shading point, where a
+// narrow profile keeps its weight; dx = 2 * Pi * |t| * dt.
+float PreIntegratedRingResponse(float NoL, float relativeDistance)
+{
+    if (relativeDistance < 1e-4)
+    {
+        return saturate(NoL);
+    }
+    float theta = acos(clamp(NoL, -1, 1));
+    float response = 0;
+    float weightSum = 0;
+    for (uint i = 0; i < PRE_INTEGRATED_SKIN_SAMPLE_COUNT; ++i)
+    {
+        float t = (i + 0.5) / PRE_INTEGRATED_SKIN_SAMPLE_COUNT * 2 - 1;
+        float x = Pi * t * abs(t);
+        // Chord distance to the shading point in shape distances, 2 * r * |sin(x / 2)| / d, weighted by the Burley
+        // radial distribution exp(-s) + exp(-s / 3) and the ring parameterization.
+        float distance = 2 * abs(sin(x * 0.5)) / relativeDistance;
+        float weight = (exp(-distance) + exp(-distance / 3)) * abs(t);
+        response += saturate(cos(theta + x)) * weight;
+        weightSum += weight;
+    }
+    return response / max(weightSum, 1e-6);
+}
+
+// The dispatch covers one slice per uploaded profile record; an empty slot has zero shape distance, the clamped cosine.
+[numthreads(8, 8, 1)]
+void PreIntegratedSkin(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= PRE_INTEGRATED_SKIN_SIZE))
+    {
+        return;
+    }
+    float2 coordinates = id.xy / float(PRE_INTEGRATED_SKIN_SIZE - 1);
+    float NoL = coordinates.x * 2 - 1;
+    float scaledCurvature = PreIntegratedSkinCurvature(coordinates.y);
+    DiffusionProfileRecord profile = SRV_DiffusionProfiles[id.z];
+    // d_c / r = (d * kappa) * (d_c / d): the table axis is the profile distance times curvature.
+    float3 shapeRatio = profile.scatterAlbedoDistance.w > 0 ? DiffusionShapeDistance(profile) / profile.scatterAlbedoDistance.w : 0;
+    float3 relativeDistance = scaledCurvature * shapeRatio;
+    float3 response;
+    response.r = PreIntegratedRingResponse(NoL, relativeDistance.r);
+    response.g = PreIntegratedRingResponse(NoL, relativeDistance.g);
+    response.b = PreIntegratedRingResponse(NoL, relativeDistance.b);
+    UAV_PreIntegratedSkin[id] = float4(response, 1);
+}

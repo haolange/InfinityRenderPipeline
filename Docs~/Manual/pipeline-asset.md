@@ -15,7 +15,7 @@ The pipeline reads these values once when it is created. Edit them in the Inspec
 - Optional `qualityVolumeProfile` passed to `VolumeManager.Initialize(default, quality)`.
 - Shadows ([Shadows](shadows.md)), the light-probe system and Adaptive Probe Volumes ([Baked lighting](baked-gi.md)), reflection-probe resolution and slot count, the cookie atlas, frame settings for cameras and reflection-probe captures, output mode, and default materials.
 - `atmosphericalProfile`. Atmosphere is not a Volume. Scattering coefficients on the profile are stored per kilometer and converted to per meter when bound.
-- Diffusion profiles for skin scattering, at most 15 (more blocks pipeline creation). Each profile sets scatter color, distance, surface albedo, maximum radius and thickness (the share of the diffuse that scatters). The Volume only enables the feature and sets the sample count.
+- Diffusion profiles for skin (screen-space scattering and the pre-integrated table), at most 15 (more blocks pipeline creation). Each profile sets scatter color, distance, surface albedo, maximum radius and thickness (the share of the diffuse that scatters). The Volume only enables the feature and sets the sample count.
 - `meshBackendPolicy`: Auto, CPU direct, or GPU indirect. See [Mesh content](mesh.md).
 
 Multiple assets can bind to Quality Settings. Switching pipelines recreates the render pipeline and `Dispose` restores `SupportedRenderingFeatures`, `Shader.globalRenderPipeline`, and the captured `GraphicsSettings` flags.

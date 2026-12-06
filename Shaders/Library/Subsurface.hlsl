@@ -7,24 +7,15 @@
 #include "GBufferPack.hlsl"
 #include "Sideband.hlsl"
 #include "Random.hlsl"
-#include "Montcalo.hlsl"
+#include "MonteCarlo.hlsl"
 #include "ViewUniform.hlsl"
+#include "Shading/DiffusionProfile.hlsl"
 
 // Screen-space Burley diffusion of skin. Only pixels with the subsurface stencil bit run; the sideband's low nibble names
 // their profile (1..15) and its R the diffuse share of Scene Color. RasterSubsurfaceExtract writes D = SceneColor · R to
 // the irradiance target; RasterSubsurfaceScatter blurs D within one profile and blends Out = t·blur(D) + Dst·(1 − t·R),
 // so the diffuse it removes is exactly the diffuse it blurred. Specular and emission stay where they are.
 
-// C# DiffusionProfileRecord (Runtime/Lighting/DiffusionProfile.cs, GPU-RECORD marker).
-struct DiffusionProfileRecord
-{
-    // rgb: scatter albedo, w: scatter distance in world units.
-    float4 scatterAlbedoDistance;
-    // x: maximum radius in scatter distances, y: thickness (the share of the diffuse that scatters), zw: unused.
-    float4 parameters;
-};
-
-StructuredBuffer<DiffusionProfileRecord> SRV_DiffusionProfiles;
 Texture2D<float> SRV_DepthTexture;
 Texture2D SRV_GBufferTextureB;
 Texture2D<float4> SRV_Sideband;
@@ -34,13 +25,6 @@ Texture2D<float4> SRV_SubsurfaceIrradiance;
 float4 _SubsurfaceResolution;
 // x: sample count, y: profile count.
 float4 _SubsurfaceSampling;
-
-// Burley normalized diffusion R(r) = s / (8π r) · (exp(−s r) + exp(−s r / 3)), s = 1 / scatter distance.
-float3 EvaluateBurleyDiffusionProfile(float r, float3 scatteringDistance)
-{
-    float3 s = 1.0 / max(scatteringDistance, 0.0001);
-    return s * (exp(-s * r) + exp(-s * r / 3.0)) / (8.0 * Pi * max(r, 0.0001));
-}
 
 // Importance-samples the heavier exponential tail (rate s / 3) of the Burley profile.
 float SampleBurleyRadius(float u, float scatterDistance)
@@ -86,7 +70,6 @@ float4 ScatterSubsurface(uint2 pixel)
         return float4(0, 0, 0, 1);
     }
     DiffusionProfileRecord profile = SRV_DiffusionProfiles[sideband.Profile - 1];
-    float3 albedo = profile.scatterAlbedoDistance.rgb;
     float distance = profile.scatterAlbedoDistance.w;
     float worldRadius = profile.parameters.x * distance;
     float thickness = saturate(profile.parameters.y);
@@ -131,7 +114,7 @@ float4 ScatterSubsurface(uint2 pixel)
         }
         // Compensate the sampled exponential radial PDF, including the polar Jacobian.
         float pdf = exp(-r / max(3 * distance, 1e-5)) / max(3 * distance, 1e-5);
-        float3 weight = EvaluateBurleyDiffusionProfile(r, distance * albedo) * r / max(pdf, 1e-10) * normalWeight;
+        float3 weight = EvaluateBurleyDiffusionProfile(r, DiffusionShapeDistance(profile)) * r / max(pdf, 1e-10) * normalWeight;
         sum += SRV_SubsurfaceIrradiance[tapPixel].rgb * weight;
         weights += weight;
     }

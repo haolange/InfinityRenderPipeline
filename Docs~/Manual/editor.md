@@ -2,7 +2,7 @@
 
 Editor windows and inspectors use Unity IMGUI and `EditorStyles`, except the default Volume drawer on Global Settings, which is UI Toolkit hosting the Volume editor. Colors in the Render Graph Viewer are local to that window. The package does not ship a visual theme, type ramp or component library.
 
-Assigning an Infinity pipeline asset selects the camera, light and Volume Profile inspectors below. Mesh, decal, atmosphere, diffusion and the pipeline asset inspectors are not gated on that assignment. InfinityLit follows the material shader.
+Assigning an Infinity pipeline asset selects the camera, light and Volume Profile inspectors below. Mesh, decal, atmosphere, diffusion and the pipeline asset inspectors are not gated on that assignment. Composed material inspectors follow the material shader.
 
 ## Windows
 
@@ -17,7 +17,9 @@ Assigning an Infinity pipeline asset selects the camera, light and Volume Profil
 | Lighting Environment | Window > Rendering > Lighting > Environment | Realtime and baked environment, atmosphere profile, baking sky, ambient and reflection intensity. |
 | Use Atmosphere As Baking Sky | Window > Infinity > Lighting > Use Atmosphere As Baking Sky | Writes the baking-sky assets for the saved scene. See [Baked lighting](baked-gi.md). |
 | Clamp light channels | Window > Infinity > Lighting > Clamp Light Channels In Open Scenes | Keeps the four light channels of every mask in the open scenes, with Undo; warns about each mask left empty. Does not save. See [Lights](lights.md). |
-| Apply surface route state | Window > Infinity > Materials > Apply Surface Route State To Project Materials | Applies pass enables, including `RasterEmissivePass`, and the GBuffer stencil reference from each routed material under `Assets`, with Undo. Saves a material whose emissive pass enable changed. Reports materials with an invalid route. See [Materials](materials.md). |
+| View Generated Shader | Assets > Infinity > View Generated Shader | Writes the generated ShaderLab of the selected `.infinityshader` to `Temp/InfinityShaderComposition/` and opens it. See [Shader authoring](shader-authoring.md). |
+| Write Composition Snapshots | Infinity > Shaders > Write Composition Snapshots | Rewrites the package's composition snapshots from the current compiler. |
+| Shader Graph validation graphs | Infinity > Shaders > Create Shader Graph Validation Graphs | Writes one Lit, Unlit and Decal graph with every block into a new `InfinityShaderGraphValidation` folder under the selected `Assets` folder (never over an existing graph), imports them and logs each graph's shader compiler message count. |
 | Rendering Debugger | Window > Analysis > Rendering Debugger | See [Rendering Debugger](rendering-debugger.md). |
 | Render Graph Viewer | Window > Analysis > Infinity Render Graph Viewer | See below. |
 | Validation fixtures | Window > Infinity > Create … Fixture | Scenes for lights, shadows, cookies, probes, baked lighting, screen space, decals, translucency, temporal effects, output, volumes and UI. |
@@ -41,8 +43,8 @@ The command-line adapter under `Editor/Cli` is compiled only with `INFINITY_UNIT
 | Pipeline asset | Rendering, Lighting & Shadows (including interactive 1–4 Cascade Split ratio bar, power-of-two resolution popups, shadow-filter quality, and VRAM budget readouts), Post-processing & Output, Frame Settings (Cameras and Reflection Probe Captures), Default Materials. Runtime shaders resolve from Global Settings |
 | Atmospherical Profile | Planet, Scatter, Quality. Reset to Earth restores the packaged physical range |
 | Diffusion Profile | Scatter (color, distance, surface albedo, maximum radius, thickness), plus the index of this profile on the pipeline asset |
-| InfinityLit | Surface Options, Surface Inputs, Baked Emission, Advanced / Render State |
-| InfinitySkin | Surface Inputs, Specular, Subsurface (profile index with an out-of-list or empty-slot warning) |
+| Composed surfaces (Surface, LayeredSurface, Hair, Unlit) | Preset, Surface Options, the shader's other groups (Base or Layers, Translucency), Features with one group per enabled feature, Baked Emission when the shader has emission, render queue and GPU Instancing. The Subsurface group warns about a profile index outside the list or on an empty slot |
+| Terrain material | Height Blend (with Height Transition), Instanced Per-pixel Normal, render queue and GPU Instancing. Normal and mask keywords follow the terrain's layers |
 | Shader Graph Lit | Surface Options, Advanced / Render State |
 | Terrain | General, and Rebuild Sector From Unity Terrain |
 | Additional reflection-probe data | Influence, Sphere Radius when the influence is a sphere, and Maximum Draw Distance / Fade |

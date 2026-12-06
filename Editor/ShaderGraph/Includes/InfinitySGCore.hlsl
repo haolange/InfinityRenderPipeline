@@ -16,13 +16,13 @@
 #define SHADERPASS_META 9
 #define SHADERPASS_DBUFFER 10
 #define SHADERPASS_EMISSIVE 11
+#define SHADERPASS_DIRECT_DECAL 12
+#define SHADERPASS_DIRECT_DECAL_NORMAL 13
 
-#include "Packages/com.infinity.render-pipeline/Shaders/Library/Common.hlsl"
-#include "Packages/com.infinity.render-pipeline/Shaders/Library/ShaderVariables.hlsl"
+// The composed passes' prologue: per-draw constants, instancing, the mesh pipeline's procedural instances and LOD dither.
+#include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl"
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Texture.hlsl"
-#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Packing.hlsl"
-#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/UnityInstancing.hlsl"
 
 // Set by ScriptableRenderContext.SetupCameraProperties.
 float4 unity_OrthoParams;
@@ -36,7 +36,6 @@ float4 unity_OrthoParams;
 #endif
 
 #include "Packages/com.unity.shadergraph/ShaderGraphLibrary/ShaderVariablesFunctions.hlsl"
-#include "Packages/com.infinity.render-pipeline/Shaders/Library/MotionVectors.hlsl"
 
 // Infinity renders without dynamic resolution scaling of the screen parameters.
 float4 GetScaledScreenParams()

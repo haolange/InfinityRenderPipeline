@@ -162,14 +162,19 @@ namespace InfinityTech.Rendering.ShaderComposition
             return members;
         }
 
+        // A shader whose every value is engine-owned or a render state (terrain) has no UnityPerMaterial buffer.
         internal static void WriteProgramDeclarations(ShaderLabWriter writer, ShaderModel shader)
         {
-            writer.Line("CBUFFER_START(UnityPerMaterial)");
-            foreach (string member in ConstantBufferMembers(shader))
+            List<string> members = ConstantBufferMembers(shader);
+            if (members.Count > 0)
             {
-                writer.Line("    " + member);
+                writer.Line("CBUFFER_START(UnityPerMaterial)");
+                foreach (string member in members)
+                {
+                    writer.Line("    " + member);
+                }
+                writer.Line("CBUFFER_END");
             }
-            writer.Line("CBUFFER_END");
             foreach (ParameterModel parameter in shader.parameters)
             {
                 if (!parameter.isTexture || parameter.HasFlag(EParameterFlags.Engine))

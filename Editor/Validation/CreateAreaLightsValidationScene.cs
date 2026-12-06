@@ -37,10 +37,10 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            Shader litShader = Shader.Find("InfinityPipeline/InfinityLit");
+            Shader litShader = Shader.Find("InfinityPipeline/Surface");
             if (litShader == null)
             {
-                throw new System.InvalidOperationException("InfinityRP Validation: InfinityPipeline/InfinityLit shader missing.");
+                throw new System.InvalidOperationException("InfinityRP Validation: InfinityPipeline/Surface shader missing.");
             }
 
             Material glossy = CreateMaterial(MaterialDirectory, litShader, "Glossy", new Color(0.18f, 0.18f, 0.2f), 0.12f);

@@ -22,10 +22,9 @@ void DecodeGBufferContract(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    SurfaceData surface;
-    DecodeSurface(id.xy, SRV_GBufferTextureA, SRV_GBufferTextureB, surface);
+    SurfaceProxy surface = DecodeSurfaceProxy(id.xy, SRV_GBufferTextureA, SRV_GBufferTextureB);
     SidebandData sideband = UnpackSideband(SRV_Sideband[id.xy]);
-    UAV_DecodedAlbedo[id.xy] = float4(surface.Albedo, surface.Roughness);
-    UAV_DecodedNormal[id.xy] = float4(surface.Normal, surface.Metallic);
+    UAV_DecodedAlbedo[id.xy] = float4(surface.baseColor, surface.roughness);
+    UAV_DecodedNormal[id.xy] = float4(surface.normalWS, surface.metallic);
     UAV_DecodedSideband[id.xy] = float4(sideband.DiffuseRatio, sideband.BakedVisibility, (float)(sideband.Profile + sideband.LightChannels * 16u));
 }

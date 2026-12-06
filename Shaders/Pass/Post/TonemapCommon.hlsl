@@ -53,7 +53,6 @@ half3 FilmToneMap( half3 LinearColor )
 	const float3x3 AP1_2_AP0 = mul( XYZ_2_AP0_MAT, AP1_2_XYZ_MAT );
 	
 	float3 ColorAP1 = LinearColor;
-	//float3 ColorAP1 = mul( sRGB_2_AP1, float3(LinearColor) );
 
 #if 0
 	{
@@ -100,7 +99,7 @@ half3 FilmToneMap( half3 LinearColor )
 	const float RRT_RED_WIDTH = 135;
 	float hue = rgb_2_hue( ColorAP0 );
 	float centeredHue = center_hue( hue, RRT_RED_HUE );
-	float hueWeight = Square( smoothstep( 0, 1, 1 - abs( 2 * centeredHue / RRT_RED_WIDTH ) ) );
+	float hueWeight = pow2( smoothstep( 0, 1, 1 - abs( 2 * centeredHue / RRT_RED_WIDTH ) ) );
 		
 	ColorAP0.r += hueWeight * saturation * (RRT_RED_PIVOT - ColorAP0.r) * (1. - RRT_RED_SCALE);
 #endif

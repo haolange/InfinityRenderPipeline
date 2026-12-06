@@ -7,7 +7,7 @@ namespace InfinityTech.Rendering.Editor
 {
     // Material GUI of Infinity Lit Shader Graphs (named by string in Editor/ShaderGraph/InfinityLitSubTarget.cs). The
     // graph's own properties draw as usual; the routing properties the target adds are hidden floats, drawn here with
-    // the same choices as InfinityLit, and a route change applies the pass enables through MaterialRouteUtility.
+    // the same choices as InfinityPipeline/Surface, and a route change applies the pass enables through MaterialRouteUtility.
     public class InfinityShaderGraphLitGUI : ShaderGUI
     {
         static readonly string[] s_Routes = { "Deferred", "Forward" };
@@ -33,7 +33,7 @@ namespace InfinityTech.Rendering.Editor
             materialEditor.LightmapEmissionFlagsProperty(0, true, true);
 
             if (routeChanged)
-                InfinityLitGUI.ApplyTargets(materialEditor, true);
+                InfinityMaterialGUI.ApplyMaterialState(materialEditor, true);
         }
 
         public override void AssignNewShaderToMaterial(Material material, Shader oldShader, Shader newShader)

@@ -25,6 +25,7 @@ namespace InfinityTech.Rendering.Pipeline
         RasterCopyShadowDepthTiles,
         ComputeShadowMoments,
         ComputeAtmosphericLUT,
+        ComputeShadingLookup,
         ComputeLightTileMask,
         ComputeLightCookies,
         ComputeReflectionProbes,
@@ -112,7 +113,9 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly RGResourceKey CustomSkyCubemap = new RGResourceKey("_CustomSkyCubemap");
         public static readonly RGResourceKey CustomSkySH = new RGResourceKey("_CustomSkySH");
         public static readonly RGResourceKey CustomSkyGGXPrefilter = new RGResourceKey("_CustomSkyGGXPrefilter");
-        public static readonly int AtmosphereIBLMaxMip = Shader.PropertyToID("_AtmosphereIBLMaxMip");
+        public static readonly RGResourceKey ShadingLookup = new RGResourceKey("_ShadingLookupTexture");
+        public static readonly RGResourceKey PreIntegratedSkin = new RGResourceKey("_PreIntegratedSkinTexture");
+        public static readonly RGResourceKey DiffusionProfiles = new RGResourceKey("_DiffusionProfileBuffer");
         public static readonly RGResourceKey OcclusionBuffer = new RGResourceKey("_OcclusionTexture");
         public static readonly RGResourceKey OcclusionHalfBuffer = new RGResourceKey("_OcclusionHalfTexture");
         public static readonly RGResourceKey SpatialTempBuffer = new RGResourceKey("_SpatialTempTexture");

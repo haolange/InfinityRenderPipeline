@@ -146,43 +146,28 @@ namespace InfinityTech.Rendering.ShaderComposition
             var passNames = new HashSet<string>();
             foreach (ReferenceSyntax reference in syntax.passSets)
             {
-                if (!m_Library.passSets.TryGetValue(reference.name, out PassSetSyntax passSet))
+                // A reference names a passset or a single pass.
+                if (m_Library.passSets.TryGetValue(reference.name, out PassSetSyntax passSet))
                 {
-                    m_Diagnostics.Error(reference.location, "unknown passset '" + reference.name + "'");
-                    continue;
+                    for (int index = 0; index < passSet.passes.Count; ++index)
+                    {
+                        SelectPass(passSet.passes[index], passSet.passLocations[index], shader, passNames, lightModes);
+                    }
                 }
-                for (int index = 0; index < passSet.passes.Count; ++index)
+                else if (m_Library.passes.ContainsKey(reference.name))
                 {
-                    string passName = passSet.passes[index];
-                    if (!m_Library.passes.TryGetValue(passName, out PassSyntax passSyntax))
-                    {
-                        m_Diagnostics.Error(passSet.passLocations[index], "unknown pass '" + passName + "'");
-                        continue;
-                    }
-                    if (!passNames.Add(passName))
-                    {
-                        m_Diagnostics.Error(passSet.passLocations[index], "pass '" + passName + "' is selected twice");
-                        continue;
-                    }
-                    PassModel pass = ResolvePass(passSyntax, shader);
-                    if (!string.IsNullOrEmpty(pass.lightMode))
-                    {
-                        if (lightModes.TryGetValue(pass.lightMode, out string other))
-                        {
-                            m_Diagnostics.Error(passSyntax.location, "LightMode " + pass.lightMode + " is already used by pass '" + other + "'");
-                        }
-                        else
-                        {
-                            lightModes.Add(pass.lightMode, passName);
-                        }
-                    }
-                    shader.passes.Add(pass);
+                    SelectPass(reference.name, reference.location, shader, passNames, lightModes);
+                }
+                else
+                {
+                    m_Diagnostics.Error(reference.location, "unknown pass or passset '" + reference.name + "'");
                 }
             }
             if (shader.passes.Count == 0)
             {
                 m_Diagnostics.Error(syntax.location, "the shader selects no pass");
             }
+            ValidateFragmentFeatures(shader);
 
             // Tags, dependencies, presets
 
@@ -314,6 +299,74 @@ namespace InfinityTech.Rendering.ShaderComposition
                     }
                 }
             }
+        }
+
+        // A fragment-only keyword is undefined in the vertex program, so a stage input it switches would give the two
+        // stages different Varyings.
+        private void ValidateFragmentFeatures(ShaderModel shader)
+        {
+            var conditioned = new HashSet<string>();
+            void Collect(List<RequirementModel> requirements)
+            {
+                foreach (RequirementModel requirement in requirements)
+                {
+                    conditioned.UnionWith(requirement.conditions);
+                }
+            }
+            foreach (ComponentModel component in new[] { shader.geometry, shader.surface, shader.shading })
+            {
+                if (component != null)
+                {
+                    Collect(component.requirements);
+                    Collect(component.coverageRequirements);
+                }
+            }
+            foreach (PassModel pass in shader.passes)
+            {
+                Collect(pass.vertexRequirements);
+                Collect(pass.fragmentRequirements);
+            }
+            foreach (FeatureModel feature in shader.features)
+            {
+                if (!feature.fragmentOnly)
+                {
+                    continue;
+                }
+                foreach (string keyword in feature.keywords)
+                {
+                    if (conditioned.Contains(keyword))
+                    {
+                        m_Diagnostics.Error(feature.location, "keyword " + keyword + " of fragment-only feature '" + feature.name + "' switches a stage input; use stage all");
+                    }
+                }
+            }
+        }
+
+        private void SelectPass(string passName, CompositionLocation location, ShaderModel shader, HashSet<string> passNames, Dictionary<string, string> lightModes)
+        {
+            if (!m_Library.passes.TryGetValue(passName, out PassSyntax passSyntax))
+            {
+                m_Diagnostics.Error(location, "unknown pass '" + passName + "'");
+                return;
+            }
+            if (!passNames.Add(passName))
+            {
+                m_Diagnostics.Error(location, "pass '" + passName + "' is selected twice");
+                return;
+            }
+            PassModel pass = ResolvePass(passSyntax, shader);
+            if (!string.IsNullOrEmpty(pass.lightMode))
+            {
+                if (lightModes.TryGetValue(pass.lightMode, out string other))
+                {
+                    m_Diagnostics.Error(passSyntax.location, "LightMode " + pass.lightMode + " is already used by pass '" + other + "'");
+                }
+                else
+                {
+                    lightModes.Add(pass.lightMode, passName);
+                }
+            }
+            shader.passes.Add(pass);
         }
 
         private static string Expand(string text, string index)

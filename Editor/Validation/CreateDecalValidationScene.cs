@@ -50,10 +50,10 @@ namespace InfinityTech.Rendering.Editor.Validation
             ground.name = "Ground";
             ground.transform.position = Vector3.zero;
             ground.transform.localScale = new Vector3(2.0f, 1.0f, 2.0f);
-            Shader litShader = Shader.Find("InfinityPipeline/InfinityLit");
+            Shader litShader = Shader.Find("InfinityPipeline/Surface");
             if (litShader == null)
             {
-                throw new System.InvalidOperationException("InfinityRP Validation: InfinityPipeline/InfinityLit shader missing.");
+                throw new System.InvalidOperationException("InfinityRP Validation: InfinityPipeline/Surface shader missing.");
             }
 
             string groundMatPath = MaterialDirectory + "/Ground.mat";

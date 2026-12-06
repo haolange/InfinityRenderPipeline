@@ -55,6 +55,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle aerialTransmittanceHandle;
             public RGTextureHandle colorPyramidHandle;
             public RGTextureHandle translucentDepthHandle;
+            public SurfaceLightingInputs lighting;
         }
 
         internal void RasterTranslucentDepth(in ViewContext context, in RGMeshViewHandle viewHandle)
@@ -143,7 +144,13 @@ namespace InfinityTech.Rendering.Pipeline
             float fogMaxDistance = context.volumes.volumetricFog.MaxDistance.value;
             float aerialDistance = context.atmosphere.aerialPerspectiveDistance;
 
-            PerObjectData perObjectData = writeMotion ? PerObjectData.MotionVectors : PerObjectData.None;
+            // Lit translucent surfaces read the renderer's baked lighting like forward opaque ones.
+            PerObjectData perObjectData = PerObjectData.Lightmaps | PerObjectData.LightProbe | PerObjectData.OcclusionProbe | PerObjectData.ShadowMask
+                | PerObjectData.LightProbeProxyVolume | PerObjectData.OcclusionProbeProxyVolume;
+            if (writeMotion)
+            {
+                perObjectData |= PerObjectData.MotionVectors;
+            }
             // T2 also draws materials that only have Unity's unlit pass.
             RendererListParams listParameters = samplerId == CustomSamplerId.RasterTranslucentT2
                 ? CameraRendererLists.CreateWithUnlit(context.cullingResults, context.camera, lightMode, InfinityRenderQueue.k_RenderQueue_AllTransparent,
@@ -186,6 +193,9 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.colorPyramidHandle = passHandle.ReadTexture(colorPyramidHandle);
                 }
                 passData.translucentDepthHandle = passHandle.ReadTexture(translucentDepthHandle);
+                SurfaceLightingInputs lighting = SurfaceLightingInputs.Query(m_RGBuilder, context, ESurfaceLightingConsumer.Translucent);
+                lighting.Read(passHandle);
+                passData.lighting = lighting;
 
                 passHandle.SetExecuteFunc((in TranslucentColorPassData passData, in RGRasterEncoder cmdEncoder) =>
                 {
@@ -210,6 +220,7 @@ namespace InfinityTech.Rendering.Pipeline
                         cmdEncoder.SetGlobalTexture(InfinityShaderIDs.ColorPyramidBuffer, passData.colorPyramidHandle);
                     }
                     cmdEncoder.SetGlobalTexture(InfinityShaderIDs.TranslucentDepthBuffer, passData.translucentDepthHandle);
+                    passData.lighting.BindGlobal(cmdEncoder);
                     cmdEncoder.SubmitMeshDrawList(passData.meshDrawListHandle);
                     cmdEncoder.DrawRendererList(passData.rendererListHandle);
                 });

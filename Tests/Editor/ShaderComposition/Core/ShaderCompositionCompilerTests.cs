@@ -307,7 +307,16 @@ shader ""InfinityPipeline/Test""
             StringAssert.Contains("#define INFINITY_VARYING_UV0 1", forward);
             StringAssert.Contains("#if defined(_NORMALMAP) || defined(_ANISOTROPY)\n            #define INFINITY_VARYING_TANGENT_WS 1\n            #endif", forward);
             StringAssert.Contains("#define INFINITY_PASS_FORWARD 1", forward);
-            StringAssert.Contains("#define INFINITY_MESH_INSTANCING 1", forward);
+            StringAssert.DoesNotContain("INFINITY_MESH_INSTANCING", forward);
+        }
+
+        [Test]
+        public void FragmentOnlyFeature_CannotSwitchAStageInput()
+        {
+            string library = k_LibraryText.Replace("requires normal, tangent when _NORMALMAP || _ANISOTROPY;", "requires normal, tangent when _NORMALMAP || _ANISOTROPY || _SUBSURFACE_SCREENSPACE;");
+            CompositionResult result = Compile(k_ShaderText, library);
+            Assert.IsFalse(result.succeeded);
+            StringAssert.Contains("keyword _SUBSURFACE_SCREENSPACE of fragment-only feature 'Subsurface' switches a stage input", Diagnostics(result));
         }
 
         [Test]
@@ -369,7 +378,7 @@ shader ""InfinityPipeline/Test""
             Assert.IsFalse(result.succeeded);
             string diagnostics = Diagnostics(result);
             StringAssert.Contains("unknown surface 'Missing'", diagnostics);
-            StringAssert.Contains("unknown passset 'Translucent'", diagnostics);
+            StringAssert.Contains("unknown pass or passset 'Translucent'", diagnostics);
         }
 
         [Test]

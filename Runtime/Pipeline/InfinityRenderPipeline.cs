@@ -24,6 +24,7 @@ namespace InfinityTech.Rendering.Pipeline
         readonly AnalyticShadowPass m_AnalyticShadowPass;
         readonly CombineLutPass m_CombineLutPass;
         readonly AtmosphericLUTPass m_AtmosphericLUTPass;
+        readonly ShadingLookupPass m_ShadingLookupPass;
         readonly TemporalColorSourcePass m_TemporalColorSourcePass;
         readonly HiZPass m_HiZPass;
         readonly MeshOcclusionPass m_MeshOcclusionPass;
@@ -74,6 +75,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_AnalyticShadowPass = new AnalyticShadowPass(graph);
                 m_CombineLutPass = new CombineLutPass(graph, resources);
                 m_AtmosphericLUTPass = new AtmosphericLUTPass(graph, resources, renderContext.atmosphereCache);
+                m_ShadingLookupPass = new ShadingLookupPass(graph, resources, settings, renderContext.shadingLookup);
                 m_TemporalColorSourcePass = new TemporalColorSourcePass(graph, resources);
                 m_HiZPass = new HiZPass(graph, resources);
                 m_MeshOcclusionPass = new MeshOcclusionPass(graph, m_HiZPass, InfinityMeshPasses.Depth);
@@ -106,7 +108,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_DeferredShadingPass = new DeferredShadingPass(graph, resources, settings);
                 m_EmissivePass = new EmissivePass(graph, settings, InfinityMeshPasses.Emissive);
                 m_ForwardPass = new ForwardPass(graph, settings, InfinityMeshPasses.Forward);
-                m_SubsurfacePass = new SubsurfacePass(graph, resources, settings, renderContext.resourcePool);
+                m_SubsurfacePass = new SubsurfacePass(graph, resources, settings);
                 m_AtmosphericSkyFogPass = new AtmosphericSkyFogPass(graph, resources);
                 m_TranslucentPass = new TranslucentPass(graph, settings, InfinityMeshPasses.TranslucentDepth,
                     InfinityMeshPasses.TranslucentT0, InfinityMeshPasses.TranslucentT1, InfinityMeshPasses.TranslucentT2);
@@ -130,16 +132,11 @@ namespace InfinityTech.Rendering.Pipeline
             }
             catch (Exception constructionFailure)
             {
-                // The pass-owned diffusion buffer returns to the pool before the base releases the render context.
+                // The pass-owned deferred shading material is destroyed before the base releases the render context.
                 var failures = new List<Exception> { constructionFailure };
                 if (m_DeferredShadingPass != null)
                 {
                     try { m_DeferredShadingPass.Dispose(); }
-                    catch (Exception cleanupFailure) { failures.Add(cleanupFailure); }
-                }
-                if (m_SubsurfacePass != null)
-                {
-                    try { m_SubsurfacePass.Dispose(); }
                     catch (Exception cleanupFailure) { failures.Add(cleanupFailure); }
                 }
                 try { ReleaseOwnedResources(); }
@@ -194,6 +191,10 @@ namespace InfinityTech.Rendering.Pipeline
             using (PipelineCpuMarkers.s_RecordComputeAtmosphericLUT.Auto())
             {
                 m_AtmosphericLUTPass.ComputeAtmosphericLUT(context);
+            }
+            using (PipelineCpuMarkers.s_RecordComputeShadingLookup.Auto())
+            {
+                m_ShadingLookupPass.ComputeShadingLookup(context);
             }
             using (PipelineCpuMarkers.s_RecordComputeTemporalColorPyramid.Auto())
             {
@@ -389,7 +390,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        // The pass-owned diffusion buffer returns to the pool before the base disposes the render context.
+        // The pass-owned deferred shading material is destroyed before the base disposes the render context.
         protected override void Dispose(bool disposing)
         {
             Exception passFailure = null;
@@ -397,8 +398,6 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 try { m_DeferredShadingPass.Dispose(); }
                 catch (Exception error) { passFailure = error; }
-                try { m_SubsurfacePass.Dispose(); }
-                catch (Exception error) { if (passFailure == null) passFailure = error; }
             }
             try
             {

@@ -20,6 +20,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly SceneWorld sceneWorld;
         internal readonly RGBuilder graph;
         internal readonly AtmosphereSharedCache atmosphereCache;
+        internal readonly ShadingLookupTables shadingLookup;
         internal readonly ProbeVolumeIntegration probeVolumes;
         internal readonly InfinityRayTracingEnvironment rayTracing;
         internal readonly CameraStateTable cameras;
@@ -37,12 +38,13 @@ namespace InfinityTech.Rendering.Pipeline
                 graph = new RGBuilder("RenderGraph", resourcePool, capabilities.asyncCompute && SystemInfo.supportsAsyncCompute);
                 graph.SetMeshWorld(sceneWorld.meshes);
                 atmosphereCache = new AtmosphereSharedCache(resourcePool);
+                shadingLookup = new ShadingLookupTables(resourcePool);
                 probeVolumes = new ProbeVolumeIntegration(settings);
                 rayTracing = settings.enableRayTrace ? new InfinityRayTracingEnvironment(resourcePool) : null;
                 cameras = new CameraStateTable(resourcePool);
                 frameTransactions = new IFrameTransaction[]
                 {
-                    atmosphereCache, sceneWorld.lights.shadowCache, sceneWorld.lights.cookieAtlas, sceneWorld.probes.atlas
+                    atmosphereCache, shadingLookup, sceneWorld.lights.shadowCache, sceneWorld.lights.cookieAtlas, sceneWorld.probes.atlas
                 };
             }
             catch (Exception constructionFailure)
@@ -67,6 +69,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (cameras != null) Release(cameras.Dispose);
             if (rayTracing != null) Release(rayTracing.Dispose);
             if (probeVolumes != null) Release(probeVolumes.Dispose);
+            if (shadingLookup != null) Release(shadingLookup.Dispose);
             if (atmosphereCache != null) Release(atmosphereCache.Dispose);
             if (graph != null) Release(graph.Dispose);
             if (sceneWorld != null) Release(sceneWorld.Dispose);

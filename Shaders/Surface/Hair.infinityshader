@@ -1,0 +1,21 @@
+// InfinityPipeline/Hair: strand cards with the Fiber shading model, forward only.
+
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Geometry.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Shading.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Surface.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Passes.infinityshaderlib";
+
+shader "InfinityPipeline/Hair"
+{
+    category surface;
+    geometry Mesh;
+    surface Hair;
+    shading Fiber;
+    feature AlphaClip, FlowMap;
+    passes Opaque;
+    meshinstancing;
+    instancing "procedural:SetupInfinityInstance renderinglayer";
+    tag "RenderType" = "Opaque";
+    tag "IgnoreProjector" = "True";
+    inspector "InfinityTech.Rendering.Editor.InfinityMaterialGUI";
+}

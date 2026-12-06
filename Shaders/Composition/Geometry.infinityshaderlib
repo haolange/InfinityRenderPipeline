@@ -1,0 +1,7 @@
+// Geometry components of composed shaders.
+
+// Renderers and the mesh pipeline's procedural instances.
+geometry Mesh
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Geometry/MeshGeometry.hlsl";
+}

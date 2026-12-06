@@ -139,12 +139,4 @@ float3 BlendReflectionProbesWithSky(float3 positionWS, float3 reflectionWS, floa
 #endif
 }
 
-// Unified composition contract across Raster reflection (premultiplied radiance, coverage in alpha), Clustered probes,
-// and Sky fallback.
-float3 ComposeSpecularEnvironment(float4 rasterReflection, float3 positionWS, float3 reflectionWS, float roughness, uint2 pixelCoord, float viewDepth, float3 sky)
-{
-    float rasterWeight = saturate(rasterReflection.a);
-    float3 probesAndSky = BlendReflectionProbesWithSky(positionWS, reflectionWS, roughness, pixelCoord, viewDepth, sky);
-    return rasterReflection.rgb + probesAndSky * (1.0 - rasterWeight);
-}
 #endif

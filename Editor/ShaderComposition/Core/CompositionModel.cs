@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.ShaderComposition
     }
 
     // The logical inputs a stage can require. Vertex requirements become INFINITY_ATTRIBUTE_* and fragment requirements
-    // INFINITY_VARYING_*; Shaders/Library/Pass/SurfaceInterface.hlsl closes them (a varying implies its attribute).
+    // INFINITY_VARYING_*; each geometry component (Shaders/Library/Geometry) closes them: a varying implies its attribute.
     internal static class CompositionRequirements
     {
         internal static readonly string[] vertex = { "normal", "tangent", "uv0", "uv1", "uv2", "uv3", "color", "previousposition" };

@@ -1,44 +1,16 @@
-#include "Packages/com.infinity.render-pipeline/Shaders/Library/TextureView.hlsl"
 #ifndef INFINITY_SG_TRANSLUCENT_PASS
 #define INFINITY_SG_TRANSLUCENT_PASS
-// Translucent stages of InfinityLit / InfinityUnlit: T0 fogged, T1 refracted through the color pyramid, T2 plain. All
-// write the reactive mask and motion like the hand-written shaders.
-#include "Packages/com.infinity.render-pipeline/Shaders/Library/TranslucentOutput.hlsl"
-struct InfinityTranslucentOutput
-{
-    float4 color : SV_Target0;
-#if defined(INFINITY_WRITE_REACTIVE_MASK)
-    float reactive : SV_Target1;
-#endif
-    float2 motion : INFINITY_MOTION_TARGET;
-};
-
-InfinityTranslucentOutput frag(PackedVaryings packedInput)
+#include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/TranslucentShading.hlsl"
+// Lit translucent stages T0, T1 and T2 of an Infinity Lit graph: the graph's Standard surface shaded by the composed
+// passes' ShadeTranslucent (premultiplied: coverage from Alpha, no refraction share).
+TranslucentFragmentOutput frag(PackedVaryings packedInput)
 {
     Varyings input = UnpackVaryings(packedInput);
     UNITY_SETUP_INSTANCE_ID(input);
-    InfinitySurface surface = EvaluateInfinitySurface(input);
-
-    float3 positionWS = input.positionWS;
-    float2 screenUV = input.positionCS.xy / _ScreenParams.xy;
-    float3 color = surface.baseColor + surface.emission;
-    InfinityTranslucentOutput output;
-#if SHADERPASS == SHADERPASS_TRANSLUCENT_T0
-    output.color = ApplyT0Fog(color, surface.alpha, screenUV, length(positionWS - _WorldSpaceCameraPos));
-#elif SHADERPASS == SHADERPASS_TRANSLUCENT_T1
-    float glassDepth = InfinitySampleLevel(_TranslucentDepthTexture,Global_point_clamp_sampler,screenUV,0).r;
-    float thickness = saturate(abs(LinearEyeDepth(input.positionCS.z, _ZBufferParams) - LinearEyeDepth(glassDepth, _ZBufferParams)) * 0.05);
-    float4 refracted = SampleRefractionPyramid(screenUV, InfinitySurfaceNormalWS(input, surface.normalTS), _RefractionStrength * (0.25 + thickness), surface.roughness);
-    output.color = float4(lerp(color, refracted.rgb * color, saturate(surface.alpha)), surface.alpha);
-#else
-    output.color = float4(color, surface.alpha);
-#endif
-#if defined(INFINITY_WRITE_REACTIVE_MASK)
-    output.reactive = TranslucentReactive(surface.alpha);
-#endif
+    SurfaceGeometry geometry = InfinitySGGeometry(input);
+    SurfaceData surface = InfinitySGSurfaceData(EvaluateInfinitySurface(input), geometry);
     float4 currentClip, previousClip;
-    InfinityMotionClip(positionWS, currentClip, previousClip);
-    output.motion = SurfaceVelocity(currentClip, previousClip);
-    return output;
+    InfinityMotionClip(geometry.positionWS, currentClip, previousClip);
+    return ShadeTranslucent(geometry, surface, currentClip, previousClip);
 }
 #endif

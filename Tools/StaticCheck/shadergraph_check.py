@@ -15,22 +15,33 @@ META_BLOCKS = ["BaseColor", "Metallic", "Emission", "Alpha", "AlphaClipThreshold
 COLOR_BLOCKS = ["BaseColor", "Emission", "Alpha", "AlphaClipThreshold"]
 DECAL_BLOCKS = ["BaseColor", "NormalTS", "Metallic", "Roughness", "Occlusion", "Alpha"]
 BAKED = [["LIGHTMAP_ON"], ["DIRLIGHTMAP_COMBINED"], ["SHADOWS_SHADOWMASK"], ["PROBE_VOLUMES_L1", "PROBE_VOLUMES_L2"]]
+DECALS = [["_DBUFFER"], ["_CLUSTERED_DECALS"]]
+DITHER = [["INFINITY_LOD_DITHER"]]
+SCREEN_SPACE = [["INFINITY_AO"], ["INFINITY_SSGI"], ["INFINITY_SSR"], ["INFINITY_CONTACT_SUN"], ["INFINITY_CONTACT_MASK"], ["INFINITY_RASTER_REFLECTION"]]
+LIGHTING = [["INFINITY_ANALYTIC_SHADOW"], ["INFINITY_CASCADE_SHADOW_MOMENTS"], ["INFINITY_LOCAL_SHADOW_MAP"], ["INFINITY_LOCAL_SHADOW_MOMENTS"],
+            ["INFINITY_CASCADE_MOMENTS_RG"], ["INFINITY_LOCAL_MOMENTS_RG"], ["INFINITY_LIGHT_COOKIES"], ["INFINITY_REFLECTION_PROBES"]]
 SURFACE = ["normalOS", "tangentOS", "uv1", "positionWS", "normalWS", "tangentWS", "texCoord1"]
+SHADING = "InfinitySGShading.hlsl"
 
-# (lightMode, SHADERPASS, pregraph include, pass include, blocks, required fields, keyword sets, lit properties)
+# (lightMode, SHADERPASS, pregraph include, pass include, blocks, required fields, keyword sets, lit properties), one entry per
+# pass description of InfinityPasses.cs.
 PASSES = [
-    ("RasterShadowPass", "SHADERPASS_SHADOWS", None, "InfinitySGDepthOnlyPass.hlsl", ALPHA_BLOCKS, ["normalOS", "positionWS"], [], True),
-    ("RasterDepthPass", "SHADERPASS_DEPTH", None, "InfinitySGDepthOnlyPass.hlsl", ALPHA_BLOCKS, ["positionWS"], [], True),
-    ("RasterGBufferPass", "SHADERPASS_GBUFFER", "InfinitySGBakedLighting.hlsl", "InfinitySGGBufferPass.hlsl", LIT_BLOCKS, SURFACE, BAKED + [["_DBUFFER"], ["INFINITY_SIDEBAND"]], True),
-    ("RasterForwardPass", "SHADERPASS_FORWARD", "InfinitySGSurfaceLighting.hlsl", "InfinitySGForwardPass.hlsl", LIT_BLOCKS, SURFACE, BAKED + [["INFINITY_SIDEBAND"], ["INFINITY_FORWARD_AO"], ["INFINITY_FORWARD_SSGI"], ["INFINITY_FORWARD_SSR"], ["INFINITY_FORWARD_CONTACT_SHADOW"], ["INFINITY_FORWARD_ANALYTIC_SHADOW"]], True),
-    ("MotionVectors", "SHADERPASS_MOTION", None, "InfinitySGMotionPass.hlsl", ALPHA_BLOCKS, ["positionWS"], [], True),
+    ("RasterShadowPass", "SHADERPASS_SHADOWS", None, "InfinitySGDepthOnlyPass.hlsl", ALPHA_BLOCKS, ["normalOS", "positionWS"], DITHER, True),
+    ("ShadowCaster", "SHADERPASS_SHADOWS", None, "InfinitySGDepthOnlyPass.hlsl", ALPHA_BLOCKS, ["normalOS", "positionWS"], [], True),
+    ("RasterDepthPass", "SHADERPASS_DEPTH", None, "InfinitySGDepthOnlyPass.hlsl", ALPHA_BLOCKS, ["positionWS"], DITHER, True),
+    ("RasterGBufferPass", "SHADERPASS_GBUFFER", SHADING, "InfinitySGGBufferPass.hlsl", LIT_BLOCKS, SURFACE, BAKED + DECALS + [["INFINITY_SIDEBAND"]] + DITHER, True),
+    ("RasterEmissivePass", "SHADERPASS_EMISSIVE", None, "InfinitySGEmissivePass.hlsl", LIT_BLOCKS, SURFACE, DITHER, True),
+    ("RasterForwardPass", "SHADERPASS_FORWARD", SHADING, "InfinitySGForwardPass.hlsl", LIT_BLOCKS, SURFACE, BAKED + DECALS + [["INFINITY_SIDEBAND"]] + SCREEN_SPACE + LIGHTING + DITHER, True),
+    ("MotionVectors", "SHADERPASS_MOTION", None, "InfinitySGMotionPass.hlsl", ALPHA_BLOCKS, ["positionWS"], DITHER, True),
     ("RasterTranslucentDepthPass", "SHADERPASS_TRANSLUCENT_DEPTH", None, "InfinitySGDepthOnlyPass.hlsl", ALPHA_BLOCKS, ["positionWS"], [], True),
-    ("RasterTranslucentT0Pass", "SHADERPASS_TRANSLUCENT_T0", "InfinitySGTranslucent.hlsl", "InfinitySGTranslucentPass.hlsl", LIT_BLOCKS, SURFACE, [["_VOLUMETRIC_FOG"], ["_AERIAL_PERSPECTIVE"], ["INFINITY_WRITE_REACTIVE_MASK"]], True),
-    ("RasterTranslucentT1Pass", "SHADERPASS_TRANSLUCENT_T1", "InfinitySGTranslucent.hlsl", "InfinitySGTranslucentPass.hlsl", LIT_BLOCKS, SURFACE, [["_REFRACTION_PYRAMID"], ["INFINITY_WRITE_REACTIVE_MASK"]], True),
-    ("TranslucentT2Pass(Lit)", "SHADERPASS_TRANSLUCENT_T2", "InfinitySGTranslucent.hlsl", "InfinitySGTranslucentPass.hlsl", LIT_BLOCKS, ["positionWS"], [["INFINITY_WRITE_REACTIVE_MASK"]], True),
-    ("TranslucentT2Pass(Unlit)", "SHADERPASS_TRANSLUCENT_T2", "InfinitySGTranslucent.hlsl", "InfinitySGTranslucentPass.hlsl", COLOR_BLOCKS, ["positionWS"], [["INFINITY_WRITE_REACTIVE_MASK"]], False),
+    ("RasterTranslucentT0Pass", "SHADERPASS_TRANSLUCENT_T0", SHADING, "InfinitySGTranslucentPass.hlsl", LIT_BLOCKS, SURFACE, BAKED + [["_VOLUMETRIC_FOG"], ["_AERIAL_PERSPECTIVE"], ["INFINITY_WRITE_REACTIVE_MASK"]] + LIGHTING, True),
+    ("RasterTranslucentT1Pass", "SHADERPASS_TRANSLUCENT_T1", SHADING, "InfinitySGTranslucentPass.hlsl", LIT_BLOCKS, SURFACE, BAKED + [["_REFRACTION_PYRAMID"], ["INFINITY_WRITE_REACTIVE_MASK"]] + LIGHTING, True),
+    ("RasterTranslucentT2Pass(Lit)", "SHADERPASS_TRANSLUCENT_T2", SHADING, "InfinitySGTranslucentPass.hlsl", LIT_BLOCKS, SURFACE, BAKED + [["INFINITY_WRITE_REACTIVE_MASK"]] + LIGHTING, True),
+    ("RasterTranslucentT2Pass(Unlit)", "SHADERPASS_TRANSLUCENT_T2", "InfinitySGTranslucent.hlsl", "InfinitySGUnlitPass.hlsl", COLOR_BLOCKS, ["positionWS"], [["INFINITY_WRITE_REACTIVE_MASK"]], False),
     ("Meta", "SHADERPASS_META", None, "InfinitySGMetaPass.hlsl", META_BLOCKS, ["uv1", "uv2"], [], True),
     ("RasterDBufferPass", "SHADERPASS_DBUFFER", None, "InfinitySGDecalPass.hlsl", DECAL_BLOCKS, ["positionWS"], [], False),
+    ("RasterDirectDecalPass", "SHADERPASS_DIRECT_DECAL", None, "InfinitySGDirectDecalPass.hlsl", DECAL_BLOCKS, ["positionWS"], [], False),
+    ("RasterDirectDecalNormalPass", "SHADERPASS_DIRECT_DECAL_NORMAL", None, "InfinitySGDirectDecalNormalPass.hlsl", DECAL_BLOCKS, ["positionWS"], [], False),
 ]
 
 ATTR = {"normalOS": ("float3", "NORMAL", "ATTRIBUTES_NEED_NORMAL"), "tangentOS": ("float4", "TANGENT", "ATTRIBUTES_NEED_TANGENT"),

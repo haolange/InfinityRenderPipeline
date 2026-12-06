@@ -1,9 +1,12 @@
 #ifndef INFINITY_SG_VARYINGS
 #define INFINITY_SG_VARYINGS
 // First post-graph include: builds Varyings from the vertex graph, the surface helpers shared by the pass fragments,
-// and motion reconstruction. Clip position conventions follow InfinityLit: UNITY_MATRIX_VP (jittered) for raster,
-// _ShadowCasterViewProj (ShadowCaster.hlsl) for shadow casters, Matrix_ViewFlipYProj for motion.
+// and motion reconstruction. Clip position conventions follow the composed passes (Geometry/MeshGeometry.hlsl):
+// UNITY_MATRIX_VP (jittered) for raster, _ShadowCasterViewProj (ShadowCaster.hlsl) for shadow casters,
+// Matrix_ViewFlipYProj for motion.
 
+#include "Packages/com.infinity.render-pipeline/Shaders/Library/Geometry/SurfaceGeometry.hlsl"
+#include "Packages/com.infinity.render-pipeline/Shaders/Library/Material/SurfaceData.hlsl"
 #if SHADERPASS == SHADERPASS_SHADOWS
 #include "Packages/com.infinity.render-pipeline/Shaders/Library/ShadowCaster.hlsl"
 #endif
@@ -126,7 +129,7 @@ PackedVaryings vert(Attributes input)
     return PackVaryings(output);
 }
 
-// Surface outputs with InfinityLit's defaults for blocks a pass or sub-target does not have.
+// Surface outputs with the Standard surface's defaults for blocks a pass or sub-target does not have.
 struct InfinitySurface
 {
     float3 baseColor;
@@ -193,20 +196,57 @@ InfinitySurface EvaluateInfinitySurface(Varyings input)
     return GetInfinitySurface(SurfaceDescriptionFunction(BuildSurfaceDescriptionInputs(input)));
 }
 
-// Tangent-space normal to world space with the interpolated (MikkTSpace) frame.
-float3 InfinitySurfaceNormalWS(Varyings input, float3 normalTS)
+// The fragment geometry the shared pass shading reads (Geometry/SurfaceGeometry.hlsl), from the graph's interpolators.
+SurfaceGeometry InfinitySGGeometry(Varyings input)
 {
-#if defined(VARYINGS_NEED_NORMAL_WS)
-    float3 normalWS = input.normalWS;
-    #if defined(VARYINGS_NEED_TANGENT_WS)
-        float sign = (input.tangentWS.w > 0.0 ? 1.0 : -1.0) * GetOddNegativeScale();
-        float3 bitangentWS = sign * cross(normalWS, input.tangentWS.xyz);
-        normalWS = mul(normalTS, float3x3(input.tangentWS.xyz, bitangentWS, normalWS));
-    #endif
-    return normalize(normalWS);
-#else
-    return float3(0, 0, 1);
+    SurfaceGeometry geometry = (SurfaceGeometry)0;
+    geometry.positionCS = input.positionCS;
+    geometry.positionSS = (uint2)input.positionCS.xy;
+    geometry.frontFace = true;
+    geometry.renderingLayer = asuint(unity_RenderingLayer.x);
+    geometry.normalWS = float3(0, 0, 1);
+    geometry.tangentWS = float3(1, 0, 0);
+    geometry.bitangentWS = float3(0, 1, 0);
+    geometry.color = 1;
+#if defined(VARYINGS_NEED_POSITION_WS)
+    geometry.positionWS = input.positionWS;
+    geometry.viewWS = normalize(ViewPositionWS() - input.positionWS);
+    geometry.viewDepth = -mul(Matrix_WorldToView, float4(input.positionWS, 1.0)).z;
 #endif
+#if defined(VARYINGS_NEED_NORMAL_WS)
+    geometry.normalWS = normalize(input.normalWS);
+#if defined(VARYINGS_NEED_TANGENT_WS)
+    geometry.tangentWS = normalize(input.tangentWS.xyz);
+    geometry.bitangentWS = (input.tangentWS.w > 0.0 ? 1.0 : -1.0) * GetOddNegativeScale() * cross(geometry.normalWS, geometry.tangentWS);
+#endif
+#endif
+#if defined(VARYINGS_NEED_TEXCOORD0)
+    geometry.uv0 = input.texCoord0.xy;
+#endif
+#if defined(VARYINGS_NEED_TEXCOORD1)
+    geometry.uv1 = input.texCoord1.xy;
+#if !defined(UNITY_PROCEDURAL_INSTANCING_ENABLED)
+    geometry.lightmapUV = input.texCoord1.xy * unity_LightmapST.xy + unity_LightmapST.zw;
+#endif
+#endif
+#if defined(VARYINGS_NEED_COLOR)
+    geometry.color = input.color;
+#endif
+    return geometry;
+}
+
+// The Standard surface of the graph's outputs on the geometry's frame.
+SurfaceData InfinitySGSurfaceData(InfinitySurface surface, SurfaceGeometry geometry)
+{
+    SurfaceData data = InitSurfaceData(TangentToWorldNormal(geometry, surface.normalTS));
+    data.baseColor = surface.baseColor;
+    data.metallic = surface.metallic;
+    data.roughness = surface.roughness;
+    data.specularLevel = surface.specularLevel;
+    data.occlusion = surface.occlusion;
+    data.emission = surface.emission;
+    data.coverage = surface.alpha;
+    return data;
 }
 
 // Current and previous clip positions of a rigid object from its world position (unity_MatrixPreviousM).

@@ -1,0 +1,19 @@
+// The terrain's basemap generation: albedo and smoothness into _MainTex, metallic and occlusion into _MetallicTex.
+
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Terrain.infinityshaderlib";
+
+shader "Hidden/InfinityPipeline/TerrainLitBasemapGen"
+{
+    category terrain;
+    geometry Terrain;
+    surface TerrainSplat;
+    feature TerrainMaskMap, TerrainHeightBlend;
+    passes TerrainBaseMap;
+    parameters
+    {
+        group "Terrain"
+        {
+            float _DstBlend "Destination Blend" hidden state = 0;
+        }
+    }
+}

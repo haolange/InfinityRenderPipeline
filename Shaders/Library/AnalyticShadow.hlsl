@@ -1,5 +1,5 @@
-#ifndef INFINITY_ANALYTIC_SHADOW
-#define INFINITY_ANALYTIC_SHADOW
+#ifndef INFINITY_ANALYTIC_SHADOW_INCLUDED
+#define INFINITY_ANALYTIC_SHADOW_INCLUDED
 
 #include "Spatial/SpatialGeometry.hlsl"
 #include "Spatial/SpatialClusterList.hlsl"

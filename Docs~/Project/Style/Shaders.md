@@ -19,3 +19,18 @@ if (depth == 0.0)
     return;
 }
 ```
+
+## Composition files
+
+`.infinityshader` and `.infinityshaderlib` files follow the same layout: a first-line comment that says what the file
+holds, `import` statements next, then one declaration per block with a blank line between blocks. Write one statement on
+a line; a list that cannot fit one line breaks after a comma and indents four spaces. Comments are `//`.
+
+A shader block lists, in this order: `category`, `geometry`, `surface`, `shading`, `feature`, `passes`, `meshinstancing`,
+`instancing`, `tag`, `dependency`, `inspector`, `parameters`, `preset`. A pass block lists `name`, `lightmode`, `kind`,
+`state`, `stencil`, `pragmas`, `define`, `stages`, `requires`, `tag`, `vertex`, `fragment`, then its `include` lines in
+the order the program needs them.
+
+Declaration names are PascalCase (`Standard`, `GBuffer`, `NormalMap`). Material properties are `_PascalCase`; a feature
+keyword is `_UPPER_SNAKE` and a material local keyword. Group and display names are title case. A component HLSL file
+declares no material property; the compiler declares them.

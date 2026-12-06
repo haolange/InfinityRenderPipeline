@@ -1,0 +1,17 @@
+// Shading models of composed shaders. A model's routes are the surface routes its shaders may take; its subsurface
+// keyword marks the pixels screen-space scattering admits (stencil bit 2).
+
+shading Surface
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Shading/SurfaceShading.hlsl";
+    requires position, normal;
+    routes deferred, forward;
+    subsurface _SUBSURFACE_SCREENSPACE;
+}
+
+shading Fiber
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Shading/FiberShading.hlsl";
+    requires position, normal, tangent;
+    routes forward;
+}

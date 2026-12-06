@@ -1,0 +1,83 @@
+// White-furnace contracts of the Surface shading model (Shaders/Library/Shading/SurfaceShading.hlsl): the directional
+// albedo of its direct-light response, integrated over every light direction of the upper hemisphere with a unit
+// directional light, for a viewer at N.V = (thread + 0.5) / FURNACE_VIEW_COUNT.
+#pragma kernel SurfaceFurnace
+#pragma multi_compile_local _ _COATING
+#pragma multi_compile_local _ _SHEEN
+#pragma multi_compile_local _ _MULTILOBE
+#include "../../../Shaders/Library/Shading/SurfaceShading.hlsl"
+
+#define FURNACE_VIEW_COUNT 16
+#define FURNACE_THETA_STEPS 256
+#define FURNACE_PHI_STEPS 256
+
+// x: base color, y: metallic, z: specular level, w: perceptual roughness.
+float4 Furnace_Surface;
+// x: coat mask, y: coat roughness, z: sheen color, w: sheen roughness.
+float4 Furnace_Layers;
+// x: diffuse albedo, y: specular albedo (every specular lobe), z: the base lobe's table albedo after energy compensation,
+// w: the sheen lobe's table albedo.
+RWStructuredBuffer<float4> Results;
+
+[numthreads(FURNACE_VIEW_COUNT, 1, 1)]
+void SurfaceFurnace(uint3 id : SV_DispatchThreadID)
+{
+    float NoV = (id.x + 0.5) / FURNACE_VIEW_COUNT;
+    float3 N = float3(0, 0, 1);
+    float3 V = float3(sqrt(1 - NoV * NoV), 0, NoV);
+
+    SurfaceData surface = InitSurfaceData(N);
+    surface.baseColor = Furnace_Surface.x;
+    surface.metallic = Furnace_Surface.y;
+    surface.specularLevel = Furnace_Surface.z;
+    surface.roughness = Furnace_Surface.w;
+#if defined(_COATING)
+    surface.coatMask = Furnace_Layers.x;
+    surface.coatRoughness = Furnace_Layers.y;
+#endif
+#if defined(_SHEEN)
+    surface.sheenColor = Furnace_Layers.z;
+    surface.sheenRoughness = Furnace_Layers.w;
+#endif
+#if defined(_MULTILOBE)
+    surface.secondLobeRoughnessScale = 0.5;
+    surface.secondLobeMix = 0.5;
+#endif
+    ShadingData shading = PrepareShading(surface, V);
+
+    LightRecord light = (LightRecord)0;
+    light.flags = LIGHT_FLAG_DIRECTIONAL;
+    light.radiance = 1;
+    light.weights = 1;
+    light.right = float4(1, 0, 0, 0);
+    light.cookieIndex = -1;
+
+    // Midpoint cells uniform in cos(theta) and phi have equal solid angle.
+    float cellSolidAngle = (1.0 / FURNACE_THETA_STEPS) * (Two_Pi / FURNACE_PHI_STEPS);
+    float diffuse = 0;
+    float specular = 0;
+    [loop]
+    for (uint t = 0; t < FURNACE_THETA_STEPS; ++t)
+    {
+        float cosTheta = (t + 0.5) / FURNACE_THETA_STEPS;
+        float sinTheta = sqrt(1 - cosTheta * cosTheta);
+        [loop]
+        for (uint p = 0; p < FURNACE_PHI_STEPS; ++p)
+        {
+            float phi = (p + 0.5) / FURNACE_PHI_STEPS * Two_Pi;
+            float3 L = float3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
+            light.forward = float4(-L, 0);
+            LightSample sample = BuildDirectionalLightSample(light, 0);
+            LightingResult result = EvaluateDirectLight(shading, sample);
+            diffuse += result.diffuse.r * cellSolidAngle;
+            specular += result.specular.r * cellSolidAngle;
+        }
+    }
+
+    float baseAlbedo = (SpecularAlbedo(shading.splitSum, shading.base.fresnel0, shading.base.fresnel90) * shading.energyCompensation).r;
+    float sheenAlbedo = 0;
+#if defined(_SHEEN)
+    sheenAlbedo = shading.sheenAlbedo;
+#endif
+    Results[id.x] = float4(diffuse, specular, baseAlbedo, sheenAlbedo);
+}

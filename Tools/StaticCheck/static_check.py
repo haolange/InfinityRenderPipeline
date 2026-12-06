@@ -8,7 +8,7 @@ Checks
   meta      every asset/folder has a .meta, every .meta has an asset, GUIDs are unique
   kernels   kernel names resolved from C# exist as `#pragma kernel` in the shader they are resolved from
   respath   every [ResourcePath("...")] target exists in the package
-  lightmode every LightMode tag used by shaders is declared in InfinityPassIDs (or a known Unity tag)
+  lightmode every LightMode tag used by shaders and composition snapshots is declared in InfinityPassIDs (or a known Unity tag)
   links     relative Markdown links resolve
   records   C# structs marked `// GPU-RECORD: <HlslStruct> <hlsl file>` match the HLSL struct or cbuffer field order/types
   gpurecordlayout  Tests/Editor/GpuRecordLayout.generated.cs lists each GPU-RECORD type and the sequential byte size of its HLSL fields
@@ -29,8 +29,13 @@ Checks
   meshvisibility   a view's CPU visibility is evaluated once: draw-list code filters it and names no culling or LOD selection,
                    and only the view registry schedules the view culling job
   findproperty     Editor FindProperty("name") strings name a serialized field of the inspected type
-  lodither         opaque mesh passes of InfinityMeshInstancing shaders declare INFINITY_LOD_DITHER
-  stencilmask      a shader Stencil block sets ReadMask and WriteMask, and neither mask nor a numeric Ref touches 0xF8
+  lodither         opaque mesh passes of InfinityMeshInstancing shaders (hand-written or composed) cross-fade with INFINITY_LOD_DITHER
+  stencilmask      a shader Stencil block (hand-written or composed) sets ReadMask and WriteMask, and neither mask nor a numeric
+                   Ref touches 0xF8
+  compositionsnapshot  every .infinityshader has a snapshot whose recorded compiler hash, Version and input hashes are current,
+                   and compiler sources that changed since the committed snapshots bump ShaderCompositionCompiler.Version
+  sgparity         Shader Graph Lit and InfinityPipeline/Surface declare the same LightModes with the same pipeline keywords
+  keywordguard     no include guard has the name of a shader keyword
   fprefix          no type name borrows another engine's F prefix
   generationname   no type, file or living-document line carries a generation version (V2, V3)
   agentsize        AGENTS.md stays at or below 15 KiB, the shortest living document
@@ -119,6 +124,25 @@ def all_files(repo, exts):
             if not f.startswith('.') and os.path.splitext(f)[1] in exts:
                 yield os.path.join(dp, f)
 
+# Composition snapshots: the reviewable ShaderLab of every .infinityshader (walk() skips "~" folders).
+SNAPSHOT_DIR = 'Tests/Editor/ShaderComposition/Snapshots~'
+COMPILER_DIR = 'Editor/ShaderComposition/Core'
+PACKAGE_PREFIX = 'Packages/com.infinity.render-pipeline/'
+
+def composition_snapshots(repo):
+    folder = os.path.join(repo, SNAPSHOT_DIR)
+    if not os.path.isdir(folder):
+        return []
+    return sorted(os.path.join(folder, f) for f in os.listdir(folder) if f.endswith('.shader') and not f.startswith('.'))
+
+# Hand-written ShaderLab and the composed shaders the importers produce.
+def shader_sources(repo, exts=('.shader',)):
+    yield from all_files(repo, set(exts))
+    yield from composition_snapshots(repo)
+
+def package_path(repo, path):
+    return os.path.join(repo, path[len(PACKAGE_PREFIX):]) if path.startswith(PACKAGE_PREFIX) else None
+
 def check_kernels(repo, out):
     kernels, per_file = set(), {}
     for p in all_files(repo, {'.compute'}):
@@ -153,8 +177,9 @@ def check_lightmode(repo, out):
     for tag in declared:
         if not tag.startswith('Raster') or not tag.endswith('Pass'):
             out.append(('ERROR', 'lightmode', f'Infinity LightMode must use RasterXXXPass: {tag}'))
-    for p in all_files(repo, {'.shader', '.template'}):
-        if os.sep + 'Tests' + os.sep in p:
+    snapshots = set(composition_snapshots(repo))
+    for p in shader_sources(repo, ('.shader', '.template')):
+        if os.sep + 'Tests' + os.sep in p and p not in snapshots:
             continue  # test fixtures deliberately use foreign LightModes
         for name in re.findall(r'(?<!["\w])Name\s*"([^"\n]+)"', without_comments(read(p))):
             if not name.startswith('Raster') and name not in {'ShadowCaster', 'Meta', 'SRPDefaultUnlit', 'MotionVectors'}:
@@ -1004,7 +1029,7 @@ def check_find_property(repo, out):
                 out.append(('ERROR', 'findproperty', f'{os.path.relpath(p, repo)}: FindProperty("{name}") is not a serialized field of {target.group(1)}'))
 
 
-DITHERED_MESH_PASSES = ('RasterShadowPass', 'RasterDepthPass', 'RasterGBufferPass', 'RasterForwardPass', 'MotionVectors')
+DITHERED_MESH_PASSES = ('RasterShadowPass', 'RasterDepthPass', 'RasterGBufferPass', 'RasterForwardPass', 'RasterEmissivePass', 'MotionVectors')
 
 
 F_DECL = re.compile(r'\b(?:struct|class|enum|interface)\s+(F[A-Z]\w*)')
@@ -1056,8 +1081,9 @@ def check_generationname(repo, out):
 
 
 def check_lod_dither(repo, out):
-    # Opaque mesh passes cross-fade LOD transitions; translucent passes draw the stable level only.
-    for p in all_files(os.path.join(repo, 'Shaders'), {'.shader'}):
+    # Opaque mesh passes cross-fade LOD transitions; translucent passes draw the stable level only. A composed pass reaches
+    # LODDitheringTransition through its pass entry's ApplyLODDither.
+    for p in list(all_files(os.path.join(repo, 'Shaders'), {'.shader'})) + composition_snapshots(repo):
         text = read(p)
         if not re.search(r'"InfinityMeshInstancing"\s*=\s*"True"', text): continue
         for light in DITHERED_MESH_PASSES:
@@ -1065,7 +1091,12 @@ def check_lod_dither(repo, out):
             if start < 0: continue
             end = text.find('ENDHLSL', start)
             block = text[start:end if end > 0 else len(text)]
-            if 'multi_compile _ INFINITY_LOD_DITHER' not in block or 'LODDitheringTransition' not in block:
+            dithers = 'LODDitheringTransition' in block
+            for include in re.findall(r'#include\s+"([^"]+)"', block):
+                target = package_path(repo, include)
+                if target and os.path.isfile(target) and 'ApplyLODDither(' in read(target):
+                    dithers = True
+            if 'multi_compile _ INFINITY_LOD_DITHER' not in block or not dithers:
                 out.append(('ERROR', 'lodither', f'{os.path.relpath(p, repo)}: {light} does not cross-fade with INFINITY_LOD_DITHER'))
 
 
@@ -1075,7 +1106,7 @@ STENCIL_USER_MASK = 0xF8
 
 def check_stencil_mask(repo, out):
     block_re = re.compile(r'\bStencil\s*\{([^{}]*)\}', re.I)
-    for path in all_files(repo, {'.shader'}):
+    for path in shader_sources(repo):
         text = read(path)
         rel = os.path.relpath(path, repo).replace('\\', '/')
         for match in block_re.finditer(text):
@@ -1102,19 +1133,184 @@ def check_stencil_mask(repo, out):
         return
 
     bit = deferred.group(1)
-    lit = 'Shaders/Surface/InfinityLit.shader'
     graph = 'Editor/ShaderGraph/InfinityPasses.cs'
-    lit_source = read(os.path.join(repo, lit))
     graph_source = read(os.path.join(repo, graph))
-    if not re.search(r'Name\s+"RasterEmissivePass"[^{}]*\{[^{}]*\}[^{}]*Stencil\s*\{\s*'
-                     rf'Ref\s+{bit}\s+ReadMask\s+{bit}\s+WriteMask\s+0\s+Comp\s+Equal\s+Pass\s+Keep\s*\}}', lit_source):
-        out.append(('ERROR', 'stencilmask', f'{lit}: RasterEmissivePass must test StencilBits.Deferred with no stencil writes.'))
+    emissive = re.compile(r'Name\s+"RasterEmissivePass"[^{}]*\{[^{}]*\}[^{}]*Stencil\s*\{\s*'
+                          rf'Ref\s+{bit}\s+ReadMask\s+{bit}\s+WriteMask\s+0\s+Comp\s+Equal\s+Pass\s+Keep\s*\}}')
+    for path in composition_snapshots(repo):
+        text = read(path)
+        if 'Name "RasterEmissivePass"' in text and not emissive.search(text):
+            rel = os.path.relpath(path, repo).replace('\\', '/')
+            out.append(('ERROR', 'stencilmask', f'{rel}: RasterEmissivePass must test StencilBits.Deferred with no stencil writes.'))
     if (not re.search(rf'\bconst int k_DeferredStencilBit\s*=\s*{bit}\s*;', graph_source)
             or not re.search(r'EmissiveStates\([^)]*\)[^{}]*\{[^{}]*deferredStencilBit\s*=\s*k_DeferredStencilBit\.ToString\([^)]*\);'
                              r'[^{}]*StencilDescriptor\s*\{\s*'
                              r'Ref\s*=\s*deferredStencilBit,\s*ReadMask\s*=\s*deferredStencilBit,\s*'
                              r'WriteMask\s*=\s*"0",\s*Comp\s*=\s*"Equal",\s*Pass\s*=\s*"Keep"\s*\}', graph_source)):
         out.append(('ERROR', 'stencilmask', f'{graph}: EmissiveStates must test StencilBits.Deferred with no stencil writes.'))
+
+
+
+def normalized_text(text):
+    return (text[1:] if text.startswith('\ufeff') else text).replace('\r\n', '\n')
+
+
+def sha256_text(text):
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+# The hash CompositionSnapshot.CompilerHash computes over the compiler's own sources.
+def composition_compiler_hash(repo):
+    root = os.path.join(repo, COMPILER_DIR)
+    sources = []
+    for dp, _, fns in os.walk(root):
+        for f in fns:
+            if f.endswith('.cs') and not f.startswith('.'):
+                path = os.path.join(dp, f)
+                sources.append((os.path.relpath(path, repo).replace(os.sep, '/'), read(path)))
+    sources.sort(key=lambda item: item[0])
+    return sha256_text(''.join(rel + '\n' + normalized_text(text) + '\n' for rel, text in sources))
+
+
+def snapshot_header(text):
+    compiler = re.search(r'^// compiler ([0-9a-f]{64})$', text, re.M)
+    version = re.search(r'^// version (\d+)$', text, re.M)
+    inputs = re.findall(r'^// input (\S+) ([0-9a-f]{64})$', text, re.M)
+    return (compiler.group(1) if compiler else None, int(version.group(1)) if version else None, inputs)
+
+
+# The committed text of a file when repo is itself the root of a git work tree (never an enclosing repository's file).
+def committed_text(repo, rel):
+    import subprocess
+    try:
+        root = subprocess.run(['git', '-C', repo, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, timeout=30)
+        if root.returncode != 0 or os.path.realpath(root.stdout.strip()) != os.path.realpath(repo):
+            return None
+        result = subprocess.run(['git', '-C', repo, 'show', 'HEAD:' + rel], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def check_composition_snapshots(repo, out):
+    compiler_source = os.path.join(repo, COMPILER_DIR, 'ShaderCompositionCompiler.cs')
+    if not os.path.isfile(compiler_source):
+        return
+    version = re.search(r'\bconst int Version\s*=\s*(\d+)\s*;', read(compiler_source))
+    if not version:
+        out.append(('ERROR', 'compositionsnapshot', 'ShaderCompositionCompiler.Version is missing'))
+        return
+    version = int(version.group(1))
+    compiler_hash = composition_compiler_hash(repo)
+    shaders = sorted(all_files(repo, {'.infinityshader'}))
+    expected = {os.path.splitext(os.path.basename(p))[0] + '.shader' for p in shaders}
+    snapshots = {os.path.basename(p): p for p in composition_snapshots(repo)}
+    for name in sorted(expected - set(snapshots)):
+        out.append(('ERROR', 'compositionsnapshot', f'missing snapshot {SNAPSHOT_DIR}/{name}'))
+    for name in sorted(set(snapshots) - expected):
+        out.append(('ERROR', 'compositionsnapshot', f'orphan snapshot {SNAPSHOT_DIR}/{name}'))
+    bump_reported = False
+    for name in sorted(expected & set(snapshots)):
+        rel = f'{SNAPSHOT_DIR}/{name}'
+        snapshot_compiler, snapshot_version, inputs = snapshot_header(read(snapshots[name]))
+        if snapshot_compiler != compiler_hash or snapshot_version != version:
+            out.append(('ERROR', 'compositionsnapshot', f'{rel}: written by another compiler revision; regenerate the snapshots'))
+        if not inputs:
+            out.append(('ERROR', 'compositionsnapshot', f'{rel}: records no composition input'))
+        for path, digest in inputs:
+            target = package_path(repo, path)
+            if target is None or not os.path.isfile(target):
+                out.append(('ERROR', 'compositionsnapshot', f'{rel}: input {path} does not exist'))
+            elif sha256_text(normalized_text(read(target))) != digest:
+                out.append(('ERROR', 'compositionsnapshot', f'{rel}: input {path} changed; regenerate the snapshots'))
+        # The importer version reimports every composed shader: a compiler change since the committed snapshots needs a bump.
+        committed = committed_text(repo, rel)
+        if committed is not None and not bump_reported:
+            committed_compiler, committed_version, _ = snapshot_header(committed)
+            if committed_compiler not in (None, compiler_hash) and committed_version == version:
+                out.append(('ERROR', 'compositionsnapshot', f'compiler sources changed since the committed snapshots without a ShaderCompositionCompiler.Version bump (still {version})'))
+                bump_reported = True
+
+
+# Global multi_compile keywords of each pass, by LightMode (multi_compile_local, _instancing and shader features excluded).
+def snapshot_pass_keywords(text):
+    passes = {}
+    for match in re.finditer(r'"LightMode"\s*=\s*"(\w+)"', text):
+        end = text.find('ENDHLSL', match.end())
+        block = text[match.end():end if end > 0 else len(text)]
+        keywords = set()
+        for line in re.findall(r'^\s*#pragma\s+multi_compile\s+(.+)$', block, re.M):
+            keywords |= {k for k in line.split() if k != '_' and not set(k) <= {'_'}}
+        passes[match.group(1)] = keywords
+    return passes
+
+
+def graph_pass_keywords(passes_source, subtarget_source):
+    constants = dict(re.findall(r'const string (k\w+)\s*=\s*"([^"]+)"', passes_source))
+    collections = {}
+    for match in re.finditer(r'static readonly (?:PragmaCollection|string\[\]) (\w+)\s*=\s*(?:new \w+)?\s*\{(.*?)\};', passes_source, re.S):
+        collections[match.group(1)] = match.group(2)
+
+    def expand(body, seen):
+        keywords = set()
+        for line in re.findall(r'"multi_compile\s+([^"]+)"', body):
+            keywords |= {k for k in line.split() if not set(k) <= {'_'}}
+        for name in re.findall(r'\b([A-Z]\w+)\b', body):
+            if name in collections and name not in seen:
+                keywords |= expand(collections[name], seen | {name})
+        return keywords
+
+    passes = {}
+    for method in re.findall(r'InfinityPasses\.(\w+)\(target\)', subtarget_source):
+        found = re.search(r'public static PassDescriptor %s\(InfinityTarget target\)\s*=>\s*Pass\((k\w+),(.*?);' % method, passes_source, re.S)
+        if not found:
+            continue
+        passes[constants.get(found.group(1), found.group(1))] = expand(found.group(2), set())
+    return passes
+
+
+def check_sg_parity(repo, out):
+    # Lit Shader Graphs and InfinityPipeline/Surface are drawn by the same pipeline passes: the same LightModes, each with
+    # the same pipeline keywords.
+    passes_path = os.path.join(repo, 'Editor/ShaderGraph/InfinityPasses.cs')
+    subtarget_path = os.path.join(repo, 'Editor/ShaderGraph/InfinityLitSubTarget.cs')
+    surface_path = os.path.join(repo, SNAPSHOT_DIR, 'Surface.shader')
+    if not all(os.path.isfile(p) for p in (passes_path, subtarget_path, surface_path)):
+        return
+    graph = graph_pass_keywords(read(passes_path), read(subtarget_path))
+    surface = snapshot_pass_keywords(read(surface_path))
+    for light in sorted(set(graph) ^ set(surface)):
+        owner = 'Shader Graph Lit' if light in graph else 'InfinityPipeline/Surface'
+        out.append(('ERROR', 'sgparity', f'{light} exists only in {owner}'))
+    for light in sorted(set(graph) & set(surface)):
+        if graph[light] != surface[light]:
+            only_graph = ' '.join(sorted(graph[light] - surface[light]))
+            only_surface = ' '.join(sorted(surface[light] - graph[light]))
+            out.append(('ERROR', 'sgparity', f'{light}: pipeline keywords differ (graph only: {only_graph or "-"}; surface only: {only_surface or "-"})'))
+
+
+def declared_keywords(repo):
+    keywords = set()
+    pragma = re.compile(r'^\s*#pragma\s+(?:multi_compile|shader_feature)\w*\s+(.+)$', re.M)
+    for path in shader_sources(repo, ('.shader', '.compute', '.hlsl', '.urtshader', '.raytrace')):
+        for line in pragma.findall(read(path)):
+            keywords |= {k for k in line.split() if re.fullmatch(r'[A-Z_][A-Z0-9_]*', k) and not set(k) <= {'_'}}
+    for path in all_files(repo, {'.infinityshaderlib', '.infinityshader'}):
+        for line in re.findall(r'^\s*keywords?\s+([^;{\n]+)', read(path), re.M):
+            keywords |= set(re.findall(r'\b([A-Z_][A-Z0-9_]*)\b', line)) - {'_'}
+    for path in all_files(repo, {'.cs'}):
+        keywords |= set(re.findall(r'(?:GlobalKeyword(?:\.Create)?\(|new GlobalKeyword\(|LocalKeyword\([^,()]+,\s*|(?:Enable|Disable)Keyword\()"([A-Z_][A-Z0-9_]*)"', read(path)))
+    return keywords
+
+
+def check_keyword_guards(repo, out):
+    # An include guard named like a keyword turns the keyword on for every program that includes the file.
+    keywords = declared_keywords(repo)
+    guard = re.compile(r'^\s*#ifndef\s+(\w+)\s*\n\s*#define\s+(\w+)\b', re.M)
+    for path in all_files(repo, {'.hlsl'}):
+        match = guard.search(read(path))
+        if match and match.group(1) == match.group(2) and match.group(1) in keywords:
+            out.append(('ERROR', 'keywordguard', f'{os.path.relpath(path, repo)}: include guard {match.group(1)} is also a shader keyword'))
 
 
 AGENTS_LIMIT = 15 * 1024
@@ -1434,7 +1630,7 @@ def main():
     historical_links = load_historical_links(repo, a.historical_link_receipt, out) if a.historical_link_receipt else {}
     skip = set(a.skip.split(','))
     for name, fn in (('meta', check_meta), ('kernels', check_kernels), ('respath', check_respath), ('lightmode', check_lightmode),
-                     ('links', check_links), ('records', check_records), ('gpurecordlayout', check_gpu_record_layout), ('iteratorref', check_iterator_ref_locals), ('handlename', check_handle_names), ('cbuffermember', check_cbuffer_member_ids), ('silentfallback', check_silent_fallback), ('scalarupload', check_scalar_uploads), ('sgstrings', check_sgstrings), ('textureviews', check_texture_views), ('unityboundary', check_unity_boundary),
+                     ('links', check_links), ('records', check_records), ('gpurecordlayout', check_gpu_record_layout), ('iteratorref', check_iterator_ref_locals), ('handlename', check_handle_names), ('cbuffermember', check_cbuffer_member_ids), ('silentfallback', check_silent_fallback), ('scalarupload', check_scalar_uploads), ('sgstrings', check_sgstrings), ('textureviews', check_texture_views), ('compositionsnapshot', check_composition_snapshots), ('sgparity', check_sg_parity), ('keywordguard', check_keyword_guards), ('unityboundary', check_unity_boundary),
                      ('meshbindings', check_mesh_bindings), ('meshsubmit', check_mesh_submit),
                      ('meshpasses', check_mesh_passes), ('meshmechanism', check_mesh_mechanism), ('meshvisibility', check_mesh_visibility), ('findproperty', check_find_property), ('lodither', check_lod_dither), ('stencilmask', check_stencil_mask),
                      ('fprefix', check_fprefix), ('generationname', check_generationname),

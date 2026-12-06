@@ -89,13 +89,13 @@ Shader "Hidden/InfinityPipeline/GBufferContractRaster"
                 {
                     discard;
                 }
-                SurfaceData data;
-                data.Albedo = FixtureAlbedo(_FixtureId, pixel, resolution);
-                data.Normal = normalize(_FixtureNormal.xyz);
-                data.Specular = 0.5;
-                data.Roughness = 0.5;
-                data.Metallic = 0.25;
-                EncodeSurfaceGBuffer(data, gBufferA, gBufferB);
+                SurfaceProxy proxy;
+                proxy.baseColor = FixtureAlbedo(_FixtureId, pixel, resolution);
+                proxy.normalWS = normalize(_FixtureNormal.xyz);
+                proxy.specularLevel = 0.5;
+                proxy.roughness = 0.5;
+                proxy.metallic = 0.25;
+                EncodeSurfaceProxy(proxy, gBufferA, gBufferB);
                 sideband = PackSideband(FixtureSideband(pixel));
             }
             ENDHLSL

@@ -225,13 +225,13 @@ Shader "InfinityPipeline/InfinityDecal"
 				albedo.a *= DecalAngleFade(worldPos, decalNormalWS, _WorldSpaceCameraPos);
 				clip(albedo.a - 0.5);
 
-				SurfaceData surface;
-				surface.Albedo = albedo.rgb * _Occlusion;
-				surface.Normal = decalNormalWS;
-				surface.Roughness = _Roughness;
-				surface.Metallic = _Metallic;
-				surface.Specular = _Specular;
-				EncodeSurfaceGBuffer(surface, gBufferA, gBufferB);
+				SurfaceProxy proxy;
+				proxy.baseColor = albedo.rgb * _Occlusion;
+				proxy.normalWS = decalNormalWS;
+				proxy.roughness = _Roughness;
+				proxy.metallic = _Metallic;
+				proxy.specularLevel = _Specular;
+				EncodeSurfaceProxy(proxy, gBufferA, gBufferB);
 			}
 			ENDHLSL
 		}

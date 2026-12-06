@@ -39,7 +39,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void DiffusionProfileRecord_MatchesHlslByteSize()
         {
-            // DiffusionProfileRecord in Shaders/Library/Subsurface.hlsl
+            // DiffusionProfileRecord in Shaders/Library/Shading/DiffusionProfile.hlsl
             Assert.AreEqual(32, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.DiffusionProfileRecord>());
         }
 

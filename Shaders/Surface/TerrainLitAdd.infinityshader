@@ -1,0 +1,17 @@
+// The terrain's layers beyond the first four, four per pass.
+
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Terrain.infinityshaderlib";
+
+shader "Hidden/InfinityPipeline/TerrainLitAdd"
+{
+    category terrain;
+    geometry Terrain;
+    surface TerrainSplat;
+    shading TerrainSurface;
+    feature TerrainNormalMap, TerrainMaskMap, TerrainHeightBlend, TerrainPerPixelNormal, TerrainHoles;
+    passes TerrainAddGBuffer;
+    instancing "assumeuniformscaling nomatrices nolightprobe nolightmap";
+    tag "Queue" = "Geometry-99";
+    tag "RenderType" = "Opaque";
+    tag "IgnoreProjector" = "False";
+}

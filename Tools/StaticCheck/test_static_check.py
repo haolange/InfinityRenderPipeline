@@ -524,8 +524,8 @@ class StaticCheckTests(unittest.TestCase):
 
     def test_emissive_admission_matches_the_pipeline_deferred_bit(self):
         self.write('Runtime/Core/StencilBits.cs', 'public const int Deferred = 2;')
-        self.write('Shaders/Surface/InfinityLit.shader',
-                   'Name "RasterEmissivePass" Tags { "LightMode" = "RasterEmissivePass" } '
+        self.write('Tests/Editor/ShaderComposition/Snapshots~/Surface.shader',
+                   'Name "RasterEmissivePass" Tags { "LightMode" = "RasterEmissivePass" } ZTest Equal '
                    'Stencil { Ref 2 ReadMask 2 WriteMask 0 Comp Equal Pass Keep }')
         graph = ('const int k_DeferredStencilBit = 2; EmissiveStates(InfinityTarget target) { '
                  'string deferredStencilBit = k_DeferredStencilBit.ToString(CultureInfo.InvariantCulture); '
@@ -540,6 +540,15 @@ class StaticCheckTests(unittest.TestCase):
         static_check.check_stencil_mask(str(self.repo), out)
         self.assertEqual([('ERROR', 'stencilmask', 'Editor/ShaderGraph/InfinityPasses.cs: EmissiveStates must test StencilBits.Deferred with no stencil writes.')], out)
 
+        # A composed emissive pass that writes stencil fails like a hand-written one.
+        self.write('Editor/ShaderGraph/InfinityPasses.cs', graph)
+        self.write('Tests/Editor/ShaderComposition/Snapshots~/Surface.shader',
+                   'Name "RasterEmissivePass" Tags { "LightMode" = "RasterEmissivePass" } '
+                   'Stencil { Ref 2 ReadMask 2 WriteMask 2 Comp Equal Pass Keep }')
+        out = []
+        static_check.check_stencil_mask(str(self.repo), out)
+        self.assertEqual([('ERROR', 'stencilmask', 'Tests/Editor/ShaderComposition/Snapshots~/Surface.shader: RasterEmissivePass must test StencilBits.Deferred with no stencil writes.')], out)
+
     def test_opaque_mesh_passes_dither_lod_transitions(self):
         dithered = 'Pass { Tags { "LightMode" = "RasterDepthPass" } HLSLPROGRAM\n#pragma multi_compile _ INFINITY_LOD_DITHER\nLODDitheringTransition(p, f);\nENDHLSL }'
         motion_plain = 'Pass { Name "MotionVectors" Tags { "LightMode" = "MotionVectors" } HLSLPROGRAM\nENDHLSL }'
@@ -551,6 +560,129 @@ class StaticCheckTests(unittest.TestCase):
         self.assertEqual(2, len(out))
         self.assertIn('Mesh.shader: RasterGBufferPass', out[0][2])
         self.assertIn('Mesh.shader: MotionVectors', out[1][2])
+
+    def test_composed_passes_dither_through_their_pass_entry(self):
+        self.write('Shaders/Library/Pass/DepthPass.hlsl', 'void Entry() { ApplyLODDither(p); }')
+        self.write('Shaders/Library/Pass/GBufferPass.hlsl', 'void Entry() { }')
+        composed = ('Tags { "InfinityMeshInstancing" = "True" }\n'
+                    'Pass { Tags { "LightMode" = "RasterDepthPass" } HLSLPROGRAM\n#pragma multi_compile _ INFINITY_LOD_DITHER\n'
+                    '#include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/DepthPass.hlsl"\nENDHLSL }\n'
+                    'Pass { Tags { "LightMode" = "RasterGBufferPass" } HLSLPROGRAM\n#pragma multi_compile _ INFINITY_LOD_DITHER\n'
+                    '#include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/GBufferPass.hlsl"\nENDHLSL }\n')
+        self.write('Tests/Editor/ShaderComposition/Snapshots~/Surface.shader', composed)
+        out = []
+        static_check.check_lod_dither(str(self.repo), out)
+        self.assertEqual(1, len(out))
+        self.assertIn('Surface.shader: RasterGBufferPass', out[0][2])
+
+    def write_composition(self, version=1, compiler='internal const int Version = 1; class A {}'):
+        self.write('Editor/ShaderComposition/Core/ShaderCompositionCompiler.cs', compiler.replace('Version = 1', 'Version = %d' % version))
+        self.write('Shaders/Surface/Surface.infinityshader', 'shader "InfinityPipeline/Surface" { }\n')
+        self.write('Shaders/Composition/Surface.infinityshaderlib', 'surface Standard { }\n')
+
+    def snapshot(self, inputs, compiler_hash=None, version=1):
+        compiler_hash = compiler_hash or static_check.composition_compiler_hash(str(self.repo))
+        header = ['// Infinity Shader composition snapshot.', '// compiler ' + compiler_hash, '// version %d' % version]
+        for path in inputs:
+            text = (self.repo / path).read_text()
+            header.append('// input Packages/com.infinity.render-pipeline/%s %s' % (path, hashlib.sha256(text.encode()).hexdigest()))
+        self.write('Tests/Editor/ShaderComposition/Snapshots~/Surface.shader', '\n'.join(header) + '\n\nShader "InfinityPipeline/Surface" { }\n')
+
+    def test_composition_snapshot_tracks_compiler_version_and_inputs(self):
+        inputs = ['Shaders/Surface/Surface.infinityshader', 'Shaders/Composition/Surface.infinityshaderlib']
+        self.write_composition()
+        self.snapshot(inputs)
+        out = []
+        static_check.check_composition_snapshots(str(self.repo), out)
+        self.assertEqual([], out)
+
+        # An input edited after the snapshot.
+        self.write('Shaders/Composition/Surface.infinityshaderlib', 'surface Standard { hlsl "x"; }\n')
+        static_check.check_composition_snapshots(str(self.repo), out)
+        self.assertEqual(['Tests/Editor/ShaderComposition/Snapshots~/Surface.shader: input Packages/com.infinity.render-pipeline/'
+                          'Shaders/Composition/Surface.infinityshaderlib changed; regenerate the snapshots'], [o[2] for o in out])
+
+        # A compiler edit without regenerated snapshots, then a shader without a snapshot and an orphan snapshot.
+        self.snapshot(inputs)
+        self.write('Editor/ShaderComposition/Core/Parser.cs', 'class Parser {}')
+        out = []
+        static_check.check_composition_snapshots(str(self.repo), out)
+        self.assertEqual(['Tests/Editor/ShaderComposition/Snapshots~/Surface.shader: written by another compiler revision; regenerate the snapshots'],
+                         [o[2] for o in out])
+        self.snapshot(inputs)
+        self.write('Shaders/Surface/Hair.infinityshader', 'shader "InfinityPipeline/Hair" { }\n')
+        self.write('Tests/Editor/ShaderComposition/Snapshots~/Old.shader', '// compiler x\n')
+        out = []
+        static_check.check_composition_snapshots(str(self.repo), out)
+        self.assertEqual(['missing snapshot Tests/Editor/ShaderComposition/Snapshots~/Hair.shader',
+                          'orphan snapshot Tests/Editor/ShaderComposition/Snapshots~/Old.shader'], [o[2] for o in out])
+
+    def test_composition_compiler_change_since_commit_needs_a_version_bump(self):
+        import subprocess
+        inputs = ['Shaders/Surface/Surface.infinityshader', 'Shaders/Composition/Surface.infinityshaderlib']
+        self.write_composition()
+        self.snapshot(inputs)
+        git = ['git', '-C', str(self.repo), '-c', 'user.name=check', '-c', 'user.email=check@localhost']
+        subprocess.run(git[:3] + ['init', '-q'], check=True)
+        subprocess.run(git + ['add', '-A'], check=True)
+        subprocess.run(git + ['commit', '-q', '-m', 'snapshots'], check=True)
+
+        self.write('Editor/ShaderComposition/Core/Parser.cs', 'class Parser {}')
+        self.snapshot(inputs)
+        out = []
+        static_check.check_composition_snapshots(str(self.repo), out)
+        self.assertEqual(['compiler sources changed since the committed snapshots without a ShaderCompositionCompiler.Version bump (still 1)'],
+                         [o[2] for o in out])
+
+        self.write_composition(version=2)
+        self.snapshot(inputs, version=2)
+        out = []
+        static_check.check_composition_snapshots(str(self.repo), out)
+        self.assertEqual([], out)
+
+    def test_shader_graph_and_surface_share_pass_keywords(self):
+        self.write('Editor/ShaderGraph/InfinityPasses.cs', '''
+        public const string kRasterDepthPass = "RasterDepthPass";
+        public const string kRasterForwardPass = "RasterForwardPass";
+        static readonly PragmaCollection InstancedDithered = new PragmaCollection
+        {
+            { new PragmaDescriptor { value = "multi_compile _ INFINITY_LOD_DITHER" } },
+        };
+        static readonly string[] ScreenSpaceKeywords =
+        {
+            "multi_compile _ INFINITY_AO", "multi_compile _ INFINITY_SSR",
+        };
+        public static PassDescriptor RasterDepthPass(InfinityTarget target) =>
+            Pass(kRasterDepthPass, "SHADERPASS_DEPTH", AlphaBlocks, PositionFields, DepthOnlyStates(target), InstancedDithered, Defines(target), Includes(null, kDepthOnly), true);
+        public static PassDescriptor RasterForwardPass(InfinityTarget target) =>
+            Pass(kRasterForwardPass, "SHADERPASS_FORWARD", LitBlocks, SurfaceFields, ForwardStates(target),
+                With(InstancedDithered, Concat(new[] { "multi_compile _ INFINITY_SIDEBAND" }, ScreenSpaceKeywords)), Defines(target), Includes(kShading, kForward), true);
+        ''')
+        self.write('Editor/ShaderGraph/InfinityLitSubTarget.cs', 'InfinityPasses.RasterDepthPass(target), InfinityPasses.RasterForwardPass(target),')
+        surface = ('Pass { Tags { "LightMode" = "RasterDepthPass" } HLSLPROGRAM\n#pragma multi_compile _ INFINITY_LOD_DITHER\nENDHLSL }\n'
+                   'Pass { Tags { "LightMode" = "RasterForwardPass" } HLSLPROGRAM\n#pragma multi_compile_instancing\n'
+                   '#pragma shader_feature_local _ _COATING\n#pragma multi_compile _ INFINITY_LOD_DITHER\n#pragma multi_compile _ INFINITY_SIDEBAND\n'
+                   '#pragma multi_compile _ INFINITY_AO\n#pragma multi_compile _ INFINITY_SSR\nENDHLSL }\n')
+        self.write('Tests/Editor/ShaderComposition/Snapshots~/Surface.shader', surface)
+        out = []
+        static_check.check_sg_parity(str(self.repo), out)
+        self.assertEqual([], out)
+
+        self.write('Tests/Editor/ShaderComposition/Snapshots~/Surface.shader',
+                   surface.replace('#pragma multi_compile _ INFINITY_SSR\n', '#pragma multi_compile _ INFINITY_SSGI\n')
+                   + 'Pass { Tags { "LightMode" = "Meta" } HLSLPROGRAM\nENDHLSL }\n')
+        static_check.check_sg_parity(str(self.repo), out)
+        self.assertEqual(['Meta exists only in InfinityPipeline/Surface',
+                          'RasterForwardPass: pipeline keywords differ (graph only: INFINITY_SSR; surface only: INFINITY_SSGI)'], [o[2] for o in out])
+
+    def test_include_guard_named_like_a_keyword_fails(self):
+        self.write('Shaders/Library/AnalyticShadow.hlsl', '#ifndef INFINITY_ANALYTIC_SHADOW\n#define INFINITY_ANALYTIC_SHADOW\n#endif\n')
+        self.write('Shaders/Library/Lighting.hlsl', '#ifndef INFINITY_LIGHTING_INCLUDED\n#define INFINITY_LIGHTING_INCLUDED\n#endif\n')
+        self.write('Shaders/Pass/Lighting/DeferredShading.shader', '#pragma multi_compile _ INFINITY_ANALYTIC_SHADOW\n')
+        self.write('Runtime/Lighting/Keywords.cs', 'static readonly GlobalKeyword Lighting = GlobalKeyword.Create("INFINITY_LIGHTING");')
+        out = []
+        static_check.check_keyword_guards(str(self.repo), out)
+        self.assertEqual([('ERROR', 'keywordguard', 'Shaders/Library/AnalyticShadow.hlsl: include guard INFINITY_ANALYTIC_SHADOW is also a shader keyword')], out)
 
     def test_hidden_sidecar_meta_is_not_an_asset(self):
         self.write('._Deleted.cs.meta', 'AppleDouble metadata')

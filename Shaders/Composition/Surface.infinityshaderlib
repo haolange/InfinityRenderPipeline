@@ -1,0 +1,371 @@
+// Surface components and the optical features of composed mesh surfaces. A feature is one material local keyword (or
+// one of a set); its parameters appear when the shader lists it; "forward" features require the forward route; "auto"
+// features follow their texture (MaterialKeywordUtility.ApplyTextureKeywords). A feature whose keyword changes the
+// stage inputs compiles in every stage; the others compile in the fragment stage only.
+
+surface Standard
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Material/StandardSurface.hlsl";
+    requires position, normal, uv0;
+    coverage requires uv0 when _ALPHATEST_ON;
+    parameters
+    {
+        group "Surface Options"
+        {
+            enum("Deferred", "Forward") _SurfaceRoute "Surface Route" state = 0;
+            enum("Opaque", "T0", "T1", "T2") _TranslucentStage "Translucent Stage" state = 0;
+            enum("Off", "Front", "Back") _CullMode "Cull" state = 2;
+            float _StencilRefGBuffer "Stencil Ref GBuffer" hidden state = 2;
+        }
+        group "Base"
+        {
+            texture2D _BaseMap "Base Map" main scaleoffset = white;
+            color _BaseColor "Base Color" main = (1, 1, 1, 1);
+            float _Metallic "Metallic" range(0, 1) = 0;
+            float _Roughness "Roughness" range(0, 1) = 0.5;
+            float _SpecularLevel "Specular Level" range(0, 1) = 0.5;
+            texture2D _NormalMap "Normal Map" normal sampler(_BaseMap) = bump;
+            float _NormalScale "Normal Scale" range(0, 2) = 1;
+            texture2D _MaskMap "Mask Map" sampler(_BaseMap) tooltip("R metallic, G occlusion, A roughness") = white;
+            texture2D _OcclusionMap "Occlusion Map" sampler(_BaseMap) = white;
+            float _OcclusionStrength "Occlusion Strength" range(0, 1) = 1;
+            texture2D _EmissionMap "Emission Map" sampler(_BaseMap) = white;
+            color _EmissionColor "Emission" hdr = (0, 0, 0, 1);
+        }
+        group "Translucency"
+        {
+            float _Transmittance "Transmittance" range(0, 1) tooltip("Share of the diffuse replaced by the scene behind, tinted by the base color") = 0;
+            float _RefractionStrength "Refraction Strength" range(0, 0.2) = 0.04;
+        }
+    }
+}
+
+surface Layered
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Material/LayeredSurface.hlsl";
+    requires position, normal, uv0, color;
+    coverage requires uv0 when _ALPHATEST_ON;
+    parameters
+    {
+        group "Surface Options"
+        {
+            enum("Deferred", "Forward") _SurfaceRoute "Surface Route" state = 0;
+            enum("Opaque", "T0", "T1", "T2") _TranslucentStage "Translucent Stage" hidden state = 0;
+            enum("Off", "Front", "Back") _CullMode "Cull" state = 2;
+            float _StencilRefGBuffer "Stencil Ref GBuffer" hidden state = 2;
+        }
+        group "Layers"
+        {
+            float _SpecularLevel "Specular Level" range(0, 1) = 0.5;
+        }
+        group "Layer {i}" repeat 4
+        {
+            texture2D _LayerMap{i} "Base Map" scaleoffset = white;
+            color _LayerColor{i} "Base Color" = (1, 1, 1, 1);
+            float _LayerMetallic{i} "Metallic" range(0, 1) = 0;
+            float _LayerRoughness{i} "Roughness" range(0, 1) = 0.5;
+            texture2D _LayerNormalMap{i} "Normal Map" normal sampler(_LayerMap{i}) = bump;
+            float _LayerNormalScale{i} "Normal Scale" range(0, 2) = 1;
+            texture2D _LayerMaskMap{i} "Mask Map" sampler(_LayerMap{i}) tooltip("R metallic, G occlusion, B height, A roughness") = white;
+            float _LayerHeightOffset{i} "Height Offset" range(-1, 1) = 0;
+        }
+    }
+}
+
+surface Hair
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Material/HairSurface.hlsl";
+    requires position, normal, tangent, uv0;
+    coverage requires uv0 when _ALPHATEST_ON;
+    parameters
+    {
+        group "Surface Options"
+        {
+            enum("Deferred", "Forward") _SurfaceRoute "Surface Route" hidden state = 1;
+            enum("Opaque", "T0", "T1", "T2") _TranslucentStage "Translucent Stage" hidden state = 0;
+            enum("Off", "Front", "Back") _CullMode "Cull" state = 0;
+            float _StencilRefGBuffer "Stencil Ref GBuffer" hidden state = 0;
+        }
+        group "Base"
+        {
+            texture2D _BaseMap "Base Map" main scaleoffset = white;
+            color _BaseColor "Base Color" main = (0.35, 0.22, 0.14, 1);
+            float _Roughness "Roughness" range(0, 1) = 0.4;
+            float _SpecularLevel "Specular" range(0, 1) = 0.5;
+        }
+        group "Fiber"
+        {
+            enum("Tangent", "Bitangent") _FiberDirection "Fiber Direction" = 0;
+            float _FiberShift "Cuticle Tilt" range(0, 0.2) tooltip("Radians") = 0.035;
+            float _FiberScatter "Multiple Scattering" range(0, 1) = 0.5;
+            float _FiberTransmission "Transmission" range(0, 1) = 1;
+        }
+    }
+}
+
+surface Unlit
+{
+    hlsl "Packages/com.infinity.render-pipeline/Shaders/Library/Material/UnlitSurface.hlsl";
+    requires uv0, color;
+    coverage requires uv0, color when _ALPHATEST_ON;
+    parameters
+    {
+        group "Surface Options"
+        {
+            enum("Off", "Front", "Back") _CullMode "Cull" state = 0;
+        }
+        group "Base"
+        {
+            texture2D _BaseMap "Base Map" main scaleoffset = white;
+            color _BaseColor "Base Color" main = (1, 1, 1, 1);
+        }
+    }
+}
+
+// Texture keywords.
+
+feature NormalMap
+{
+    display "Normal Map";
+    keywords _NORMALMAP;
+    auto _NormalMap;
+    passes gbuffer, forward, translucent;
+    requires tangent;
+}
+
+feature MaskMap
+{
+    display "Mask Map";
+    keywords _MASKMAP;
+    auto _MaskMap;
+    stage fragment;
+    passes gbuffer, forward, translucent;
+}
+
+feature OcclusionMap
+{
+    display "Occlusion Map";
+    keywords _OCCLUSIONMAP;
+    auto _OcclusionMap;
+    stage fragment;
+    passes gbuffer, forward, translucent;
+}
+
+feature EmissionMap
+{
+    display "Emission Map";
+    keywords _EMISSIONMAP;
+    auto _EmissionMap;
+    stage fragment;
+    passes forward, emissive, translucent, meta;
+}
+
+feature FlowMap
+{
+    display "Flow Map";
+    keywords _FLOWMAP;
+    auto _FlowMap;
+    stage fragment;
+    passes gbuffer, forward;
+    parameters
+    {
+        group "Fiber"
+        {
+            texture2D _FlowMap "Flow Map" sampler(_BaseMap) tooltip("Tangent-space fiber direction in RG") = gray;
+        }
+    }
+}
+
+// Surface options.
+
+feature AlphaClip
+{
+    display "Alpha Clip";
+    keywords _ALPHATEST_ON;
+    option;
+    passes all;
+    parameters
+    {
+        group "Surface Options"
+        {
+            float _AlphaCutoff "Alpha Cutoff" range(0, 1) = 0.5;
+        }
+    }
+}
+
+// Optical features of the Surface model.
+
+feature Anisotropy
+{
+    display "Anisotropy";
+    keywords _ANISOTROPY;
+    forward;
+    passes gbuffer, forward, translucent;
+    requires tangent;
+    parameters
+    {
+        group "Anisotropy"
+        {
+            float _Anisotropy "Anisotropy" range(-1, 1) tooltip("Positive stretches the highlight along the tangent") = 0.5;
+        }
+    }
+}
+
+feature Coating
+{
+    display "Coating";
+    keywords _COATING;
+    forward;
+    stage fragment;
+    passes gbuffer, forward, translucent;
+    parameters
+    {
+        group "Coating"
+        {
+            float _CoatMask "Coat Mask" range(0, 1) = 1;
+            float _CoatRoughness "Coat Roughness" range(0, 1) = 0.05;
+        }
+    }
+}
+
+feature Sheen
+{
+    display "Sheen";
+    keywords _SHEEN;
+    forward;
+    stage fragment;
+    passes gbuffer, forward, translucent;
+    parameters
+    {
+        group "Sheen"
+        {
+            color _SheenColor "Sheen Color" = (0.5, 0.5, 0.5, 1);
+            float _SheenRoughness "Sheen Roughness" range(0, 1) = 0.5;
+        }
+    }
+}
+
+feature Subsurface
+{
+    display "Subsurface";
+    keywords _SUBSURFACE_SCREENSPACE _SUBSURFACE_PREINTEGRATED;
+    options "Screen Space", "Pre-integrated";
+    forward;
+    stage fragment;
+    passes gbuffer, forward;
+    parameters
+    {
+        group "Subsurface"
+        {
+            int _DiffusionProfileIndex "Diffusion Profile" range(0, 14) tooltip("Slot of the pipeline asset's diffusion profiles") = 0;
+            float _CurvatureScale "Curvature Scale" range(0, 4) tooltip("Pre-integrated only") = 1;
+        }
+    }
+}
+
+feature Transmission
+{
+    display "Transmission";
+    keywords _TRANSMISSION;
+    forward;
+    stage fragment;
+    passes gbuffer, forward, translucent;
+    parameters
+    {
+        group "Transmission"
+        {
+            color _TransmissionColor "Transmission Color" = (0.5, 0.5, 0.5, 1);
+        }
+    }
+}
+
+feature MultiLobe
+{
+    display "Second Specular Lobe";
+    keywords _MULTILOBE;
+    forward;
+    stage fragment;
+    passes gbuffer, forward, translucent;
+    parameters
+    {
+        group "Second Specular Lobe"
+        {
+            float _SecondLobeRoughnessScale "Roughness Scale" range(0.1, 1) = 0.5;
+            float _SecondLobeMix "Mix" range(0, 1) = 0.5;
+        }
+    }
+}
+
+feature Iridescence
+{
+    display "Iridescence";
+    keywords _IRIDESCENCE;
+    forward;
+    stage fragment;
+    passes gbuffer, forward, translucent;
+    parameters
+    {
+        group "Iridescence"
+        {
+            float _Iridescence "Strength" range(0, 1) = 1;
+            float _IridescenceThickness "Film Thickness" range(0, 1) = 0.5;
+        }
+    }
+}
+
+// Layered surface features.
+
+feature LayerCount
+{
+    display "Layer Count";
+    keywords _LAYERS_3 _LAYERS_4;
+    options "Three", "Four";
+    stage fragment;
+    passes gbuffer, forward, translucent, meta;
+}
+
+feature LayerBlendMask
+{
+    display "Blend Mask";
+    keywords _LAYER_BLEND_MASK;
+    auto _LayerBlendMask;
+    passes gbuffer, forward, translucent;
+    parameters
+    {
+        group "Layers"
+        {
+            texture2D _LayerBlendMask "Blend Mask" tooltip("Paints layers 1, 2 and 3 with R, G and B; vertex color without it") = black;
+        }
+    }
+}
+
+feature LayerNormalMaps
+{
+    display "Layer Normal Maps";
+    keywords _LAYER_NORMALMAPS;
+    passes gbuffer, forward, translucent;
+    requires tangent;
+}
+
+feature LayerMaskMaps
+{
+    display "Layer Mask Maps";
+    keywords _LAYER_MASKMAPS;
+    stage fragment;
+    passes gbuffer, forward, translucent;
+}
+
+feature HeightBlend
+{
+    display "Height Blend";
+    keywords _HEIGHT_BLEND;
+    stage fragment;
+    passes gbuffer, forward, translucent;
+    parameters
+    {
+        group "Layers"
+        {
+            float _HeightTransition "Height Transition" range(0, 1) = 0.2;
+        }
+    }
+}

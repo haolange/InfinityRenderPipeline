@@ -20,6 +20,7 @@ Editor windows use Unity Editor styles. This manual describes their behavior. It
 - [Volumes](volumes.md)
 - [Quality](quality.md)
 - [Materials](materials.md)
+- [Shader authoring](shader-authoring.md)
 - [Shader Graph](shader-graph.md)
 - [Rendering Debugger](rendering-debugger.md)
 - [Editor tools](editor.md)

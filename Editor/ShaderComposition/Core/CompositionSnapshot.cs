@@ -5,7 +5,8 @@ using System.Text;
 namespace InfinityTech.Rendering.ShaderComposition
 {
     // A reviewable copy of a generated shader for offline gates (Tests/Editor/ShaderComposition/Snapshots~). The header
-    // records the compiler source hash and the hash of every composition input; Tools/StaticCheck recomputes both.
+    // records the compiler source hash, the importer version and the hash of every composition input; Tools/StaticCheck
+    // recomputes both hashes.
     internal static class CompositionSnapshot
     {
         internal const string HeaderTitle = "// Infinity Shader composition snapshot. Regenerate with Infinity > Shaders > Write Composition Snapshots, or Tools/ShaderComposition~.";
@@ -15,6 +16,7 @@ namespace InfinityTech.Rendering.ShaderComposition
             var builder = new StringBuilder(result.shaderLab.Length + 1024);
             builder.Append(HeaderTitle).Append('\n');
             builder.Append("// compiler ").Append(compilerHash).Append('\n');
+            builder.Append("// version ").Append(ShaderCompositionCompiler.Version).Append('\n');
             foreach (CompositionInput input in result.inputs)
             {
                 builder.Append("// input ").Append(input.path).Append(' ').Append(TextHash(input.text)).Append('\n');

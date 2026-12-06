@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -67,15 +68,91 @@ namespace InfinityTech.Rendering.MaterialPipeline
 
         private static readonly int ID_SurfaceRoute          = Shader.PropertyToID("_SurfaceRoute");
         private static readonly int ID_TranslucentStage      = Shader.PropertyToID("_TranslucentStage");
-        private static readonly int ID_DiffusionProfileIndex = Shader.PropertyToID("_DiffusionProfileIndex");
         private static readonly int ID_StencilRefGBuffer     = Shader.PropertyToID("_StencilRefGBuffer");
         private static readonly int ID_EmissionColor         = Shader.PropertyToID("_EmissionColor");
 
         // Stencil the GBuffer pass writes under WriteMask 6 (Shaders/Library/Stencil.hlsl): bit 1 admits a deferred pixel to
-        // deferred shading. A skin shader writes its subsurface bit 2 as a constant. Forward clears both.
-        private const float k_StencilRefDeferred = InfinityTech.Rendering.StencilBits.Deferred;
-        private const float k_StencilRefForward  = 0.0f;
+        // deferred shading, bit 2 a screen-space subsurface pixel to scattering. Forward clears both.
+        private const float k_StencilRefDeferred   = StencilBits.Deferred;
+        private const float k_StencilRefForward    = 0.0f;
+        private const float k_StencilRefSubsurface = StencilBits.Subsurface;
 
+        // The routing contract of a shader, from the subshader tags the composition compiler and the Shader Graph target
+        // write: the routes it may take, the material keywords that require the forward route, and the keyword of
+        // screen-space subsurface scattering. Resolved once per shader and dropped when shaders import.
+        private sealed class ShaderRouting
+        {
+            internal bool routesDeferred;
+            internal bool routesForward;
+            internal LocalKeyword[] forwardKeywords;
+            internal LocalKeyword subsurfaceKeyword;
+            internal bool hasSubsurfaceKeyword;
+        }
+
+        private static readonly ShaderTagId s_RoutesTag = new ShaderTagId("InfinityRoutes");
+        private static readonly ShaderTagId s_ForwardKeywordsTag = new ShaderTagId("InfinityForwardKeywords");
+        private static readonly ShaderTagId s_SubsurfaceKeywordTag = new ShaderTagId("InfinitySubsurfaceKeyword");
+        private static readonly Dictionary<Shader, ShaderRouting> s_ShaderRoutings = new Dictionary<Shader, ShaderRouting>();
+
+        // A shader import can change a shader's routing tags; the next read resolves them again.
+        public static void NotifyShadersChanged()
+        {
+            s_ShaderRoutings.Clear();
+        }
+
+        private static ShaderRouting ResolveRouting(Shader shader)
+        {
+            if (s_ShaderRoutings.TryGetValue(shader, out ShaderRouting cached))
+            {
+                return cached;
+            }
+            string routes = shader.FindSubshaderTagValue(0, s_RoutesTag).name;
+            if (string.IsNullOrEmpty(routes))
+            {
+                throw new InvalidOperationException($"Shader '{shader.name}' declares no InfinityRoutes tag, so it cannot take a surface route.");
+            }
+            var routing = new ShaderRouting();
+            foreach (string route in routes.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                routing.routesDeferred |= route == "Deferred";
+                routing.routesForward |= route == "Forward";
+            }
+            string[] forward = shader.FindSubshaderTagValue(0, s_ForwardKeywordsTag).name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            routing.forwardKeywords = new LocalKeyword[forward.Length];
+            for (int index = 0; index < forward.Length; ++index)
+            {
+                routing.forwardKeywords[index] = new LocalKeyword(shader, forward[index]);
+            }
+            string subsurface = shader.FindSubshaderTagValue(0, s_SubsurfaceKeywordTag).name;
+            routing.hasSubsurfaceKeyword = !string.IsNullOrEmpty(subsurface);
+            if (routing.hasSubsurfaceKeyword)
+            {
+                routing.subsurfaceKeyword = new LocalKeyword(shader, subsurface);
+            }
+            s_ShaderRoutings.Add(shader, routing);
+            return routing;
+        }
+
+        // The first enabled keyword that requires the forward route, or null.
+        private static string ForwardKeyword(Material material, ShaderRouting routing)
+        {
+            foreach (LocalKeyword keyword in routing.forwardKeywords)
+            {
+                if (material.IsKeywordEnabled(keyword))
+                {
+                    return keyword.name;
+                }
+            }
+            return null;
+        }
+
+        private static bool SubsurfaceEnabled(Material material, ShaderRouting routing)
+        {
+            return routing.hasSubsurfaceKeyword && material.IsKeywordEnabled(routing.subsurfaceKeyword);
+        }
+
+        // Validation only: never writes. The route must be one the shader takes, and a keyword that requires the forward
+        // route or screen-space scattering requires Forward (opaque, for scattering).
         public static void Read(Material material, out int surfaceRoute, out int translucentStage)
         {
             if (material == null)
@@ -83,8 +160,16 @@ namespace InfinityTech.Rendering.MaterialPipeline
 
             surfaceRoute = ReadIndex(material, ID_SurfaceRoute, "_SurfaceRoute", 1);
             translucentStage = ReadIndex(material, ID_TranslucentStage, "_TranslucentStage", 3);
-            if (material.HasProperty(ID_DiffusionProfileIndex) && (surfaceRoute != 1 || translucentStage != 0))
-                throw new InvalidOperationException($"Material '{material.name}' is a subsurface skin material and requires Forward opaque routing.");
+            ShaderRouting routing = ResolveRouting(material.shader);
+            if (surfaceRoute == 0 && !routing.routesDeferred)
+                throw new InvalidOperationException($"Material '{material.name}' takes the Deferred route, which shader '{material.shader.name}' does not offer.");
+            if (surfaceRoute == 1 && !routing.routesForward)
+                throw new InvalidOperationException($"Material '{material.name}' takes the Forward route, which shader '{material.shader.name}' does not offer.");
+            string forward = ForwardKeyword(material, routing);
+            if (forward != null && surfaceRoute != 1)
+                throw new InvalidOperationException($"Material '{material.name}' enables {forward}, which requires the Forward route.");
+            if (SubsurfaceEnabled(material, routing) && translucentStage != 0)
+                throw new InvalidOperationException($"Material '{material.name}' enables screen-space subsurface scattering, which requires an opaque surface.");
         }
 
         private static int ReadIndex(Material material, int property, string name, int maximum)
@@ -98,21 +183,32 @@ namespace InfinityTech.Rendering.MaterialPipeline
             return (int)value;
         }
 
-        // Explicit material update only. Import and validation must not apply serialized state.
+        // Explicit material update only. Import and validation must not apply serialized state. A shader that offers one
+        // route, or an enabled forward-only keyword, decides the route; the stencil follows the route and scattering.
         public static void ApplyPassState(Material material)
         {
-            Read(material, out int route, out int stage);
+            if (material == null)
+                throw new ArgumentNullException(nameof(material));
+            ShaderRouting routing = ResolveRouting(material.shader);
+            if (material.HasProperty(ID_SurfaceRoute))
+            {
+                float route = material.GetFloat(ID_SurfaceRoute);
+                float required = !routing.routesDeferred || ForwardKeyword(material, routing) != null ? 1 : !routing.routesForward ? 0 : route;
+                if (route != required)
+                    material.SetFloat(ID_SurfaceRoute, required);
+            }
+            Read(material, out int surfaceRoute, out int stage);
             bool opaque = stage == 0;
             bool emissive = EmissionActive(material);
             // Both opaque routes write the GBuffer surface proxy for screen-space, ray-tracing and motion consumers.
             // Only a deferred pixel carries the stencil bit that admits it to deferred shading.
             foreach (string pass in s_RoutedPasses)
             {
-                SetPass(material, pass, RouteEnablesPass(route, stage, pass, emissive));
+                SetPass(material, pass, RouteEnablesPass(surfaceRoute, stage, pass, emissive));
             }
             if (material.HasProperty(ID_StencilRefGBuffer))
             {
-                float stencilRef = route == 0 ? k_StencilRefDeferred : k_StencilRefForward;
+                float stencilRef = surfaceRoute == 0 ? k_StencilRefDeferred : SubsurfaceEnabled(material, routing) ? k_StencilRefSubsurface : k_StencilRefForward;
                 if (material.GetFloat(ID_StencilRefGBuffer) != stencilRef)
                     material.SetFloat(ID_StencilRefGBuffer, stencilRef);
             }

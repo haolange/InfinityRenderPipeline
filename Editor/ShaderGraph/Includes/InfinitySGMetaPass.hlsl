@@ -1,6 +1,6 @@
 #ifndef INFINITY_SG_META_PASS
 #define INFINITY_SG_META_PASS
-// Meta pass of InfinityLit: albedo and emission for the lightmapper.
+// Meta pass of an Infinity Lit graph: albedo and emission for the lightmapper.
 float4 frag(PackedVaryings packedInput) : SV_Target
 {
     Varyings input = UnpackVaryings(packedInput);

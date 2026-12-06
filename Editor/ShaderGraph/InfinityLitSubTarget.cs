@@ -4,8 +4,9 @@ using UnityEditor.ShaderGraph;
 
 namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
-    // InfinityLit as a graph: every LightMode of InfinityLit.shader, with the surface route and translucent stage as
-    // material properties so MaterialRouteUtility enables the same passes it enables for InfinityLit.
+    // A Standard surface as a graph: every LightMode of InfinityPipeline/Surface, with the surface route and translucent
+    // stage as material properties so MaterialRouteUtility enables the same passes it enables for composed surfaces. The
+    // subshader carries the routing tags and the mesh pipeline's instancing tag.
     sealed class InfinityLitSubTarget : InfinitySubTarget
     {
         static readonly GUID kSourceCodeGuid = new GUID("2b18117aefbe4a0eacbeab9537b5274d"); // InfinityLitSubTarget.cs
@@ -30,6 +31,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
                 pipelineTag = InfinityTarget.kPipelineTag,
                 renderType = target.renderType,
                 renderQueue = target.renderQueue,
+                customTags = InfinityTarget.kLitSubShaderTags,
                 generatesPreview = true,
                 passes = new PassCollection
                 {
@@ -43,7 +45,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
                     InfinityPasses.RasterTranslucentDepthPass(target),
                     InfinityPasses.RasterTranslucentT0Pass(target),
                     InfinityPasses.RasterTranslucentT1Pass(target),
-                    InfinityPasses.RasterTranslucentT2Pass(target, InfinityPasses.LitBlocks),
+                    InfinityPasses.RasterTranslucentT2Pass(target),
                     InfinityPasses.Meta(target),
                 }
             };

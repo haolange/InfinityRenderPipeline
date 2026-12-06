@@ -1,0 +1,40 @@
+# Infinity asset upgrade
+
+A one-time Editor script that moves a project's assets onto the Infinity Shader material library. Unity does not compile
+this folder (`~`): copy `InfinityAssetUpgrade.cs` into an `Editor` folder of the project for the upgrade, and delete it
+afterwards. The same file compiles against the old and the new package.
+
+## What it changes
+
+| Source | Result |
+|---|---|
+| Materials on `InfinityPipeline/InfinityLit` | `InfinityPipeline/Surface` (same GUID, main object `-6465566751694194690`). `_MainTex` → `_BaseMap` only when *Use Base Color Tex* was on (the old shader ignored the map otherwise); `_BaseColorTile` → `_BaseMap_ST` scale; `_NormalTexture` → `_NormalMap`; `_Reflectance` → `_Metallic`; *Iridescence* → `_IRIDESCENCE`, `_Iridescence` 1 and `_IridescenceThickness` from `_Iridescence_Distance`. `_PixelDepthOffset`, `_ZTest` and `_ZWrite`, which never took effect, are removed. |
+| Materials on `InfinityPipeline/InfinitySkin` | The Skin preset of `InfinityPipeline/Surface`: `_SUBSURFACE_SCREENSPACE` and `_MULTILOBE`, `_MainTex` → `_BaseMap`, `_NormalTexture` → `_NormalMap`, `_OcclusionTexture` → `_OcclusionMap`; the profile index, lobe and occlusion values keep their names. |
+| Materials on `InfinityPipeline/Unlit` | `_MainTex` → `_BaseMap` with its scale and offset; `_Cutoff` → `_AlphaCutoff`. |
+| Materials on the four terrain shaders | The composed terrain shaders (same GUIDs); `_ZTest` and `_ZWrite` removed. |
+| Every serialized reference in `Assets/**/*.asset` and `*.mat` to a replaced shader | Repointed to the composed shader's main object. |
+| References to deleted package assets (the offline look-up table baker, its textures, `M_DefaultLit`, `M_ShadowScatter`) | Reported, never rewritten. |
+
+After the property moves, Apply runs the package's own `MaterialKeywordUtility.ApplyTextureKeywords` and
+`MaterialRouteUtility.ApplyPassState`, so texture keywords follow the assigned maps and the pass enables, route and stencil
+reference follow the material's features.
+
+Apply reports what it cannot carry over instead of guessing: a normal map tiled differently from the base map (Surface
+tiles every map by `_BaseMap_ST`), a material variant whose overrides need review, and a single-channel occlusion map
+(Surface reads occlusion from G; the old skin shader read R).
+
+## Steps
+
+1. Close every other Editor on the project and commit or back up the working tree. Capture a baseline:
+   `python3 Tools/AssetBaseline.py capture --project <project> --package <package> --run <project>/intermediate/infinity-asset-upgrade/baseline`.
+2. On the **old** package, copy the script into `Assets/Editor/`, let it compile and run **Tools > Infinity Asset Upgrade >
+   1. Capture (old package)**. It writes `<project>/intermediate/infinity-asset-upgrade/<run>/manifest.json` and changes
+   nothing.
+3. Switch the project to the **new** package and wait for import. Materials show a missing shader until the next step.
+4. Run **Tools > Infinity Asset Upgrade > 2. Apply (new package)**. It saves only the assets it changed and writes
+   `apply-report.json` beside the manifest, listing every change and warning per asset.
+5. Run Apply again: the report must list no change (`changedAssets` 0).
+6. Compare against the baseline (`python3 Tools/AssetBaseline.py compare --run <baseline run>`): the delta is exactly the
+   assets in the report. The composed shaders' main object identifier change in material `m_Shader` references is the
+   approved part of that delta.
+7. Delete the script and the `intermediate/infinity-asset-upgrade` folder.

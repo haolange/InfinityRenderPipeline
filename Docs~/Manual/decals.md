@@ -19,13 +19,11 @@ projector: it projects along its -Y axis onto every opaque surface inside the bo
   whole GBuffer sample, including the normal. Use the DBuffer target for soft roughness, specular and normal edges. GBuffer-target decals
   leave baked indirect light in the old color.
 
-Unity Terrain writes depth in the GBuffer. DBuffer reconstructs surface positions from the earlier prepass depth,
-so it cannot project onto terrain. Clustered decals use the terrain's world position, and GBuffer-target decals
-use the depth after terrain draws. Meshes behind terrain can incur extra overdraw because terrain does not provide
-depth to the early occlusion stage.
+Unity Terrain draws in the depth prepass, so DBuffer decals project onto terrain like any other opaque surface. The
+additive pass of a terrain with more than four layers applies no decals.
 
-Lit, Shader Graph Lit and terrain apply clustered decals in the GBuffer, and forward Lit applies them again before
-shading, so deferred and forward surfaces receive them the same way. Indirect diffuse is computed from the decaled
-albedo. InfinitySkin does not receive DBuffer or clustered decals. A direct GBuffer decal changes albedo after that
+Surface, LayeredSurface, Shader Graph Lit and terrain apply DBuffer and clustered decals in the GBuffer, and forward
+surfaces apply them again before shading, so deferred and forward surfaces receive them the same way. Indirect diffuse
+is computed from the decaled albedo. Hair does not receive DBuffer or clustered decals. A direct GBuffer decal changes albedo after that
 light was written and does not retint it: its baked indirect light keeps the color of the surface beneath. Use a
 DBuffer decal where the indirect light must follow the decal color.

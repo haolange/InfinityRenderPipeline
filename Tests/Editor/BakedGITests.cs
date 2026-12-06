@@ -101,16 +101,20 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Assert.GreaterOrEqual(material.FindPass("Meta"), 0);
                     Assert.GreaterOrEqual(material.FindPass("RasterGBufferPass"), 0);
                     Assert.GreaterOrEqual(material.FindPass("ShadowCaster"), 0);
+                    Assert.GreaterOrEqual(material.FindPass("RasterDepthPass"), 0, "The terrain lays its depth down before the GBuffer pass.");
                 }
                 else
                 {
-                    Assert.AreEqual(1, material.passCount, "Only the consumed albedo basemap is generated.");
+                    // TerrainLitBase reads both basemaps: albedo and smoothness, metallic and occlusion.
+                    Assert.AreEqual(2, material.passCount);
+                    Assert.AreEqual("_MainTex", required.FindPassTagValue(0, new UnityEngine.Rendering.ShaderTagId("Name")).name);
+                    Assert.AreEqual("_MetallicTex", required.FindPassTagValue(1, new UnityEngine.Rendering.ShaderTagId("Name")).name);
                 }
             }
             finally { Object.DestroyImmediate(material); }
         }
 
-        [TestCase("InfinityPipeline/InfinityLit")]
+        [TestCase("InfinityPipeline/Surface")]
         [TestCase("InfinityPipeline/TerrainLit")]
         public void SurfaceShaders_HaveMetaAndShadowCasterPasses(string shaderName)
         {

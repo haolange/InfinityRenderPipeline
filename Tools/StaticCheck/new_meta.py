@@ -17,6 +17,9 @@ IMPORTERS = {
     '.json': "TextScriptImporter:\n" + TAIL,
     '.asmdef': "AssemblyDefinitionImporter:\n" + TAIL,
     '.asmref': "AssemblyDefinitionReferenceImporter:\n" + TAIL,
+    # Composed shaders and their libraries: Editor/ShaderComposition/InfinityShaderImporter.cs and InfinityShaderLibraryImporter.cs.
+    '.infinityshader': "ScriptedImporter:\n  internalIDToNameTable: []\n  externalObjects: {}\n  serializedVersion: 2\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n  script: {fileID: 11500000, guid: f575db055b85408bb691d4140893280a, type: 3}\n",
+    '.infinityshaderlib': "ScriptedImporter:\n  internalIDToNameTable: []\n  externalObjects: {}\n  serializedVersion: 2\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n  script: {fileID: 11500000, guid: eb92a595aa514665a0f49da5a3d72f12, type: 3}\n",
     '.uss': "ScriptedImporter:\n  internalIDToNameTable: []\n  externalObjects: {}\n  serializedVersion: 2\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n  script: {fileID: 12385, guid: 0000000000000000e000000000000000, type: 0}\n  disableValidation: 0\n",
 }
 

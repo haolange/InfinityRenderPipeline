@@ -4,8 +4,8 @@ using UnityEditor.ShaderGraph;
 
 namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
-    // InfinityUnlit as a graph: an emissive translucent surface drawn in the T2 stage, with motion vectors and reactive
-    // mask like InfinityUnlit.shader.
+    // An unlit graph: an emissive translucent surface drawn in the T2 stage, with motion vectors and reactive mask like
+    // InfinityPipeline/Unlit.
     sealed class InfinityUnlitSubTarget : InfinitySubTarget
     {
         static readonly GUID kSourceCodeGuid = new GUID("364e95d048654395820f179db1a6c842"); // InfinityUnlitSubTarget.cs
@@ -29,7 +29,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
                 generatesPreview = true,
                 passes = new PassCollection
                 {
-                    InfinityPasses.RasterTranslucentT2Pass(target, InfinityPasses.ColorBlocks),
+                    InfinityPasses.RasterTranslucentT2UnlitPass(target),
                 }
             };
             context.AddSubShader(subShader);
