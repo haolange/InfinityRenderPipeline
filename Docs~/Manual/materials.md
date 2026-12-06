@@ -100,8 +100,9 @@ deep-opacity self-shadowing.
 Use `InfinityPipeline/TerrainLit` on a Unity Terrain. Terrain draws a depth prepass, then its GBuffer pass on that depth;
 decals and screen-space effects see the terrain like any other opaque surface. A TerrainLayer mask map is R metallic,
 G occlusion, B height, A smoothness; a layer without one uses its Metallic and Smoothness sliders. The terrain material
-inspector exposes Height Blend and per-pixel normals; `_MASKMAP` and `_NORMALMAP` follow the layers. Terrains with more
-than four layers add the extra layers' base color in an additive pass.
+inspector exposes Height Blend and per-pixel normals; `_MASKMAP` and `_NORMALMAP` are synchronized by
+`InfinityTerrainLitGUI` during layer editing (Unity does not set them on `InfinityPipeline/TerrainLit` on its own).
+Terrains with more than four layers add the extra layers' base color in an additive pass.
 
 ## Unlit
 

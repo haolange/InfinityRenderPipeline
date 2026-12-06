@@ -51,8 +51,9 @@ Limits:
   rendered. Use Every Frame for lights over foliage; the sun always renders every frame.
 - Normals keep their undeformed direction.
 - Ray-traced ambient occlusion, Scene-view picking and the selection outline see the undeformed mesh.
-- MeshRenderer components keep their mesh bounds; give them room or use MeshComponent. Their per-frame motion vectors
-  are requested through the material and are not yet verified.
+- MeshRenderer components keep their mesh bounds; give them room or use MeshComponent. Set their Motion Vectors mode
+  to Per Object Motion (`MotionVectorGenerationMode.Object`): Unity does not emit per-frame wind motion from the
+  material's `AlwaysRenderMotionVectors` tag alone in Camera mode.
 - The wind clock restarts every 4096 seconds, one visible step.
 - LayeredSurface, Hair and Shader Graph materials have no wind.
 
