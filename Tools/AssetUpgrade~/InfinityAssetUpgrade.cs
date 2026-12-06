@@ -539,6 +539,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             MethodInfo applyPassState = UtilityMethod("InfinityTech.Rendering.MaterialPipeline.MaterialRouteUtility", "ApplyPassState");
             MethodInfo applyDecalPassState = UtilityMethod("InfinityTech.Rendering.Decal.DecalTargetUtility", "ApplyPassState");
             var report = new ApplyReport { manifest = manifestPath, appliedAt = DateTime.UtcNow.ToString("o") };
+            var changedPaths = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (MaterialRecord record in manifest.materials)
             {
@@ -557,7 +558,10 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 {
                     EditorUtility.SetDirty(material);
                     AssetDatabase.SaveAssetIfDirty(material);
-                    report.changedAssets += 1;
+                    if (changedPaths.Add(change.path))
+                    {
+                        report.changedAssets += 1;
+                    }
                 }
                 if (change.changes.Count > 0 || change.warnings.Count > 0)
                 {
@@ -582,7 +586,10 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                             AssetDatabase.SaveAssetIfDirty(asset);
                         }
                     }
-                    report.changedAssets += 1;
+                    if (changedPaths.Add(group.Key))
+                    {
+                        report.changedAssets += 1;
+                    }
                 }
                 if (change.changes.Count > 0 || change.warnings.Count > 0)
                 {
@@ -590,6 +597,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 }
             }
 
+            ApplyGlobalSettingsResources(report, changedPaths);
             ApplyVolumes(manifest.volumes, report);
             RetireRasterReflectionMaterials(manifest.retiredMaterials, report);
             ApplyClusteredDecals(manifest.clusteredDecals, applyTextureKeywords, applyDecalPassState, report);
@@ -1000,6 +1008,42 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             serialized.ApplyModifiedPropertiesWithoutUndo();
             change.changes.Add($"{record.propertyPath}: {record.target.name} ({record.target.fileID}) -> {target.name}");
             return true;
+        }
+
+        static void ApplyGlobalSettingsResources(ApplyReport report, HashSet<string> changedPaths)
+        {
+            Type gsType = Type.GetType("InfinityTech.Rendering.Pipeline.InfinityRenderPipelineGlobalSettings, Unity.RenderPipelines.Infinity.Runtime");
+            MethodInfo reload = gsType?.GetMethod("ReloadMissingResourcePaths", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            if (reload == null)
+            {
+                return;
+            }
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string guid in AssetDatabase.FindAssets("t:InfinityRenderPipelineGlobalSettings"))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (string.IsNullOrEmpty(path) || !seen.Add(path))
+                {
+                    continue;
+                }
+                UnityEngine.Object gs = AssetDatabase.LoadAssetAtPath(path, gsType);
+                if (gs == null || !(bool)reload.Invoke(gs, null))
+                {
+                    continue;
+                }
+                AssetDatabase.SaveAssetIfDirty(gs);
+                AssetChange change = report.assets.FirstOrDefault(a => a.path == path);
+                if (change == null)
+                {
+                    change = new AssetChange { path = path };
+                    report.assets.Add(change);
+                }
+                change.changes.Add("Reloaded missing [ResourcePath] resources");
+                if (changedPaths.Add(path))
+                {
+                    report.changedAssets += 1;
+                }
+            }
         }
 
         // ------------------------------------------------------------------------------------------------------------
