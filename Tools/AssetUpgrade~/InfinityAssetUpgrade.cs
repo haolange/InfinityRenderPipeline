@@ -686,16 +686,16 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        // InfinityLit: the base map applied only with _UseAlbedoTex and tiled uniformly by _BaseColorTile; the normal map by
-        // _NormalTile; _Reflectance was the metallic. Surface tiles every map by _BaseMap_ST.
+        // InfinityLit: _MainTex -> _BaseMap tiled uniformly by _BaseColorTile (the old shader sampled _MainTex
+        // unconditionally regardless of UseBaseColorTex); the normal map by _NormalTile; _Reflectance was the
+        // metallic. Surface tiles every map by _BaseMap_ST.
         static void ApplyLit(Material material, MaterialRecord record, AssetChange change)
         {
-            bool baseMap = record.keywords.Contains("_UseAlbedoTex") || Float(record, "UseBaseColorTex", 0) > 0.5f;
             TextureValue main = Texture(record, "_MainTex");
             TextureValue normal = Texture(record, "_NormalTexture");
             float baseTile = Float(record, "_BaseColorTile", 1);
             float normalTile = Float(record, "_NormalTile", 1);
-            SetTexture(material, "_BaseMap", baseMap ? main : null, change);
+            SetTexture(material, "_BaseMap", main, change);
             SetTextureTransform(material, "_BaseMap", new Vector2(baseTile, baseTile), Vector2.zero, change);
             SetTexture(material, "_NormalMap", normal, change);
             if (HasAsset(normal?.texture) && !Mathf.Approximately(baseTile, normalTile))

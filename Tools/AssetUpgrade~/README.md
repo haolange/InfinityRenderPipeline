@@ -8,7 +8,7 @@ afterwards. The same file compiles against the old and the new package.
 
 | Source | Result |
 |---|---|
-| Materials on `InfinityPipeline/InfinityLit` | `InfinityPipeline/Surface` (same GUID, main object `-6465566751694194690`). `_MainTex` → `_BaseMap` only when *Use Base Color Tex* was on (the old shader ignored the map otherwise); `_BaseColorTile` → `_BaseMap_ST` scale; `_NormalTexture` → `_NormalMap`; `_Reflectance` → `_Metallic`; *Iridescence* → `_IRIDESCENCE`, `_Iridescence` 1 and `_IridescenceThickness` from `_Iridescence_Distance`. `_PixelDepthOffset`, `_ZTest` and `_ZWrite`, which never took effect, are removed. |
+| Materials on `InfinityPipeline/InfinityLit` | `InfinityPipeline/Surface` (same GUID, main object `-6465566751694194690`). `_MainTex` → `_BaseMap` (the old shader sampled `_MainTex` unconditionally regardless of *Use Base Color Tex*); `_BaseColorTile` → `_BaseMap_ST` scale; `_NormalTexture` → `_NormalMap`; `_Reflectance` → `_Metallic`; *Iridescence* → `_IRIDESCENCE`, `_Iridescence` 1 and `_IridescenceThickness` from `_Iridescence_Distance`. `_PixelDepthOffset`, `_ZTest` and `_ZWrite`, which never took effect, are removed. |
 | Materials on `InfinityPipeline/InfinitySkin` | The Skin preset of `InfinityPipeline/Surface`: `_SUBSURFACE_SCREENSPACE` and `_MULTILOBE`, `_MainTex` → `_BaseMap`, `_NormalTexture` → `_NormalMap`, `_OcclusionTexture` → `_OcclusionMap`; the profile index, lobe and occlusion values keep their names. |
 | Materials on `InfinityPipeline/Unlit` | `_MainTex` → `_BaseMap` with its scale and offset; `_Cutoff` → `_AlphaCutoff`. |
 | Materials on the four terrain shaders | The composed terrain shaders (same GUIDs); `_ZTest` and `_ZWrite` removed. |
