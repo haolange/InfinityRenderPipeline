@@ -164,7 +164,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 material.SetFloat("_AffectNormal", 0);
                 DecalTargetUtility.ApplyPassState(material);
                 Assert.IsFalse(material.GetShaderPassEnabled(DecalTargetUtility.NormalPass), "nothing affected, nothing replaced");
-                Assert.IsFalse(DecalTargetUtility.ReplacesNormal(material));
+                Assert.IsFalse(DecalTargetUtility.ClipReplaces(material));
             }
             finally { UnityEngine.Object.DestroyImmediate(material); }
         }

@@ -213,7 +213,7 @@ namespace InfinityTech.Rendering.Decal
                     else
                     {
                         m_DirectCount++;
-                        if (DecalTargetUtility.ReplacesNormal(material))
+                        if (DecalTargetUtility.ClipReplaces(material))
                         {
                             m_DirectNormalCount++;
                         }

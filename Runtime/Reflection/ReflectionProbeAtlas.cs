@@ -40,11 +40,14 @@ namespace InfinityTech.Rendering.Reflection
         }
     }
 
-    internal struct ProbeCubeUpload
+    internal struct ProbeCubeUpload : IAtlasUpload<ProbeCubeKey>
     {
         public ProbeCubeKey key;
         public Texture source;
         public int slot;
+
+        public ProbeCubeKey Key => key;
+        public Texture Source => source;
     }
 
     /// <summary>
@@ -78,7 +81,7 @@ namespace InfinityTech.Rendering.Reflection
         readonly Dictionary<ProbeCubeKey, Entry> m_Entries = new Dictionary<ProbeCubeKey, Entry>();
         readonly List<ProbeCubeKey> m_Scratch = new List<ProbeCubeKey>();
         readonly Stack<int> m_FreeSlots = new Stack<int>();
-        readonly AtlasUploadQueue<ProbeCubeUpload> m_Uploads = new AtlasUploadQueue<ProbeCubeUpload>();
+        readonly AtlasUploadQueue<ProbeCubeKey, ProbeCubeUpload> m_Uploads = new AtlasUploadQueue<ProbeCubeKey, ProbeCubeUpload>();
 
         public int Resolution
         {
@@ -278,38 +281,12 @@ namespace InfinityTech.Rendering.Reflection
             }
         }
 
-        public void MarkRecordedProduced()
-        {
-            foreach (ProbeCubeUpload upload in m_Uploads.TakeRecorded())
-            {
-                AtlasContentTable.MarkProduced(m_Entries, upload.key);
-            }
-        }
+        public void MarkRecordedProduced() => m_Uploads.MarkRecordedProduced(m_Entries);
 
-        // The atlas is written in place. After a queue failure an accepted upload may still write a slot, so its pending
-        // state stays for frame completion to invalidate; otherwise the failed camera's reservations return.
-        public void CameraFailed(bool queueUncertain)
-        {
-            if (!queueUncertain)
-            {
-                DiscardUnproducedPending();
-            }
-        }
+        public void CameraFailed(bool queueUncertain) => m_Uploads.CameraFailed(queueUncertain, m_Entries, m_Scratch);
 
-        // Recording consumes uploads before queue acceptance. Return unproduced reservations
-        // after a camera fails so the next camera can filter the same version this frame.
-        public void DiscardUnproducedPending()
-        {
-            AtlasContentTable.DiscardUnproduced(m_Entries, m_Scratch);
-            List<ProbeCubeUpload> pending = m_Uploads.Pending;
-            for (int i = pending.Count - 1; i >= 0; --i)
-            {
-                if (!m_Entries.TryGetValue(pending[i].key, out Entry entry) || !entry.Content.Pending)
-                {
-                    pending.RemoveAt(i);
-                }
-            }
-        }
+        // After a camera failed, the next camera of the frame filters the versions it did not produce.
+        public void DiscardUnproducedPending() => m_Uploads.DiscardUnproduced(m_Entries, m_Scratch);
 
         public void CommitFrame()
         {

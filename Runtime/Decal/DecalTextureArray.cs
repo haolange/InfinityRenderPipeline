@@ -16,14 +16,33 @@ namespace InfinityTech.Rendering.Decal
         Mask = 2,
     }
 
+    // A decal map in one channel: the key of its slice.
+    internal readonly struct DecalTextureKey : IEquatable<DecalTextureKey>
+    {
+        public readonly EDecalTextureChannel channel;
+        public readonly ulong textureId;
+
+        public DecalTextureKey(EDecalTextureChannel channel, ulong textureId)
+        {
+            this.channel = channel;
+            this.textureId = textureId;
+        }
+
+        public bool Equals(DecalTextureKey other) => channel == other.channel && textureId == other.textureId;
+        public override bool Equals(object obj) => obj is DecalTextureKey other && Equals(other);
+        public override int GetHashCode() => HashCode.Combine((int)channel, textureId);
+    }
+
     // A decal map that enters a slice: copied by DBufferPass (Shaders/Utility/DecalTextureCopy.shader, pass index = channel)
     // into every mip of the slice.
-    internal struct DecalTextureUpload
+    internal struct DecalTextureUpload : IAtlasUpload<DecalTextureKey>
     {
-        public EDecalTextureChannel channel;
-        public ulong key;
+        public DecalTextureKey key;
         public Texture source;
         public int slice;
+
+        public DecalTextureKey Key => key;
+        public Texture Source => source;
     }
 
     /// <summary>
@@ -55,6 +74,7 @@ namespace InfinityTech.Rendering.Decal
         };
         static readonly GraphicsFormat[] s_Formats = { GraphicsFormat.R8G8B8A8_SRGB, GraphicsFormat.R8G8_UNorm, GraphicsFormat.R8G8B8A8_UNorm };
         static readonly string[] s_Names = { "DecalBaseColorArray", "DecalNormalArray", "DecalMaskArray" };
+        static readonly string[] s_UnusedNames = { "DecalBaseColorArrayUnused", "DecalNormalArrayUnused", "DecalMaskArrayUnused" };
 
         struct Entry : IAtlasEntry
         {
@@ -71,16 +91,16 @@ namespace InfinityTech.Rendering.Decal
 
         sealed class Channel
         {
-            public readonly Dictionary<ulong, Entry> entries = new Dictionary<ulong, Entry>();
             public readonly Stack<int> freeSlices = new Stack<int>();
             // A map of this channel took a slice since the arrays were configured: the full array exists.
             public bool used;
         }
 
         readonly HistoryCache m_History;
+        readonly Dictionary<DecalTextureKey, Entry> m_Entries = new Dictionary<DecalTextureKey, Entry>();
         readonly Channel[] m_Channels = { new Channel(), new Channel(), new Channel() };
-        readonly List<ulong> m_Scratch = new List<ulong>();
-        readonly AtlasUploadQueue<DecalTextureUpload> m_Uploads = new AtlasUploadQueue<DecalTextureUpload>();
+        readonly List<DecalTextureKey> m_Scratch = new List<DecalTextureKey>();
+        readonly AtlasUploadQueue<DecalTextureKey, DecalTextureUpload> m_Uploads = new AtlasUploadQueue<DecalTextureKey, DecalTextureUpload>();
 
         public int Resolution
         {
@@ -122,9 +142,9 @@ namespace InfinityTech.Rendering.Decal
             Resolution = resolution;
             SlotCount = slotCount;
             MipCount = resolution > 0 ? (int)Math.Log(resolution, 2) + 1 : 1;
+            m_Entries.Clear();
             foreach (Channel channel in m_Channels)
             {
-                channel.entries.Clear();
                 channel.freeSlices.Clear();
                 channel.used = false;
                 for (int slice = slotCount - 1; slice >= 0; --slice)
@@ -151,7 +171,7 @@ namespace InfinityTech.Rendering.Decal
         static TextureDescriptor UnusedArrayDescriptor(EDecalTextureChannel channel)
         {
             var descriptor = new TextureDescriptor(1, 1, 1);
-            descriptor.name = s_Names[(int)channel] + "Unused";
+            descriptor.name = s_UnusedNames[(int)channel];
             descriptor.dimension = TextureDimension.Tex2DArray;
             descriptor.colorFormat = s_Formats[(int)channel];
             descriptor.depthStencilFormat = GraphicsFormat.None;
@@ -169,9 +189,30 @@ namespace InfinityTech.Rendering.Decal
             TextureHandle arrayHandle = m_History.GetTexture(ArrayIDs[(int)channel], ArrayDescriptor(channel), out bool created);
             if (created)
             {
-                AtlasContentTable.Invalidate(table.entries, m_Scratch);
+                InvalidateChannel(channel);
             }
             return arrayHandle;
+        }
+
+        // A new array holds none of the channel's maps.
+        void InvalidateChannel(EDecalTextureChannel channel)
+        {
+            m_Scratch.Clear();
+            foreach (DecalTextureKey key in m_Entries.Keys)
+            {
+                if (key.channel == channel)
+                {
+                    m_Scratch.Add(key);
+                }
+            }
+            foreach (DecalTextureKey key in m_Scratch)
+            {
+                Entry entry = m_Entries[key];
+                AtlasContent content = entry.Content;
+                content.Invalidate();
+                entry.Content = content;
+                m_Entries[key] = entry;
+            }
         }
 
         // Slice of the map, queuing a copy when it is new or changed. False when disabled or every slice is in use this
@@ -184,10 +225,10 @@ namespace InfinityTech.Rendering.Decal
                 return false;
             }
             Channel table = m_Channels[(int)channel];
-            ulong key = UnityEntityId.ToUInt64(source);
-            if (!table.entries.TryGetValue(key, out Entry entry))
+            var key = new DecalTextureKey(channel, UnityEntityId.ToUInt64(source));
+            if (!m_Entries.TryGetValue(key, out Entry entry))
             {
-                if (!TryAllocate(table, frame, out int freeSlice))
+                if (!TryAllocate(channel, table, frame, out int freeSlice))
                 {
                     return false;
                 }
@@ -200,16 +241,16 @@ namespace InfinityTech.Rendering.Decal
             if (!content.IsCurrent(frame, source.updateCount, sourceState, false))
             {
                 content.Reserve(frame, source.updateCount, sourceState);
-                m_Uploads.Pending.Add(new DecalTextureUpload { channel = channel, key = key, source = source, slice = entry.slice });
+                m_Uploads.Pending.Add(new DecalTextureUpload { key = key, source = source, slice = entry.slice });
             }
             entry.Content = content;
-            table.entries[key] = entry;
+            m_Entries[key] = entry;
             table.used = true;
             slice = entry.slice;
             return true;
         }
 
-        static bool TryAllocate(Channel table, int frame, out int slice)
+        bool TryAllocate(EDecalTextureChannel channel, Channel table, int frame, out int slice)
         {
             if (table.freeSlices.Count > 0)
             {
@@ -218,11 +259,11 @@ namespace InfinityTech.Rendering.Decal
             }
             slice = -1;
             bool found = false;
-            ulong victim = 0;
+            DecalTextureKey victim = default;
             int oldest = int.MaxValue;
-            foreach (KeyValuePair<ulong, Entry> pair in table.entries)
+            foreach (KeyValuePair<DecalTextureKey, Entry> pair in m_Entries)
             {
-                if (pair.Value.lastUsedFrame >= frame || pair.Value.Content.Pending)
+                if (pair.Key.channel != channel || pair.Value.lastUsedFrame >= frame || pair.Value.Content.Pending)
                 {
                     continue;
                 }
@@ -237,71 +278,28 @@ namespace InfinityTech.Rendering.Decal
             {
                 return false;
             }
-            slice = table.entries[victim].slice;
-            table.entries.Remove(victim);
+            slice = m_Entries[victim].slice;
+            m_Entries.Remove(victim);
             return true;
         }
 
         // Takes this camera's pending copies for its copy passes; the arrays keep them for its queue observer.
         public bool TakeUploads(out DecalTextureUpload[] uploads, out int count) => m_Uploads.Take(out uploads, out count);
 
-        public void MarkRecordedProduced()
-        {
-            foreach (DecalTextureUpload upload in m_Uploads.TakeRecorded())
-            {
-                // A map destroyed before its copy was recorded was not copied.
-                if (upload.source != null)
-                {
-                    AtlasContentTable.MarkProduced(m_Channels[(int)upload.channel].entries, upload.key);
-                }
-            }
-        }
+        public void MarkRecordedProduced() => m_Uploads.MarkRecordedProduced(m_Entries);
 
-        // The arrays are written in place. After a queue failure an accepted copy may still write a slice, so its pending
-        // state stays for frame completion to invalidate; otherwise the failed camera's reservations return.
-        public void CameraFailed(bool queueUncertain)
-        {
-            if (!queueUncertain)
-            {
-                DiscardUnproducedPending();
-            }
-        }
-
-        // Recording consumes copies before queue acceptance. Unproduced reservations return after a camera fails so the
-        // next camera can copy the same version this frame.
-        void DiscardUnproducedPending()
-        {
-            foreach (Channel table in m_Channels)
-            {
-                AtlasContentTable.DiscardUnproduced(table.entries, m_Scratch);
-            }
-            List<DecalTextureUpload> pending = m_Uploads.Pending;
-            for (int i = pending.Count - 1; i >= 0; --i)
-            {
-                DecalTextureUpload upload = pending[i];
-                if (!m_Channels[(int)upload.channel].entries.TryGetValue(upload.key, out Entry entry) || !entry.Content.Pending)
-                {
-                    pending.RemoveAt(i);
-                }
-            }
-        }
+        public void CameraFailed(bool queueUncertain) => m_Uploads.CameraFailed(queueUncertain, m_Entries, m_Scratch);
 
         public void CommitFrame()
         {
             m_History.CommitFrame();
-            foreach (Channel table in m_Channels)
-            {
-                AtlasContentTable.Commit(table.entries, m_Scratch);
-            }
+            AtlasContentTable.Commit(m_Entries, m_Scratch);
         }
 
         public void RollbackPending()
         {
             m_History.RollbackPending();
-            foreach (Channel table in m_Channels)
-            {
-                AtlasContentTable.Rollback(table.entries, m_Scratch);
-            }
+            AtlasContentTable.Rollback(m_Entries, m_Scratch);
         }
 
         public void FlushRetired(ResourceReuseFence fence) => m_History.FlushRetired(fence);
@@ -309,10 +307,7 @@ namespace InfinityTech.Rendering.Decal
         public void Dispose()
         {
             m_History.Dispose();
-            foreach (Channel table in m_Channels)
-            {
-                table.entries.Clear();
-            }
+            m_Entries.Clear();
         }
     }
 }

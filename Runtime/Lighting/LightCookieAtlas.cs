@@ -43,7 +43,7 @@ namespace InfinityTech.Rendering.LightPipeline
     }
 
     // A texture copy the cookie pass records this frame.
-    internal struct CookieUpload
+    internal struct CookieUpload : IAtlasUpload<CookieKey>
     {
         public CookieKey key;
         public Texture source;
@@ -51,13 +51,17 @@ namespace InfinityTech.Rendering.LightPipeline
         public ECookieChannels channels;
         public Vector2Int position;
         public int size;
+
+        public CookieKey Key => key;
+        public Texture Source => source;
     }
 
     /// <summary>
     /// Light cookie and IES atlas: one persistent RGBA8 texture with a full mip chain; textures live in power-of-two
     /// blocks (AtlasQuadAllocator) keyed by texture identity and layout, re-uploaded when the source contents change.
-    /// Same transaction as the cached shadow atlas: an upload is pending until its pass is queued (MarkProduced) and
-    /// committed with a submitted frame; a failed frame invalidates the blocks it wrote. Blocks of textures not used
+    /// The atlas content transaction (AtlasContent, shared with the reflection probe atlas and the decal arrays): an upload
+    /// is pending until its pass is queued (MarkProduced) and committed with a submitted frame; a failed frame invalidates
+    /// the blocks it wrote. Blocks of textures not used
     /// this frame are evicted least-recently-used when space runs out.
     /// </summary>
     internal sealed class LightCookieAtlas : IFrameTransaction, IDisposable
@@ -82,7 +86,7 @@ namespace InfinityTech.Rendering.LightPipeline
         readonly HistoryCache m_History;
         readonly Dictionary<CookieKey, Entry> m_Entries = new Dictionary<CookieKey, Entry>();
         readonly List<CookieKey> m_Scratch = new List<CookieKey>();
-        readonly AtlasUploadQueue<CookieUpload> m_Uploads = new AtlasUploadQueue<CookieUpload>();
+        readonly AtlasUploadQueue<CookieKey, CookieUpload> m_Uploads = new AtlasUploadQueue<CookieKey, CookieUpload>();
         AtlasQuadAllocator m_Allocator;
 
         public int AtlasSize
@@ -259,39 +263,12 @@ namespace InfinityTech.Rendering.LightPipeline
 
         // Queue acceptance overwrites the recorded blocks: the old committed versions must not become reusable if a later
         // update is discarded before it reaches the queue.
-        public void MarkRecordedProduced()
-        {
-            foreach (CookieUpload upload in m_Uploads.TakeRecorded())
-            {
-                AtlasContentTable.MarkProduced(m_Entries, upload.key);
-            }
-        }
+        public void MarkRecordedProduced() => m_Uploads.MarkRecordedProduced(m_Entries);
 
-        // The atlas is written in place. After a queue failure an accepted upload may still write a slot, so its pending
-        // state stays for frame completion to invalidate; otherwise the failed camera's reservations return.
-        public void CameraFailed(bool queueUncertain)
-        {
-            if (!queueUncertain)
-            {
-                DiscardUnproducedPending();
-            }
-        }
+        public void CameraFailed(bool queueUncertain) => m_Uploads.CameraFailed(queueUncertain, m_Entries, m_Scratch);
 
-        // Recording can consume the upload list before any pass reaches its queue. A failed camera must
-        // return those reservations so another camera can upload the same texture version this frame.
-        // Keep committed contents and accepted production: neither was changed by an unqueued upload.
-        public void DiscardUnproducedPending()
-        {
-            AtlasContentTable.DiscardUnproduced(m_Entries, m_Scratch);
-            List<CookieUpload> pending = m_Uploads.Pending;
-            for (int i = pending.Count - 1; i >= 0; --i)
-            {
-                if (!m_Entries.TryGetValue(pending[i].key, out Entry entry) || !entry.Content.Pending)
-                {
-                    pending.RemoveAt(i);
-                }
-            }
-        }
+        // After a camera failed, another camera of the frame uploads the versions it did not produce.
+        public void DiscardUnproducedPending() => m_Uploads.DiscardUnproduced(m_Entries, m_Scratch);
 
         public void CommitFrame()
         {

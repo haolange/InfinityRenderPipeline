@@ -11,9 +11,12 @@ namespace InfinityTech.Rendering.GPUResource
     /// </summary>
     internal readonly struct TextureSourceState : IEquatable<TextureSourceState>
     {
-        readonly Hash128 imageHash;
-        readonly GraphicsFormat format;
-        readonly int width, height, mipCount, variant;
+        readonly Hash128 m_ImageHash;
+        readonly GraphicsFormat m_Format;
+        readonly int m_Width;
+        readonly int m_Height;
+        readonly int m_MipCount;
+        readonly int m_Variant;
 
         public TextureSourceState(Texture texture) : this(texture, texture != null ? texture.width : 0, texture != null ? texture.height : 0, 0)
         {
@@ -21,25 +24,25 @@ namespace InfinityTech.Rendering.GPUResource
 
         public TextureSourceState(Texture texture, int width, int height, int variant)
         {
-            imageHash = default;
+            m_ImageHash = default;
 #if UNITY_EDITOR
             if (texture != null)
             {
-                imageHash = texture.imageContentsHash;
+                m_ImageHash = texture.imageContentsHash;
             }
 #endif
-            format = texture != null ? texture.graphicsFormat : GraphicsFormat.None;
-            this.width = width;
-            this.height = height;
-            mipCount = texture != null ? texture.mipmapCount : 0;
-            this.variant = variant;
+            m_Format = texture != null ? texture.graphicsFormat : GraphicsFormat.None;
+            m_Width = width;
+            m_Height = height;
+            m_MipCount = texture != null ? texture.mipmapCount : 0;
+            m_Variant = variant;
         }
 
-        public bool Equals(TextureSourceState other) => imageHash == other.imageHash && format == other.format
-            && width == other.width && height == other.height && mipCount == other.mipCount && variant == other.variant;
+        public bool Equals(TextureSourceState other) => m_ImageHash == other.m_ImageHash && m_Format == other.m_Format
+            && m_Width == other.m_Width && m_Height == other.m_Height && m_MipCount == other.m_MipCount && m_Variant == other.m_Variant;
 
         public override bool Equals(object obj) => obj is TextureSourceState other && Equals(other);
 
-        public override int GetHashCode() => HashCode.Combine(imageHash, format, width, height, mipCount, variant);
+        public override int GetHashCode() => HashCode.Combine(m_ImageHash, m_Format, m_Width, m_Height, m_MipCount, m_Variant);
     }
 }

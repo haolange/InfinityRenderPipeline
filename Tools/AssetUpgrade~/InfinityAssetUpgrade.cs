@@ -341,7 +341,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             List<string> unloaded = UnloadedComponentScenes();
             if (unloaded.Count > 0)
             {
-                throw new InvalidOperationException("Open these scenes (additively is enough) and run Capture again; they hold raster reflection volumes or clustered decals, or cannot be read as text: "
+                throw new InvalidOperationException("Open these scenes (additively is enough) and run Capture again; they hold raster reflection volumes, clustered decals or instances of prefabs with a volume or decal, or cannot be read as text: "
                     + string.Join(", ", unloaded));
             }
             for (int index = 0; index < SceneManager.sceneCount; ++index)

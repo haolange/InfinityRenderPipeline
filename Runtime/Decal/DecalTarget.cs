@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.Decal
         public static void ApplyPassState(Material material)
         {
             bool gBuffer = Read(material) == EDecalTarget.GBuffer;
-            bool replace = gBuffer && ReplacesNormal(material);
+            bool replace = gBuffer && ClipReplaces(material);
             if (material.HasProperty(DecalMaterialShaderIDs.DecalReplaceMaskA) && material.HasProperty(DecalMaterialShaderIDs.DecalReplaceMaskB))
             {
                 ReplaceMasks(material, out int maskA, out int maskB);
@@ -64,7 +64,7 @@ namespace InfinityTech.Rendering.Decal
         }
 
         // A GBuffer decal whose material clip-replaces GBuffer channels: Replace Normal, and at least one affect choice.
-        public static bool ReplacesNormal(Material material)
+        public static bool ClipReplaces(Material material)
         {
             if (!material.HasProperty(DecalMaterialShaderIDs.DecalReplaceNormal) || material.GetFloat(DecalMaterialShaderIDs.DecalReplaceNormal) == 0.0f)
             {

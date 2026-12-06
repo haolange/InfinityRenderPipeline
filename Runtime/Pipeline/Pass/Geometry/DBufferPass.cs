@@ -182,7 +182,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     continue;
                 }
-                RGTextureHandle arrayHandle = m_RGBuilder.scoper.QueryTexture(DecalShaderIDs.DecalTextureArrays[(int)upload.channel]);
+                RGTextureHandle arrayHandle = m_RGBuilder.scoper.QueryTexture(DecalShaderIDs.DecalTextureArrays[(int)upload.key.channel]);
                 float sourceSize = Mathf.Max(upload.source.width, upload.source.height);
                 for (int mip = 0; mip < mipCount; ++mip)
                 {
@@ -193,7 +193,7 @@ namespace InfinityTech.Rendering.Pipeline
                     passHandle.SetColorAttachment(arrayHandle, 0, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, mip, upload.slice);
                     ref DecalTextureCopyPassData passData = ref passHandle.GetPassData();
                     passData.material = m_CopyMaterial;
-                    passData.shaderPass = (int)upload.channel;
+                    passData.shaderPass = (int)upload.key.channel;
                     passData.source = upload.source;
                     // The source level whose texel footprint matches this mip, and a quarter texel of this mip in uv.
                     passData.parameters = new Vector4(Mathf.Max(0.0f, Mathf.Log(sourceSize / size, 2.0f)), 0.25f / size, 0.0f, 0.0f);

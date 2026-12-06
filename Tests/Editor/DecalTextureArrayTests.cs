@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     // The slice transaction of the clustered decal maps: a copy is queued when a map enters a slice or changes, produced
     // when its pass is queued, valid after the frame commits; a failed camera returns its reservation and a rolled-back
-    // frame invalidates what it wrote. No array is created and nothing is drawn.
+    // frame invalidates what it wrote. Only the memory test asks for arrays (pool textures); nothing is drawn.
     public class DecalTextureArrayTests
     {
         ResourcePool m_Pool;
@@ -102,6 +102,22 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsTrue(m_Textures.Acquire(EDecalTextureChannel.BaseColor, m_MapA, 3, out again));
             Assert.AreEqual(slice, again);
             Assert.AreEqual(1, Uploads(), "a changed map (updateCount) is copied again into its slice");
+            m_Textures.CommitFrame();
+        }
+
+        [Test]
+        public void AReimportedMap_IsCopiedAgain_EvenWithTheSameUpdateCount()
+        {
+            m_Textures.BeginFrame();
+            Assert.IsTrue(m_Textures.Acquire(EDecalTextureChannel.Mask, m_MapA, 1, out int slice));
+            ProduceAndCommit();
+
+            // A reimport can keep the texture's identity and updateCount; its contents hash changes (Editor only).
+            m_MapA.imageContentsHash = new Hash128(1, 2, 3, 4);
+            m_Textures.BeginFrame();
+            Assert.IsTrue(m_Textures.Acquire(EDecalTextureChannel.Mask, m_MapA, 2, out int again));
+            Assert.AreEqual(slice, again);
+            Assert.AreEqual(1, Uploads(), "the reimported map is copied into its slice");
             m_Textures.CommitFrame();
         }
 
