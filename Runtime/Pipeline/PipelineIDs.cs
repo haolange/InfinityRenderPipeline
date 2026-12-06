@@ -13,7 +13,8 @@ namespace InfinityTech.Rendering.Pipeline
         RasterDepthRecovery,
         RasterDBuffer,
         RasterDirectDecals,
-        RasterDirectDecalNormals,
+        RasterDirectDecalReplaceA,
+        RasterDirectDecalReplaceB,
         RasterGBuffer,
         RasterObjectMotion,
         RasterCameraMotion,
@@ -191,7 +192,8 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly ShaderTagId RasterDepthPass = new ShaderTagId("RasterDepthPass");
         public static readonly ShaderTagId RasterDBufferPass = new ShaderTagId("RasterDBufferPass");
         public static readonly ShaderTagId RasterDirectDecalPass = new ShaderTagId("RasterDirectDecalPass");
-        public static readonly ShaderTagId RasterDirectDecalNormalPass = new ShaderTagId("RasterDirectDecalNormalPass");
+        public static readonly ShaderTagId RasterDirectDecalReplaceAPass = new ShaderTagId("RasterDirectDecalReplaceAPass");
+        public static readonly ShaderTagId RasterDirectDecalReplaceBPass = new ShaderTagId("RasterDirectDecalReplaceBPass");
         public static readonly ShaderTagId RasterGBufferPass = new ShaderTagId("RasterGBufferPass");
         public static readonly ShaderTagId RasterShadowPass = new ShaderTagId("RasterShadowPass");
         public static readonly ShaderTagId RasterEmissivePass = new ShaderTagId("RasterEmissivePass");

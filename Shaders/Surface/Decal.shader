@@ -102,6 +102,20 @@ Shader "InfinityPipeline/Decal"
             return ComposeDecalLook(_BaseColor, baseSample, maskSample, normalTS, rightWS, forwardWS, upWS,
                 _Roughness, _Metallic, _SpecularLevel, fade, DecalAffectMask(_AffectBaseColor, _AffectNormal, _AffectMaterial));
         }
+
+        SurfaceProxy EvaluateDirectReplaceProxy(float4 positionCS)
+        {
+            DecalLook look = ProjectDecal(positionCS);
+            clip(look.coverage - 0.5);
+
+            SurfaceProxy proxy;
+            proxy.baseColor = look.baseColor;
+            proxy.normalWS = look.normalWS;
+            proxy.roughness = look.roughness;
+            proxy.metallic = look.metallic;
+            proxy.specularLevel = look.specularLevel;
+            return proxy;
+        }
         ENDHLSL
 
         // Each target blends by its own alpha: base color, normal and material weights (DBuffer.hlsl reads them back).
@@ -162,16 +176,15 @@ Shader "InfinityPipeline/Decal"
 
         // Hard replace of the GBuffer channels the decal affects, including the octahedral normal, where it covers at least
         // half: DecalTargetUtility writes the channel masks from the affect choices (A: base color RGB, roughness A; B:
-        // normal RG, metallic B, specular level A). The mask's material opacity cannot weight a hard replace. Soft edges
-        // stay on the DBuffer target.
+        // normal RG, metallic B, specular level A). Split into two single-target passes because Unity 6.6 ShaderLab rejects
+        // ColorMask [prop] <target>. The mask's material opacity cannot weight a hard replace; soft edges stay on DBuffer.
         Pass
         {
-            Name "RasterDirectDecalNormalPass"
-            Tags { "LightMode" = "RasterDirectDecalNormalPass" }
+            Name "RasterDirectDecalReplaceAPass"
+            Tags { "LightMode" = "RasterDirectDecalReplaceAPass" }
             ZTest Always ZWrite Off Cull Front
             Blend Off
-            ColorMask [_DecalReplaceMaskA] 0
-            ColorMask [_DecalReplaceMaskB] 1
+            ColorMask [_DecalReplaceMaskA]
 
             HLSLPROGRAM
             #pragma target 4.5
@@ -180,18 +193,35 @@ Shader "InfinityPipeline/Decal"
             #pragma shader_feature_local_fragment _NORMALMAP
             #pragma shader_feature_local_fragment _MASKMAP
 
-            void frag(Varyings input, out float4 gBufferA : SV_Target0, out float4 gBufferB : SV_Target1)
+            float4 frag(Varyings input) : SV_Target0
             {
-                DecalLook look = ProjectDecal(input.positionCS);
-                clip(look.coverage - 0.5);
+                float4 gBufferA, gBufferB;
+                EncodeSurfaceProxy(EvaluateDirectReplaceProxy(input.positionCS), gBufferA, gBufferB);
+                return gBufferA;
+            }
+            ENDHLSL
+        }
 
-                SurfaceProxy proxy;
-                proxy.baseColor = look.baseColor;
-                proxy.normalWS = look.normalWS;
-                proxy.roughness = look.roughness;
-                proxy.metallic = look.metallic;
-                proxy.specularLevel = look.specularLevel;
-                EncodeSurfaceProxy(proxy, gBufferA, gBufferB);
+        Pass
+        {
+            Name "RasterDirectDecalReplaceBPass"
+            Tags { "LightMode" = "RasterDirectDecalReplaceBPass" }
+            ZTest Always ZWrite Off Cull Front
+            Blend Off
+            ColorMask [_DecalReplaceMaskB]
+
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma shader_feature_local_fragment _NORMALMAP
+            #pragma shader_feature_local_fragment _MASKMAP
+
+            float4 frag(Varyings input) : SV_Target0
+            {
+                float4 gBufferA, gBufferB;
+                EncodeSurfaceProxy(EvaluateDirectReplaceProxy(input.positionCS), gBufferA, gBufferB);
+                return gBufferB;
             }
             ENDHLSL
         }

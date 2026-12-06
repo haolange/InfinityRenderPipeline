@@ -36,7 +36,8 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
                 {
                     InfinityPasses.RasterDBufferPass(target),
                     InfinityPasses.RasterDirectDecalPass(target),
-                    InfinityPasses.RasterDirectDecalNormalPass(target),
+                    InfinityPasses.RasterDirectDecalReplaceAPass(target),
+                    InfinityPasses.RasterDirectDecalReplaceBPass(target),
                 }
             };
             context.AddSubShader(subShader);

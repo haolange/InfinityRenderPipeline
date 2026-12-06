@@ -319,24 +319,31 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
 
-            RGRendererListHandle normalRendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, InfinityPassIDs.RasterDirectDecalNormalPass,
+            // Unity 6.6 ShaderLab rejects per-target ColorMask [prop] <rt>, so Replace Normal records one pass per GBuffer.
+            RecordDirectDecalReplacePass(context, CustomSamplerId.RasterDirectDecalReplaceA, InfinityPassIDs.RasterDirectDecalReplaceAPass, gBufferAHandle, depthTextureHandle);
+            RecordDirectDecalReplacePass(context, CustomSamplerId.RasterDirectDecalReplaceB, InfinityPassIDs.RasterDirectDecalReplaceBPass, gBufferBHandle, depthTextureHandle);
+        }
+
+        void RecordDirectDecalReplacePass(in ViewContext context, CustomSamplerId samplerId, ShaderTagId passTag, RGTextureHandle colorTargetHandle, RGTextureHandle depthTextureHandle)
+        {
+            RGRendererListHandle rendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, passTag,
                 new RenderQueueRange(2000, 2449), SortingCriteria.RendererPriority | SortingCriteria.CommonOpaque, PerObjectData.None, m_Settings.enableInstanceBatch));
+
+            RGRasterPassHandle<DirectDecalPassData> passHandle = m_RGBuilder.AddRasterPass<DirectDecalPassData>(ProfilingSampler.Get(samplerId));
+            passHandle.EnablePassCulling(false);
+            passHandle.EnableNativeRenderPass(false);
+            passHandle.SetColorAttachment(colorTargetHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+            passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+
+            ref DirectDecalPassData passData = ref passHandle.GetPassData();
+            passData.rendererListHandle = passHandle.UseRendererList(rendererListHandle);
+            passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
+
+            passHandle.SetExecuteFunc((in DirectDecalPassData passData, in RGRasterEncoder cmdEncoder) =>
             {
-                RGRasterPassHandle<DirectDecalPassData> passHandle = m_RGBuilder.AddRasterPass<DirectDecalPassData>(ProfilingSampler.Get(CustomSamplerId.RasterDirectDecalNormals));
-                passHandle.EnablePassCulling(false);
-                passHandle.EnableNativeRenderPass(false);
-                passHandle.SetColorAttachment(gBufferAHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
-                passHandle.SetColorAttachment(gBufferBHandle, 1, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
-                passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
-                ref DirectDecalPassData passData = ref passHandle.GetPassData();
-                passData.rendererListHandle = passHandle.UseRendererList(normalRendererListHandle);
-                passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
-                passHandle.SetExecuteFunc((in DirectDecalPassData passData, in RGRasterEncoder cmdEncoder) =>
-                {
-                    cmdEncoder.SetGlobalTexture(InfinityShaderIDs.DepthBuffer, passData.depthTextureHandle, RenderTextureSubElement.Depth);
-                    cmdEncoder.DrawRendererList(passData.rendererListHandle);
-                });
-            }
+                cmdEncoder.SetGlobalTexture(InfinityShaderIDs.DepthBuffer, passData.depthTextureHandle, RenderTextureSubElement.Depth);
+                cmdEncoder.DrawRendererList(passData.rendererListHandle);
+            });
         }
     }
 }

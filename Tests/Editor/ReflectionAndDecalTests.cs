@@ -148,7 +148,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 DecalTargetUtility.ApplyPassState(material);
                 Assert.IsFalse(material.GetShaderPassEnabled(DecalTargetUtility.DBufferPass));
                 Assert.IsTrue(material.GetShaderPassEnabled(DecalTargetUtility.GBufferPass));
-                Assert.IsTrue(material.GetShaderPassEnabled(DecalTargetUtility.NormalPass));
+                Assert.IsTrue(material.GetShaderPassEnabled(DecalTargetUtility.ReplaceAPass));
+                Assert.IsTrue(material.GetShaderPassEnabled(DecalTargetUtility.ReplaceBPass));
                 Assert.AreEqual(15.0f, material.GetFloat("_DecalReplaceMaskA"), "every choice on: the whole sample");
                 Assert.AreEqual(15.0f, material.GetFloat("_DecalReplaceMaskB"));
 
@@ -161,9 +162,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 DecalTargetUtility.ApplyPassState(material);
                 Assert.AreEqual(0.0f, material.GetFloat("_DecalReplaceMaskA"));
                 Assert.AreEqual((float)(ColorWriteMask.Red | ColorWriteMask.Green), material.GetFloat("_DecalReplaceMaskB"));
+                Assert.IsFalse(material.GetShaderPassEnabled(DecalTargetUtility.ReplaceAPass), "no GBuffer A channel affected");
+                Assert.IsTrue(material.GetShaderPassEnabled(DecalTargetUtility.ReplaceBPass), "normal still affected on GBuffer B");
                 material.SetFloat("_AffectNormal", 0);
                 DecalTargetUtility.ApplyPassState(material);
-                Assert.IsFalse(material.GetShaderPassEnabled(DecalTargetUtility.NormalPass), "nothing affected, nothing replaced");
+                Assert.IsFalse(material.GetShaderPassEnabled(DecalTargetUtility.ReplaceAPass), "nothing affected, nothing replaced");
+                Assert.IsFalse(material.GetShaderPassEnabled(DecalTargetUtility.ReplaceBPass), "nothing affected, nothing replaced");
                 Assert.IsFalse(DecalTargetUtility.ClipReplaces(material));
             }
             finally { UnityEngine.Object.DestroyImmediate(material); }

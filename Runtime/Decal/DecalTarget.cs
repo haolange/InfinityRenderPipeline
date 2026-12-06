@@ -18,15 +18,16 @@ namespace InfinityTech.Rendering.Decal
     {
         public const string DBufferPass = "RasterDBufferPass";
         public const string GBufferPass = "RasterDirectDecalPass";
-        public const string NormalPass = "RasterDirectDecalNormalPass";
+        public const string ReplaceAPass = "RasterDirectDecalReplaceAPass";
+        public const string ReplaceBPass = "RasterDirectDecalReplaceBPass";
 
         public static void ApplyPassState(Material material)
         {
             bool gBuffer = Read(material) == EDecalTarget.GBuffer;
             bool replace = gBuffer && ClipReplaces(material);
+            ReplaceMasks(material, out int maskA, out int maskB);
             if (material.HasProperty(DecalMaterialShaderIDs.DecalReplaceMaskA) && material.HasProperty(DecalMaterialShaderIDs.DecalReplaceMaskB))
             {
-                ReplaceMasks(material, out int maskA, out int maskB);
                 if (material.GetFloat(DecalMaterialShaderIDs.DecalReplaceMaskA) != maskA)
                 {
                     material.SetFloat(DecalMaterialShaderIDs.DecalReplaceMaskA, maskA);
@@ -38,7 +39,8 @@ namespace InfinityTech.Rendering.Decal
             }
             MaterialRouteUtility.SetNamedPass(material, DBufferPass, !gBuffer);
             MaterialRouteUtility.SetNamedPass(material, GBufferPass, gBuffer);
-            MaterialRouteUtility.SetNamedPass(material, NormalPass, replace);
+            MaterialRouteUtility.SetNamedPass(material, ReplaceAPass, replace && maskA != 0);
+            MaterialRouteUtility.SetNamedPass(material, ReplaceBPass, replace && maskB != 0);
         }
 
         public static EDecalTarget Read(Material material)

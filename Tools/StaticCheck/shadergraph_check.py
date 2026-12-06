@@ -41,7 +41,8 @@ PASSES = [
     ("Meta", "SHADERPASS_META", None, "InfinitySGMetaPass.hlsl", META_BLOCKS, ["uv1", "uv2"], [], True),
     ("RasterDBufferPass", "SHADERPASS_DBUFFER", None, "InfinitySGDecalPass.hlsl", DECAL_BLOCKS, ["positionWS"], [], False),
     ("RasterDirectDecalPass", "SHADERPASS_DIRECT_DECAL", None, "InfinitySGDirectDecalPass.hlsl", DECAL_BLOCKS, ["positionWS"], [], False),
-    ("RasterDirectDecalNormalPass", "SHADERPASS_DIRECT_DECAL_NORMAL", None, "InfinitySGDirectDecalNormalPass.hlsl", DECAL_BLOCKS, ["positionWS"], [], False),
+    ("RasterDirectDecalReplaceAPass", "SHADERPASS_DIRECT_DECAL_REPLACE_A", None, "InfinitySGDirectDecalNormalPass.hlsl", DECAL_BLOCKS, ["positionWS"], [], False),
+    ("RasterDirectDecalReplaceBPass", "SHADERPASS_DIRECT_DECAL_REPLACE_B", None, "InfinitySGDirectDecalNormalPass.hlsl", DECAL_BLOCKS, ["positionWS"], [], False),
 ]
 
 ATTR = {"normalOS": ("float3", "NORMAL", "ATTRIBUTES_NEED_NORMAL"), "tangentOS": ("float4", "TANGENT", "ATTRIBUTES_NEED_TANGENT"),
@@ -127,26 +128,29 @@ def main():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import shader_check
     root = shader_check.stage_root(a.repo, a.corerp)
-    os.symlink(os.path.abspath(a.shadergraph), os.path.join(root, "Packages", "com.unity.shadergraph"))
-    failures, compiled = 0, 0
-    for p in PASSES:
-        for alpha_clip in (False, True):
-            src, sets = generate(p, alpha_clip)
-            with tempfile.NamedTemporaryFile('w', suffix='.hlsl', delete=False) as f:
-                f.write(src); tmp = f.name
-            try:
-                for entry, profile, stage in (("vert", "vs_6_0", "SHADER_STAGE_VERTEX=1"), ("frag", "ps_6_0", "SHADER_STAGE_FRAGMENT=1")):
-                    for v in variants(sets):
-                        compiled += 1
-                        errs = shader_check.run_dxc(a.dxc, tmp, entry, profile, v + [stage], [root])
-                        if errs:
-                            failures += 1
-                            print(f"FAIL {p[0]} {entry} clip={alpha_clip} {v}")
-                            for e in errs[:6]: print("   ", e.replace(tmp, "<generated>")[-300:])
-            finally:
-                os.unlink(tmp)
-    print(f"shadergraph: compiled={compiled} failures={failures}")
-    sys.exit(1 if failures else 0)
+    try:
+        shader_check.link_dir(a.shadergraph, os.path.join(root, "Packages", "com.unity.shadergraph"))
+        failures, compiled = 0, 0
+        for p in PASSES:
+            for alpha_clip in (False, True):
+                src, sets = generate(p, alpha_clip)
+                with tempfile.NamedTemporaryFile('w', suffix='.hlsl', delete=False) as f:
+                    f.write(src); tmp = f.name
+                try:
+                    for entry, profile, stage in (("vert", "vs_6_0", "SHADER_STAGE_VERTEX=1"), ("frag", "ps_6_0", "SHADER_STAGE_FRAGMENT=1")):
+                        for v in variants(sets):
+                            compiled += 1
+                            errs = shader_check.run_dxc(a.dxc, tmp, entry, profile, v + [stage], [root])
+                            if errs:
+                                failures += 1
+                                print(f"FAIL {p[0]} {entry} clip={alpha_clip} {v}")
+                                for e in errs[:6]: print("   ", e.replace(tmp, "<generated>")[-300:])
+                finally:
+                    os.unlink(tmp)
+        print(f"shadergraph: compiled={compiled} failures={failures}")
+        sys.exit(1 if failures else 0)
+    finally:
+        shader_check.cleanup_root(root)
 
 
 if __name__ == "__main__":

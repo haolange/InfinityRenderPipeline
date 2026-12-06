@@ -24,7 +24,8 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         public const string kMeta = "Meta";
         public const string kRasterDBufferPass = "RasterDBufferPass";
         public const string kRasterDirectDecalPass = "RasterDirectDecalPass";
-        public const string kRasterDirectDecalNormalPass = "RasterDirectDecalNormalPass";
+        public const string kRasterDirectDecalReplaceAPass = "RasterDirectDecalReplaceAPass";
+        public const string kRasterDirectDecalReplaceBPass = "RasterDirectDecalReplaceBPass";
 
         // Shader Graph's assembly cannot reference Infinity's runtime assembly. The stencil check matches this to StencilBits.Deferred.
         internal const int k_DeferredStencilBit = 2;
@@ -505,7 +506,10 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         public static PassDescriptor RasterDirectDecalPass(InfinityTarget target) =>
             Pass(kRasterDirectDecalPass, "SHADERPASS_DIRECT_DECAL", DecalBlocks, PositionFields, DirectDecalStates, NotInstanced, new DefineCollection(), Includes(null, kDirectDecalPass), false);
 
-        public static PassDescriptor RasterDirectDecalNormalPass(InfinityTarget target) =>
-            Pass(kRasterDirectDecalNormalPass, "SHADERPASS_DIRECT_DECAL_NORMAL", DecalBlocks, PositionFields, DirectDecalNormalStates, NotInstanced, new DefineCollection(), Includes(null, kDirectDecalNormalPass), false);
+        public static PassDescriptor RasterDirectDecalReplaceAPass(InfinityTarget target) =>
+            Pass(kRasterDirectDecalReplaceAPass, "SHADERPASS_DIRECT_DECAL_REPLACE_A", DecalBlocks, PositionFields, DirectDecalNormalStates, NotInstanced, new DefineCollection(), Includes(null, kDirectDecalNormalPass), false);
+
+        public static PassDescriptor RasterDirectDecalReplaceBPass(InfinityTarget target) =>
+            Pass(kRasterDirectDecalReplaceBPass, "SHADERPASS_DIRECT_DECAL_REPLACE_B", DecalBlocks, PositionFields, DirectDecalNormalStates, NotInstanced, new DefineCollection(), Includes(null, kDirectDecalNormalPass), false);
     }
 }
