@@ -63,13 +63,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
                 module.atlas.BeginFrame();
                 module.UpdateVolumes(1);
-                Assert.AreEqual(1, module.atlas.Uploads.Count, "the first camera queues the filter");
+                Assert.IsTrue(module.atlas.TakeUploads(out _, out int recorded));
+                Assert.AreEqual(1, recorded, "the first camera records the filter");
                 // The camera fails before its filter pass is queued: the reservation returns, and the next camera of the same
                 // frame queues the filter again.
                 module.atlas.CameraFailed(false);
-                Assert.AreEqual(0, module.atlas.Uploads.Count);
                 module.UpdateVolumes(1);
-                Assert.AreEqual(1, module.atlas.Uploads.Count);
+                Assert.IsTrue(module.atlas.TakeUploads(out _, out int again));
+                Assert.AreEqual(1, again);
                 Assert.AreEqual(1, module.RasterReflectionCount);
                 module.atlas.CommitFrame();
             }

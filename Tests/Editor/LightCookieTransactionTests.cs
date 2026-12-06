@@ -37,23 +37,32 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return rect;
         }
 
+        // A camera's cookie pass records the queued uploads (TakeUploads): how many it copies.
+        int RecordUploads()
+        {
+            m_Atlas.TakeUploads(out _, out int count);
+            return count;
+        }
+
+        // The pass records one upload and reaches the queue: its observer marks the recorded uploads produced.
         void AcceptQueuedUpload()
         {
-            // The production pass takes this list at record time; its observer marks production only on queue acceptance.
-            Assert.AreEqual(1, m_Atlas.Uploads.Count);
-            m_Atlas.Uploads.Clear();
-            m_Atlas.MarkProduced(new[] { Key }, 1);
+            Assert.AreEqual(1, RecordUploads());
+            m_Atlas.MarkRecordedProduced();
         }
+
+        // The camera fails before its pass reaches the queue.
+        void FailCamera() => m_Atlas.CameraFailed(false);
 
         [Test]
         public void FailedCamera_RequeuesConsumedUnacceptedUploadInSameFrame()
         {
             Vector4 rect = Acquire(1);
-            m_Atlas.Uploads.Clear();
-            m_Atlas.DiscardUnproducedPending();
+            Assert.AreEqual(1, RecordUploads());
+            FailCamera();
             Assert.IsFalse(m_Atlas.IsValid(Key));
             Assert.AreEqual(rect, Acquire(1));
-            Assert.AreEqual(1, m_Atlas.Uploads.Count, "the next camera must produce the missing version");
+            Assert.AreEqual(1, RecordUploads(), "the next camera must produce the missing version");
         }
 
         [Test]
@@ -61,9 +70,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             Vector4 rect = Acquire(1);
             AcceptQueuedUpload();
-            m_Atlas.DiscardUnproducedPending();
+            FailCamera();
             Assert.AreEqual(rect, Acquire(1));
-            Assert.AreEqual(0, m_Atlas.Uploads.Count);
+            Assert.AreEqual(0, RecordUploads());
             m_Atlas.CommitFrame();
             Assert.IsTrue(m_Atlas.IsValid(Key));
         }
@@ -73,7 +82,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             Vector4 rect = Acquire(1);
             Assert.AreEqual(rect, Acquire(1));
-            Assert.AreEqual(1, m_Atlas.Uploads.Count);
+            Assert.AreEqual(1, RecordUploads());
         }
 
         [Test]
@@ -85,9 +94,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var secondKey = new CookieKey(secondId, ECookieLayout.Projected);
             Assert.IsTrue(m_Atlas.Acquire(m_Texture, ECookieLayout.Projected, ECookieChannels.RGB,
                 secondId, 1, 16, 16, 1, out _));
-            Assert.AreEqual(1, m_Atlas.Uploads.Count);
-            m_Atlas.DiscardUnproducedPending();
-            Assert.AreEqual(0, m_Atlas.Uploads.Count);
+            // The camera fails before recording the second upload: it leaves the queue, and the next camera queues it again.
+            FailCamera();
+            Assert.AreEqual(0, RecordUploads(), "the failed camera's unrecorded upload leaves the queue");
+            Assert.IsTrue(m_Atlas.Acquire(m_Texture, ECookieLayout.Projected, ECookieChannels.RGB,
+                secondId, 1, 16, 16, 1, out _));
+            Assert.AreEqual(1, RecordUploads());
             m_Atlas.CommitFrame();
             Assert.IsTrue(m_Atlas.IsValid(Key));
             Assert.IsFalse(m_Atlas.IsValid(secondKey));
@@ -101,13 +113,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             m_Atlas.CommitFrame();
             m_Atlas.BeginFrame();
             Acquire(2, 2);
-            m_Atlas.Uploads.Clear();
-            m_Atlas.DiscardUnproducedPending();
+            Assert.AreEqual(1, RecordUploads());
+            FailCamera();
             Assert.IsTrue(m_Atlas.IsValid(Key), "the unqueued update did not overwrite committed contents");
             Assert.AreEqual(rect, Acquire(1, 2));
-            Assert.AreEqual(0, m_Atlas.Uploads.Count);
+            Assert.AreEqual(0, RecordUploads());
             Assert.AreEqual(rect, Acquire(2, 2));
-            Assert.AreEqual(1, m_Atlas.Uploads.Count);
+            Assert.AreEqual(1, RecordUploads());
         }
 
         [Test]
@@ -120,11 +132,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Acquire(2, 2);
             AcceptQueuedUpload();
             Acquire(3, 2);
-            m_Atlas.Uploads.Clear();
-            m_Atlas.DiscardUnproducedPending();
+            Assert.AreEqual(1, RecordUploads());
+            FailCamera();
             Assert.IsFalse(m_Atlas.IsValid(Key), "queued version 2 already overwrites the committed version 1 block");
             Assert.AreEqual(rect, Acquire(1, 2));
-            Assert.AreEqual(1, m_Atlas.Uploads.Count, "version 1 must be produced again after its block was overwritten");
+            Assert.AreEqual(1, RecordUploads(), "version 1 must be produced again after its block was overwritten");
         }
 
         [TestCase(true), TestCase(false)]
@@ -137,13 +149,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Acquire(2, 2);
             // Queue failure may occur after the GPU write is accepted but before OnQueued.
             // The camera catch must retain pending state instead of discarding this uncertain write.
-            m_Atlas.Uploads.Clear();
+            Assert.AreEqual(1, RecordUploads());
+            m_Atlas.CameraFailed(true);
             if (submitted) m_Atlas.CommitFrame();
             else m_Atlas.RollbackPending();
             Assert.IsFalse(m_Atlas.IsValid(Key));
             m_Atlas.BeginFrame();
             Acquire(1, 3);
-            Assert.AreEqual(1, m_Atlas.Uploads.Count);
+            Assert.AreEqual(1, RecordUploads());
         }
 
         [Test]
@@ -155,7 +168,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             m_Atlas.BeginFrame();
             m_Texture.imageContentsHash = new Hash128(1, 2, 3, 4);
             Acquire(1, 2);
-            Assert.AreEqual(1, m_Atlas.Uploads.Count, "asset reimport need not increment Texture.updateCount");
+            Assert.AreEqual(1, RecordUploads(), "asset reimport need not increment Texture.updateCount");
         }
 
         [Test]
@@ -171,7 +184,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreNotEqual(m_Texture.graphicsFormat, srgb.graphicsFormat);
                 Assert.IsTrue(m_Atlas.Acquire(srgb, ECookieLayout.Projected, ECookieChannels.RGB,
                     TextureId, 1, 16, 16, 2, out _));
-                Assert.AreEqual(1, m_Atlas.Uploads.Count, "sRGB decoding changes the atlas contents");
+                Assert.AreEqual(1, RecordUploads(), "sRGB decoding changes the atlas contents");
             }
             finally { Object.DestroyImmediate(srgb); }
         }
@@ -187,20 +200,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             m_Atlas.BeginFrame();
             m_Texture.imageContentsHash = changed;
             Acquire(1, 2);
-            Assert.AreEqual(1, m_Atlas.Uploads.Count);
-            m_Atlas.Uploads.Clear();
-            m_Atlas.DiscardUnproducedPending();
+            Assert.AreEqual(1, RecordUploads());
+            FailCamera();
             m_Texture.imageContentsHash = original;
             Acquire(1, 2);
-            Assert.AreEqual(0, m_Atlas.Uploads.Count);
+            Assert.AreEqual(0, RecordUploads());
             m_Texture.imageContentsHash = changed;
             Acquire(1, 2);
-            Assert.AreEqual(1, m_Atlas.Uploads.Count);
             AcceptQueuedUpload();
             m_Atlas.CommitFrame();
             m_Atlas.BeginFrame();
             Acquire(1, 3);
-            Assert.AreEqual(0, m_Atlas.Uploads.Count, "the committed content state must be reused");
+            Assert.AreEqual(0, RecordUploads(), "the committed content state must be reused");
         }
     }
 }

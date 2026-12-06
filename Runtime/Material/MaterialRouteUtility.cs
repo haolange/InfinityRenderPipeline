@@ -257,13 +257,25 @@ namespace InfinityTech.Rendering.MaterialPipeline
         {
             if (material == null)
                 throw new ArgumentNullException(nameof(material));
-            // Every value is validated, including the route a forward-only shader or keyword requires, before any write.
-            ShaderRouting routing = ResolveRouting(material.shader);
-            int route = ReadIndex(material, ID_SurfaceRoute, "_SurfaceRoute", 1);
-            int stage = ReadIndex(material, ID_TranslucentStage, "_TranslucentStage", 3);
-            int surfaceRoute = !routing.routesDeferred || ForwardKeyword(material, routing) != null ? 1 : !routing.routesForward ? 0 : route;
-            Validate(material, routing, surfaceRoute, stage);
-            bool displaces = VertexDisplacement(material, routing) > 0.0f;
+            // Every value is validated, including the route a forward-only shader or keyword requires, before any write. A
+            // material that fails also loses its cached mesh route.
+            ShaderRouting routing;
+            int route, stage, surfaceRoute;
+            bool displaces;
+            try
+            {
+                routing = ResolveRouting(material.shader);
+                route = ReadIndex(material, ID_SurfaceRoute, "_SurfaceRoute", 1);
+                stage = ReadIndex(material, ID_TranslucentStage, "_TranslucentStage", 3);
+                surfaceRoute = !routing.routesDeferred || ForwardKeyword(material, routing) != null ? 1 : !routing.routesForward ? 0 : route;
+                Validate(material, routing, surfaceRoute, stage);
+                displaces = VertexDisplacement(material, routing) > 0.0f;
+            }
+            catch (InvalidOperationException)
+            {
+                ForgetMeshRoute(material);
+                throw;
+            }
             if (surfaceRoute != route)
                 material.SetFloat(ID_SurfaceRoute, surfaceRoute);
             bool opaque = stage == 0;
@@ -296,9 +308,20 @@ namespace InfinityTech.Rendering.MaterialPipeline
             NotifyRoutingChanged(material);
         }
 
-        // Raised once per effective route, stage, queue, displacement or shader change; mesh components invalidate their
-        // draw structure.
+        // Raised once per effective route, stage, queue, displacement or shader change, when a material's route is first
+        // read successfully (a failed read caches nothing, so a component that refused the material waits for it), and
+        // when a cached material stops reading (its cache is dropped, so the components that drew it read it again and
+        // refuse it). Mesh components invalidate their draw structure.
         internal static event Action<Material> routingChanged;
+
+        // A material that no longer reads drops its cached mesh route instead of keeping the last valid one.
+        static void ForgetMeshRoute(Material material)
+        {
+            if (s_MeshRoutes.Remove(material))
+            {
+                routingChanged?.Invoke(material);
+            }
+        }
 
         public static void NotifyRoutingChanged(Material material)
         {
@@ -314,11 +337,21 @@ namespace InfinityTech.Rendering.MaterialPipeline
                 routingChanged?.Invoke(material);
                 return;
             }
-            Read(material, out int route, out int stage);
+            int route, stage;
+            float displacement;
+            try
+            {
+                Read(material, out route, out stage);
+                displacement = VertexDisplacement(material, ResolveRouting(material.shader));
+            }
+            catch (InvalidOperationException)
+            {
+                ForgetMeshRoute(material);
+                throw;
+            }
             int queue = material.renderQueue;
             int emissive = EmissionActive(material) ? 1 : 0;
             Shader shader = material.shader;
-            float displacement = VertexDisplacement(material, ResolveRouting(shader));
             if (state.route == route && state.stage == stage && state.queue == queue && state.emissive == emissive && state.shader == shader
                 && state.displacement == displacement)
             {

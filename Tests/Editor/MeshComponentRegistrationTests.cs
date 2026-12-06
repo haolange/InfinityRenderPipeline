@@ -4,6 +4,7 @@ using NUnit.Framework;
 using UnityEngine;
 using InfinityTech.Component;
 using InfinityTech.Rendering.GPUResource;
+using InfinityTech.Rendering.MaterialPipeline;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.MeshPipeline.Tests;
 using InfinityTech.Rendering.SceneModules;

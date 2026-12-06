@@ -102,8 +102,6 @@ namespace InfinityTech.Rendering.LightPipeline
         public int MipCount => AtlasSize > 0 ? (int)Math.Log(AtlasSize, 2) + 1 : 1;
         public int EntryCount => m_Entries.Count;
         public bool Enabled => AtlasSize > 0;
-        // Uploads recorded by Acquire this frame, consumed by the cookie pass.
-        public List<CookieUpload> Uploads => m_Uploads.Pending;
         // Textures that did not fit this frame (Rendering Debugger).
         public int RejectedThisFrame
         {
@@ -253,22 +251,11 @@ namespace InfinityTech.Rendering.LightPipeline
         // Takes this camera's pending uploads for its cookie pass; the atlas keeps them for its queue observer.
         public bool TakeUploads(out CookieUpload[] uploads, out int count) => m_Uploads.Take(out uploads, out count);
 
-        public void MarkProduced(CookieKey[] keys, int count)
-        {
-            for (int i = 0; i < count; ++i)
-            {
-                AtlasContentTable.MarkProduced(m_Entries, keys[i]);
-            }
-        }
-
         // Queue acceptance overwrites the recorded blocks: the old committed versions must not become reusable if a later
         // update is discarded before it reaches the queue.
         public void MarkRecordedProduced() => m_Uploads.MarkRecordedProduced(m_Entries);
 
         public void CameraFailed(bool queueUncertain) => m_Uploads.CameraFailed(queueUncertain, m_Entries, m_Scratch);
-
-        // After a camera failed, another camera of the frame uploads the versions it did not produce.
-        public void DiscardUnproducedPending() => m_Uploads.DiscardUnproduced(m_Entries, m_Scratch);
 
         public void CommitFrame()
         {

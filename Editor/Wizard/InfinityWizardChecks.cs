@@ -170,10 +170,10 @@ namespace InfinityTech.Rendering.Editor
             new InfinityWizardCheck
             {
                 title = "Wind materials are valid",
-                description = "Every material in the loaded scenes that enables a vertex displacement feature (Wind) has a finite Max Displacement of 0 or more; the pipeline refuses to draw it otherwise. Fix selects those materials.",
+                description = "Every material in the loaded scenes that enables a vertex displacement feature (Wind) reads without error: a finite Max Displacement of 0 or more. A Mesh Component does not draw such a material, and wind bends a renderer with it the wrong way. Correct the materials yourself.",
                 scope = EWizardScope.Scene,
                 isSatisfied = () => InvalidDisplacementMaterials().Count == 0,
-                fix = () => Selection.objects = InvalidDisplacementMaterials().ToArray(),
+                fix = null,
             },
             new InfinityWizardCheck
             {
@@ -359,10 +359,12 @@ namespace InfinityTech.Rendering.Editor
             .Where(r => GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)
                 && r.sharedMaterials.Any(m => !HasInvalidDisplacement(m) && MaterialRouteUtility.DisplacesVertices(m))).ToList();
 
-        static List<Material> InvalidDisplacementMaterials() => LoadedSceneComponents<Renderer>()
-            .SelectMany(r => r.sharedMaterials).Where(HasInvalidDisplacement).Distinct().ToList();
+        static List<Material> InvalidDisplacementMaterials() => LoadedSceneComponents<Renderer>().SelectMany(r => r.sharedMaterials)
+            .Concat(LoadedSceneComponents<MeshComponent>().SelectMany(c => c.Materials.ToArray()))
+            .Where(HasInvalidDisplacement).Distinct().ToList();
 
-        // The wizard observes the failure MaterialRouteUtility raises for a negative or non-finite bound.
+        // The wizard observes the failure MaterialRouteUtility raises when it reads a displacement bound (a negative or
+        // non-finite bound, or a malformed InfinityVertexDisplacement tag of the shader).
         static bool HasInvalidDisplacement(Material material)
         {
             try

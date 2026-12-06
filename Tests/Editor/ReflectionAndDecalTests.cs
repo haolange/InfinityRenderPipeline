@@ -350,8 +350,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(5.0f, look.affectMask, "base color and material");
                 Assert.IsTrue(textures.TakeUploads(out DecalTextureUpload[] uploads, out int uploadCount));
                 Assert.AreEqual(2, uploadCount, "each new map is copied once");
-                Assert.AreEqual(EDecalTextureChannel.BaseColor, uploads[0].channel);
-                Assert.AreEqual(EDecalTextureChannel.Normal, uploads[1].channel);
+                Assert.AreEqual(EDecalTextureChannel.BaseColor, uploads[0].key.channel);
+                Assert.AreEqual(EDecalTextureChannel.Normal, uploads[1].key.channel);
 
                 // Disabled arrays admit no map: the decal draws nothing rather than a box of its base color.
                 textures.Configure(0, 4);

@@ -46,7 +46,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void AMaterialWhoseFirstReadFailed_RaisesRoutingChanged_OnceFixed()
+        public void RoutingChanged_FollowsAMaterialThatStopsAndStartsReading()
         {
             m_Material.EnableKeyword("_WIND");
             m_Material.SetFloat("_WindMaxDisplacement", -1.0f);
@@ -65,6 +65,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(1, raised, "the first successful read is a change for the components that refused the material");
                 MaterialRouteUtility.NotifyRoutingChanged(m_Material);
                 Assert.AreEqual(1, raised, "an unchanged material raises nothing");
+
+                // A drawn material that stops reading drops its cached route: its components read it again and refuse it.
+                m_Material.SetFloat("_WindMaxDisplacement", float.NaN);
+                Assert.Throws<InvalidOperationException>(() => MaterialRouteUtility.ApplyPassState(m_Material));
+                Assert.AreEqual(2, raised, "the components that drew the material are told");
+                Assert.Throws<InvalidOperationException>(() => MaterialRouteUtility.ReadMeshRoute(m_Material, out _, out _, out _, out Shader _),
+                    "the last valid route is not kept");
+                m_Material.SetFloat("_WindMaxDisplacement", 2.0f);
+                MaterialRouteUtility.ApplyPassState(m_Material);
+                Assert.AreEqual(3, raised);
+                Assert.AreEqual(2.0f, MaterialRouteUtility.ReadMeshDisplacement(m_Material));
             }
             finally
             {

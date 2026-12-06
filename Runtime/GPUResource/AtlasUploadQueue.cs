@@ -77,7 +77,7 @@ namespace InfinityTech.Rendering.GPUResource
         // Recording consumes copies before queue acceptance. After a camera fails, its unproduced reservations return and
         // the queued copies whose region is no longer pending leave the queue, so the next camera of the frame copies the
         // same versions; committed contents and accepted production stay.
-        public void DiscardUnproduced<TEntry>(Dictionary<TKey, TEntry> entries, List<TKey> scratch) where TEntry : struct, IAtlasEntry
+        void DiscardUnproduced<TEntry>(Dictionary<TKey, TEntry> entries, List<TKey> scratch) where TEntry : struct, IAtlasEntry
         {
             AtlasContentTable.DiscardUnproduced(entries, scratch);
             for (int i = m_Pending.Count - 1; i >= 0; --i)

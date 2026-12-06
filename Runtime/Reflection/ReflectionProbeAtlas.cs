@@ -96,7 +96,6 @@ namespace InfinityTech.Rendering.Reflection
         public int MipCount => Resolution > 0 ? (int)Math.Log(Resolution, 2) + 1 : 1;
         public bool Enabled => Resolution > 0 && SlotCount > 0;
         public int EntryCount => m_Entries.Count;
-        public List<ProbeCubeUpload> Uploads => m_Uploads.Pending;
         public int RejectedThisFrame
         {
             get;
@@ -273,20 +272,9 @@ namespace InfinityTech.Rendering.Reflection
         // Takes this camera's pending filters for its filter pass; the atlas keeps them for its queue observer.
         public bool TakeUploads(out ProbeCubeUpload[] uploads, out int count) => m_Uploads.Take(out uploads, out count);
 
-        public void MarkProduced(ProbeCubeKey[] keys, int count)
-        {
-            for (int i = 0; i < count; ++i)
-            {
-                AtlasContentTable.MarkProduced(m_Entries, keys[i]);
-            }
-        }
-
         public void MarkRecordedProduced() => m_Uploads.MarkRecordedProduced(m_Entries);
 
         public void CameraFailed(bool queueUncertain) => m_Uploads.CameraFailed(queueUncertain, m_Entries, m_Scratch);
-
-        // After a camera failed, the next camera of the frame filters the versions it did not produce.
-        public void DiscardUnproducedPending() => m_Uploads.DiscardUnproduced(m_Entries, m_Scratch);
 
         public void CommitFrame()
         {
