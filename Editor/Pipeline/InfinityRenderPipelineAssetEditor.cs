@@ -38,6 +38,11 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             new GUIContent("64 px"), new GUIContent("128 px"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px")
         };
 
+        static readonly int[] s_DecalTextureResolutionValues = { 0, 128, 256, 512, 1024, 2048 };
+        static readonly GUIContent[] s_DecalTextureResolutionLabels =
+        {
+            new GUIContent("Disabled"), new GUIContent("128 px"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px")
+        };
         static readonly int[] s_ReflectionProbeResolutionValues = { 0, 32, 64, 128, 256, 512, 1024 };
         static readonly GUIContent[] s_ReflectionProbeResolutionLabels =
         {
@@ -64,6 +69,8 @@ namespace InfinityTech.Rendering.Pipeline.Editor
         SerializedProperty m_LightProbeSystem;
         SerializedProperty m_ReflectionProbeResolution;
         SerializedProperty m_MaxReflectionProbes;
+        SerializedProperty m_DecalTextureResolution;
+        SerializedProperty m_DecalTextureSlots;
         SerializedProperty m_ProbeVolumeMemoryBudget;
         SerializedProperty m_ProbeVolumeBlendingMemoryBudget;
         SerializedProperty m_ProbeVolumeSHBands;
@@ -114,6 +121,8 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             m_LightProbeSystem = serializedObject.FindProperty("lightProbeSystem");
             m_ReflectionProbeResolution = serializedObject.FindProperty("reflectionProbeResolution");
             m_MaxReflectionProbes = serializedObject.FindProperty("maxReflectionProbes");
+            m_DecalTextureResolution = serializedObject.FindProperty("decalTextureResolution");
+            m_DecalTextureSlots = serializedObject.FindProperty("decalTextureSlots");
             m_ProbeVolumeMemoryBudget = serializedObject.FindProperty("probeVolumeMemoryBudget");
             m_ProbeVolumeBlendingMemoryBudget = serializedObject.FindProperty("probeVolumeBlendingMemoryBudget");
             m_ProbeVolumeSHBands = serializedObject.FindProperty("probeVolumeSHBands");
@@ -395,6 +404,20 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "Decal", "Decal"))
             {
                 EditorGUILayout.HelpBox("Paths execute in order: DBuffer -> Direct GBuffer -> Clustered Decals (priority by drawOrder; clustered decals filter by light channel).", MessageType.None);
+                InfinityInspectorGUI.DrawSectionSubheader("Clustered Decal Maps");
+                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_DecalTextureResolution,
+                    new GUIContent("Map Resolution", "Slice size of the clustered decal texture arrays (base color, normal, mask; full mips). 0 disables clustered decal maps: a clustered decal with a map then draws nothing."),
+                    s_DecalTextureResolutionValues, s_DecalTextureResolutionLabels);
+                EditorGUILayout.PropertyField(m_DecalTextureSlots, new GUIContent("Map Slots", "Slices of each texture array: the distinct maps the clustered decals of one frame can use (up to 256)."));
+                if (!m_DecalTextureResolution.hasMultipleDifferentValues && !m_DecalTextureSlots.hasMultipleDifferentValues)
+                {
+                    double decalRes = Mathf.Max(0, m_DecalTextureResolution.intValue);
+                    int decalSlots = Mathf.Max(0, m_DecalTextureSlots.intValue);
+                    // RGBA8 sRGB base color + RG8 normal + RGBA8 mask per slice.
+                    double decalMiB = decalRes * decalRes * 10.0 * decalSlots * (4.0 / 3.0) / (1024.0 * 1024.0);
+                    InfinityInspectorGUI.DrawMemoryReadout("Estimated Decal Map VRAM", decalMiB,
+                        decalRes > 0 && decalSlots > 0 ? $"3 x {decalSlots} slices + Mips" : "Disabled");
+                }
             }
             InfinityInspectorGUI.EndFoldout();
 

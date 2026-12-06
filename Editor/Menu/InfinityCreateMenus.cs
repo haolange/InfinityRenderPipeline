@@ -167,7 +167,7 @@ namespace InfinityTech.Rendering.Editor
         {
             var material = AssetDatabase.LoadAssetAtPath<Material>(DefaultDecalMaterialPath);
             if (material != null) return material;
-            Shader shader = Shader.Find("InfinityPipeline/InfinityDecal");
+            Shader shader = Shader.Find("InfinityPipeline/Decal");
             if (shader == null) return null;
             material = new Material(shader) { name = "InfinityDefaultDecal" };
             material.SetColor("_BaseColor", new Color(0.5f, 0.5f, 0.5f, 1));

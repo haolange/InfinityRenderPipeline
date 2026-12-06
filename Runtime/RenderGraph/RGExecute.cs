@@ -96,9 +96,18 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 if (!pass.colorBuffersHandle[i].IsValid() || pass.colorBufferActions[i].loadAction != RenderBufferLoadAction.Clear)
                     continue;
-                commands.SetRenderTarget(m_Resources.GetTexture(pass.colorBuffersHandle[i]), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store);
+                commands.SetRenderTarget(ColorTarget(pass, i), RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store);
                 commands.ClearRenderTarget(false, true, GetTextureDescriptor(pass.colorBuffersHandle[i]).clearColor);
             }
+        }
+
+        // A color attachment, or the mip and slice of it the pass declared (RGPass.colorBufferMipLevels, colorBufferDepthSlices).
+        RenderTargetIdentifier ColorTarget(IRGPass pass, int index)
+        {
+            RenderTargetIdentifier target = m_Resources.GetTexture(pass.colorBuffersHandle[index]);
+            int mipLevel = pass.colorBufferMipLevels[index];
+            int depthSlice = pass.colorBufferDepthSlices[index];
+            return mipLevel == 0 && depthSlice == 0 ? target : new RenderTargetIdentifier(target, mipLevel, CubemapFace.Unknown, depthSlice);
         }
 
         void SetRenderTarget(ref RGContext graphContext, in RGPassCompileInfo passCompileInfo)
@@ -135,7 +144,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 {
                     if (!pass.colorBuffersHandle[i].IsValid())
                         throw new InvalidOperationException("MRT setup is invalid. Some indices are not used.");
-                    colors[i] = m_Resources.GetTexture(pass.colorBuffersHandle[i]);
+                    colors[i] = ColorTarget(pass, i);
                     loads[i] = TargetColorLoad(pass.colorBufferActions[i].loadAction);
                     stores[i] = TargetColorStore(passCompileInfo, i);
                 }
@@ -152,7 +161,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 var stores = graphContext.objectPool.GetTempArray<RenderBufferStoreAction>(1);
                 if (pass.colorBufferMaxIndex > -1)
                 {
-                    colors[0] = m_Resources.GetTexture(pass.colorBuffersHandle[0]);
+                    colors[0] = ColorTarget(pass, 0);
                     loads[0] = TargetColorLoad(pass.colorBufferActions[0].loadAction);
                     stores[0] = TargetColorStore(passCompileInfo, 0);
                     var binding = new RenderTargetBinding(colors, loads, stores, m_Resources.GetTexture(pass.depthBufferHandle), depthLoad, depthStore)
@@ -176,7 +185,7 @@ namespace InfinityTech.Rendering.RenderGraph
             else
             {
                 graphContext.cmdBuffer.SetRenderTarget(
-                    m_Resources.GetTexture(pass.colorBuffersHandle[0]),
+                    ColorTarget(pass, 0),
                     TargetColorLoad(pass.colorBufferActions[0].loadAction),
                     TargetColorStore(passCompileInfo, 0));
             }

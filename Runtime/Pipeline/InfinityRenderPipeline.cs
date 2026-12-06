@@ -80,7 +80,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_HiZPass = new HiZPass(graph, resources);
                 m_MeshOcclusionPass = new MeshOcclusionPass(graph, m_HiZPass, InfinityMeshPasses.Depth);
                 m_DepthPass = new DepthPass(graph, settings, InfinityMeshPasses.Depth);
-                m_DBufferPass = new DBufferPass(graph, settings);
+                m_DBufferPass = new DBufferPass(graph, resources, settings, renderContext.sceneWorld.decals.textures);
                 m_GBufferPass = new GBufferPass(graph, settings, InfinityMeshPasses.GBuffer);
                 m_MotionPass = new MotionPass(graph, resources, settings, InfinityMeshPasses.Motion);
                 m_HalfResDownsamplePass = new HalfResDownsamplePass(graph, resources);
@@ -132,8 +132,13 @@ namespace InfinityTech.Rendering.Pipeline
             }
             catch (Exception constructionFailure)
             {
-                // The pass-owned deferred shading material is destroyed before the base releases the render context.
+                // Pass-owned materials are destroyed before the base releases the render context.
                 var failures = new List<Exception> { constructionFailure };
+                if (m_DBufferPass != null)
+                {
+                    try { m_DBufferPass.Dispose(); }
+                    catch (Exception cleanupFailure) { failures.Add(cleanupFailure); }
+                }
                 if (m_DeferredShadingPass != null)
                 {
                     try { m_DeferredShadingPass.Dispose(); }
@@ -390,14 +395,16 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        // The pass-owned deferred shading material is destroyed before the base disposes the render context.
+        // Pass-owned materials are destroyed before the base disposes the render context.
         protected override void Dispose(bool disposing)
         {
             Exception passFailure = null;
             if (disposing)
             {
-                try { m_DeferredShadingPass.Dispose(); }
+                try { m_DBufferPass.Dispose(); }
                 catch (Exception error) { passFailure = error; }
+                try { m_DeferredShadingPass.Dispose(); }
+                catch (Exception error) { passFailure ??= error; }
             }
             try
             {

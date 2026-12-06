@@ -12,6 +12,8 @@ afterwards. The same file compiles against the old and the new package.
 | Materials on `InfinityPipeline/InfinitySkin` | The Skin preset of `InfinityPipeline/Surface`: `_SUBSURFACE_SCREENSPACE` and `_MULTILOBE`, `_MainTex` → `_BaseMap`, `_NormalTexture` → `_NormalMap`, `_OcclusionTexture` → `_OcclusionMap`; the profile index, lobe and occlusion values keep their names. |
 | Materials on `InfinityPipeline/Unlit` | `_MainTex` → `_BaseMap` with its scale and offset; `_Cutoff` → `_AlphaCutoff`. |
 | Materials on the four terrain shaders | The composed terrain shaders (same GUIDs); `_ZTest` and `_ZWrite` removed. |
+| Materials on `InfinityPipeline/InfinityDecal` | `InfinityPipeline/Decal` (same GUID; a hand-written shader, so its main object is unchanged). `_MainTex` → `_BaseMap`, `_Specular` → `_SpecularLevel`; `_Occlusion`, which multiplied the base color, is folded into `_BaseColor`. The affect choices keep their defaults (all on), which is what the drawn passes did. |
+| Clustered decals in the open scenes and in prefab assets | Their look moves from the component (`clustered*`) to a material: each distinct look becomes one `InfinityPipeline/Decal` material in `Assets/InfinityAssetUpgrade/` (named by the look, so a second Apply reuses it) that the decal's renderer gets. Capture refuses while a scene holding a clustered decal is not open; a prefab instance that follows its prefab and has the prefab's look inherits the material without an override. |
 | Raster reflection volumes in the open scenes and in prefab assets | **Blend Distance** becomes meters: the old share of the unit cube times the volume's smallest scale. **Cubemap** and **Intensity** move from the volume's material (`_ReflectionCube`, `_Intensity`) to the component. Capture refuses while a scene that holds a volume (or a scene saved as binary) is not open, and lists those scenes. A prefab instance that follows its prefab and would receive the prefab's own value is left to inherit it, so Apply adds no override; a volume Apply cannot find is reported. |
 | Materials on `InfinityPipeline/RasterReflection` (formerly `InfinityRasterReflection`, same GUID) used by a captured volume | `_ReflectionCube`, `_Intensity` and `_ReflectionBlendDistance` removed. A material no captured volume uses keeps them. |
 | Every serialized reference in `Assets/**/*.asset` and `*.mat` to a replaced shader | Repointed to the composed shader's main object. |
@@ -19,8 +21,8 @@ afterwards. The same file compiles against the old and the new package.
 
 After the property moves, Apply runs the package's own `MaterialKeywordUtility.ApplyTextureKeywords` on every
 non-terrain material and `MaterialRouteUtility.ApplyPassState` on Surface materials, so texture keywords follow the
-assigned maps and the pass enables, route and stencil reference follow the material's features. Unlit and terrain take no
-surface route.
+assigned maps and the pass enables, route and stencil reference follow the material's features. Unlit, terrain and decal
+materials take no surface route; a decal keeps its target and pass enables.
 
 Apply reports what it cannot carry over instead of guessing: a normal map tiled differently from the base map (Surface
 tiles every map by `_BaseMap_ST`), a material variant whose overrides need review, and a single-channel occlusion map
@@ -31,7 +33,7 @@ tiles every map by `_BaseMap_ST`), a material variant whose overrides need revie
 1. Close every other Editor on the project and commit or back up the working tree. Capture a baseline:
    `python3 Tools/AssetBaseline.py capture --project <project> --package <package> --run <project>/intermediate/infinity-asset-upgrade/baseline`.
 2. On the **old** package, copy the script into `Assets/Editor/`, let it compile, open the scenes that contain raster
-   reflection volumes and run **Tools > Infinity Asset Upgrade > 1. Capture (old package)**. It writes `<project>/intermediate/infinity-asset-upgrade/<run>/manifest.json` and changes
+   reflection volumes or clustered decals and run **Tools > Infinity Asset Upgrade > 1. Capture (old package)**. It writes `<project>/intermediate/infinity-asset-upgrade/<run>/manifest.json` and changes
    nothing.
 3. Switch the project to the **new** package and wait for import. Materials show a missing shader until the next step.
 4. With the same scenes open, run **Tools > Infinity Asset Upgrade > 2. Apply (new package)**. It saves only the assets
@@ -40,4 +42,5 @@ tiles every map by `_BaseMap_ST`), a material variant whose overrides need revie
 6. Compare against the baseline (`python3 Tools/AssetBaseline.py compare --run <baseline run>`): the delta is exactly the
    assets in the report. The composed shaders' main object identifier change in material `m_Shader` references is the
    approved part of that delta.
-7. Delete the script and the `intermediate/infinity-asset-upgrade` folder.
+7. Delete the script and the `intermediate/infinity-asset-upgrade` folder. Keep `Assets/InfinityAssetUpgrade/`: its
+   materials are the clustered decals' looks.

@@ -1028,6 +1028,13 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 return false;
             }
+            for (int i = 0; i <= info.pass.colorBufferMaxIndex; ++i)
+            {
+                if (info.pass.colorBufferMipLevels[i] != 0 || info.pass.colorBufferDepthSlices[i] != 0)
+                {
+                    return false;
+                }
+            }
             return info.pass.depthBufferHandle.IsValid() || info.pass.colorBufferMaxIndex >= 0 || CanUseNativeInputAttachments(info.pass);
         }
 

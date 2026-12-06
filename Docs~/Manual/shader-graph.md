@@ -14,7 +14,7 @@ Lit graphs have the passes of `InfinityPipeline/Surface`: depth, GBuffer, emissi
 
 ## Unlit and Decal
 
-Unlit draws in translucent stage T2. Decal graphs project through the box: Base Color, Normal, Metallic, Roughness, Occlusion and Alpha. `_DecalTarget` selects the DBuffer pass or the GBuffer blend; Replace Normal clip-replaces the GBuffer sample. Assign the material to a Decal Component.
+Unlit draws in translucent stage T2. Decal graphs project through the box: Base Color, Normal, Metallic, Roughness, Occlusion and Alpha. The material's Target (the decal inspector) selects the DBuffer pass or the GBuffer blend; Replace Normal clip-replaces the GBuffer sample. Assign the material to a Decal Component in Drawn mode: a clustered decal takes its look from an `InfinityPipeline/Decal` material only.
 
 ## Limits
 

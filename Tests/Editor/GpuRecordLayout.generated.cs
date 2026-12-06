@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void DecalRecord_MatchesHlslByteSize()
         {
             // DecalRecord in Shaders/Library/DecalCluster.hlsl
-            Assert.AreEqual(128, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Decal.DecalRecord>());
+            Assert.AreEqual(144, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Decal.DecalRecord>());
         }
 
         [Test]

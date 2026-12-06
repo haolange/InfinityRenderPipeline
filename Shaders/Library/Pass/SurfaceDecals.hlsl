@@ -18,7 +18,9 @@ void ApplySurfaceDecals(SurfaceGeometry geometry, inout SurfaceData surface)
     ApplyDBuffer(geometry.positionCS.xy * rcp(_ScreenParams.xy), surface);
 #endif
 #if defined(_CLUSTERED_DECALS)
-    ApplyClusteredDecals(geometry.positionSS, geometry.viewDepth, geometry.positionWS, geometry.renderingLayer, surface);
+    // The clustered decal maps sample with these derivatives inside the cluster loop, where control flow diverges.
+    ApplyClusteredDecals(geometry.positionSS, geometry.viewDepth, geometry.positionWS, ddx(geometry.positionWS), ddy(geometry.positionWS),
+        geometry.renderingLayer, surface);
 #endif
 #endif
 }

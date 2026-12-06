@@ -708,7 +708,8 @@ namespace InfinityTech.Rendering.Pipeline
                         sceneWorld.probes.context.Build(probesEnabled ? sceneWorld.probes.atlas : null, sceneWorld.probes.table,
                             probesEnabled ? sceneWorld.probes.RasterReflectionCount : 0, cullingResults, camera, setup.dimensions.internalSize, frameContext.frame);
                     }
-                    sceneWorld.decals.context.Build(sceneWorld.decals.table, camera, setup.dimensions.internalSize);
+                    sceneWorld.decals.textures.Configure(m_Settings.decalTextureResolution, m_Settings.decalTextureSlots);
+                    sceneWorld.decals.context.Build(sceneWorld.decals.table, sceneWorld.decals.textures, camera, setup.dimensions.internalSize, frameContext.frame);
                     m_AnalyticLights.Clear();
                     var lightRecords = lightContext.Records;
                     for (int li = 0; li < lightRecords.Length; ++li)

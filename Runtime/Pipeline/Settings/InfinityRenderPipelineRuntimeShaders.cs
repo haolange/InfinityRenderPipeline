@@ -62,6 +62,9 @@ namespace InfinityTech.Rendering.Pipeline
         [ResourcePath("Shaders/Pass/Lighting/DeferredShading.shader")]
         public Shader deferredShadingShader;
 
+        [ResourcePath("Shaders/Utility/DecalTextureCopy.shader")]
+        public Shader decalTextureCopyShader;
+
         [ResourcePath("Shaders/Pass/Volumetric/Compute_AtmosphericLUT.compute")]
         public ComputeShader atmosphericLUTShader;
 

@@ -117,6 +117,18 @@ namespace InfinityTech.Rendering.RenderGraph
             get;
             protected set;
         }
+        // The sub-resource a color attachment binds: its mip and array slice (Unity's RenderTargetIdentifier defaults, mip 0
+        // and slice 0, bind as before). A pass with another sub-resource binds outside native render-pass groups.
+        public int[] colorBufferMipLevels
+        {
+            get;
+            protected set;
+        }
+        public int[] colorBufferDepthSlices
+        {
+            get;
+            protected set;
+        }
         public RGTextureHandle[] inputAttachmentsHandle
         {
             get;
@@ -141,6 +153,8 @@ namespace InfinityTech.Rendering.RenderGraph
             enableNativeRenderPass = true;
             colorBuffersHandle = new RGTextureHandle[8];
             colorBufferActions = new RGAttachmentAction[8];
+            colorBufferMipLevels = new int[8];
+            colorBufferDepthSlices = new int[8];
             inputAttachmentsHandle = new RGTextureHandle[kMaxInputAttachments];
             resourceReadLists = new List<RGResourceHandle>[resourceTypeCount];
             resourceWriteLists = new List<RGResourceHandle>[resourceTypeCount];
@@ -179,10 +193,16 @@ namespace InfinityTech.Rendering.RenderGraph
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void SetColorAttachment(in RGTextureHandle resourceHandle, in int index, in RenderBufferLoadAction loadAction, in RenderBufferStoreAction storeAction)
+            => SetColorAttachment(resourceHandle, index, loadAction, storeAction, 0, 0);
+
+        public void SetColorAttachment(in RGTextureHandle resourceHandle, in int index, in RenderBufferLoadAction loadAction, in RenderBufferStoreAction storeAction,
+            int mipLevel, int depthSlice)
         {
             colorBufferMaxIndex = Math.Max(colorBufferMaxIndex, index);
             colorBuffersHandle[index] = resourceHandle;
             colorBufferActions[index] = new RGAttachmentAction(loadAction, storeAction);
+            colorBufferMipLevels[index] = mipLevel;
+            colorBufferDepthSlices[index] = depthSlice;
             if (loadAction == RenderBufferLoadAction.Load)
             {
                 AddResourceRead(resourceHandle.handle);
@@ -257,6 +277,11 @@ namespace InfinityTech.Rendering.RenderGraph
             depthBufferHandle = new RGTextureHandle();
             depthBufferAccess = EDepthAccess.Write;
             depthBufferAction = new RGAttachmentAction();
+            for (int i = 0; i < colorBufferMipLevels.Length; ++i)
+            {
+                colorBufferMipLevels[i] = 0;
+                colorBufferDepthSlices[i] = 0;
+            }
             for (int i = 0; i < kMaxInputAttachments; ++i)
             {
                 colorBuffersHandle[i] = new RGTextureHandle();
@@ -521,9 +546,23 @@ namespace InfinityTech.Rendering.RenderGraph
         public RGConstantsHandle WriteConstants<T>(in T constants) where T : unmanaged => RGPassDeclaration.WriteConstants(m_Pass, m_Resources, constants);
 
         public RGTextureHandle SetColorAttachment(in RGTextureHandle renderTargetHandle, int index, in RenderBufferLoadAction loadAction, in RenderBufferStoreAction storeAction)
+            => SetColorAttachment(renderTargetHandle, index, loadAction, storeAction, 0, 0);
+
+        // One mip and array slice of the target (depthSlice -1: every slice). Any other than mip 0, slice 0 binds the pass
+        // outside native render-pass groups.
+        public RGTextureHandle SetColorAttachment(in RGTextureHandle renderTargetHandle, int index, in RenderBufferLoadAction loadAction, in RenderBufferStoreAction storeAction,
+            int mipLevel, int depthSlice)
         {
             RGPassGuard.RequireTexture(m_Resources, renderTargetHandle, nameof(SetColorAttachment));
-            m_Pass.SetColorAttachment(renderTargetHandle, index, loadAction, storeAction);
+            if (mipLevel < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(mipLevel), "A color attachment's mip is at least 0.");
+            }
+            if (depthSlice < -1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(depthSlice), "A color attachment's slice is at least -1 (every slice).");
+            }
+            m_Pass.SetColorAttachment(renderTargetHandle, index, loadAction, storeAction, mipLevel, depthSlice);
             return renderTargetHandle;
         }
 

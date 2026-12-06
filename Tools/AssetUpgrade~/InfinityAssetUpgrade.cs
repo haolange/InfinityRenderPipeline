@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -14,8 +15,8 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
     // compiles against the old and the new package alike: it names no package type, reads assets through SerializedObject
     // property paths, and reaches the new package's material utilities by reflection.
     //   Capture (old package): records every material on a replaced shader, every serialized reference to a replaced or
-    //                          deleted package asset, and every raster reflection volume of the open scenes and the prefab
-    //                          assets into <project>/intermediate/infinity-asset-upgrade/<run>/manifest.json.
+    //                          deleted package asset, and every raster reflection volume and clustered decal of the open
+    //                          scenes and the prefab assets into <project>/intermediate/infinity-asset-upgrade/<run>/manifest.json.
     //   Apply (new package):   rewrites them from the newest manifest, saves only the assets and scenes it changed and
     //                          writes apply-report.json beside the manifest. A second Apply changes nothing.
     internal static class InfinityAssetUpgrade
@@ -31,6 +32,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             Skin,
             Unlit,
             Terrain,
+            Decal,
         }
 
         // Replaced package shaders: old GUID -> (kind, GUID of the composed shader that replaces it).
@@ -43,7 +45,14 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             { "7fbc00609cac49ec8725567f12f6f60f", (EShaderKind.Terrain, "7fbc00609cac49ec8725567f12f6f60f") },
             { "3d29709e3f85bb049ac386852d78e79d", (EShaderKind.Terrain, "3d29709e3f85bb049ac386852d78e79d") },
             { "fb356b101ead4f38b70032c72b11f545", (EShaderKind.Terrain, "fb356b101ead4f38b70032c72b11f545") },
+            // InfinityPipeline/Decal (Shaders/Surface/Decal.shader, the former InfinityDecal): a hand-written shader, so its
+            // main object keeps the shader importer's identifier.
+            { DecalShaderGuid, (EShaderKind.Decal, DecalShaderGuid) },
         };
+        const string DecalShaderGuid = "3e8c1a6b90d24f0aa7d5c2e4b1f60893";
+        const string DecalComponentType = "InfinityTech.Component.DecalComponent";
+        // Materials Apply creates for the look clustered decals kept on the component.
+        const string GeneratedMaterialFolder = "Assets/InfinityAssetUpgrade";
 
         // InfinityPipeline/RasterReflection (Shaders/Surface/RasterReflection.shader, the former InfinityRasterReflection):
         // its cube, intensity and blend distance moved from the material to InfinityRasterReflectionVolume.
@@ -76,6 +85,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             { EShaderKind.Skin, new[] { "_MainTex", "_NormalTexture", "_OcclusionTexture", "_BaseColorTile", "_NormalTile" } },
             { EShaderKind.Unlit, new[] { "_MainTex", "_Cutoff" } },
             { EShaderKind.Terrain, new[] { "_ZTest", "_ZWrite" } },
+            { EShaderKind.Decal, new[] { "_MainTex", "_Specular", "_Occlusion" } },
         };
 
         static readonly Dictionary<EShaderKind, string[]> s_RetiredKeywords = new Dictionary<EShaderKind, string[]>
@@ -84,6 +94,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             { EShaderKind.Skin, new string[0] },
             { EShaderKind.Unlit, new string[0] },
             { EShaderKind.Terrain, new string[0] },
+            { EShaderKind.Decal, new string[0] },
         };
 
         // JsonUtility writes a missing reference as an empty object, never null: test it with HasAsset.
@@ -153,6 +164,21 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             public float intensity;
         }
 
+        // A clustered decal as the old package stored it: its look on the component (clustered* fields).
+        [Serializable]
+        sealed class ClusteredDecalRecord
+        {
+            public string globalObjectId;
+            public string path;
+            public Color color;
+            public float roughness;
+            public float metallic;
+            public float specular;
+            public bool affectAlbedo;
+            public bool affectNormal;
+            public bool affectMaterial;
+        }
+
         // A RasterReflection material whose cube and intensity Capture copied into the records of its volumes. Apply removes
         // the retired properties of these materials only.
         [Serializable]
@@ -171,6 +197,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             public List<ReferenceRecord> references = new List<ReferenceRecord>();
             public List<VolumeRecord> volumes = new List<VolumeRecord>();
             public List<RetiredMaterialRecord> retiredMaterials = new List<RetiredMaterialRecord>();
+            public List<ClusteredDecalRecord> clusteredDecals = new List<ClusteredDecalRecord>();
         }
 
         [Serializable]
@@ -222,13 +249,13 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 }
                 CaptureReferences(path, manifest.references);
             }
-            CaptureVolumes(manifest.volumes, manifest.retiredMaterials);
+            CaptureSceneComponents(manifest);
 
             string run = Path.Combine(ProjectRoot(), RunRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
             Directory.CreateDirectory(run);
             string manifestPath = Path.Combine(run, "manifest.json");
             File.WriteAllText(manifestPath, JsonUtility.ToJson(manifest, true));
-            Debug.Log($"Infinity asset upgrade: captured {manifest.materials.Count} material(s), {manifest.references.Count} reference(s) and {manifest.volumes.Count} raster reflection volume(s) into {manifestPath}.");
+            Debug.Log($"Infinity asset upgrade: captured {manifest.materials.Count} material(s), {manifest.references.Count} reference(s), {manifest.volumes.Count} raster reflection volume(s) and {manifest.clusteredDecals.Count} clustered decal(s) into {manifestPath}.");
             return manifestPath;
         }
 
@@ -307,14 +334,14 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             "Vector2f", "Vector3f", "Vector4f", "ColorRGBA", "Quaternionf", "Matrix4x4f", "string",
         };
 
-        // Volumes of every loaded scene and of every prefab asset. A scene with a volume must be open: Capture refuses before it
-        // records anything, since Apply retires the material values that volume would need.
-        static void CaptureVolumes(List<VolumeRecord> volumes, List<RetiredMaterialRecord> retiredMaterials)
+        // Volumes and clustered decals of every loaded scene and of every prefab asset. A scene with either must be open:
+        // Capture refuses before it records anything, since Apply retires the values those components would need.
+        static void CaptureSceneComponents(Manifest manifest)
         {
-            List<string> unloaded = UnloadedVolumeScenes();
+            List<string> unloaded = UnloadedComponentScenes();
             if (unloaded.Count > 0)
             {
-                throw new InvalidOperationException("Open these scenes (additively is enough) and run Capture again; they hold raster reflection volumes or cannot be read as text: "
+                throw new InvalidOperationException("Open these scenes (additively is enough) and run Capture again; they hold raster reflection volumes or clustered decals, or cannot be read as text: "
                     + string.Join(", ", unloaded));
             }
             for (int index = 0; index < SceneManager.sceneCount; ++index)
@@ -326,7 +353,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 }
                 foreach (GameObject root in scene.GetRootGameObjects())
                 {
-                    CaptureVolumes(root, scene.path, volumes, retiredMaterials);
+                    CaptureComponents(root, scene.path, manifest);
                 }
             }
             foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets" }))
@@ -335,20 +362,17 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 if (prefab != null)
                 {
-                    CaptureVolumes(prefab, path, volumes, retiredMaterials);
+                    CaptureComponents(prefab, path, manifest);
                 }
             }
         }
 
-        // Scene assets that are not loaded and reference the volume script, or are not text so that cannot be told.
-        static List<string> UnloadedVolumeScenes()
+        // Scene assets that are not loaded and hold a volume or a clustered decal, or are not text so that cannot be told.
+        static List<string> UnloadedComponentScenes()
         {
             var result = new List<string>();
-            MonoScript script = MonoImporter.GetAllRuntimeMonoScripts().FirstOrDefault(s => s != null && s.GetClass()?.FullName == RasterReflectionVolumeType);
-            if (script == null || !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(script, out string scriptGuid, out long _))
-            {
-                return result;
-            }
+            string volumeGuid = ScriptGuid(RasterReflectionVolumeType);
+            string decalGuid = ScriptGuid(DecalComponentType);
             var loaded = new HashSet<string>(StringComparer.Ordinal);
             for (int index = 0; index < SceneManager.sceneCount; ++index)
             {
@@ -366,7 +390,10 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                     continue;
                 }
                 string text = File.ReadAllText(Path.Combine(ProjectRoot(), path));
-                if (!text.StartsWith("%YAML", StringComparison.Ordinal) || text.Contains("guid: " + scriptGuid))
+                bool volumes = volumeGuid != null && text.Contains("guid: " + volumeGuid);
+                // A clustered decal serializes its execution mode as 2.
+                bool clusteredDecals = decalGuid != null && text.Contains("guid: " + decalGuid) && text.Contains("executionMode: 2");
+                if (!text.StartsWith("%YAML", StringComparison.Ordinal) || volumes || clusteredDecals)
                 {
                     result.Add(path);
                 }
@@ -374,33 +401,72 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return result;
         }
 
-        static void CaptureVolumes(GameObject root, string path, List<VolumeRecord> volumes, List<RetiredMaterialRecord> retiredMaterials)
+        static string ScriptGuid(string typeName)
+        {
+            MonoScript script = MonoImporter.GetAllRuntimeMonoScripts().FirstOrDefault(s => s != null && s.GetClass()?.FullName == typeName);
+            return script != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(script, out string guid, out long _) ? guid : null;
+        }
+
+        static void CaptureComponents(GameObject root, string path, Manifest manifest)
         {
             foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
             {
-                if (behaviour == null || behaviour.GetType().FullName != RasterReflectionVolumeType)
+                string typeName = behaviour != null ? behaviour.GetType().FullName : null;
+                if (typeName == RasterReflectionVolumeType)
                 {
-                    continue;
+                    CaptureVolume(behaviour, path, manifest);
                 }
-                Vector3 scale = behaviour.transform.lossyScale;
-                Material material = behaviour.TryGetComponent(out MeshRenderer meshRenderer) ? meshRenderer.sharedMaterial : null;
-                AssetReference materialShader = Reference(material != null ? material.shader : null);
-                if (HasAsset(materialShader) && materialShader.guid == RasterReflectionShaderGuid
-                    && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(material, out string materialGuid, out long _)
-                    && !retiredMaterials.Any(m => m.guid == materialGuid))
+                else if (typeName == DecalComponentType)
                 {
-                    retiredMaterials.Add(new RetiredMaterialRecord { guid = materialGuid, path = AssetDatabase.GetAssetPath(material) });
+                    CaptureClusteredDecal(behaviour, path, manifest);
                 }
-                volumes.Add(new VolumeRecord
-                {
-                    globalObjectId = GlobalObjectId.GetGlobalObjectIdSlow(behaviour).ToString(),
-                    path = path,
-                    blendDistance = new SerializedObject(behaviour).FindProperty("blendDistance").floatValue,
-                    smallestScale = Mathf.Min(Mathf.Abs(scale.x), Mathf.Min(Mathf.Abs(scale.y), Mathf.Abs(scale.z))),
-                    cubemap = material != null && material.HasTexture("_ReflectionCube") ? Reference(material.GetTexture("_ReflectionCube")) : null,
-                    intensity = material != null && material.HasFloat("_Intensity") ? material.GetFloat("_Intensity") : 1.0f,
-                });
             }
+        }
+
+        static void CaptureVolume(MonoBehaviour behaviour, string path, Manifest manifest)
+        {
+            Vector3 scale = behaviour.transform.lossyScale;
+            Material material = behaviour.TryGetComponent(out MeshRenderer meshRenderer) ? meshRenderer.sharedMaterial : null;
+            AssetReference materialShader = Reference(material != null ? material.shader : null);
+            if (HasAsset(materialShader) && materialShader.guid == RasterReflectionShaderGuid
+                && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(material, out string materialGuid, out long _)
+                && !manifest.retiredMaterials.Any(m => m.guid == materialGuid))
+            {
+                manifest.retiredMaterials.Add(new RetiredMaterialRecord { guid = materialGuid, path = AssetDatabase.GetAssetPath(material) });
+            }
+            manifest.volumes.Add(new VolumeRecord
+            {
+                globalObjectId = GlobalObjectId.GetGlobalObjectIdSlow(behaviour).ToString(),
+                path = path,
+                blendDistance = new SerializedObject(behaviour).FindProperty("blendDistance").floatValue,
+                smallestScale = Mathf.Min(Mathf.Abs(scale.x), Mathf.Min(Mathf.Abs(scale.y), Mathf.Abs(scale.z))),
+                cubemap = material != null && material.HasTexture("_ReflectionCube") ? Reference(material.GetTexture("_ReflectionCube")) : null,
+                intensity = material != null && material.HasFloat("_Intensity") ? material.GetFloat("_Intensity") : 1.0f,
+            });
+        }
+
+        // Only a clustered decal (execution mode 2) kept its look on the component; a drawn decal's look is its material.
+        static void CaptureClusteredDecal(MonoBehaviour behaviour, string path, Manifest manifest)
+        {
+            var serialized = new SerializedObject(behaviour);
+            SerializedProperty mode = serialized.FindProperty("executionMode");
+            SerializedProperty color = serialized.FindProperty("clusteredColor");
+            if (mode == null || mode.intValue != 2 || color == null)
+            {
+                return;
+            }
+            manifest.clusteredDecals.Add(new ClusteredDecalRecord
+            {
+                globalObjectId = GlobalObjectId.GetGlobalObjectIdSlow(behaviour).ToString(),
+                path = path,
+                color = color.colorValue,
+                roughness = serialized.FindProperty("clusteredRoughness").floatValue,
+                metallic = serialized.FindProperty("clusteredMetallic").floatValue,
+                specular = serialized.FindProperty("clusteredSpecular").floatValue,
+                affectAlbedo = serialized.FindProperty("clusteredAffectAlbedo").boolValue,
+                affectNormal = serialized.FindProperty("clusteredAffectNormal").boolValue,
+                affectMaterial = serialized.FindProperty("clusteredAffectMaterial").boolValue,
+            });
         }
 
         static bool HasAsset(AssetReference reference) => reference != null && !string.IsNullOrEmpty(reference.guid);
@@ -496,6 +562,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
 
             ApplyVolumes(manifest.volumes, report);
             RetireRasterReflectionMaterials(manifest.retiredMaterials, report);
+            ApplyClusteredDecals(manifest.clusteredDecals, applyTextureKeywords, report);
 
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(manifestPath), "apply-report.json"), JsonUtility.ToJson(report, true));
             return report;
@@ -509,7 +576,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             {
                 throw new InvalidOperationException("The composed shader " + targetGuid + " is missing: run Apply on the new package.");
             }
-            if (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(shader, out string _, out long shaderFileID) || shaderFileID != ComposedShaderFileID)
+            if (kind != EShaderKind.Decal && (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(shader, out string _, out long shaderFileID) || shaderFileID != ComposedShaderFileID))
             {
                 change.warnings.Add($"{shader.name} has main object {shaderFileID}, expected {ComposedShaderFileID}.");
             }
@@ -538,6 +605,9 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                     break;
                 case EShaderKind.Terrain:
                     break;
+                case EShaderKind.Decal:
+                    ApplyDecal(material, record, change);
+                    break;
             }
 
             RemoveRetired(material, s_RetiredProperties[kind], change);
@@ -545,7 +615,8 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             {
                 RemoveKeyword(material, keyword, change);
             }
-            // Unlit and terrain take no surface route; only Surface materials have route and pass state.
+            // Unlit, terrain and decals take no surface route; only Surface materials have route and pass state. A decal's
+            // target and pass enables keep their names.
             if (kind != EShaderKind.Terrain)
             {
                 applyTextureKeywords.Invoke(null, new object[] { material });
@@ -553,6 +624,22 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             if (kind == EShaderKind.Lit || kind == EShaderKind.Skin)
             {
                 applyPassState.Invoke(null, new object[] { material });
+            }
+        }
+
+        // InfinityDecal: _MainTex -> _BaseMap, _Specular -> _SpecularLevel; _Occlusion multiplied the base color, so it folds
+        // into _BaseColor (in linear, where the shader multiplied). The affect choices keep their defaults (all on), which is
+        // what the drawn passes did.
+        static void ApplyDecal(Material material, MaterialRecord record, AssetChange change)
+        {
+            SetTexture(material, "_BaseMap", Texture(record, "_MainTex"), change);
+            SetFloat(material, "_SpecularLevel", Float(record, "_Specular", 0.5f), change);
+            ColorValue baseColor = record.colors.FirstOrDefault(c => c.name == "_BaseColor");
+            float occlusion = Float(record, "_Occlusion", 1.0f);
+            if (baseColor != null && occlusion != 1.0f)
+            {
+                Color linear = baseColor.value.linear;
+                SetColor(material, "_BaseColor", new Color(linear.r * occlusion, linear.g * occlusion, linear.b * occlusion, linear.a).gamma, change);
             }
         }
 
@@ -729,6 +816,123 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
+        // A clustered decal takes its look from its material: each distinct captured look becomes one InfinityPipeline/Decal
+        // material (named by the look, so a second Apply finds it) that the decal's renderer gets. A prefab instance that
+        // follows its prefab and has the prefab's look is left to inherit the material, so Apply adds no override.
+        static void ApplyClusteredDecals(List<ClusteredDecalRecord> decals, MethodInfo applyTextureKeywords, ApplyReport report)
+        {
+            if (decals.Count == 0)
+            {
+                return;
+            }
+            var shader = AssetDatabase.LoadMainAssetAtPath(AssetDatabase.GUIDToAssetPath(DecalShaderGuid)) as Shader;
+            if (shader == null)
+            {
+                throw new InvalidOperationException("InfinityPipeline/Decal (" + DecalShaderGuid + ") is missing: run Apply on the new package.");
+            }
+            var byId = new Dictionary<string, ClusteredDecalRecord>(StringComparer.Ordinal);
+            foreach (ClusteredDecalRecord record in decals)
+            {
+                byId[record.globalObjectId] = record;
+            }
+            var changedScenes = new HashSet<Scene>();
+            foreach (ClusteredDecalRecord record in decals)
+            {
+                var change = new AssetChange { path = record.path };
+                var decal = Load(record.globalObjectId) as UnityEngine.Component;
+                if (decal == null)
+                {
+                    change.warnings.Add($"Clustered decal {record.globalObjectId} is not loaded: open {record.path} and run Apply again.");
+                    report.assets.Add(change);
+                    continue;
+                }
+                Material material = LookMaterial(record, shader, applyTextureKeywords, report);
+                var meshRenderer = decal.GetComponent<MeshRenderer>();
+                var serialized = new SerializedObject(meshRenderer);
+                SerializedProperty materials = serialized.FindProperty("m_Materials");
+                if (materials.arraySize == 0)
+                {
+                    materials.arraySize = 1;
+                }
+                SerializedProperty slot = materials.GetArrayElementAtIndex(0);
+                UnityEngine.Object source = PrefabUtility.GetCorrespondingObjectFromSource(decal);
+                bool inherits = source != null && !slot.prefabOverride
+                    && byId.TryGetValue(GlobalObjectId.GetGlobalObjectIdSlow(source).ToString(), out ClusteredDecalRecord sourceRecord)
+                    && LookName(sourceRecord) == LookName(record);
+                if (slot.objectReferenceValue != material && !inherits)
+                {
+                    slot.objectReferenceValue = material;
+                    change.changes.Add("material = " + AssetDatabase.GetAssetPath(material));
+                }
+                if (serialized.ApplyModifiedPropertiesWithoutUndo())
+                {
+                    if (decal.gameObject.scene.IsValid())
+                    {
+                        EditorSceneManager.MarkSceneDirty(decal.gameObject.scene);
+                        changedScenes.Add(decal.gameObject.scene);
+                    }
+                    else
+                    {
+                        EditorUtility.SetDirty(meshRenderer);
+                        AssetDatabase.SaveAssetIfDirty(meshRenderer);
+                    }
+                    report.changedAssets += 1;
+                }
+                if (change.changes.Count > 0 || change.warnings.Count > 0)
+                {
+                    report.assets.Add(change);
+                }
+            }
+            foreach (Scene scene in changedScenes)
+            {
+                EditorSceneManager.SaveScene(scene);
+            }
+        }
+
+        // The material of one captured look: found by its name, or created.
+        static Material LookMaterial(ClusteredDecalRecord record, Shader shader, MethodInfo applyTextureKeywords, ApplyReport report)
+        {
+            string path = GeneratedMaterialFolder + "/" + LookName(record) + ".mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material != null)
+            {
+                return material;
+            }
+            if (!AssetDatabase.IsValidFolder(GeneratedMaterialFolder))
+            {
+                AssetDatabase.CreateFolder("Assets", GeneratedMaterialFolder.Substring("Assets/".Length));
+            }
+            material = new Material(shader) { name = LookName(record) };
+            // The old record uploaded clusteredColor.linear, as the material's color property is uploaded now.
+            material.SetColor("_BaseColor", record.color);
+            material.SetFloat("_Roughness", record.roughness);
+            material.SetFloat("_Metallic", record.metallic);
+            material.SetFloat("_SpecularLevel", record.specular);
+            material.SetFloat("_AffectBaseColor", record.affectAlbedo ? 1.0f : 0.0f);
+            material.SetFloat("_AffectNormal", record.affectNormal ? 1.0f : 0.0f);
+            material.SetFloat("_AffectMaterial", record.affectMaterial ? 1.0f : 0.0f);
+            applyTextureKeywords.Invoke(null, new object[] { material });
+            AssetDatabase.CreateAsset(material, path);
+            report.changedAssets += 1;
+            report.assets.Add(new AssetChange { path = path, changes = new List<string> { "created for clustered decals" } });
+            return material;
+        }
+
+        // A name that only the look decides (FNV-1a of its values), so equal looks share one material.
+        static string LookName(ClusteredDecalRecord record)
+        {
+            CultureInfo invariant = CultureInfo.InvariantCulture;
+            string values = string.Join(" ", record.color.r.ToString("R", invariant), record.color.g.ToString("R", invariant), record.color.b.ToString("R", invariant),
+                record.color.a.ToString("R", invariant), record.roughness.ToString("R", invariant), record.metallic.ToString("R", invariant),
+                record.specular.ToString("R", invariant), record.affectAlbedo ? "1" : "0", record.affectNormal ? "1" : "0", record.affectMaterial ? "1" : "0");
+            ulong hash = 14695981039346656037UL;
+            foreach (char character in values)
+            {
+                hash = (hash ^ character) * 1099511628211UL;
+            }
+            return "ClusteredDecal_" + hash.ToString("x16");
+        }
+
         static bool ApplyReference(ReferenceRecord record, AssetChange change)
         {
             UnityEngine.Object owner = AssetDatabase.LoadAllAssetsAtPath(record.assetPath).FirstOrDefault(asset =>
@@ -802,6 +1006,15 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             if (!material.HasFloat(name) || material.GetFloat(name) != value)
             {
                 material.SetFloat(name, value);
+                change.changes.Add($"{name} = {value}");
+            }
+        }
+
+        static void SetColor(Material material, string name, Color value, AssetChange change)
+        {
+            if (!material.HasColor(name) || material.GetColor(name) != value)
+            {
+                material.SetColor(name, value);
                 change.changes.Add($"{name} = {value}");
             }
         }

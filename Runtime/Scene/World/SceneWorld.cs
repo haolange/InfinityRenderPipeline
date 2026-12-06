@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.SceneModules
             meshes = new MeshWorld(resourcePool, meshDrawShader, meshPasses);
             lights = new LightModule(resourcePool, shadowCasterPass);
             probes = new ProbeModule(resourcePool);
-            decals = new DecalModule();
+            decals = new DecalModule(resourcePool);
             analyticShadows = new AnalyticShadowModule();
             skyLights = new SkyLightModule();
             terrains = new TerrainModule();

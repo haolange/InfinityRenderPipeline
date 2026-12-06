@@ -10,7 +10,8 @@ namespace InfinityTech.Rendering.Decal
         GBuffer = 1,
     }
 
-    // The material property _DecalTarget is the authority for which decal pass draws. Clustered decals are not a pass.
+    // The material property _DecalTarget is the authority for which decal pass draws; _DecalReplaceNormal adds the
+    // GBuffer clip-replace. Clustered decals are not a pass: DecalContext reads their material's look.
     public static class DecalTargetUtility
     {
         public const string DBufferPass = "RasterDBufferPass";
@@ -19,21 +20,8 @@ namespace InfinityTech.Rendering.Decal
 
         public static void ApplyPassState(Material material)
         {
-            if (material == null)
-            {
-                throw new ArgumentNullException(nameof(material));
-            }
-            if (!material.HasProperty("_DecalTarget"))
-            {
-                throw new InvalidOperationException($"Material '{material.name}' must declare _DecalTarget.");
-            }
-            float raw = material.GetFloat("_DecalTarget");
-            if (raw != 0.0f && raw != 1.0f)
-            {
-                throw new InvalidOperationException($"Material '{material.name}' _DecalTarget must be 0 (DBuffer) or 1 (GBuffer).");
-            }
-            bool gBuffer = raw == 1.0f;
-            bool replaceNormal = gBuffer && material.HasProperty("_DecalReplaceNormal") && material.GetFloat("_DecalReplaceNormal") != 0.0f;
+            bool gBuffer = Read(material) == EDecalTarget.GBuffer;
+            bool replaceNormal = gBuffer && ReplacesNormal(material);
             MaterialRouteUtility.SetNamedPass(material, DBufferPass, !gBuffer);
             MaterialRouteUtility.SetNamedPass(material, GBufferPass, gBuffer);
             MaterialRouteUtility.SetNamedPass(material, NormalPass, replaceNormal);
@@ -45,11 +33,11 @@ namespace InfinityTech.Rendering.Decal
             {
                 throw new ArgumentNullException(nameof(material));
             }
-            if (!material.HasProperty("_DecalTarget"))
+            if (!material.HasProperty(DecalMaterialShaderIDs.DecalTarget))
             {
                 throw new InvalidOperationException($"Material '{material.name}' must declare _DecalTarget.");
             }
-            float raw = material.GetFloat("_DecalTarget");
+            float raw = material.GetFloat(DecalMaterialShaderIDs.DecalTarget);
             if (raw == 0.0f)
             {
                 return EDecalTarget.DBuffer;
@@ -61,5 +49,8 @@ namespace InfinityTech.Rendering.Decal
             throw new InvalidOperationException($"Material '{material.name}' _DecalTarget must be 0 (DBuffer) or 1 (GBuffer).");
         }
 
+        // A GBuffer decal whose material also clip-replaces the whole GBuffer sample.
+        public static bool ReplacesNormal(Material material)
+            => material.HasProperty(DecalMaterialShaderIDs.DecalReplaceNormal) && material.GetFloat(DecalMaterialShaderIDs.DecalReplaceNormal) != 0.0f;
     }
 }

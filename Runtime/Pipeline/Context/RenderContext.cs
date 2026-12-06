@@ -44,7 +44,8 @@ namespace InfinityTech.Rendering.Pipeline
                 cameras = new CameraStateTable(resourcePool);
                 frameTransactions = new IFrameTransaction[]
                 {
-                    atmosphereCache, shadingLookup, sceneWorld.lights.shadowCache, sceneWorld.lights.cookieAtlas, sceneWorld.probes.atlas
+                    atmosphereCache, shadingLookup, sceneWorld.lights.shadowCache, sceneWorld.lights.cookieAtlas, sceneWorld.probes.atlas,
+                    sceneWorld.decals.textures
                 };
             }
             catch (Exception constructionFailure)

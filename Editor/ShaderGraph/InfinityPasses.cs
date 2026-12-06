@@ -4,7 +4,7 @@ using UnityEditor.ShaderGraph;
 namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
     // Pass descriptions shared by the Infinity sub-targets. LightMode tags, keywords and render states mirror the composed
-    // passes (Shaders/Composition/Passes.infinityshaderlib) and InfinityDecal.shader; the fragment code in
+    // passes (Shaders/Composition/Passes.infinityshaderlib) and Decal.shader; the fragment code in
     // Editor/ShaderGraph/Includes adapts the graph's outputs to the composed passes' shading (Shaders/Library/Pass/*Shading.hlsl),
     // with SHADERPASS (InfinitySGCore.hlsl) selecting the stage.
     static class InfinityPasses

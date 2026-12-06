@@ -75,10 +75,10 @@ namespace InfinityTech.Rendering.Editor.Validation
             AssetDatabase.CreateAsset(groundMaterial, groundMatPath);
             ground.GetComponent<MeshRenderer>().sharedMaterial = groundMaterial;
 
-            Shader decalShader = Shader.Find("InfinityPipeline/InfinityDecal");
+            Shader decalShader = Shader.Find("InfinityPipeline/Decal");
             if (decalShader == null)
             {
-                throw new System.InvalidOperationException("InfinityRP Validation: InfinityPipeline/InfinityDecal shader missing.");
+                throw new System.InvalidOperationException("InfinityRP Validation: InfinityPipeline/Decal shader missing.");
             }
 
             Material red = CreateDecal(MaterialDirectory, "Decal_Red", new Vector3(-0.6f, 0.5f, 0.0f), new Vector3(3.0f, 1.5f, 3.0f), new Color(0.85f, 0.15f, 0.12f, 0.85f), 0, decalShader);

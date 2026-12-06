@@ -499,7 +499,8 @@ def check_scalar_uploads(repo, out):
         if unscoped > SCALAR_UPLOAD_LIMIT:
             out.append(('ERROR', 'scalarupload', f'{rel}: {unscoped} scalar SetCompute*Param calls (limit {SCALAR_UPLOAD_LIMIT}); write per-pass values as one record with WriteConstants'))
 
-FRAME_ALLOC_ROOTS = ('Runtime/Pipeline/', 'Runtime/Mesh/', 'Runtime/Lighting/', 'Runtime/RenderGraph/', 'Runtime/Atmosphere/', 'Runtime/GPUResource/')
+FRAME_ALLOC_ROOTS = ('Runtime/Pipeline/', 'Runtime/Mesh/', 'Runtime/Lighting/', 'Runtime/RenderGraph/', 'Runtime/Atmosphere/', 'Runtime/GPUResource/',
+                     'Runtime/Decal/', 'Runtime/Reflection/')
 FRAME_ALLOC_EXEMPT_FILES = re.compile(r'^Runtime/(?:Validation|Pipeline/Capture|Pipeline/Debug|Pipeline/Settings|Mesh/MeshComponent|Mesh/MeshAsset)')
 # Methods that run at frame or camera rate. Growth, construction and disposal run at change rate and are not scanned.
 FRAME_ALLOC_METHOD = re.compile(r'^(?:Record|Raster|Compute|Copy|Trace|Cull|Upload|Produce|Submit|Render|Prepare|Update|Execute|'

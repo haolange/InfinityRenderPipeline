@@ -38,14 +38,15 @@ The command-line adapter under `Editor/Cli` is compiled only with `INFINITY_UNIT
 | Camera | Projection, Rendering, Environment (Volume Mask, Volume Trigger, Super Resolution), Frame Settings, Output |
 | Light | Emitter, Distribution, Emission, Baking, Cookie & IES, Shadows, Volumetric, Layers & Distance. Scene handles edit range, spot/pyramid/disk-cone angles, box beam bounds, tube length/radius, and rect dimensions/barn doors |
 | Mesh | State (Mobility), Mesh (Mesh Asset, Materials; with no asset, Create MeshAsset from Mesh), Lighting, Rendering. Assigning a Mesh Asset copies its materials once |
-| Decal | General, Projection |
+| Decal | General (Draw Order, Execution Mode, Size; a clustered decal whose material is not `InfinityPipeline/Decal` shows an error), Projection |
 | Volume Profile | The Core RP component list |
-| Pipeline asset | Rendering, Lighting & Shadows (including interactive 1–4 Cascade Split ratio bar, power-of-two resolution popups, shadow-filter quality, and VRAM budget readouts), Post-processing & Output, Frame Settings (Cameras and Reflection Probe Captures), Default Materials. Runtime shaders resolve from Global Settings |
+| Pipeline asset | Rendering, Lighting & Shadows (including interactive 1–4 Cascade Split ratio bar, power-of-two resolution popups, shadow-filter quality, and VRAM budget readouts), Reflection, Decal (Clustered Decal Maps: Map Resolution, Map Slots, VRAM readout), Post-processing & Output, Frame Settings (Cameras and Reflection Probe Captures), Default Materials. Runtime shaders resolve from Global Settings |
 | Atmospherical Profile | Planet, Scatter, Quality. Reset to Earth restores the packaged physical range |
 | Diffusion Profile | Scatter (color, distance, surface albedo, maximum radius, thickness), plus the index of this profile on the pipeline asset |
 | Composed surfaces (Surface, LayeredSurface, Hair, Unlit) | Preset, Surface Options, the shader's other groups (Base or Layers, Translucency), Features with one group per enabled feature, Baked Emission when the shader has emission, render queue and GPU Instancing. The Subsurface group warns about a profile index outside the list or on an empty slot |
 | Terrain material | Height Blend (with Height Transition), Instanced Per-pixel Normal, render queue and GPU Instancing. Normal and mask keywords follow the terrain's layers |
 | Shader Graph Lit | Surface Options, Advanced / Render State |
+| Decal material (`InfinityPipeline/Decal`, Shader Graph Decal) | Decal Options (Target, Replace Normal on the GBuffer target), then Surface Inputs and Affect, or a graph's inputs; render queue and GPU Instancing. An edit applies the texture keywords and the target's pass enables |
 | Terrain | General, and Rebuild Sector From Unity Terrain |
 | Additional reflection-probe data | Influence, Sphere Radius when the influence is a sphere, and Maximum Draw Distance / Fade |
 | Raster Reflection Volume | Source (Cubemap, Intensity), Influence (Shape, Blend Distance, Draw Order), Projection (Proxy, extents or radius, Custom Capture Origin); warns about a non-cube texture or a material without `RasterReflectionPass`. The Scene view draws the influence, fade band and projection proxy, with handles for the proxy and the capture origin |

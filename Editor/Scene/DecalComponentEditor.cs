@@ -2,6 +2,7 @@ using UnityEditor;
 using UnityEditor.IMGUI.Controls;
 using UnityEngine;
 using InfinityTech.Component;
+using InfinityTech.Rendering.Decal;
 using InfinityTech.Rendering.Editor;
 
 namespace InfinityTech.Component.Editor
@@ -22,6 +23,8 @@ namespace InfinityTech.Component.Editor
             if (InfinityInspectorGUI.BeginFoldout(FoldoutKey + "General", "General"))
             {
                 Field("drawOrder", "Draw Order");
+                Field("executionMode", "Execution Mode");
+                DrawClusteredMaterialNotice();
                 if (targets.Length == 1)
                 {
                     Transform transform = ((DecalComponent)target).transform;
@@ -47,6 +50,26 @@ namespace InfinityTech.Component.Editor
             }
             InfinityInspectorGUI.EndFoldout();
             serializedObject.ApplyModifiedProperties();
+        }
+
+        // A clustered decal takes its look from an InfinityPipeline/Decal material; any other material fails the camera.
+        void DrawClusteredMaterialNotice()
+        {
+            foreach (Object item in targets)
+            {
+                var decal = (DecalComponent)item;
+                if (decal.executionMode != EDecalExecutionMode.Clustered || !decal.TryGetComponent(out MeshRenderer meshRenderer))
+                {
+                    continue;
+                }
+                Material material = meshRenderer.sharedMaterial;
+                string missing = material != null ? DecalContext.MissingLookProperty(material) : "a material";
+                if (missing != null)
+                {
+                    EditorGUILayout.HelpBox($"'{decal.name}' is clustered: its material must be an InfinityPipeline/Decal material (missing {missing}).", MessageType.Error);
+                    return;
+                }
+            }
         }
 
         void OnSceneGUI()

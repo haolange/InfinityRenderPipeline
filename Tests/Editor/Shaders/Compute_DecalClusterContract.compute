@@ -13,8 +13,9 @@ void ClusteredDecalContract(uint3 id : SV_DispatchThreadID)
     surface.roughness = 0.8;
     surface.metallic = 0.0;
     surface.specularLevel = 0.5;
-    // Pixel hits cluster inside box center at worldPos = (0, 0, 10), viewDepth = 10, renderingLayer = 1 (bit 0).
-    ApplyClusteredDecals(uint2(32, 32), 10.0, float3(0.0, 0.0, 10.0), 1u, surface);
+    // Pixel hits cluster inside box center at worldPos = (0, 0, 10), viewDepth = 10, renderingLayer = 1 (bit 0); zero
+    // derivatives sample the top mip of the decal maps.
+    ApplyClusteredDecals(uint2(32, 32), 10.0, float3(0.0, 0.0, 10.0), 0.0, 0.0, 1u, surface);
 
     UAV_DecalResults[0] = float4(surface.baseColor, surface.roughness);
     UAV_DecalResults[1] = float4(surface.normalWS, surface.specularLevel);

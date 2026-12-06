@@ -65,12 +65,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             decalB.executionMode = EDecalExecutionMode.Drawn;
             goB.GetComponent<MeshRenderer>().sharedMaterial = DecalMaterial(1);
 
+            // Both clustered decals share one material, whose look is read once per camera.
+            Material clusteredMaterial = DecalMaterial(0);
             var goC1 = new GameObject("Decal_Cluster_LowOrder");
             goC1.transform.position = new Vector3(0, 0, 10);
             goC1.transform.localScale = new Vector3(4, 4, 4);
             var decalC1 = goC1.AddComponent<DecalComponent>();
             decalC1.executionMode = EDecalExecutionMode.Clustered;
             decalC1.drawOrder = 5;
+            goC1.GetComponent<MeshRenderer>().sharedMaterial = clusteredMaterial;
 
             var goC2 = new GameObject("Decal_Cluster_HighOrder");
             goC2.transform.position = new Vector3(0, 0, 12);
@@ -78,6 +81,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var decalC2 = goC2.AddComponent<DecalComponent>();
             decalC2.executionMode = EDecalExecutionMode.Clustered;
             decalC2.drawOrder = 20;
+            goC2.GetComponent<MeshRenderer>().sharedMaterial = clusteredMaterial;
+            var pool = new ResourcePool();
+            var textures = new DecalTextureArray(pool);
 
             var camGo = new GameObject("TestCam");
             camGo.transform.position = Vector3.zero;
@@ -98,21 +104,25 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
                 using var ctx = new DecalContext();
                 var screen = new int2(128, 128);
-                ctx.Build(table, cam, screen);
+                textures.Configure(64, 4);
+                ctx.Build(table, textures, cam, screen, 1);
                 Assert.AreEqual(1, ctx.DBufferDecalCount);
                 Assert.AreEqual(1, ctx.DirectDecalCount);
                 Assert.AreEqual(2, ctx.ClusteredDecalCount);
                 Assert.AreEqual(4, ctx.TotalDecalCount);
 
                 // Warmup + verify zero GC allocations in steady state.
-                ctx.Build(table, cam, screen);
+                ctx.Build(table, textures, cam, screen, 2);
                 long before = GC.GetAllocatedBytesForCurrentThread();
-                ctx.Build(table, cam, screen);
+                ctx.Build(table, textures, cam, screen, 3);
                 long after = GC.GetAllocatedBytesForCurrentThread();
                 Assert.AreEqual(0L, after - before, "Steady-state DecalContext.Build should not allocate managed memory.");
             }
             finally
             {
+                textures.Dispose();
+                pool.Dispose();
+                UnityEngine.Object.DestroyImmediate(clusteredMaterial);
                 Material materialA = goA.GetComponent<MeshRenderer>().sharedMaterial;
                 Material materialB = goB.GetComponent<MeshRenderer>().sharedMaterial;
                 UnityEngine.Object.DestroyImmediate(camGo);
@@ -145,7 +155,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         static Material DecalMaterial(int target)
         {
-            Shader shader = Shader.Find("InfinityPipeline/InfinityDecal");
+            Shader shader = Shader.Find("InfinityPipeline/Decal");
             Assert.NotNull(shader);
             var material = new Material(shader);
             material.SetFloat("_DecalTarget", target);
@@ -174,9 +184,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             dBottom.executionMode = EDecalExecutionMode.Clustered;
             dBottom.drawOrder = 1;
             dBottom.renderingLayerMask = ERenderingLayer.LightLayerDefault;
-            dBottom.clusteredColor = Color.red; // linear (1, 0, 0, 1)
-            dBottom.clusteredRoughness = 0.1f;
-            dBottom.clusteredSpecular = 0.2f;
+            Material bottomMaterial = ClusteredMaterial(Color.red, 0.1f, 0.2f); // linear (1, 0, 0, 1)
 
             var goTopMaskedOut = new GameObject("Decal_MaskedOut");
             goTopMaskedOut.transform.position = new Vector3(0, 0, 10);
@@ -185,7 +193,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             dMaskedOut.executionMode = EDecalExecutionMode.Clustered;
             dMaskedOut.drawOrder = 5;
             dMaskedOut.renderingLayerMask = ERenderingLayer.LightLayer1; // Does NOT match bit 0 -> must be skipped!
-            dMaskedOut.clusteredColor = Color.blue;
+            Material maskedOutMaterial = ClusteredMaterial(Color.blue, 0.5f, 0.5f);
 
             var goTopWinner = new GameObject("Decal_TopWinner");
             goTopWinner.transform.position = new Vector3(0, 0, 10);
@@ -194,9 +202,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             dWinner.executionMode = EDecalExecutionMode.Clustered;
             dWinner.drawOrder = 10;
             dWinner.renderingLayerMask = ERenderingLayer.LightLayerDefault;
-            dWinner.clusteredColor = new Color(0, 1, 0, 0.5f); // 50% green over red => ~ (0.5, 0.5, 0)
-            dWinner.clusteredRoughness = 0.9f;
-            dWinner.clusteredSpecular = 0.8f;
+            Material winnerMaterial = ClusteredMaterial(new Color(0, 1, 0, 0.5f), 0.9f, 0.8f); // 50% green over red => ~ (0.5, 0.5, 0)
+
+            var pool = new ResourcePool();
+            var textures = new DecalTextureArray(pool);
+            // Unsampled (no record has a map) but bound: a compute dispatch needs every texture it declares.
+            var emptyArray = new Texture2DArray(1, 1, 1, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
 
             var camGo = new GameObject("TestCam");
             camGo.transform.position = Vector3.zero;
@@ -208,18 +219,22 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
             try
             {
+                goBottom.GetComponent<MeshRenderer>().sharedMaterial = bottomMaterial;
+                goTopMaskedOut.GetComponent<MeshRenderer>().sharedMaterial = maskedOutMaterial;
+                goTopWinner.GetComponent<MeshRenderer>().sharedMaterial = winnerMaterial;
                 registry.Register(10, dWinner);
                 registry.Register(11, dMaskedOut);
                 registry.Register(12, dBottom);
                 table.Prepare(registry);
                 table.Commit();
 
+                textures.Configure(64, 4);
                 using var ctx = new DecalContext();
-                ctx.Build(table, cam, new int2(128, 128));
+                ctx.Build(table, textures, cam, new int2(128, 128), 1);
                 Assert.AreEqual(3, ctx.ClusteredDecalCount);
 
-                // Upload via temporary buffers inside SpatialClusterIndex isn't public to raw GraphicsBuffer without TransferEncoder,
-                // Wait: Upload uses RGTransferEncoder. For the shader unit contract, test Reflection & Decal uniform layout + ReflectionOrientedBox!
+                // The records come from the real builder (material look + component projector); the cluster index is
+                // written by hand for one pixel, so the shader sees all three in draw order.
                 DecalUniform uniform = ctx.ResolveUniform(true);
                 using var decalUniform = new UniformBinding<DecalUniform>(uniform);
                 using var records = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 3, System.Runtime.InteropServices.Marshal.SizeOf<DecalRecord>());
@@ -227,23 +242,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 using var indices = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 3, sizeof(uint));
                 using var results = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 2, 16);
 
-                Color linRed = Color.red.linear;
-                Color linBlue = Color.blue.linear;
-                Color linGreen = new Color(0, 1, 0, 0.5f).linear;
-                Matrix4x4 w2l = Matrix4x4.Scale(new Vector3(6, 6, 6)).inverse * Matrix4x4.Translate(new Vector3(0, 0, -10));
-                w2l = goBottom.transform.worldToLocalMatrix;
                 var recArr = new[]
                 {
-                    new DecalRecord { worldToBox0 = w2l.GetRow(0), worldToBox1 = w2l.GetRow(1), worldToBox2 = w2l.GetRow(2),
-                        albedoAlpha = new Vector4(linRed.r, linRed.g, linRed.b, 1.0f), materialParams = new Vector4(0.1f, 0, 0.2f, 5),
-                        normalBlend = new Vector4(0, 1, 0, 1), layerAndFlags = new Vector4((byte)ERenderingLayer.LightLayerDefault, 0, 0, 0) },
-                    new DecalRecord { worldToBox0 = w2l.GetRow(0), worldToBox1 = w2l.GetRow(1), worldToBox2 = w2l.GetRow(2),
-                        albedoAlpha = new Vector4(linBlue.r, linBlue.g, linBlue.b, 1.0f), materialParams = new Vector4(0.5f, 0, 0.5f, 5),
-                        normalBlend = new Vector4(0, 1, 0, 1), layerAndFlags = new Vector4((byte)ERenderingLayer.LightLayer1, 0, 0, 0) },
-                    new DecalRecord { worldToBox0 = w2l.GetRow(0), worldToBox1 = w2l.GetRow(1), worldToBox2 = w2l.GetRow(2),
-                        albedoAlpha = new Vector4(linGreen.r, linGreen.g, linGreen.b, 0.5f), materialParams = new Vector4(0.9f, 0, 0.8f, 5),
-                        normalBlend = new Vector4(0, 1, 0, 1), layerAndFlags = new Vector4((byte)ERenderingLayer.LightLayerDefault, 0, 0, 0) }
+                    DecalContext.BuildRecord(dBottom, DecalContext.ReadLook(bottomMaterial, textures, 1)),
+                    DecalContext.BuildRecord(dMaskedOut, DecalContext.ReadLook(maskedOutMaterial, textures, 1)),
+                    DecalContext.BuildRecord(dWinner, DecalContext.ReadLook(winnerMaterial, textures, 1)),
                 };
+                Assert.AreEqual(new Vector4(-1, -1, -1, 0), recArr[0].mapSlices, "no maps, no slices");
+                Assert.AreEqual(7.0f, recArr[0].layerAndAffect.y, "base color, normal and material by default");
                 records.SetData(recArr);
 
                 var headerArr = new uint2[ctx.ClusterHeaderBuffer.count];
@@ -257,6 +263,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 shader.SetBuffer(kernel, "SRV_DecalClusterHeaders", headers);
                 shader.SetBuffer(kernel, "SRV_DecalClusterIndices", indices);
                 shader.SetBuffer(kernel, "UAV_DecalResults", results);
+                shader.SetTexture(kernel, "SRV_DecalBaseColorArray", emptyArray);
+                shader.SetTexture(kernel, "SRV_DecalNormalArray", emptyArray);
+                shader.SetTexture(kernel, "SRV_DecalMaskArray", emptyArray);
                 shader.Dispatch(kernel, 1, 1, 1);
 
                 AsyncGPUReadbackRequest req = AsyncGPUReadback.Request(results);
@@ -269,13 +278,80 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(0.0f, outData[0].z, 1e-3f);
                 Assert.AreEqual(0.5f, outData[0].w, 1e-3f);
                 Assert.AreEqual(0.5f, outData[1].w, 1e-3f);
+                // A flat decal normal along the projector's up axis (+Y) leaves the +Y surface normal.
+                Assert.AreEqual(1.0f, outData[1].y, 1e-3f);
             }
             finally
             {
+                textures.Dispose();
+                pool.Dispose();
+                UnityEngine.Object.DestroyImmediate(emptyArray);
                 UnityEngine.Object.DestroyImmediate(camGo);
                 UnityEngine.Object.DestroyImmediate(goBottom);
                 UnityEngine.Object.DestroyImmediate(goTopMaskedOut);
                 UnityEngine.Object.DestroyImmediate(goTopWinner);
+                UnityEngine.Object.DestroyImmediate(bottomMaterial);
+                UnityEngine.Object.DestroyImmediate(maskedOutMaterial);
+                UnityEngine.Object.DestroyImmediate(winnerMaterial);
+            }
+        }
+
+        static Material ClusteredMaterial(Color baseColor, float roughness, float specularLevel)
+        {
+            Material material = DecalMaterial(0);
+            material.SetColor("_BaseColor", baseColor);
+            material.SetFloat("_Roughness", roughness);
+            material.SetFloat("_SpecularLevel", specularLevel);
+            return material;
+        }
+
+        [Test]
+        public void ClusteredLook_TakesMapSlices_AndRejectsAMaterialWithoutTheDecalLook()
+        {
+            var pool = new ResourcePool();
+            var textures = new DecalTextureArray(pool);
+            Material decal = DecalMaterial(0);
+            var surface = new Material(Shader.Find("InfinityPipeline/Surface"));
+            var baseMap = new Texture2D(8, 8, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            var normalMap = new Texture2D(8, 8, TextureFormat.RGBA32, false, true) { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                decal.SetTexture("_BaseMap", baseMap);
+                decal.SetTexture("_NormalMap", normalMap);
+                decal.SetColor("_BaseColor", new Color(1, 1, 1, 0.25f));
+                decal.SetFloat("_NormalScale", 0.5f);
+                decal.SetFloat("_AffectNormal", 0);
+
+                textures.Configure(64, 4);
+                textures.BeginFrame();
+                ClusteredDecalLook look = DecalContext.ReadLook(decal, textures, 1);
+                Assert.IsTrue(look.admitted);
+                Assert.GreaterOrEqual(look.mapSlices.x, 0.0f, "the base map has a slice");
+                Assert.GreaterOrEqual(look.mapSlices.y, 0.0f, "the normal map has a slice");
+                Assert.AreEqual(-1.0f, look.mapSlices.z, "no mask map");
+                Assert.AreEqual(0.25f, look.baseColor.w, 1e-6f);
+                Assert.AreEqual(0.5f, look.materialParams.w, "normal scale");
+                Assert.AreEqual(5.0f, look.affectMask, "base color and material");
+                Assert.IsTrue(textures.TakeUploads(out DecalTextureUpload[] uploads, out int uploadCount));
+                Assert.AreEqual(2, uploadCount, "each new map is copied once");
+                Assert.AreEqual(EDecalTextureChannel.BaseColor, uploads[0].channel);
+                Assert.AreEqual(EDecalTextureChannel.Normal, uploads[1].channel);
+
+                // Disabled arrays admit no map: the decal draws nothing rather than a box of its base color.
+                textures.Configure(0, 4);
+                Assert.IsFalse(DecalContext.ReadLook(decal, textures, 2).admitted);
+
+                Assert.IsNotNull(DecalContext.MissingLookProperty(surface));
+                Assert.Throws<InvalidOperationException>(() => DecalContext.ReadLook(surface, textures, 2));
+            }
+            finally
+            {
+                textures.Dispose();
+                pool.Dispose();
+                UnityEngine.Object.DestroyImmediate(decal);
+                UnityEngine.Object.DestroyImmediate(surface);
+                UnityEngine.Object.DestroyImmediate(baseMap);
+                UnityEngine.Object.DestroyImmediate(normalMap);
             }
         }
     }

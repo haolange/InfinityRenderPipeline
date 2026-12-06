@@ -70,6 +70,13 @@ namespace InfinityTech.Rendering.Pipeline
         [Range(0, 340)]
         [SerializeField] int maxReflectionProbes = 32;
 
+        // Clustered decal texture arrays (DecalTextureArray): slice resolution (power of two, full mips) and slices per map
+        // (base color, normal, mask); 0 disables the maps, and a clustered decal with a map then draws nothing.
+        [Min(0)]
+        [SerializeField] int decalTextureResolution = 512;
+        [Range(0, 256)]
+        [SerializeField] int decalTextureSlots = 16;
+
         // Light cookie / IES atlas (power of two, RGBA8 with mips); 0 disables cookies.
         [Min(0)]
         [SerializeField] int cookieAtlasResolution = 2048;
