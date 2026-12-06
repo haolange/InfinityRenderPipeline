@@ -67,6 +67,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void AnArray_TakesItsMemory_OnlyOnceOneOfItsMapsHasASlice()
+        {
+            m_Textures.BeginFrame();
+            Assert.AreEqual(1, m_Textures.GetArray(EDecalTextureChannel.Normal).descriptor.width, "no normal map yet: one texel");
+            Assert.IsTrue(m_Textures.Acquire(EDecalTextureChannel.Normal, m_MapA, 1, out _));
+            TextureDescriptor full = m_Textures.GetArray(EDecalTextureChannel.Normal).descriptor;
+            Assert.AreEqual(64, full.width);
+            Assert.AreEqual(2, full.slices, "one slice per slot");
+            Assert.AreEqual(1, m_Textures.GetArray(EDecalTextureChannel.Mask).descriptor.width, "the mask array still has no map");
+            m_Textures.CommitFrame();
+        }
+
+        [Test]
         public void AMap_IsCopiedOnce_ThenOnlyWhenItChanges()
         {
             m_Textures.BeginFrame();

@@ -46,6 +46,8 @@ namespace InfinityTech.Rendering.Decal
         public static readonly int AffectMaterial = Shader.PropertyToID("_AffectMaterial");
         public static readonly int DecalTarget = Shader.PropertyToID("_DecalTarget");
         public static readonly int DecalReplaceNormal = Shader.PropertyToID("_DecalReplaceNormal");
+        public static readonly int DecalReplaceMaskA = Shader.PropertyToID("_DecalReplaceMaskA");
+        public static readonly int DecalReplaceMaskB = Shader.PropertyToID("_DecalReplaceMaskB");
     }
 
     // One clustered decal (DecalContext.BuildRecord), in drawOrder ascending priority.

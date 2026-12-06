@@ -15,7 +15,7 @@ namespace InfinityTech.Rendering.Editor
     {
         static readonly string[] s_Targets = { "DBuffer", "GBuffer" };
         static readonly GUIContent s_TargetLabel = new GUIContent("Target", "DBuffer draws before the GBuffer, so baked and indirect lighting see the decal. GBuffer blends into the stored surface after it.");
-        static readonly GUIContent s_ReplaceNormalLabel = new GUIContent("Replace Normal", "Clip-replaces the whole GBuffer sample, normal included, where the decal covers at least half.");
+        static readonly GUIContent s_ReplaceNormalLabel = new GUIContent("Replace Normal", "Clip-replaces the GBuffer channels the decal affects, the normal with Affect Normal, where it covers at least half. The mask's material opacity does not weight it.");
         static readonly GUIContent s_BaseMapLabel = new GUIContent("Base Map", "RGB color and A opacity, times Base Color.");
         static readonly GUIContent s_NormalMapLabel = new GUIContent("Normal Map", "Tangent normal in the projector frame: x along the box's right axis, y along its forward axis.");
         static readonly GUIContent s_MaskMapLabel = new GUIContent("Mask Map", "R metallic scale, G occlusion, B material opacity, A roughness scale.");

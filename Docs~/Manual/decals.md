@@ -27,8 +27,9 @@ The look of an `InfinityPipeline/Decal` material is the same on every path:
 - **Affect Base Color**, **Affect Normal**, **Affect Material**: which surface attributes the decal changes.
 - **Target** (drawn decals): DBuffer draws into the DBuffer before the GBuffer, so baked indirect light and forward
   materials follow the decal. GBuffer blends base color and metallic onto the GBuffer after it is written; roughness,
-  specular and the octahedral normal are not blended. Set **Replace Normal** to clip-replace the whole GBuffer sample,
-  including the normal, where the decal covers at least half. Use the DBuffer target for soft roughness, specular and
+  specular and the octahedral normal are not blended. Set **Replace Normal** to clip-replace, where the decal covers at
+  least half, the GBuffer attributes it affects: base color, the normal (Affect Normal) and roughness, metallic and
+  specular (Affect Material, not weighted by the mask's B). Use the DBuffer target for soft roughness, specular and
   normal edges. GBuffer-target decals leave baked indirect light in the old color.
 
 A Shader Graph decal has the same Target and Replace Normal; its graph supplies the rest.
@@ -38,7 +39,8 @@ A Shader Graph decal has the same Target and Replace Normal; its graph supplies 
 A clustered decal is not drawn: the pipeline reads its renderer's material (it must be `InfinityPipeline/Decal`; any
 other material is an error) and applies it inside every deferred and forward surface. Its maps are copied once into
 texture arrays sized on the pipeline asset (**Decal > Clustered Decal Maps**: Map Resolution and Map Slots per array),
-and copied again when a map changes. The arrays hold every map at one square resolution with trilinear filtering and
+and copied again when a map changes or is reimported. An array takes its memory only once a clustered decal uses a map of
+its kind. The arrays hold every map at one square resolution with trilinear filtering and
 repeat wrapping, so a map's own filter and wrap settings do not apply, and a map without mip maps flickers when small.
 When the distinct maps of one frame exceed Map Slots, or Map Resolution is 0, the decals whose maps found no slot draw
 nothing and the Editor warns.

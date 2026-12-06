@@ -149,6 +149,22 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsFalse(material.GetShaderPassEnabled(DecalTargetUtility.DBufferPass));
                 Assert.IsTrue(material.GetShaderPassEnabled(DecalTargetUtility.GBufferPass));
                 Assert.IsTrue(material.GetShaderPassEnabled(DecalTargetUtility.NormalPass));
+                Assert.AreEqual(15.0f, material.GetFloat("_DecalReplaceMaskA"), "every choice on: the whole sample");
+                Assert.AreEqual(15.0f, material.GetFloat("_DecalReplaceMaskB"));
+
+                // The replace writes only the channels the decal affects: A = base color RGB + roughness A,
+                // B = normal RG + metallic B + specular level A.
+                material.SetFloat("_AffectBaseColor", 0);
+                DecalTargetUtility.ApplyPassState(material);
+                Assert.AreEqual((float)ColorWriteMask.Alpha, material.GetFloat("_DecalReplaceMaskA"));
+                material.SetFloat("_AffectMaterial", 0);
+                DecalTargetUtility.ApplyPassState(material);
+                Assert.AreEqual(0.0f, material.GetFloat("_DecalReplaceMaskA"));
+                Assert.AreEqual((float)(ColorWriteMask.Red | ColorWriteMask.Green), material.GetFloat("_DecalReplaceMaskB"));
+                material.SetFloat("_AffectNormal", 0);
+                DecalTargetUtility.ApplyPassState(material);
+                Assert.IsFalse(material.GetShaderPassEnabled(DecalTargetUtility.NormalPass), "nothing affected, nothing replaced");
+                Assert.IsFalse(DecalTargetUtility.ReplacesNormal(material));
             }
             finally { UnityEngine.Object.DestroyImmediate(material); }
         }

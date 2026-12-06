@@ -361,8 +361,10 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 return;
             }
+            // The viewport covers the bound mip of the first color attachment (RGPass.colorBufferMipLevels).
             var descriptor = GetTextureDescriptor(viewportTargetHandle);
-            graphContext.cmdBuffer.SetViewport(new Rect(0, 0, descriptor.width, descriptor.height));
+            int mipLevel = pass.colorBufferMaxIndex >= 0 ? pass.colorBufferMipLevels[0] : 0;
+            graphContext.cmdBuffer.SetViewport(new Rect(0, 0, Mathf.Max(1, descriptor.width >> mipLevel), Mathf.Max(1, descriptor.height >> mipLevel)));
         }
 
         void BindInputAttachments(ref RGContext graphContext, in RGPassCompileInfo info)

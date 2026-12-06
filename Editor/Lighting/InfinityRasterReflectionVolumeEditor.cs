@@ -38,7 +38,7 @@ namespace InfinityTech.Component.Editor
             EditorGUILayout.Space(4.0f);
             EditorGUILayout.LabelField("Projection", EditorStyles.miniBoldLabel);
             SerializedProperty proxy = serializedObject.FindProperty("projectionProxy");
-            EditorGUILayout.PropertyField(proxy, new GUIContent("Projection Proxy", "Auto projects onto the influence shape."));
+            EditorGUILayout.PropertyField(proxy, new GUIContent("Projection Proxy", "Auto projects onto the whole box or sphere, fade band included."));
             if (proxy.hasMultipleDifferentValues || proxy.enumValueIndex == (int)EReflectionProjectionProxy.Box)
             {
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("projectionBoxExtents"), new GUIContent("Box Extents (m)"));

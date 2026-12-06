@@ -2,6 +2,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Component;
+using InfinityTech.Rendering.Decal;
 using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.Pipeline;
 
@@ -188,6 +189,7 @@ namespace InfinityTech.Rendering.Editor
             if (shader == null) return null;
             material = new Material(shader) { name = "InfinityDefaultDecal" };
             material.SetColor("_BaseColor", new Color(0.5f, 0.5f, 0.5f, 1));
+            DecalTargetUtility.ApplyPassState(material);
             AssetDatabase.CreateAsset(material, DefaultDecalMaterialPath);
             return material;
         }

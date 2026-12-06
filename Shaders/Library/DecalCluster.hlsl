@@ -118,9 +118,10 @@ void ApplyClusteredDecals(uint2 pixelCoord, float viewDepth, float3 positionWS, 
         float3 normalTS = float3(0.0, 0.0, 1.0);
         if (record.mapSlices.y >= 0.0)
         {
-            // Stored like an unpacked tangent normal: xy * 0.5 + 0.5, z rebuilt after the scale (UnpackNormalScale).
-            float2 normalXY = (SampleDecalMap(SRV_DecalNormalArray, record.mapSlices.y, uv, uvDdx, uvDdy).xy * 2.0 - 1.0) * record.materialParams.w;
-            normalTS = float3(normalXY, sqrt(1.0 - saturate(dot(normalXY, normalXY))));
+            // Stored as the unpacked tangent xy (* 0.5 + 0.5). As Core's UnpackNormalScale does for the drawn passes, z is
+            // rebuilt from the unscaled xy and the scale applies to xy afterwards.
+            float2 normalXY = SampleDecalMap(SRV_DecalNormalArray, record.mapSlices.y, uv, uvDdx, uvDdy).xy * 2.0 - 1.0;
+            normalTS = float3(normalXY * record.materialParams.w, max(1.0e-16, sqrt(1.0 - saturate(dot(normalXY, normalXY)))));
         }
 
         DecalLook look = ComposeDecalLook(record.baseColor, baseSample, maskSample, normalTS, rightWS, forwardWS, upWS,

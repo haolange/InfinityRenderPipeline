@@ -416,7 +416,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
                     // RGBA8 sRGB base color + RG8 normal + RGBA8 mask per slice.
                     double decalMiB = decalRes * decalRes * 10.0 * decalSlots * (4.0 / 3.0) / (1024.0 * 1024.0);
                     InfinityInspectorGUI.DrawMemoryReadout("Estimated Decal Map VRAM", decalMiB,
-                        decalRes > 0 && decalSlots > 0 ? $"3 x {decalSlots} slices + Mips" : "Disabled");
+                        decalRes > 0 && decalSlots > 0 ? $"3 x {decalSlots} slices + Mips, each array once a decal uses its map" : "Disabled");
                 }
             }
             InfinityInspectorGUI.EndFoldout();

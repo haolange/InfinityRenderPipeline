@@ -4,6 +4,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using InfinityTech.Component;
+using InfinityTech.Rendering.Decal;
 using InfinityTech.Rendering.Editor;
 using InfinityTech.Rendering.MaterialPipeline;
 
@@ -113,6 +114,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Material material = new Material(decalShader);
             material.SetColor("_BaseColor", color);
             material.SetFloat("_Roughness", 0.35f);
+            DecalTargetUtility.ApplyPassState(material);
             AssetDatabase.CreateAsset(material, materialPath);
 
             GameObject decalGo = new GameObject(name);

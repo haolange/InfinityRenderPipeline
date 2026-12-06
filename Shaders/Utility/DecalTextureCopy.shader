@@ -1,7 +1,8 @@
 // Copies a clustered decal material map into one mip of one slice of its DecalTextureArray, drawn by DBufferPass once per
 // mip when the map enters a slice or changes. Pass index = EDecalTextureChannel. The source is read at the level whose
-// texel footprint matches the destination mip, as a 2x2 bilinear box around the destination texel (4x4 source texels at
-// that level). Base color goes through the sRGB target, a normal map is stored as its unpacked tangent xy, a mask as is.
+// texel footprint matches the destination mip, as four bilinear taps a quarter destination texel around its center
+// (about 2x2 to 3x3 source texels at that level). Base color goes through the sRGB target, a normal map is stored as its
+// unpacked tangent xy, a mask as is.
 Shader "InfinityPipeline/Utility/DecalTextureCopy"
 {
     SubShader

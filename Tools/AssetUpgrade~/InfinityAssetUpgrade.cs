@@ -367,12 +367,15 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        // Scene assets that are not loaded and hold a volume or a clustered decal, or are not text so that cannot be told.
+        // Scene assets that are not loaded and hold a volume or a clustered decal, directly or as an instance of a prefab
+        // with a volume or a decal (an instance's text names the prefab, not the script), or are not text so that cannot be
+        // told.
         static List<string> UnloadedComponentScenes()
         {
             var result = new List<string>();
             string volumeGuid = ScriptGuid(RasterReflectionVolumeType);
             string decalGuid = ScriptGuid(DecalComponentType);
+            List<string> prefabGuids = ComponentPrefabGuids();
             var loaded = new HashSet<string>(StringComparer.Ordinal);
             for (int index = 0; index < SceneManager.sceneCount; ++index)
             {
@@ -393,12 +396,38 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 bool volumes = volumeGuid != null && text.Contains("guid: " + volumeGuid);
                 // A clustered decal serializes its execution mode as 2.
                 bool clusteredDecals = decalGuid != null && text.Contains("guid: " + decalGuid) && text.Contains("executionMode: 2");
-                if (!text.StartsWith("%YAML", StringComparison.Ordinal) || volumes || clusteredDecals)
+                bool prefabInstances = prefabGuids.Any(prefabGuid => text.Contains("guid: " + prefabGuid));
+                if (!text.StartsWith("%YAML", StringComparison.Ordinal) || volumes || clusteredDecals || prefabInstances)
                 {
                     result.Add(path);
                 }
             }
             return result;
+        }
+
+        // Prefab assets that hold a volume or a decal, nested and variant prefabs included (their components list the
+        // inherited ones). Any decal counts: an instance may override its execution mode to clustered.
+        static List<string> ComponentPrefabGuids()
+        {
+            var guids = new List<string>();
+            foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets" }))
+            {
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+                if (prefab == null)
+                {
+                    continue;
+                }
+                foreach (MonoBehaviour behaviour in prefab.GetComponentsInChildren<MonoBehaviour>(true))
+                {
+                    string typeName = behaviour != null ? behaviour.GetType().FullName : null;
+                    if (typeName == RasterReflectionVolumeType || typeName == DecalComponentType)
+                    {
+                        guids.Add(guid);
+                        break;
+                    }
+                }
+            }
+            return guids;
         }
 
         static string ScriptGuid(string typeName)
@@ -506,8 +535,9 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         static ApplyReport Apply(string manifestPath)
         {
             var manifest = JsonUtility.FromJson<Manifest>(File.ReadAllText(manifestPath));
-            MethodInfo applyTextureKeywords = UtilityMethod("MaterialKeywordUtility", "ApplyTextureKeywords");
-            MethodInfo applyPassState = UtilityMethod("MaterialRouteUtility", "ApplyPassState");
+            MethodInfo applyTextureKeywords = UtilityMethod("InfinityTech.Rendering.MaterialPipeline.MaterialKeywordUtility", "ApplyTextureKeywords");
+            MethodInfo applyPassState = UtilityMethod("InfinityTech.Rendering.MaterialPipeline.MaterialRouteUtility", "ApplyPassState");
+            MethodInfo applyDecalPassState = UtilityMethod("InfinityTech.Rendering.Decal.DecalTargetUtility", "ApplyPassState");
             var report = new ApplyReport { manifest = manifestPath, appliedAt = DateTime.UtcNow.ToString("o") };
 
             foreach (MaterialRecord record in manifest.materials)
@@ -522,7 +552,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 }
                 change.path = AssetDatabase.GetAssetPath(material);
                 string before = EditorJsonUtility.ToJson(material);
-                ApplyMaterial(material, record, change, applyTextureKeywords, applyPassState);
+                ApplyMaterial(material, record, change, applyTextureKeywords, applyPassState, applyDecalPassState);
                 if (EditorJsonUtility.ToJson(material) != before)
                 {
                     EditorUtility.SetDirty(material);
@@ -562,13 +592,14 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
 
             ApplyVolumes(manifest.volumes, report);
             RetireRasterReflectionMaterials(manifest.retiredMaterials, report);
-            ApplyClusteredDecals(manifest.clusteredDecals, applyTextureKeywords, report);
+            ApplyClusteredDecals(manifest.clusteredDecals, applyTextureKeywords, applyDecalPassState, report);
 
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(manifestPath), "apply-report.json"), JsonUtility.ToJson(report, true));
             return report;
         }
 
-        static void ApplyMaterial(Material material, MaterialRecord record, AssetChange change, MethodInfo applyTextureKeywords, MethodInfo applyPassState)
+        static void ApplyMaterial(Material material, MaterialRecord record, AssetChange change, MethodInfo applyTextureKeywords, MethodInfo applyPassState,
+            MethodInfo applyDecalPassState)
         {
             (EShaderKind kind, string targetGuid) = s_ReplacedShaders[record.shader.guid];
             var shader = AssetDatabase.LoadMainAssetAtPath(AssetDatabase.GUIDToAssetPath(targetGuid)) as Shader;
@@ -615,8 +646,8 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             {
                 RemoveKeyword(material, keyword, change);
             }
-            // Unlit, terrain and decals take no surface route; only Surface materials have route and pass state. A decal's
-            // target and pass enables keep their names.
+            // Unlit, terrain and decals take no surface route; Surface materials get their route and pass state, decals the
+            // pass enables and replace masks of their target.
             if (kind != EShaderKind.Terrain)
             {
                 applyTextureKeywords.Invoke(null, new object[] { material });
@@ -624,6 +655,10 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             if (kind == EShaderKind.Lit || kind == EShaderKind.Skin)
             {
                 applyPassState.Invoke(null, new object[] { material });
+            }
+            if (kind == EShaderKind.Decal)
+            {
+                applyDecalPassState.Invoke(null, new object[] { material });
             }
         }
 
@@ -819,7 +854,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // A clustered decal takes its look from its material: each distinct captured look becomes one InfinityPipeline/Decal
         // material (named by the look, so a second Apply finds it) that the decal's renderer gets. A prefab instance that
         // follows its prefab and has the prefab's look is left to inherit the material, so Apply adds no override.
-        static void ApplyClusteredDecals(List<ClusteredDecalRecord> decals, MethodInfo applyTextureKeywords, ApplyReport report)
+        static void ApplyClusteredDecals(List<ClusteredDecalRecord> decals, MethodInfo applyTextureKeywords, MethodInfo applyDecalPassState, ApplyReport report)
         {
             if (decals.Count == 0)
             {
@@ -846,7 +881,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                     report.assets.Add(change);
                     continue;
                 }
-                Material material = LookMaterial(record, shader, applyTextureKeywords, report);
+                Material material = LookMaterial(record, shader, applyTextureKeywords, applyDecalPassState, report);
                 var meshRenderer = decal.GetComponent<MeshRenderer>();
                 var serialized = new SerializedObject(meshRenderer);
                 SerializedProperty materials = serialized.FindProperty("m_Materials");
@@ -890,7 +925,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         // The material of one captured look: found by its name, or created.
-        static Material LookMaterial(ClusteredDecalRecord record, Shader shader, MethodInfo applyTextureKeywords, ApplyReport report)
+        static Material LookMaterial(ClusteredDecalRecord record, Shader shader, MethodInfo applyTextureKeywords, MethodInfo applyDecalPassState, ApplyReport report)
         {
             string path = GeneratedMaterialFolder + "/" + LookName(record) + ".mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -912,6 +947,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             material.SetFloat("_AffectNormal", record.affectNormal ? 1.0f : 0.0f);
             material.SetFloat("_AffectMaterial", record.affectMaterial ? 1.0f : 0.0f);
             applyTextureKeywords.Invoke(null, new object[] { material });
+            applyDecalPassState.Invoke(null, new object[] { material });
             AssetDatabase.CreateAsset(material, path);
             report.changedAssets += 1;
             report.assets.Add(new AssetChange { path = path, changes = new List<string> { "created for clustered decals" } });
@@ -1078,9 +1114,10 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
 
         // ------------------------------------------------------------------------------------------------------------
 
+        // A public static (Material) method of the new package's runtime, by full type name: the tool names no package type.
         static MethodInfo UtilityMethod(string typeName, string methodName)
         {
-            Type type = Type.GetType("InfinityTech.Rendering.MaterialPipeline." + typeName + ", Unity.RenderPipelines.Infinity.Runtime");
+            Type type = Type.GetType(typeName + ", Unity.RenderPipelines.Infinity.Runtime");
             MethodInfo method = type?.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(Material) }, null);
             if (method == null)
             {

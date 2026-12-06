@@ -21,6 +21,8 @@ Shader "InfinityPipeline/Decal"
         [ToggleUI] _AffectMaterial ("Affect Material", Float) = 1
         [HideInInspector] _DecalTarget ("Decal Target", Float) = 0
         [HideInInspector] _DecalReplaceNormal ("Replace Normal", Float) = 0
+        [HideInInspector] _DecalReplaceMaskA ("Replace Mask A", Float) = 15
+        [HideInInspector] _DecalReplaceMaskB ("Replace Mask B", Float) = 15
     }
 
     SubShader
@@ -158,14 +160,18 @@ Shader "InfinityPipeline/Decal"
             ENDHLSL
         }
 
-        // Hard replace of the whole GBuffer sample, including the octahedral normal, where the decal covers at least half.
-        // Soft edges stay on the DBuffer target.
+        // Hard replace of the GBuffer channels the decal affects, including the octahedral normal, where it covers at least
+        // half: DecalTargetUtility writes the channel masks from the affect choices (A: base color RGB, roughness A; B:
+        // normal RG, metallic B, specular level A). The mask's material opacity cannot weight a hard replace. Soft edges
+        // stay on the DBuffer target.
         Pass
         {
             Name "RasterDirectDecalNormalPass"
             Tags { "LightMode" = "RasterDirectDecalNormalPass" }
             ZTest Always ZWrite Off Cull Front
             Blend Off
+            ColorMask [_DecalReplaceMaskA] 0
+            ColorMask [_DecalReplaceMaskB] 1
 
             HLSLPROGRAM
             #pragma target 4.5
