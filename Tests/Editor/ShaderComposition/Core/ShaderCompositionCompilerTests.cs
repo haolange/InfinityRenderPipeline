@@ -338,6 +338,18 @@ shader ""InfinityPipeline/Test""
             StringAssert.Contains("#pragma instancing_options procedural:SetupInfinityInstance renderinglayer", result.shaderLab);
         }
 
+        [Test]
+        public void SubsurfaceTag_IsOmitted_WhenShaderDoesNotDeclareSubsurfaceFeature()
+        {
+            string shader = k_ShaderText
+                .Replace("feature NormalMap, AlphaClip, Anisotropy, Subsurface, Holes;", "feature NormalMap, AlphaClip, Anisotropy, Holes;")
+                .Replace("feature Subsurface _SUBSURFACE_SCREENSPACE;", string.Empty);
+            CompositionResult result = Compile(shader, k_LibraryText);
+            Assert.IsTrue(result.succeeded, Diagnostics(result));
+            StringAssert.DoesNotContain("InfinitySubsurfaceKeyword", result.shaderLab);
+            Assert.IsNull(result.schema.subsurfaceKeyword);
+        }
+
         // A feature that moves vertices: its displacement bound tags its keyword, and the geometry's vertex inputs it
         // needs follow its keyword in every pass it reaches.
         private const string k_SwayFeature = @"

@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.ShaderComposition
                 category = shader.category,
                 routesDeferred = shader.shading != null && shader.shading.routesDeferred,
                 routesForward = shader.shading != null && shader.shading.routesForward,
-                subsurfaceKeyword = shader.shading != null ? shader.shading.subsurfaceKeyword : null
+                subsurfaceKeyword = shader.ActiveSubsurfaceKeyword()
             };
             foreach (ParameterModel parameter in shader.parameters)
             {

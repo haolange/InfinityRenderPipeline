@@ -211,5 +211,22 @@ namespace InfinityTech.Rendering.ShaderComposition
         internal readonly List<TagModel> tags = new List<TagModel>();
         internal readonly List<DependencyModel> dependencies = new List<DependencyModel>();
         internal readonly List<PresetModel> presets = new List<PresetModel>();
+
+        // The shading model's subsurface keyword only when this shader actually declares a feature owning it.
+        internal string ActiveSubsurfaceKeyword()
+        {
+            if (shading == null || string.IsNullOrEmpty(shading.subsurfaceKeyword))
+            {
+                return null;
+            }
+            foreach (FeatureModel feature in features)
+            {
+                if (feature.keywords.Contains(shading.subsurfaceKeyword))
+                {
+                    return shading.subsurfaceKeyword;
+                }
+            }
+            return null;
+        }
     }
 }

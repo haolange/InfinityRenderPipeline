@@ -1,6 +1,6 @@
 // Infinity Shader composition snapshot. Regenerate with Infinity > Shaders > Write Composition Snapshots, or Tools/ShaderComposition~.
-// compiler c4f548ea6649ca534d571eb4e612c35fc369296cab48452ddf4dc8a315238889
-// version 3
+// compiler 342c17d2fd17e023fbf7372ffbb361ba53e420d49966651d8fa12665b4414e6a
+// version 4
 // input Packages/com.infinity.render-pipeline/Shaders/Surface/TerrainLitBasemapGen.infinityshader ee8cbf03b5cf0e954e4ab0929a687935623b3c365b64c7a105ad5ee5e45c6260
 // input Packages/com.infinity.render-pipeline/Shaders/Composition/Terrain.infinityshaderlib 2d80f87f33ed33603d6656055a706cd936aa2535d2ce5dcf32133b75909699a7
 

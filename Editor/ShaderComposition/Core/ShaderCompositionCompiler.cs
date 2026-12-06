@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.ShaderComposition
     {
         // The importer version of every .infinityshader: raise it with any change of the compiler's output or of what the
         // importer records, so Unity reimports. Tools/StaticCheck fails when the compiler sources change and this does not.
-        internal const int Version = 3;
+        internal const int Version = 4;
 
         internal static CompositionResult Compile(string path, ICompositionSourceProvider provider)
         {
@@ -136,9 +136,10 @@ namespace InfinityTech.Rendering.ShaderComposition
             {
                 tags.Add(new TagModel("InfinityForwardKeywords", string.Join(" ", forward)));
             }
-            if (shader.shading != null && !string.IsNullOrEmpty(shader.shading.subsurfaceKeyword))
+            string subsurfaceKeyword = shader.ActiveSubsurfaceKeyword();
+            if (subsurfaceKeyword != null)
             {
-                tags.Add(new TagModel("InfinitySubsurfaceKeyword", shader.shading.subsurfaceKeyword));
+                tags.Add(new TagModel("InfinitySubsurfaceKeyword", subsurfaceKeyword));
             }
             if (textures.Count > 0)
             {
