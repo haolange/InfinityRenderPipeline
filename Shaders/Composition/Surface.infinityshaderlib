@@ -213,7 +213,7 @@ feature Wind
             float _WindTrunkHeight "Trunk Height" range(0.5, 50) tooltip("Meters above the pivot where the lean equals Trunk Bend") = 5;
             float _WindBranchAmplitude "Branch Amplitude" range(0, 1) tooltip("Meters per unit of wind strength, weighted by vertex color R") = 0.1;
             float _WindBranchFrequency "Branch Frequency" range(0.1, 4) tooltip("Hz; vertex color G offsets the phase") = 1;
-            float _WindLeafAmplitude "Leaf Amplitude" range(0, 0.2) tooltip("Meters along the normal per unit of turbulence, weighted by vertex color B") = 0.02;
+            float _WindLeafAmplitude "Leaf Amplitude" range(0, 0.2) tooltip("Meters along the normal per unit of turbulence plus wind strength, weighted by vertex color B") = 0.02;
             float _WindLeafFrequency "Leaf Frequency" range(1, 20) tooltip("Hz") = 6;
             float _WindMaxDisplacement "Max Displacement" range(0, 5) tooltip("Meters; the deformation is clamped to it, and mesh culling bounds grow by it") = 1;
         }

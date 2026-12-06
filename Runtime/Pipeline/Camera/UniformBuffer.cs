@@ -6,10 +6,12 @@ using UnityEngine.Rendering;
 namespace InfinityTech.Rendering.Pipeline
 {
     /// <summary>
-    /// One camera's record that raster and compute passes read alike (<see cref="ViewUniform"/>, <see cref="ShadowUniform"/>,
-    /// <see cref="LightLoopUniform"/>). It is written once per camera per frame on the graphics queue before the camera's
-    /// graph and bound globally under its cbuffer name, which is the record's type name. Each camera owns its buffers;
-    /// RenderGraph joins the async queue at the end of every graph, so a later upload never overtakes a reader.
+    /// A record that raster and compute passes read alike, bound globally under its cbuffer name, which is the record's
+    /// type name: one camera's (<see cref="ViewUniform"/>, <see cref="ShadowUniform"/>, <see cref="LightLoopUniform"/>,
+    /// owned by the camera and written once per camera per frame) or the frame's scene wind (WindUniform, owned by the
+    /// render context and written once per render call before the cameras). Each is written on the graphics queue before
+    /// the graphs that read it; RenderGraph joins the async queue at the end of every graph, so a later upload never
+    /// overtakes a reader.
     /// </summary>
     internal sealed class UniformBuffer<T> : IDisposable where T : unmanaged
     {

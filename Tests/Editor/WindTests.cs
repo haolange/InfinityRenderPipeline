@@ -25,9 +25,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return (go, zone);
         }
 
+        // The module reads every registered zone: zones of the open scenes would take part in the selection.
+        static void AssumeNoOtherWindZones()
+        {
+            Assume.That(InfinityAdditionalWindZoneData.s_Registry.count, Is.Zero, "Close the scenes that hold wind zones.");
+        }
+
         [Test]
         public void Module_BlowsTheStrongestDirectionalZone_AndTheFourStrongestSphericalZones()
         {
+            AssumeNoOtherWindZones();
             var module = new WindModule();
             var objects = new GameObject[7];
             try
@@ -75,6 +82,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void Module_KeepsTheCommittedWindAsThePreviousFrame_AndWrapsTheTime()
         {
+            AssumeNoOtherWindZones();
             var module = new WindModule();
             (GameObject go, WindZone zone) = CreateZone("Zone", WindZoneMode.Directional, 1.0f, Vector3.zero);
             try
@@ -127,6 +135,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(2.0f, MaterialRouteUtility.ReadMeshDisplacement(material));
                 Assert.IsTrue(MaterialRouteUtility.DisplacesVertices(material));
                 Assert.AreEqual("true", material.GetTag("AlwaysRenderMotionVectors", false));
+
+                // A bound is meters: a negative or non-finite one is raised before anything is written.
+                material.SetFloat("_WindMaxDisplacement", -1.0f);
+                Assert.Throws<System.InvalidOperationException>(() => MaterialRouteUtility.ApplyPassState(material));
+                material.SetFloat("_WindMaxDisplacement", float.NaN);
+                Assert.Throws<System.InvalidOperationException>(() => MaterialRouteUtility.ApplyPassState(material));
+                Assert.AreEqual("true", material.GetTag("AlwaysRenderMotionVectors", false), "a refused update wrote nothing");
+                material.SetFloat("_WindMaxDisplacement", 2.0f);
 
                 material.DisableKeyword("_WIND");
                 MaterialRouteUtility.ApplyPassState(material);

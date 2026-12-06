@@ -24,7 +24,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ProbeVolumeIntegration probeVolumes;
         internal readonly InfinityRayTracingEnvironment rayTracing;
         internal readonly CameraStateTable cameras;
-        // The scene wind (SceneWorld.wind) as every camera binds it.
+        // The scene wind (SceneWorld.wind), uploaded once per render call for every camera.
         internal readonly UniformBuffer<WindUniform> windUniform;
         // Pipeline-wide frame transactions in completion order; camera-owned ones live in CameraFrameState.
         internal readonly IFrameTransaction[] frameTransactions;

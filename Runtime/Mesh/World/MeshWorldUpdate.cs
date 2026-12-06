@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             public int entity;
             public uint generation;
             public Transform transform;
-            public BoundingBox localBounds;
+            public MeshEntityBounds bounds;
         }
 
         bool m_TransactionOpen;
@@ -361,11 +361,11 @@ namespace InfinityTech.Rendering.MeshPipeline
             structuralRevision++;
         }
 
-        internal void SetEntityMobility(ulong generation, MeshEntityId id, Transform transform, in BoundingBox localBounds)
+        internal void SetEntityMobility(ulong generation, MeshEntityId id, Transform transform, in MeshEntityBounds bounds)
         {
             RequireTransaction(generation);
             RequireEntity(id);
-            m_PendingMobility.Add(new PendingMobility { entity = (int)id.Index, generation = id.Generation, transform = transform, localBounds = localBounds });
+            m_PendingMobility.Add(new PendingMobility { entity = (int)id.Index, generation = id.Generation, transform = transform, bounds = bounds });
         }
 
         internal void SetEntityPriority(ulong generation, MeshEntityId id, int priority)
@@ -766,7 +766,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 bool alive = m_Entities.IsLive(pending.entity, pending.generation);
                 if (alive && pending.transform != null)
                 {
-                    RegisterDynamic(pending.entity, pending.transform, pending.localBounds);
+                    RegisterDynamic(pending.entity, pending.transform, pending.bounds);
                 }
                 else
                 {
@@ -998,8 +998,8 @@ namespace InfinityTech.Rendering.MeshPipeline
         public void SetEntityDesc(MeshEntityId entity, in MeshEntityDesc desc) => world.SetEntityDesc(m_Generation, entity, desc);
 
         /// <summary>A non-null transform makes the entity dynamic: its pose is read from the transform every frame.</summary>
-        public void SetEntityMobility(MeshEntityId entity, Transform dynamicTransform, in BoundingBox localBounds)
-            => world.SetEntityMobility(m_Generation, entity, dynamicTransform, localBounds);
+        public void SetEntityMobility(MeshEntityId entity, Transform dynamicTransform, in MeshEntityBounds bounds)
+            => world.SetEntityMobility(m_Generation, entity, dynamicTransform, bounds);
 
         public MeshElementSetId SetEntityElementSet(MeshEntityId entity, in MeshLODChain lod, ReadOnlySpan<MeshElementDesc> elements)
             => world.SetEntityElementSet(m_Generation, entity, lod, elements);

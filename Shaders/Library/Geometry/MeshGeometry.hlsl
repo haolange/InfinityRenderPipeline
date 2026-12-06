@@ -155,13 +155,15 @@ Varyings GeometryVertex(Attributes input)
 #if defined(INFINITY_ATTRIBUTE_PREVIOUSPOSITION)
     previousPositionOS = unity_MotionVectorsParams.x > 0 ? input.previousPositionOS : previousPositionOS;
 #endif
-    float3 previousPositionWS = mul(unity_MatrixPreviousM, float4(previousPositionOS, 1.0)).xyz;
+    // Homogeneous: an entity without an accepted previous transform has a zero matrix (GPUScene.hlsl), so w = 0 and the
+    // velocity is the reject marker (MotionVectors.hlsl).
+    float4 previousPositionWS = mul(unity_MatrixPreviousM, float4(previousPositionOS, 1.0));
 #if defined(_WIND)
     // The previous frame's wind about the previous pivot.
-    previousPositionWS = WindDeform(PreviousWindFrame(), previousPositionWS, unity_MatrixPreviousM._m03_m13_m23, normalWS, input.color);
+    previousPositionWS.xyz = WindDeform(PreviousWindFrame(), previousPositionWS.xyz, unity_MatrixPreviousM._m03_m13_m23, normalWS, input.color) * previousPositionWS.w;
 #endif
     output.currentPositionCS = mul(Matrix_ViewFlipYProj, float4(positionWS, 1.0));
-    output.previousPositionCS = mul(Matrix_LastViewFlipYProj, float4(previousPositionWS, 1.0));
+    output.previousPositionCS = mul(Matrix_LastViewFlipYProj, previousPositionWS);
 #endif
     return output;
 }

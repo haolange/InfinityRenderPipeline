@@ -135,12 +135,9 @@ namespace InfinityTech.Rendering.SceneModules
             float directionalStrength = 0.0f;
             ulong directionalId = ulong.MaxValue;
             m_Spheres.Clear();
+            // The table holds the registered zones: enabled, each with its WindZone (InfinityAdditionalWindZoneData).
             foreach (InfinityAdditionalWindZoneData data in table.components)
             {
-                if (data == null || !data.isActiveAndEnabled || data.Zone == null)
-                {
-                    continue;
-                }
                 WindZone zone = data.Zone;
                 ulong entityId = UnityEntityId.ToUInt64(zone);
                 float strength = zone.windMain;

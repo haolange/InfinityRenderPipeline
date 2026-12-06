@@ -3,6 +3,8 @@
 #ifndef INFINITY_WIND_DEFORMATION_INCLUDED
 #define INFINITY_WIND_DEFORMATION_INCLUDED
 
+#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Macros.hlsl"
+
 // The wind of the scene (WindModule, one directional and up to four spherical Unity WindZones) bending mesh surfaces with
 // the _WIND feature. The pipeline binds this record for every pass; the deformation reads the material's Wind
 // parameters, which the composition declares.
@@ -76,25 +78,32 @@ WindFrame PreviousWindFrame()
     return frame;
 }
 
+// The phase (radians) of an oscillation of the frequency at the time, reduced to one period so sin stays in its
+// accurate range over the whole wind clock.
+float WindCycle(float frequency, float time)
+{
+    return TWO_PI * frac(frequency * time);
+}
+
 // A gust factor in [1, 1 + magnitude]: a pulse of the zone's frequency that travels along the wind (phase is the
 // distance along it times the zone's wave number, in radians).
 float WindGust(float magnitude, float frequency, float time, float phase)
 {
-    return 1.0 + magnitude * (0.5 + 0.5 * sin(TWO_PI * frequency * time - phase));
+    return 1.0 + magnitude * (0.5 + 0.5 * sin(WindCycle(frequency, time) - phase));
 }
 
-// The wind at a world position: direction times strength with its gusts, and the turbulence that drives leaf flutter.
+// The wind at a world position: direction times strength with its gusts, and the turbulence of the zones there. A
+// directional zone's turbulence blows even when its main strength is zero.
 float3 WindAt(WindFrame frame, float3 positionWS, out float turbulence)
 {
     float time = frame.parameters.w;
     float3 wind = 0.0;
-    turbulence = 0.0;
+    turbulence = frame.directional.w;
     float strength = length(frame.directional.xyz);
     if (strength > 0.0)
     {
         float3 direction = frame.directional.xyz / strength;
         wind += frame.directional.xyz * WindGust(frame.parameters.x, frame.parameters.y, time, dot(positionWS, direction) * frame.parameters.z);
-        turbulence += frame.directional.w;
     }
     [loop]
     for (uint i = 0; i < frame.sphereCount; ++i)
@@ -115,8 +124,9 @@ float3 WindAt(WindFrame frame, float3 positionWS, out float turbulence)
 // The deformed world position of a vertex whose object pivot (the object's origin) is pivotWS, in one frame. The trunk
 // leans away from the wind with the square of the height above the pivot and keeps the vertex's distance to it;
 // vertex color R swings branches along the wind with a phase offset by G; B flutters leaves along the normal with the
-// turbulence. The displacement is clamped to _WindMaxDisplacement. Every pass computes it from the same inputs, precise,
-// so the depth prepass and the passes that test it with ZTest Equal agree.
+// turbulence plus the wind strength. The displacement is clamped to _WindMaxDisplacement (MaterialRouteUtility rejects a
+// negative or non-finite bound). Every pass computes it from the same inputs, precise, so the depth prepass and the
+// passes that test it with ZTest Equal agree.
 float3 WindDeform(WindFrame frame, float3 positionWS, float3 pivotWS, float3 normalWS, float4 color)
 {
     float turbulence;
@@ -131,8 +141,8 @@ float3 WindDeform(WindFrame frame, float3 positionWS, float3 pivotWS, float3 nor
 
     // The phase varies per branch (G) and per object (its pivot), so a forest does not sway in step.
     float phase = color.g * TWO_PI + dot(pivotWS, float3(0.731, 0.0, 0.517));
-    float branch = sin(TWO_PI * _WindBranchFrequency * time + phase);
-    float leaf = sin(TWO_PI * _WindLeafFrequency * time + 3.7 * phase + dot(positionWS, float3(1.31, 0.97, 1.13)));
+    float branch = sin(WindCycle(_WindBranchFrequency, time) + phase);
+    float leaf = sin(WindCycle(_WindLeafFrequency, time) + 3.7 * phase + dot(positionWS, float3(1.31, 0.97, 1.13)));
     precise float3 displacement = bent - local
         + wind * (color.r * _WindBranchAmplitude * branch)
         + normalWS * (color.b * _WindLeafAmplitude * (turbulence + length(wind)) * leaf);

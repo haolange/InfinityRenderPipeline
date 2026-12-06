@@ -244,7 +244,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                         // Dynamic entity moving between cells
                         MeshEntityId dyn = MeshTestUtility.CreateEntity(update, (float3)dynGo.transform.position, EMeshEntityFlags.Visible, renderingLayerMask: 1u);
                         MeshTestUtility.SetSingleElement(update, dyn, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
-                        update.SetEntityMobility(dyn, dynGo.transform, new InfinityTech.Core.Geometry.BoundingBox(float3.zero, new float3(0.5f)));
+                        update.SetEntityMobility(dyn, dynGo.transform, new MeshEntityBounds(new InfinityTech.Core.Geometry.BoundingBox(float3.zero, new float3(0.5f)), 0.0f));
                         // Empty & invisible entities
                         MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.Visible);
                         MeshEntityId hidden = MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.None);
@@ -323,7 +323,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                         MeshTestUtility.SetSingleElement(update, s, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
                         MeshEntityId d = MeshTestUtility.CreateEntity(update, new float3(2, 0, 0));
                         MeshTestUtility.SetSingleElement(update, d, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(mat), MeshTestUtility.StateOf(mat));
-                        update.SetEntityMobility(d, dynGo.transform, new InfinityTech.Core.Geometry.BoundingBox(float3.zero, new float3(0.5f)));
+                        update.SetEntityMobility(d, dynGo.transform, new MeshEntityBounds(new InfinityTech.Core.Geometry.BoundingBox(float3.zero, new float3(0.5f)), 0.0f));
                         update.Commit();
                     }
 
@@ -365,7 +365,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                         MeshTestUtility.SetSingleElement(update, staticEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(matA), MeshTestUtility.StateOf(matA));
                         dynamicEntity = MeshTestUtility.CreateEntity(update, new float3(2, 0, 0));
                         MeshTestUtility.SetSingleElement(update, dynamicEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(matA), MeshTestUtility.StateOf(matA));
-                        update.SetEntityMobility(dynamicEntity, dynGo.transform, MeshTestUtility.Bound(float3.zero));
+                        update.SetEntityMobility(dynamicEntity, dynGo.transform, new MeshEntityBounds(MeshTestUtility.Bound(float3.zero), 0.0f));
                         update.Commit();
                     }
 
@@ -461,7 +461,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                         int dynamicBefore = world.grid.dynamicBuildCount;
                         using (MeshWorldUpdate update = world.BeginUpdate())
                         {
-                            update.SetEntityMobility(staticEntity, mover.transform, MeshTestUtility.Bound(float3.zero));
+                            update.SetEntityMobility(staticEntity, mover.transform, new MeshEntityBounds(MeshTestUtility.Bound(float3.zero), 0.0f));
                             update.Commit();
                         }
                         AssertGridMatchesBruteForce(world, context);
@@ -498,7 +498,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                         MeshTestUtility.SetSingleElement(update, staticEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material));
                         MeshEntityId dynamicEntity = MeshTestUtility.CreateEntity(update, new float3(2, 0, 0));
                         MeshTestUtility.SetSingleElement(update, dynamicEntity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material));
-                        update.SetEntityMobility(dynamicEntity, dynGo.transform, MeshTestUtility.Bound(float3.zero));
+                        update.SetEntityMobility(dynamicEntity, dynGo.transform, new MeshEntityBounds(MeshTestUtility.Bound(float3.zero), 0.0f));
                         update.Commit();
                     }
 

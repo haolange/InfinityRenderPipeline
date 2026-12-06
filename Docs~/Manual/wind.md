@@ -11,7 +11,8 @@ The WindZone sets the wind:
 
 - **Mode**: Directional blows along the GameObject's forward axis everywhere; Spherical blows outward from the
   GameObject and fades to nothing at **Radius**.
-- **Main**: the wind strength. **Turbulence** drives the leaf flutter.
+- **Main**: the wind strength. **Turbulence** adds to it in the leaf flutter, and a directional zone's turbulence
+  flutters leaves even with Main at 0.
 - **Pulse Magnitude** and **Pulse Frequency**: gusts that raise the strength by up to the magnitude at that frequency.
 
 **Gust Wavelength** (Additional Wind Zone Data) is the distance between gust fronts: a gust travels along the wind
@@ -29,9 +30,10 @@ The Wind group of a Surface material:
   keeps its distance to the pivot, so the object does not stretch.
 - **Branch Amplitude** and **Branch Frequency**: branches swing along the wind. Vertex color R weights the swing and G
   offsets its phase, so neighboring branches move apart.
-- **Leaf Amplitude** and **Leaf Frequency**: leaves flutter along their normal with the turbulence, weighted by vertex
-  color B.
-- **Max Displacement**: no vertex moves farther than this (meters). Mesh components grow their culling bounds by it.
+- **Leaf Amplitude** and **Leaf Frequency**: leaves flutter along their normal with the turbulence plus the wind
+  strength, weighted by vertex color B.
+- **Max Displacement**: no vertex moves farther than this (meters, 0 or more; a negative value is an error). Mesh
+  components grow their world culling bounds by it, at any scale.
 
 Paint vertex colors black on the trunk and the root of each branch, and toward white at branch tips and leaves. Place the
 object's pivot at the base of the trunk.
@@ -47,6 +49,7 @@ Limits:
 - Lights with cached shadows (Shadow Update Mode On Enable or On Demand) keep the shape the foliage had when the shadow
   rendered. Use Every Frame for lights over foliage; the sun always renders every frame.
 - Normals keep their undeformed direction.
+- Ray-traced ambient occlusion, Scene-view picking and the selection outline see the undeformed mesh.
 - MeshRenderer components keep their mesh bounds; give them room or use MeshComponent. Their per-frame motion vectors
   are requested through the material and are not yet verified.
 - The wind clock restarts every 4096 seconds, one visible step.

@@ -107,7 +107,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
         private static readonly ShaderTagId s_SubsurfaceKeywordTag = new ShaderTagId("InfinitySubsurfaceKeyword");
         private static readonly ShaderTagId s_VertexDisplacementTag = new ShaderTagId("InfinityVertexDisplacement");
         // Unity renders motion vectors every frame for a renderer whose material carries this tag, as vertex animation needs.
-        private const string k_AlwaysRenderMotionVectorsTag = "AlwaysRenderMotionVectors";
+        private static readonly ShaderTagId s_AlwaysRenderMotionVectorsTag = new ShaderTagId("AlwaysRenderMotionVectors");
         private static readonly Dictionary<Shader, ShaderRouting> s_ShaderRoutings = new Dictionary<Shader, ShaderRouting>();
 
         // A shader import can change a shader's routing tags; the next read resolves them again.
@@ -170,7 +170,8 @@ namespace InfinityTech.Rendering.MaterialPipeline
                 && VertexDisplacement(material, ResolveRouting(material.shader)) > 0.0f;
         }
 
-        // The largest bound among the enabled displacement features, 0 when none is enabled.
+        // The largest bound among the enabled displacement features, 0 when none is enabled. A bound is meters: a negative or
+        // non-finite one is raised here, where the frame first reads it.
         private static float VertexDisplacement(Material material, ShaderRouting routing)
         {
             float displacement = 0.0f;
@@ -178,7 +179,12 @@ namespace InfinityTech.Rendering.MaterialPipeline
             {
                 if (material.IsKeywordEnabled(routing.displacementKeywords[index]))
                 {
-                    displacement = Mathf.Max(displacement, material.GetFloat(routing.displacementBounds[index]));
+                    float bound = material.GetFloat(routing.displacementBounds[index]);
+                    if (!(bound >= 0.0f) || float.IsInfinity(bound))
+                    {
+                        throw new InvalidOperationException($"Material '{material.name}' enables {routing.displacementKeywords[index].name}, whose displacement bound must be a finite number of meters >= 0 (is {bound}).");
+                    }
+                    displacement = Mathf.Max(displacement, bound);
                 }
             }
             return displacement;
@@ -257,6 +263,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
             int stage = ReadIndex(material, ID_TranslucentStage, "_TranslucentStage", 3);
             int surfaceRoute = !routing.routesDeferred || ForwardKeyword(material, routing) != null ? 1 : !routing.routesForward ? 0 : route;
             Validate(material, routing, surfaceRoute, stage);
+            bool displaces = VertexDisplacement(material, routing) > 0.0f;
             if (surfaceRoute != route)
                 material.SetFloat(ID_SurfaceRoute, surfaceRoute);
             bool opaque = stage == 0;
@@ -277,10 +284,11 @@ namespace InfinityTech.Rendering.MaterialPipeline
             string renderType = opaque ? "Opaque" : "Transparent";
             if (material.GetTag("RenderType", false) != renderType)
                 material.SetOverrideTag("RenderType", renderType);
-            // Vertices that move without a transform change need motion vectors every frame; an empty value clears the tag.
-            string alwaysRenderMotion = VertexDisplacement(material, routing) > 0.0f ? "true" : "";
-            if (material.GetTag(k_AlwaysRenderMotionVectorsTag, false) != alwaysRenderMotion)
-                material.SetOverrideTag(k_AlwaysRenderMotionVectorsTag, alwaysRenderMotion);
+            // Vertices that move without a transform change need motion vectors every frame. The material override exists only
+            // for that; without displacement the shader's own tag stands (an empty override value removes the override).
+            string alwaysRenderMotion = displaces ? "true" : material.shader.FindSubshaderTagValue(0, s_AlwaysRenderMotionVectorsTag).name ?? string.Empty;
+            if (material.GetTag(s_AlwaysRenderMotionVectorsTag.name, false) != alwaysRenderMotion)
+                material.SetOverrideTag(s_AlwaysRenderMotionVectorsTag.name, displaces ? "true" : "");
             if (!opaque && material.renderQueue != (int)RenderQueue.Transparent)
                 material.renderQueue = (int)RenderQueue.Transparent;
             else if (opaque && material.renderQueue >= (int)RenderQueue.Transparent)

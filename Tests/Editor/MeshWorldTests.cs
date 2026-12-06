@@ -559,12 +559,12 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 MeshWorld world = fixture.world;
                 GameObject owner = fixture.Own(new GameObject("MeshWorldTests.Dynamic") { hideFlags = HideFlags.DontSave });
                 owner.transform.position = new Vector3(1, 2, 3);
-                var localBounds = new BoundingBox(float3.zero, new float3(0.5f));
+                var bounds = new MeshEntityBounds(new BoundingBox(float3.zero, new float3(0.5f)), 0.0f);
                 MeshEntityId entity;
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
                     entity = MeshTestUtility.CreateEntity(update, float3.zero);
-                    update.SetEntityMobility(entity, owner.transform, localBounds);
+                    update.SetEntityMobility(entity, owner.transform, bounds);
                     Assert.IsFalse(world.IsDynamic(entity), "Mobility is published at commit.");
                     update.Commit();
                 }
@@ -574,16 +574,16 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 ulong revision = world.transformRevision;
                 world.UpdateDynamicPoses();
                 Assert.Greater(world.transformRevision, revision);
-                Assert.IsTrue(world.TryGetPose(entity, out float4x4 matrix, out BoundingBox bounds));
+                Assert.IsTrue(world.TryGetPose(entity, out float4x4 matrix, out BoundingBox worldBounds));
                 Assert.AreEqual(new float3(1, 2, 3), matrix.c3.xyz);
-                Assert.AreEqual(new float3(1, 2, 3), bounds.center);
-                Assert.AreEqual(localBounds.extents, bounds.extents);
+                Assert.AreEqual(new float3(1, 2, 3), worldBounds.center);
+                Assert.AreEqual(bounds.local.extents, worldBounds.extents);
 
                 revision = world.transformRevision;
                 world.UpdateDynamicPoses();
                 Assert.AreEqual(revision, world.transformRevision, "An unchanged transform is not a pose change.");
 
-                using (MeshWorldUpdate update = world.BeginUpdate()) update.SetEntityMobility(entity, null, localBounds);
+                using (MeshWorldUpdate update = world.BeginUpdate()) update.SetEntityMobility(entity, null, bounds);
                 Assert.IsTrue(world.IsDynamic(entity), "A rolled-back mobility change is discarded.");
 
                 using (MeshWorldUpdate update = world.BeginUpdate())
@@ -592,6 +592,53 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     update.Commit();
                 }
                 Assert.AreEqual(0, world.dynamicEntityCount);
+            }
+        }
+
+        [Test]
+        public void WorldMargin_GrowsTheTransformedBox_AtAnyScale()
+        {
+            var bounds = new MeshEntityBounds(new BoundingBox(new float3(0, 1, 0), new float3(0.5f, 1.0f, 0.5f)), 0.75f);
+            BoundingBox shrunk = bounds.ToWorld(float4x4.TRS(new float3(4, 0, 0), quaternion.RotateY(0.6f), new float3(0.01f, 2.0f, 0.5f)));
+            BoundingBox unscaled = bounds.ToWorld(float4x4.TRS(new float3(4, 0, 0), quaternion.RotateY(0.6f), new float3(1.0f)));
+            BoundingBox bare = BoundingBox.Transform(bounds.local, float4x4.TRS(new float3(4, 0, 0), quaternion.RotateY(0.6f), new float3(0.01f, 2.0f, 0.5f)));
+            Assert.AreEqual(bare.center, shrunk.center);
+            Assert.That(math.cmax(math.abs(shrunk.extents - bare.extents - 0.75f)), Is.LessThan(1e-5f), "every world axis grows by the margin, however thin the scale");
+            Assert.That(math.cmin(unscaled.extents), Is.GreaterThanOrEqualTo(0.75f + 0.5f - 1e-5f));
+        }
+
+        [Test]
+        public void DynamicEntity_TakesAChangedMargin_WithoutATransformChange()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                GameObject owner = fixture.Own(new GameObject("MeshWorldTests.Margin") { hideFlags = HideFlags.DontSave });
+                owner.transform.position = new Vector3(1, 2, 3);
+                var local = new BoundingBox(float3.zero, new float3(0.5f));
+                MeshEntityId entity;
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    entity = MeshTestUtility.CreateEntity(update, float3.zero);
+                    update.SetEntityMobility(entity, owner.transform, new MeshEntityBounds(local, 0.0f));
+                    update.Commit();
+                }
+                world.UpdateDynamicPoses();
+
+                ulong revision = world.transformRevision;
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    update.SetEntityMobility(entity, owner.transform, new MeshEntityBounds(local, 2.0f));
+                    update.Commit();
+                }
+                Assert.Greater(world.transformRevision, revision, "the world box changed");
+                Assert.IsTrue(world.TryGetPose(entity, out float4x4 _, out BoundingBox worldBounds));
+                Assert.AreEqual(new float3(1, 2, 3), worldBounds.center);
+                Assert.AreEqual(new float3(2.5f), worldBounds.extents, "the margin applies at the transform already read");
+
+                revision = world.transformRevision;
+                world.UpdateDynamicPoses();
+                Assert.AreEqual(revision, world.transformRevision, "an unchanged transform is still not a pose change");
             }
         }
 
