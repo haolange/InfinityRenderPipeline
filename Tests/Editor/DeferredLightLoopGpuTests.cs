@@ -497,14 +497,23 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Shader.EnableKeyword("INFINITY_REFLECTION_PROBES");
                     material.SetTexture("SRV_ReflectionProbeAtlas", environment);
                 }
-                using var reflection = new UniformBinding<global::InfinityTech.Rendering.Reflection.ReflectionUniform>(default);
-                using var lightLoop = new UniformBinding<LightLoopUniform>(new LightLoopUniform
+                var reflectionRecord = default(global::InfinityTech.Rendering.Reflection.ReflectionUniform);
+                var lightLoopRecord = new LightLoopUniform
                 {
                     tileParameters = new Vector4(size, size, tileCount, words),
                     zBinParameters = new Vector4(1, 0, 0, 0),
                     directionalCount = directionalCount,
                     localCount = localCount
-                });
+                };
+                var viewRecord = new ViewUniform
+                {
+                    matrix_InvFlipYJitterProj = Matrix4x4.identity,
+                    matrix_InvViewFlipYJitterProj = Matrix4x4.identity,
+                    matrix_ViewToWorld = Matrix4x4.Translate(new Vector3(0, 0, -2))
+                };
+                var shadowRecord = new ShadowUniform { shadowDistance = 1000 };
+                using var reflection = new UniformBuffer<global::InfinityTech.Rendering.Reflection.ReflectionUniform>();
+                using var lightLoop = new UniformBuffer<LightLoopUniform>();
                 int parameterSize = Marshal.SizeOf<DeferredShadingParameters>();
                 using var parameters = new GraphicsBuffer(GraphicsBuffer.Target.Constant, 1, parameterSize);
                 parameters.SetData(new[]
@@ -516,13 +525,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
                 });
                 material.SetConstantBuffer(DeferredShadingPassUtilityData.CBV_DeferredShadingParametersID, parameters, 0, parameterSize);
-                using var view = new UniformBinding<ViewUniform>(new ViewUniform
-                {
-                    matrix_InvFlipYJitterProj = Matrix4x4.identity,
-                    matrix_InvViewFlipYJitterProj = Matrix4x4.identity,
-                    matrix_ViewToWorld = Matrix4x4.Translate(new Vector3(0, 0, -2))
-                });
-                using var shadow = new UniformBinding<ShadowUniform>(new ShadowUniform { shadowDistance = 1000 });
+                using var view = new UniformBuffer<ViewUniform>();
+                using var shadow = new UniformBuffer<ShadowUniform>();
                 material.SetTexture("SRV_GBufferTextureA", albedo); material.SetTexture("SRV_GBufferTextureB", normal);
                 if (ao)
                 {
@@ -587,6 +591,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_CONTACT_MASK"), contact);
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_LIGHT_COOKIES"), true);
                         cmd.SetKeyword(new GlobalKeyword("INFINITY_REFLECTION_PROBES"), true);
+                        reflection.Upload(cmd, reflectionRecord);
+                        lightLoop.Upload(cmd, lightLoopRecord);
+                        view.Upload(cmd, viewRecord);
+                        shadow.Upload(cmd, shadowRecord);
                         cmd.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, 3);
                         Graphics.ExecuteCommandBuffer(cmd);
                     }

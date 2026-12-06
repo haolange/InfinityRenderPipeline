@@ -97,8 +97,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 module.Update(2, 2.0);
                 WindUniform second = module.ResolveUniform();
                 Assert.AreEqual(1.0f, second.previousParameters.w, "the committed frame's time");
-                Assert.That(second.previousDirectional.magnitude, Is.EqualTo(1.0f).Within(1e-5f));
-                Assert.That(second.directional.magnitude, Is.EqualTo(3.0f).Within(1e-5f));
+                Assert.That(((Vector3)second.previousDirectional).magnitude, Is.EqualTo(1.0f).Within(1e-5f));
+                Assert.That(((Vector3)second.directional).magnitude, Is.EqualTo(3.0f).Within(1e-5f));
                 // Another render call of the same frame keeps the frame's wind.
                 module.Update(2, 2.5);
                 Assert.AreEqual(second.parameters, module.ResolveUniform().parameters);

@@ -799,7 +799,7 @@ def check_gpu_record_layout(repo, out):
         return
     with open(path, 'rb') as handle:
         actual = handle.read()
-    if actual != expected:
+    if actual.replace(b'\r\n', b'\n') != expected.replace(b'\r\n', b'\n'):
         out.append(('ERROR', 'gpurecordlayout', GPU_RECORD_LAYOUT + ' is stale; run python3 Tools/StaticCheck/static_check.py --repo . --write-gpu-record-layout'))
 
 
@@ -1319,7 +1319,7 @@ AGENTS_LIMIT = 15 * 1024
 
 def check_agents_size(repo, out):
     agents = os.path.join(repo, 'AGENTS.md')
-    size = os.path.getsize(agents) if os.path.exists(agents) else 0
+    size = len(read(agents).replace('\r\n', '\n').encode('utf-8')) if os.path.exists(agents) else 0
     if size > AGENTS_LIMIT:
         out.append(('ERROR', 'agentsize', f'AGENTS.md is {size} bytes; the limit is {AGENTS_LIMIT}'))
 
