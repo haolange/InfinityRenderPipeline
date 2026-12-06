@@ -45,9 +45,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(LightCookieAtlas.MinBlockSize, LightCookieAtlas.RequestedSize(1, 1, ECookieLayout.Projected, 512));
         }
 
-        static bool Acquire(LightCookieAtlas atlas, ulong id, uint updateCount, int frame, out Vector4 rect)
-            => atlas.Acquire(null, ECookieLayout.Projected, ECookieChannels.RGB, id, updateCount, 64, 64, frame, out rect);
-
         [Test]
         public void TakeUploads_ReusesTheArray_AndMarksProduced()
         {

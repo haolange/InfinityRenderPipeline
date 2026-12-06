@@ -60,9 +60,9 @@ namespace InfinityTech.Rendering.LightPipeline
     /// Light cookie and IES atlas: one persistent RGBA8 texture with a full mip chain; textures live in power-of-two
     /// blocks (AtlasQuadAllocator) keyed by texture identity and layout, re-uploaded when the source contents change.
     /// The atlas content transaction (AtlasContent, shared with the reflection probe atlas and the decal arrays): an upload
-    /// is pending until its pass is queued (MarkProduced) and committed with a submitted frame; a failed frame invalidates
-    /// the blocks it wrote. Blocks of textures not used
-    /// this frame are evicted least-recently-used when space runs out.
+    /// is pending until its pass is queued (MarkRecordedProduced) and committed with a submitted frame; a failed frame
+    /// invalidates the blocks it wrote. Blocks of textures not used this frame are evicted least-recently-used when space
+    /// runs out.
     /// </summary>
     internal sealed class LightCookieAtlas : IFrameTransaction, IDisposable
     {
