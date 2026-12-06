@@ -387,7 +387,7 @@ void SSRClassify(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThrea
     gs_RayCount[groupIndex] = requested;
     GroupMemoryBarrierWithGroupSync();
     uint exclusive = 0;
-    [unroll]
+    [loop]
     for (uint lane = 0; lane < groupIndex; ++lane)
     {
         exclusive += gs_RayCount[lane];

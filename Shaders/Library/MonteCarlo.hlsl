@@ -338,8 +338,9 @@ float4 ImportanceSampleGGX(float2 E, float Roughness) {
 	float m2 = m * m;
 
 	float Phi = 2 * Pi * E.x;
-	float CosTheta = sqrt( (1 - E.y) / ( 1 + (m2 - 1) * E.y) );
-	float SinTheta = sqrt(1 - CosTheta * CosTheta);
+	float Denominator = max(1 + (m2 - 1) * E.y, 1e-12);
+	float CosTheta = sqrt(saturate((1 - E.y) / Denominator));
+	float SinTheta = sqrt(saturate((m2 * E.y) / Denominator));
 
 	float3 H;
 	H.x = SinTheta * cos(Phi);
