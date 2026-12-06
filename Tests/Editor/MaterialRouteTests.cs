@@ -45,6 +45,33 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreSame(hair, shader, "A shader swap is part of the shared route state.");
         }
 
+        [Test]
+        public void AMaterialWhoseFirstReadFailed_RaisesRoutingChanged_OnceFixed()
+        {
+            m_Material.EnableKeyword("_WIND");
+            m_Material.SetFloat("_WindMaxDisplacement", -1.0f);
+            Assert.Throws<InvalidOperationException>(() => MaterialRouteUtility.ReadMeshRoute(m_Material, out _, out _, out _, out Shader _),
+                "a negative bound is refused where the frame first reads it");
+            int raised = 0;
+            Action<Material> count = changed =>
+            {
+                if (changed == m_Material) ++raised;
+            };
+            MaterialRouteUtility.routingChanged += count;
+            try
+            {
+                m_Material.SetFloat("_WindMaxDisplacement", 1.0f);
+                MaterialRouteUtility.ApplyPassState(m_Material);
+                Assert.AreEqual(1, raised, "the first successful read is a change for the components that refused the material");
+                MaterialRouteUtility.NotifyRoutingChanged(m_Material);
+                Assert.AreEqual(1, raised, "an unchanged material raises nothing");
+            }
+            finally
+            {
+                MaterialRouteUtility.routingChanged -= count;
+            }
+        }
+
         Material m_Material;
 
         [SetUp]

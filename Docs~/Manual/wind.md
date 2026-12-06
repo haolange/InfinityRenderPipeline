@@ -32,8 +32,9 @@ The Wind group of a Surface material:
   offsets its phase, so neighboring branches move apart.
 - **Leaf Amplitude** and **Leaf Frequency**: leaves flutter along their normal with the turbulence plus the wind
   strength, weighted by vertex color B.
-- **Max Displacement**: no vertex moves farther than this (meters, 0 or more; a negative value is an error). Mesh
-  components grow their world culling bounds by it, at any scale.
+- **Max Displacement**: no vertex moves farther than this (meters, 0 or more; a negative or non-finite value is an
+  error, the Mesh Component is not drawn and the Render Pipeline Wizard lists the material). Mesh components grow
+  their world culling bounds by it, at any scale.
 
 Paint vertex colors black on the trunk and the root of each branch, and toward white at branch tips and leaves. Place the
 object's pivot at the base of the trunk.

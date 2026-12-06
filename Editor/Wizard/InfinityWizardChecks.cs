@@ -169,6 +169,14 @@ namespace InfinityTech.Rendering.Editor
             },
             new InfinityWizardCheck
             {
+                title = "Wind materials are valid",
+                description = "Every material in the loaded scenes that enables a vertex displacement feature (Wind) has a finite Max Displacement of 0 or more; the pipeline refuses to draw it otherwise. Fix selects those materials.",
+                scope = EWizardScope.Scene,
+                isSatisfied = () => InvalidDisplacementMaterials().Count == 0,
+                fix = () => Selection.objects = InvalidDisplacementMaterials().ToArray(),
+            },
+            new InfinityWizardCheck
+            {
                 title = "Wind surfaces are not batched statically",
                 description = "Static batching merges meshes into world space, so wind would bend them about the world origin instead of each object's pivot.",
                 scope = EWizardScope.Scene,
@@ -346,9 +354,27 @@ namespace InfinityTech.Rendering.Editor
         static List<WindZone> UnregisteredWindZones() => LoadedSceneComponents<WindZone>()
             .Where(zone => !zone.TryGetComponent(out InfinityAdditionalWindZoneData _)).ToList();
 
+        // An invalid displacement bound is reported by its own check; the batching check reads only valid materials.
         static List<Renderer> StaticallyBatchedWindRenderers() => LoadedSceneComponents<Renderer>()
             .Where(r => GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)
-                && r.sharedMaterials.Any(MaterialRouteUtility.DisplacesVertices)).ToList();
+                && r.sharedMaterials.Any(m => !HasInvalidDisplacement(m) && MaterialRouteUtility.DisplacesVertices(m))).ToList();
+
+        static List<Material> InvalidDisplacementMaterials() => LoadedSceneComponents<Renderer>()
+            .SelectMany(r => r.sharedMaterials).Where(HasInvalidDisplacement).Distinct().ToList();
+
+        // The wizard observes the failure MaterialRouteUtility raises for a negative or non-finite bound.
+        static bool HasInvalidDisplacement(Material material)
+        {
+            try
+            {
+                MaterialRouteUtility.DisplacesVertices(material);
+                return false;
+            }
+            catch (InvalidOperationException)
+            {
+                return true;
+            }
+        }
 
         static List<Light> UnbakeableLightmappedLights() => LoadedSceneComponents<Light>()
             .Where(l => l.lightmapBakeType != LightmapBakeType.Realtime && !LightShapeUtility.IsBakeable(ShapeOf(l))).ToList();

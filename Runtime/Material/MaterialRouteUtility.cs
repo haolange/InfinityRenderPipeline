@@ -306,7 +306,14 @@ namespace InfinityTech.Rendering.MaterialPipeline
             {
                 throw new ArgumentNullException(nameof(material));
             }
-            var state = s_MeshRoutes.GetValue(material, s_CreateMeshRoute);
+            // A material without a cached route was never read successfully (a failed capture caches nothing): its first
+            // capture is itself the change, since a component that refused it waits for this notification to read again.
+            if (!s_MeshRoutes.TryGetValue(material, out MeshRoute state))
+            {
+                s_MeshRoutes.GetValue(material, s_CreateMeshRoute);
+                routingChanged?.Invoke(material);
+                return;
+            }
             Read(material, out int route, out int stage);
             int queue = material.renderQueue;
             int emissive = EmissionActive(material) ? 1 : 0;

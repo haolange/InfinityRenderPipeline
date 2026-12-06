@@ -8,7 +8,7 @@ Assigning an Infinity pipeline asset selects the camera, light and Volume Profil
 
 | Tool | Menu | Behavior |
 |---|---|---|
-| Render Pipeline Wizard | Window > Infinity > Render Pipeline Wizard | Checks color space, graphics API, pipeline assignment, Global Settings, the default Volume profile, the SRP Batcher, mixed lighting, the baking sky, light-shape sync, realtime-only tube and line lights, registered wind zones, statically batched wind surfaces, and convertible materials. Fix and Fix All are explicit. |
+| Render Pipeline Wizard | Window > Infinity > Render Pipeline Wizard | Checks color space, graphics API, pipeline assignment, Global Settings, the default Volume profile, the SRP Batcher, mixed lighting, the baking sky, light-shape sync, realtime-only tube and line lights, registered wind zones, wind materials with an invalid Max Displacement (Fix selects them), statically batched wind surfaces, and convertible materials. Fix and Fix All are explicit. |
 | Validate Default Volume Profile | Window > Infinity > Validate Default Volume Profile | Checks the Global Settings profile. A complete profile is left unchanged. An incomplete profile fails the check. |
 | Append missing Volume components | Window > Infinity > Append Missing Default Volume Components | Adds absent default-profile components. Existing components, identities and values stay. |
 | Material Conversion Wizard | Window > Infinity > Material Conversion Wizard | Converts checked Built-in, URP and HDRP materials in place. See [Materials](materials.md). |
