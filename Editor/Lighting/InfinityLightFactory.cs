@@ -34,6 +34,10 @@ namespace InfinityTech.Component.Editor
             {
                 InfinityAdditionalCameraData.GetOrCreate(camera, true);
             }
+            else if (component is WindZone windZone)
+            {
+                InfinityAdditionalWindZoneData.GetOrCreate(windZone, true);
+            }
         }
     }
 }

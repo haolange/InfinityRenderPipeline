@@ -59,7 +59,8 @@ namespace InfinityTech.Component
             /// <summary>Submesh count per LOD level, shared with the geometry state that never edits it in place.</summary>
             public int[] subMeshCounts;
             public uint geometryRevision;
-            public Bounds localBounds;
+            // The mesh bounds and, as world margin, the largest vertex displacement (meters) of the drawn materials.
+            public MeshEntityBounds bounds;
             public EMeshMobility mobility;
             public MeshEntityDesc desc;
             public int priority;
@@ -163,15 +164,16 @@ namespace InfinityTech.Component
                 return;
             }
 
-            MeshEntityDesc desc = BuildDesc();
             GeometryState geometry = m_Geometry;
+            var bounds = new MeshEntityBounds(geometry.bounds, VertexDisplacement(geometry));
+            MeshEntityDesc desc = BuildDesc(bounds.worldMargin > 0.0f);
             if (!alive || !ReferenceEquals(current.asset, asset) || !SameCounts(current.subMeshCounts, geometry.subMeshCounts) || current.geometryRevision != geometry.revision)
             {
                 if (alive)
                 {
                     update.RemoveEntity(current.entity);
                 }
-                Stage(Create(world, update, desc));
+                Stage(Create(world, update, desc, bounds));
                 return;
             }
 
@@ -181,11 +183,19 @@ namespace InfinityTech.Component
                 update.SetEntityDesc(current.entity, desc);
                 next.desc = desc;
             }
-            if (mobility != current.mobility)
+            // A changed displacement keeps the entity: a dynamic entity's bounds change with its mobility record, a static
+            // entity's world box with its next pose, written after this transaction.
+            bool boundsChanged = !bounds.Equals(current.bounds);
+            if (mobility != current.mobility || (boundsChanged && mobility == EMeshMobility.Dynamic))
             {
-                update.SetEntityMobility(current.entity, mobility == EMeshMobility.Dynamic ? transform : null, current.localBounds);
+                update.SetEntityMobility(current.entity, mobility == EMeshMobility.Dynamic ? transform : null, bounds);
                 next.mobility = mobility;
             }
+            if (boundsChanged && mobility == EMeshMobility.Static)
+            {
+                MarkTransformDirty();
+            }
+            next.bounds = bounds;
             bool idChanged = false;
             bool stateChanged = false;
             for (int i = 0; i < current.materials.Length; ++i)
@@ -251,11 +261,11 @@ namespace InfinityTech.Component
             m_Staged = false;
         }
 
-        SyncState Create(MeshWorld world, in MeshWorldUpdate update, in MeshEntityDesc desc)
+        SyncState Create(MeshWorld world, in MeshWorldUpdate update, in MeshEntityDesc desc, in MeshEntityBounds bounds)
         {
             GeometryState geometry = m_Geometry;
             float4x4 localToWorld = transform.localToWorldMatrix;
-            m_BoundBox = BoundingBox.Transform(geometry.bounds, localToWorld);
+            m_BoundBox = bounds.ToWorld(localToWorld);
             int elementCount = geometry.elementLod.Length;
             var state = new SyncState
             {
@@ -265,7 +275,7 @@ namespace InfinityTech.Component
                 asset = asset,
                 subMeshCounts = geometry.subMeshCounts,
                 geometryRevision = geometry.revision,
-                localBounds = geometry.bounds,
+                bounds = bounds,
                 mobility = mobility,
                 desc = desc,
                 priority = renderPriority
@@ -277,7 +287,7 @@ namespace InfinityTech.Component
             SetEntityElementSet(update, state.entity, geometry, state.materials);
             if (mobility == EMeshMobility.Dynamic)
             {
-                update.SetEntityMobility(state.entity, transform, state.localBounds);
+                update.SetEntityMobility(state.entity, transform, state.bounds);
             }
             return state;
         }
@@ -406,7 +416,24 @@ namespace InfinityTech.Component
             return true;
         }
 
-        MeshEntityDesc BuildDesc()
+        // The largest vertex displacement among the materials the asset draws with (MaterialRouteUtility), 0 without one.
+        float VertexDisplacement(GeometryState geometry)
+        {
+            float displacement = 0.0f;
+            foreach (int slot in geometry.drawnSlots)
+            {
+                Material material = slot < materials.Length ? materials[slot] : null;
+                if (material != null)
+                {
+                    displacement = Mathf.Max(displacement, MaterialRouteUtility.ReadMeshDisplacement(material));
+                }
+            }
+            return displacement;
+        }
+
+        // A material that displaces vertices puts the entity in the motion pass whatever its motion setting: its vertices
+        // move without a transform change.
+        MeshEntityDesc BuildDesc(bool vertexDisplacement)
         {
             EMeshEntityFlags flags = EMeshEntityFlags.None;
             if (visible)
@@ -425,7 +452,7 @@ namespace InfinityTech.Component
             {
                 flags |= EMeshEntityFlags.AffectIndirect;
             }
-            if (motionVector == EMotionType.Object)
+            if (motionVector == EMotionType.Object || vertexDisplacement)
             {
                 flags |= EMeshEntityFlags.ObjectMotion;
             }

@@ -285,7 +285,7 @@ namespace InfinityTech.Component
                 return;
             }
             float4x4 localToWorld = transform.localToWorldMatrix;
-            m_BoundBox = BoundingBox.Transform(m_State.localBounds, localToWorld);
+            m_BoundBox = m_State.bounds.ToWorld(localToWorld);
             world.WriteEntityPose(m_State.entity, localToWorld, m_BoundBox);
         }
     }

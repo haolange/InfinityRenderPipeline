@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Experimental.Rendering;
@@ -7,12 +8,16 @@ using InfinityTech.Rendering.Decal;
 
 namespace InfinityTech.Rendering.Pipeline
 {
+    // What a clustered-decal receiver reads: the records, the cluster index and the texture arrays of the decal maps.
     internal struct ClusteredDecalInputs
     {
         public bool active;
         public RGBufferHandle recordsHandle;
         public RGBufferHandle clusterHeadersHandle;
         public RGBufferHandle clusterIndicesHandle;
+        public RGTextureHandle baseColorArrayHandle;
+        public RGTextureHandle normalArrayHandle;
+        public RGTextureHandle maskArrayHandle;
 
         public static ClusteredDecalInputs Query(RGBuilder graph, in ViewContext context)
         {
@@ -26,7 +31,10 @@ namespace InfinityTech.Rendering.Pipeline
                 active = true,
                 recordsHandle = graph.scoper.QueryBuffer(DecalShaderIDs.DecalRecordBuffer),
                 clusterHeadersHandle = graph.scoper.QueryBuffer(DecalShaderIDs.DecalClusterHeaderBuffer),
-                clusterIndicesHandle = graph.scoper.QueryBuffer(DecalShaderIDs.DecalClusterIndexBuffer)
+                clusterIndicesHandle = graph.scoper.QueryBuffer(DecalShaderIDs.DecalClusterIndexBuffer),
+                baseColorArrayHandle = graph.scoper.QueryTexture(DecalShaderIDs.DecalTextureArrays[(int)EDecalTextureChannel.BaseColor]),
+                normalArrayHandle = graph.scoper.QueryTexture(DecalShaderIDs.DecalTextureArrays[(int)EDecalTextureChannel.Normal]),
+                maskArrayHandle = graph.scoper.QueryTexture(DecalShaderIDs.DecalTextureArrays[(int)EDecalTextureChannel.Mask])
             };
         }
 
@@ -39,6 +47,9 @@ namespace InfinityTech.Rendering.Pipeline
             passHandle.ReadBuffer(recordsHandle);
             passHandle.ReadBuffer(clusterHeadersHandle);
             passHandle.ReadBuffer(clusterIndicesHandle);
+            passHandle.ReadTexture(baseColorArrayHandle);
+            passHandle.ReadTexture(normalArrayHandle);
+            passHandle.ReadTexture(maskArrayHandle);
         }
 
         public void BindGlobal<TCommands>(in TCommands commands) where TCommands : struct, IRasterCommands
@@ -50,6 +61,9 @@ namespace InfinityTech.Rendering.Pipeline
             commands.SetGlobalBuffer(DecalShaderIDs.DecalRecords, recordsHandle);
             commands.SetGlobalBuffer(DecalShaderIDs.DecalClusterHeaders, clusterHeadersHandle);
             commands.SetGlobalBuffer(DecalShaderIDs.DecalClusterIndices, clusterIndicesHandle);
+            commands.SetGlobalTexture(DecalTextureArray.ArrayIDs[(int)EDecalTextureChannel.BaseColor], baseColorArrayHandle);
+            commands.SetGlobalTexture(DecalTextureArray.ArrayIDs[(int)EDecalTextureChannel.Normal], normalArrayHandle);
+            commands.SetGlobalTexture(DecalTextureArray.ArrayIDs[(int)EDecalTextureChannel.Mask], maskArrayHandle);
         }
     }
 
@@ -58,24 +72,61 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly string DBufferAName = "DBufferTextureA";
         internal static readonly string DBufferBName = "DBufferTextureB";
         internal static readonly string DBufferCName = "DBufferTextureC";
+        internal static readonly int SRV_DecalCopySourceID = Shader.PropertyToID("SRV_DecalCopySource");
+        internal static readonly int DecalCopyParametersID = Shader.PropertyToID("_DecalCopyParameters");
     }
 
+    // Decal data of the camera: the clustered records and maps (uploaded before the geometry passes), the DBuffer and the
+    // direct GBuffer decals. Owns the material of Shaders/Utility/DecalTextureCopy.shader.
     internal sealed class DBufferPass
     {
         static readonly ProfilingSampler s_UploadDecals = new ProfilingSampler("UploadDecalData");
+        static readonly ProfilingSampler s_CopyDecalTexture = new ProfilingSampler("CopyDecalTexture");
 
         readonly RGBuilder m_RGBuilder;
         readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        readonly DecalTextureArray m_Textures;
+        readonly DecalTextureProduction m_TextureProduction;
+        readonly Material m_CopyMaterial;
 
-        internal DBufferPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings)
+        internal DBufferPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings, DecalTextureArray textures)
         {
             m_RGBuilder = graph;
             m_Settings = settings;
+            m_Textures = textures;
+            m_TextureProduction = new DecalTextureProduction { textures = textures };
+            Shader copyShader = resources.shaders.decalTextureCopyShader;
+            if (copyShader == null)
+            {
+                throw new InvalidOperationException("The decal texture copy shader is not assigned.");
+            }
+            m_CopyMaterial = CoreUtils.CreateEngineMaterial(copyShader);
+        }
+
+        public void Dispose()
+        {
+            CoreUtils.Destroy(m_CopyMaterial);
         }
 
         struct DecalUploadPassData
         {
             public DecalContext context;
+        }
+
+        struct DecalTextureCopyPassData
+        {
+            public Material material;
+            public int shaderPass;
+            public Texture source;
+            public Vector4 parameters;
+        }
+
+        // The copies of one camera are produced once its last copy pass is queued.
+        sealed class DecalTextureProduction : IRGPassQueueObserver
+        {
+            public DecalTextureArray textures;
+            public void OnQueueFailed() { }
+            public void OnQueued() => textures.MarkRecordedProduced();
         }
 
         struct DBufferPassData
@@ -102,6 +153,65 @@ namespace InfinityTech.Rendering.Pipeline
             m_RGBuilder.scoper.RegisterBuffer(DecalShaderIDs.DecalClusterHeaderBuffer, passHandle.WriteBuffer(m_RGBuilder.ImportBuffer(context.ClusterHeaderBuffer, "DecalClusterHeaderBuffer")));
             m_RGBuilder.scoper.RegisterBuffer(DecalShaderIDs.DecalClusterIndexBuffer, passHandle.WriteBuffer(m_RGBuilder.ImportBuffer(context.ClusterIndexBuffer, "DecalClusterIndexBuffer")));
             passHandle.SetExecuteFunc((in DecalUploadPassData data, in RGTransferEncoder commands) => data.context.Upload(commands));
+            UploadDecalTextures();
+        }
+
+        // Imports the texture arrays of the clustered decal maps and copies the maps that entered a slice or changed (once
+        // per frame across cameras) into every mip of their slices: one raster pass per mip, bound to that mip and slice.
+        void UploadDecalTextures()
+        {
+            for (int channel = 0; channel < DecalTextureArray.ChannelCount; ++channel)
+            {
+                RGTextureHandle arrayHandle = m_RGBuilder.ImportTexture(m_Textures.GetArray((EDecalTextureChannel)channel));
+                m_RGBuilder.scoper.RegisterTexture(DecalShaderIDs.DecalTextureArrays[channel], arrayHandle);
+            }
+            if (!m_Textures.TakeUploads(out DecalTextureUpload[] uploads, out int uploadCount))
+            {
+                return;
+            }
+
+            int resolution = m_Textures.Resolution;
+            int mipCount = m_Textures.MipCount;
+            RGRasterPassHandle<DecalTextureCopyPassData> lastPassHandle = default;
+            bool recorded = false;
+            for (int i = 0; i < uploadCount; ++i)
+            {
+                DecalTextureUpload upload = uploads[i];
+                // A map destroyed since it was acquired leaves its slice for the next acquisition.
+                if (upload.source == null)
+                {
+                    continue;
+                }
+                RGTextureHandle arrayHandle = m_RGBuilder.scoper.QueryTexture(DecalShaderIDs.DecalTextureArrays[(int)upload.key.channel]);
+                float sourceSize = Mathf.Max(upload.source.width, upload.source.height);
+                for (int mip = 0; mip < mipCount; ++mip)
+                {
+                    int size = Mathf.Max(1, resolution >> mip);
+                    RGRasterPassHandle<DecalTextureCopyPassData> passHandle = m_RGBuilder.AddRasterPass<DecalTextureCopyPassData>(s_CopyDecalTexture);
+                    passHandle.EnablePassCulling(false);
+                    passHandle.EnableNativeRenderPass(false);
+                    passHandle.SetColorAttachment(arrayHandle, 0, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, mip, upload.slice);
+                    ref DecalTextureCopyPassData passData = ref passHandle.GetPassData();
+                    passData.material = m_CopyMaterial;
+                    passData.shaderPass = (int)upload.key.channel;
+                    passData.source = upload.source;
+                    // The source level whose texel footprint matches this mip, and a quarter texel of this mip in uv.
+                    passData.parameters = new Vector4(Mathf.Max(0.0f, Mathf.Log(sourceSize / size, 2.0f)), 0.25f / size, 0.0f, 0.0f);
+                    passHandle.SetExecuteFunc((in DecalTextureCopyPassData data, in RGRasterEncoder cmdEncoder) =>
+                    {
+                        cmdEncoder.SetGlobalTexture(DBufferPassUtilityData.SRV_DecalCopySourceID, data.source, TextureView.Whole(data.source));
+                        cmdEncoder.SetGlobalVector(DBufferPassUtilityData.DecalCopyParametersID, data.parameters);
+                        cmdEncoder.DrawProcedural(Matrix4x4.identity, data.material, data.shaderPass, MeshTopology.Triangles, 3);
+                    });
+                    lastPassHandle = passHandle;
+                    recorded = true;
+                }
+            }
+            // Passes queue in order, so the last copy pass being queued means every copy of this camera is.
+            if (recorded)
+            {
+                lastPassHandle.SetQueueObserver(m_TextureProduction);
+            }
         }
 
         internal void RasterDBuffer(in ViewContext context)
@@ -209,24 +319,31 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
 
-            RGRendererListHandle normalRendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, InfinityPassIDs.RasterDirectDecalNormalPass,
+            // Unity 6.6 ShaderLab rejects per-target ColorMask [prop] <rt>, so Replace Normal records one pass per GBuffer.
+            RecordDirectDecalReplacePass(context, CustomSamplerId.RasterDirectDecalReplaceA, InfinityPassIDs.RasterDirectDecalReplaceAPass, gBufferAHandle, depthTextureHandle);
+            RecordDirectDecalReplacePass(context, CustomSamplerId.RasterDirectDecalReplaceB, InfinityPassIDs.RasterDirectDecalReplaceBPass, gBufferBHandle, depthTextureHandle);
+        }
+
+        void RecordDirectDecalReplacePass(in ViewContext context, CustomSamplerId samplerId, ShaderTagId passTag, RGTextureHandle colorTargetHandle, RGTextureHandle depthTextureHandle)
+        {
+            RGRendererListHandle rendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, passTag,
                 new RenderQueueRange(2000, 2449), SortingCriteria.RendererPriority | SortingCriteria.CommonOpaque, PerObjectData.None, m_Settings.enableInstanceBatch));
+
+            RGRasterPassHandle<DirectDecalPassData> passHandle = m_RGBuilder.AddRasterPass<DirectDecalPassData>(ProfilingSampler.Get(samplerId));
+            passHandle.EnablePassCulling(false);
+            passHandle.EnableNativeRenderPass(false);
+            passHandle.SetColorAttachment(colorTargetHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+            passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+
+            ref DirectDecalPassData passData = ref passHandle.GetPassData();
+            passData.rendererListHandle = passHandle.UseRendererList(rendererListHandle);
+            passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
+
+            passHandle.SetExecuteFunc((in DirectDecalPassData passData, in RGRasterEncoder cmdEncoder) =>
             {
-                RGRasterPassHandle<DirectDecalPassData> passHandle = m_RGBuilder.AddRasterPass<DirectDecalPassData>(ProfilingSampler.Get(CustomSamplerId.RasterDirectDecalNormals));
-                passHandle.EnablePassCulling(false);
-                passHandle.EnableNativeRenderPass(false);
-                passHandle.SetColorAttachment(gBufferAHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
-                passHandle.SetColorAttachment(gBufferBHandle, 1, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
-                passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
-                ref DirectDecalPassData passData = ref passHandle.GetPassData();
-                passData.rendererListHandle = passHandle.UseRendererList(normalRendererListHandle);
-                passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
-                passHandle.SetExecuteFunc((in DirectDecalPassData passData, in RGRasterEncoder cmdEncoder) =>
-                {
-                    cmdEncoder.SetGlobalTexture(InfinityShaderIDs.DepthBuffer, passData.depthTextureHandle, RenderTextureSubElement.Depth);
-                    cmdEncoder.DrawRendererList(passData.rendererListHandle);
-                });
-            }
+                cmdEncoder.SetGlobalTexture(InfinityShaderIDs.DepthBuffer, passData.depthTextureHandle, RenderTextureSubElement.Depth);
+                cmdEncoder.DrawRendererList(passData.rendererListHandle);
+            });
         }
     }
 }

@@ -13,7 +13,8 @@ namespace InfinityTech.Rendering.Pipeline
         RasterDepthRecovery,
         RasterDBuffer,
         RasterDirectDecals,
-        RasterDirectDecalNormals,
+        RasterDirectDecalReplaceA,
+        RasterDirectDecalReplaceB,
         RasterGBuffer,
         RasterObjectMotion,
         RasterCameraMotion,
@@ -25,6 +26,7 @@ namespace InfinityTech.Rendering.Pipeline
         RasterCopyShadowDepthTiles,
         ComputeShadowMoments,
         ComputeAtmosphericLUT,
+        ComputeShadingLookup,
         ComputeLightTileMask,
         ComputeLightCookies,
         ComputeReflectionProbes,
@@ -112,7 +114,9 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly RGResourceKey CustomSkyCubemap = new RGResourceKey("_CustomSkyCubemap");
         public static readonly RGResourceKey CustomSkySH = new RGResourceKey("_CustomSkySH");
         public static readonly RGResourceKey CustomSkyGGXPrefilter = new RGResourceKey("_CustomSkyGGXPrefilter");
-        public static readonly int AtmosphereIBLMaxMip = Shader.PropertyToID("_AtmosphereIBLMaxMip");
+        public static readonly RGResourceKey ShadingLookup = new RGResourceKey("_ShadingLookupTexture");
+        public static readonly RGResourceKey PreIntegratedSkin = new RGResourceKey("_PreIntegratedSkinTexture");
+        public static readonly RGResourceKey DiffusionProfiles = new RGResourceKey("_DiffusionProfileBuffer");
         public static readonly RGResourceKey OcclusionBuffer = new RGResourceKey("_OcclusionTexture");
         public static readonly RGResourceKey OcclusionHalfBuffer = new RGResourceKey("_OcclusionHalfTexture");
         public static readonly RGResourceKey SpatialTempBuffer = new RGResourceKey("_SpatialTempTexture");
@@ -188,7 +192,8 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly ShaderTagId RasterDepthPass = new ShaderTagId("RasterDepthPass");
         public static readonly ShaderTagId RasterDBufferPass = new ShaderTagId("RasterDBufferPass");
         public static readonly ShaderTagId RasterDirectDecalPass = new ShaderTagId("RasterDirectDecalPass");
-        public static readonly ShaderTagId RasterDirectDecalNormalPass = new ShaderTagId("RasterDirectDecalNormalPass");
+        public static readonly ShaderTagId RasterDirectDecalReplaceAPass = new ShaderTagId("RasterDirectDecalReplaceAPass");
+        public static readonly ShaderTagId RasterDirectDecalReplaceBPass = new ShaderTagId("RasterDirectDecalReplaceBPass");
         public static readonly ShaderTagId RasterGBufferPass = new ShaderTagId("RasterGBufferPass");
         public static readonly ShaderTagId RasterShadowPass = new ShaderTagId("RasterShadowPass");
         public static readonly ShaderTagId RasterEmissivePass = new ShaderTagId("RasterEmissivePass");

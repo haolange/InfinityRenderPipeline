@@ -1,6 +1,6 @@
 # Raster deferred shading
 
-This page explains the opaque color path as it stands on 2026-11-27. The rules live in [ARCHITECTURE.md](../../../ARCHITECTURE.md) §8 and §16. The pass and fail counts live in [Feature status](FeatureStatus.md). If a number here and a number there disagree, Feature status is the record.
+This page explains the opaque color path as it stands on 2026-12-06. The rules live in [ARCHITECTURE.md](../../../ARCHITECTURE.md) §8 and §16. The pass and fail counts live in [Feature status](FeatureStatus.md). If a number here and a number there disagree, Feature status is the record.
 
 Authoring steps are in [Materials](../../Manual/materials.md), [Decals](../../Manual/decals.md) and [Baked lighting](../../Manual/baked-gi.md).
 
@@ -8,20 +8,20 @@ Authoring steps are in [Materials](../../Manual/materials.md), [Decals](../../Ma
 
 A deferred pixel is no longer lit by a compute shader that splits the color into indirect and emission.
 
-The geometry draw stores indirect light only. A full-screen triangle then adds direct light, reflections and screen-space indirect on pixels marked deferred. Emission is a later additive draw. Forward materials, skin included, still write their whole color in one draw.
+The geometry draw stores indirect light only. A full-screen triangle then adds direct light, reflections and screen-space indirect on pixels marked deferred. Emission is a later additive draw. Forward materials, screen-space skin included, still write their whole color in one draw.
 
 ## What happens to one pixel
 
 1. The depth prepass clears stencil to 0.
 2. DBuffer decals, then any direct decal aimed at the DBuffer, paint the surface before the GBuffer exists. Baked light and forward materials see that paint.
-3. The GBuffer draw writes the surface and the indirect color. Clustered decals are applied in that draw, before the indirect color is stored. The draw also marks stencil bit 1 for a deferred material and bit 2 for skin.
+3. The GBuffer draw writes the surface and the indirect color. Clustered decals are applied in that draw, before the indirect color is stored. The draw also marks stencil bit 1 for a deferred material and bit 2 for a screen-space subsurface surface.
 4. A direct decal aimed at the GBuffer changes the surface after that indirect color exists.
 5. Object motion marks stencil bit 0.
 6. Ambient occlusion, shadows, screen-space reflection and screen-space indirect diffuse run. They do not write the final color yet.
 7. Deferred shading draws one triangle over pixels whose stencil bit 1 is set.
 8. `RasterEmissivePass` adds emission on deferred materials that have some.
-9. Forward materials, including InfinitySkin, replace their pixels with a complete shade and record how much of that shade is diffuse.
-10. Skin scattering blurs that diffuse part on pixels whose stencil bit 2 is set.
+9. Forward materials, screen-space skin included, replace their pixels with a complete shade and record how much of that shade is diffuse.
+10. Screen-space scattering blurs that diffuse part on pixels whose stencil bit 2 is set.
 
 Empty passes do not appear in the Frame Debugger. On Scene_Spazon the emissive pass and the forward pass recorded no draws: no deferred material had a nonzero emission color, and that scene produced no forward draw.
 
@@ -56,15 +56,15 @@ Screen-space reflection replaces the environment term by its own confidence. Pix
 
 Emission is the next pass, additive, depth-equal, and only for a deferred material that should emit. Ambient occlusion and screen-space indirect never scale it. A pure unlit emissive material stays on the forward or unlit path. Forward shading still includes its own emission in the same draw.
 
-InfinityLit turns the emissive pass on when any channel of `_EmissionColor` is above zero. Shader Graph Lit has no such color, so a deferred opaque graph keeps the pass on and a black output adds nothing. Terrain does not draw this pass. Its emission color is for the lightmapper only.
+A composed surface turns the emissive pass on when any channel of `_EmissionColor` is above zero. Shader Graph Lit has no such color, so a deferred opaque graph keeps the pass on and a black output adds nothing. Terrain does not draw this pass. Its emission color is for the lightmapper only.
 
-A newly added shader pass starts enabled. Forward materials would add emission twice until **Window > Infinity > Materials > Apply Surface Route State To Project Materials** runs. A script that changes `_EmissionColor` calls `MaterialRouteUtility.ApplyPassState`.
+A newly added shader pass starts enabled until `MaterialRouteUtility.ApplyPassState` runs; the inspector and the asset upgrade (`Tools/AssetUpgrade~`) apply it, and a script that changes `_EmissionColor` calls it. The pass tests stencil bit 1, so a stale enable never adds emission to a forward pixel.
 
 ## Decals
 
 Two mechanisms stay separate.
 
-**Clustered** decals are a volume lookup inside Lit, Shader Graph Lit and terrain. They run while the GBuffer stores indirect light, and again in forward Lit before that shade. Indirect light follows the decaled albedo. InfinitySkin does not receive them.
+**Clustered** decals are a volume lookup inside composed surfaces, Shader Graph Lit and terrain. They run while the GBuffer stores indirect light, and again in forward surfaces before that shade. Indirect light follows the decaled albedo. Hair does not receive them.
 
 **Direct** decals are draws. The decal material's `_DecalTarget` picks the pass:
 
@@ -73,11 +73,9 @@ Two mechanisms stay separate.
 
 A clustered decal component turns its MeshRenderer off, so a shared material is not also drawn as a direct decal.
 
-## One lit shader
+## One shader for renderers and mesh entities
 
-`InfinityLit` and `InfinityLit-Instanced` are one shader. Mesh entities draw with procedural instancing (`SetupInfinityInstance`): the instance table supplies the matrices, the previous matrix, the light channels and the LOD fade, and indirect light comes from Adaptive Probe Volumes. An ordinary Renderer stays on the SRP Batcher, with lightmaps, light probes and the renderer motion path. Its material keeps GPU instancing off. Turning instancing on would run the procedural setup and break that draw.
-
-The instanced shader file is gone.
+`InfinityPipeline/Surface` serves both. Mesh entities draw with procedural instancing (`SetupInfinityInstance`): the instance table supplies the matrices, the previous matrix, the light channels and the LOD fade, and indirect light comes from Adaptive Probe Volumes. An ordinary Renderer stays on the SRP Batcher, with lightmaps, light probes and the renderer motion path. Its material keeps GPU instancing off. Turning instancing on would run the procedural setup and break that draw.
 
 ## What is not built
 

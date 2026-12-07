@@ -109,6 +109,50 @@ namespace InfinityTech.Rendering.Pipeline
             return true;
         }
 
+        internal bool HasMissingResourcePaths()
+        {
+            foreach ((IRenderPipelineGraphicsSettings _, System.Reflection.FieldInfo _, ResourcePathAttribute _) in EnumerateMissingResourceFields())
+                return true;
+            return false;
+        }
+
+        internal bool ReloadMissingResourcePaths()
+        {
+            if (!HasMissingResourcePaths())
+                return false;
+            Undo.RecordObject(this, "Reload Infinity Global Settings Resources");
+            foreach ((IRenderPipelineGraphicsSettings setting, System.Reflection.FieldInfo field, ResourcePathAttribute attr) in EnumerateMissingResourceFields())
+            {
+                string fullPath = PackagePath + "/" + attr.paths[0];
+                UnityEngine.Object loaded = AssetDatabase.LoadAssetAtPath(fullPath, field.FieldType);
+                if (loaded == null)
+                    throw new InvalidOperationException($"InfinityRP: missing package resource '{fullPath}' for {setting.GetType().Name}.{field.Name}; reimport the package.");
+                field.SetValue(setting, loaded);
+            }
+            EditorUtility.SetDirty(this);
+            return true;
+        }
+
+        IEnumerable<(IRenderPipelineGraphicsSettings setting, System.Reflection.FieldInfo field, ResourcePathAttribute attr)> EnumerateMissingResourceFields()
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            foreach (IRenderPipelineGraphicsSettings setting in m_Settings.settingsList)
+            {
+                if (setting == null)
+                    continue;
+                foreach (System.Reflection.FieldInfo field in setting.GetType().GetFields(flags))
+                {
+                    if (!typeof(UnityEngine.Object).IsAssignableFrom(field.FieldType))
+                        continue;
+                    var attr = (ResourcePathAttribute)Attribute.GetCustomAttribute(field, typeof(ResourcePathAttribute));
+                    if (attr?.paths == null || attr.paths.Length != 1)
+                        continue;
+                    if ((field.GetValue(setting) as UnityEngine.Object) == null)
+                        yield return (setting, field, attr);
+                }
+            }
+        }
+
         public override void Initialize(RenderPipelineGlobalSettings source = null)
         {
             // Unity calls Initialize from its explicit asset creation flow, after populating resources.

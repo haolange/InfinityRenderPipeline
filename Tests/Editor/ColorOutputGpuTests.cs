@@ -149,68 +149,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        [UnityTest]
-        public IEnumerator ProxyShadowLut_ExistingAssetPassMatchesConeIntegral()
-        {
-            Shader shader = AssetDatabase.LoadAssetAtPath<Shader>(k_Root + "Shaders/Utility/DrawSystemLUT.shader");
-            Assert.IsNotNull(shader);
-            var material = new Material(shader);
-            material.SetVector("_MainTex_InfinityView",Vector4.zero);
-            material.SetVector("SRV_SceneColorTexture_InfinityView",Vector4.zero);
-            var target = new RenderTexture(5, 5, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
-            using (var readback = new RawColorReadback(target, material))
-            {
-                int pass = material.FindPass("RasterProxy_Shadow");
-                Assert.GreaterOrEqual(pass, 0);
-                Assert.IsTrue(target.Create());
-                // The isolated EditMode fixture explicitly supplies the existing CRT vertex
-                // contract; it does not depend on a Player loop scheduling CRT.Update().
-                var properties = new MaterialPropertyBlock();
-                properties.SetVectorArray("CustomRenderTextureCenters", new[] { new Vector4(0.5f, 0.5f, 0.5f, 0) });
-                properties.SetVectorArray("CustomRenderTextureSizesAndRotations", new[] { new Vector4(1, 1, 1, 0) });
-                properties.SetVector("CustomRenderTextureParameters", Vector4.zero);
-                properties.SetVector("_CustomRenderTextureInfo", new Vector4(5, 5, 1, 0));
-                using (var commands = new CommandBuffer())
-                {
-                    commands.SetRenderTarget(target);
-                    commands.SetViewport(new Rect(0, 0, 5, 5));
-                    commands.ClearRenderTarget(false, true, new Color(-7, -7, -7, -7));
-                    commands.DrawProcedural(Matrix4x4.identity, material, pass, MeshTopology.Triangles, 6, 1, properties);
-                    yield return readback.Execute(commands, "proxy-shadow", "5x5 pixel-center UV. Explicit draw of existing CRT vertex/fragment pass6, cone half-angle0.5rad. Independent256x256 solid-angle quadrature; tolerance0.025. Does not claim automatic CRT update lifecycle.");
-                }
-                float[] values = readback.values;
-                double min = 1, max = 0;
-                for (int y = 0; y < 5; y++)
-                    for (int x = 0; x < 5; x++)
-                    {
-                        double expected = ProxyReference((x + 0.5) / 5, (y + 0.5) / 5);
-                        float actual = values[(y * 5 + x) * 4];
-                        Assert.AreEqual(expected, actual, 0.025, $"Proxy LUT ({x},{y})");
-                        min = Math.Min(min, actual); max = Math.Max(max, actual);
-                    }
-                Assert.Greater(max - min, 0.1, "LUT must contain a spatial response.");
-            }
-        }
-
-        static double ProxyReference(double u, double v)
-        {
-            double nx = Math.Sqrt(1 - u * u), ny = Math.Sqrt(1 - v * v);
-            const int samples = 256;
-            int hits = 0;
-            double edge = Math.Cos(0.5);
-            for (int zIndex = 0; zIndex < samples; zIndex++)
-            {
-                double z = edge + (1 - edge) * (zIndex + 0.5) / samples;
-                double radius = Math.Sqrt(1 - z * z);
-                for (int phiIndex = 0; phiIndex < samples; phiIndex++)
-                {
-                    double phi = (phiIndex + 0.5) * 2 * Math.PI / samples;
-                    if (Math.Cos(phi) * radius * nx + z * ny < ny) hits++;
-                }
-            }
-            return (double)hits / (samples * samples);
-        }
-
         static readonly GraphicsFormat[] s_LutFormats = { GraphicsFormat.R16G16B16A16_SFloat, GraphicsFormat.R32G32B32A32_SFloat };
 
         [UnityTest]

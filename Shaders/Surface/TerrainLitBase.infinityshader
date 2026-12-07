@@ -1,0 +1,18 @@
+// The terrain past the basemap distance: the generated basemaps instead of the splat layers.
+
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Terrain.infinityshaderlib";
+
+shader "Hidden/InfinityPipeline/TerrainLitBase"
+{
+    category terrain;
+    geometry Terrain;
+    surface TerrainBase;
+    shading TerrainSurface;
+    feature TerrainPerPixelNormal, TerrainHoles;
+    passes TerrainOpaque;
+    instancing "assumeuniformscaling nomatrices nolightprobe nolightmap";
+    tag "Queue" = "Geometry-100";
+    tag "RenderType" = "Opaque";
+    tag "IgnoreProjector" = "False";
+    tag "TerrainCompatible" = "True";
+}

@@ -14,7 +14,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // Reflection probe list: record layout, blending priority and the slot state of the probe atlas. No cube is filtered.
     public class ReflectionProbeTests
     {
-        const string ProbePath = "Packages/com.infinity.render-pipeline/Shaders/Library/Lighting/ReflectionProbes.hlsl";
+        const string ProbePath = "Packages/com.infinity.render-pipeline/Shaders/Library/Lighting/ReflectionProjection.hlsl";
 
         [Test]
         public void ProbeRecord_MatchesHlslFieldForField()
@@ -52,6 +52,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         static Cubemap CreateCube() => new Cubemap(16, TextureFormat.RGBAHalf, false) { hideFlags = HideFlags.HideAndDontSave };
 
+        // A camera's filter pass records the queued filters (TakeUploads): how many it runs.
+        static int RecordUploads(ReflectionProbeAtlas atlas)
+        {
+            atlas.TakeUploads(out _, out int count);
+            return count;
+        }
+
         [Test]
         public void TakeUploads_ReusesTheArray_AndMarksProduced()
         {
@@ -67,14 +74,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(0, emptyCount);
                 Assert.IsNull(empty);
 
-                Assert.IsTrue(atlas.Acquire(key, cube, 1, true, 1, out _));
+                Assert.IsTrue(atlas.Acquire(key, cube, 1, true, false, 1, out _));
                 Assert.IsTrue(atlas.TakeUploads(out ProbeCubeUpload[] first, out int firstCount));
                 Assert.AreEqual(1, firstCount);
                 Assert.AreEqual(key, first[0].key);
-                Assert.AreEqual(0, atlas.Uploads.Count);
+                Assert.IsFalse(atlas.TakeUploads(out _, out int remaining), "the camera took every queued filter");
+                Assert.AreEqual(0, remaining);
 
                 atlas.BeginFrame();
-                Assert.IsTrue(atlas.Acquire(key, cube, 1, true, 2, out _));
+                Assert.IsTrue(atlas.Acquire(key, cube, 1, true, false, 2, out _));
                 Assert.IsTrue(atlas.TakeUploads(out ProbeCubeUpload[] second, out int secondCount));
                 Assert.AreEqual(1, secondCount);
                 Assert.AreSame(first, second);
@@ -104,28 +112,29 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 var key = new ProbeCubeKey(1, 2);
 
                 atlas.BeginFrame();
-                Assert.IsTrue(atlas.Acquire(key, cube, 1, false, 1, out int slot));
-                Assert.AreEqual(1, atlas.Uploads.Count);
-                Assert.AreEqual(slot, atlas.Uploads[0].slot);
-                atlas.MarkProduced(new[] { key }, 1);
+                Assert.IsTrue(atlas.Acquire(key, cube, 1, false, false, 1, out int slot));
+                Assert.IsTrue(atlas.TakeUploads(out ProbeCubeUpload[] uploads, out int count));
+                Assert.AreEqual(1, count);
+                Assert.AreEqual(slot, uploads[0].slot);
+                atlas.MarkRecordedProduced();
                 atlas.CommitFrame();
                 Assert.IsTrue(atlas.IsValid(key));
 
                 atlas.BeginFrame();
-                Assert.IsTrue(atlas.Acquire(key, cube, 1, false, 2, out int again));
+                Assert.IsTrue(atlas.Acquire(key, cube, 1, false, false, 2, out int again));
                 Assert.AreEqual(slot, again, "same slot while the cube is unchanged");
-                Assert.AreEqual(0, atlas.Uploads.Count, "an unchanged baked cube is not refiltered");
+                Assert.AreEqual(0, RecordUploads(atlas), "an unchanged baked cube is not refiltered");
                 atlas.CommitFrame();
 
                 atlas.BeginFrame();
-                atlas.Acquire(key, cube, 2, false, 3, out _);
-                Assert.AreEqual(1, atlas.Uploads.Count, "a changed cube is refiltered");
+                atlas.Acquire(key, cube, 2, false, false, 3, out _);
+                Assert.AreEqual(1, RecordUploads(atlas), "a changed cube is refiltered");
                 atlas.RollbackPending();
                 Assert.IsFalse(atlas.IsValid(key), "a failed refilter leaves the slot invalid");
 
                 atlas.BeginFrame();
-                atlas.Acquire(key, cube, 2, false, 4, out _);
-                Assert.AreEqual(1, atlas.Uploads.Count, "an invalid slot is filtered again");
+                atlas.Acquire(key, cube, 2, false, false, 4, out _);
+                Assert.AreEqual(1, RecordUploads(atlas), "an invalid slot is filtered again");
                 atlas.CommitFrame();
                 Assert.IsFalse(atlas.IsValid(key), "a filter whose pass was never queued does not validate the slot");
             }
@@ -150,10 +159,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 for (int frame = 1; frame <= 2; ++frame)
                 {
                     atlas.BeginFrame();
-                    atlas.Acquire(key, cube, 1, true, frame, out _);
-                    atlas.Acquire(key, cube, 1, true, frame, out _);
-                    Assert.AreEqual(1, atlas.Uploads.Count, $"frame {frame}: one filter for two cameras");
-                    atlas.MarkProduced(new[] { key }, 1);
+                    atlas.Acquire(key, cube, 1, true, false, frame, out _);
+                    atlas.Acquire(key, cube, 1, true, false, frame, out _);
+                    Assert.AreEqual(1, RecordUploads(atlas), $"frame {frame}: one filter for two cameras");
+                    atlas.MarkRecordedProduced();
                     atlas.CommitFrame();
                 }
             }
@@ -179,21 +188,60 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 var c = new ProbeCubeKey(3, 3);
 
                 atlas.BeginFrame();
-                Assert.IsTrue(atlas.Acquire(a, cube, 1, false, 1, out int slotA));
-                Assert.IsTrue(atlas.Acquire(b, cube, 1, false, 1, out _));
-                Assert.IsFalse(atlas.Acquire(c, cube, 1, false, 1, out _), "both slots are in use this frame");
+                Assert.IsTrue(atlas.Acquire(a, cube, 1, false, false, 1, out int slotA));
+                Assert.IsTrue(atlas.Acquire(b, cube, 1, false, false, 1, out _));
+                Assert.IsFalse(atlas.Acquire(c, cube, 1, false, false, 1, out _), "both slots are in use this frame");
                 Assert.AreEqual(1, atlas.RejectedThisFrame);
-                atlas.MarkProduced(new[] { a, b }, 2);
+                Assert.AreEqual(2, RecordUploads(atlas));
+                atlas.MarkRecordedProduced();
                 atlas.CommitFrame();
 
                 atlas.BeginFrame();
-                Assert.IsTrue(atlas.Acquire(b, cube, 1, false, 2, out _));
+                Assert.IsTrue(atlas.Acquire(b, cube, 1, false, false, 2, out _));
                 atlas.CommitFrame();
 
                 atlas.BeginFrame();
-                Assert.IsTrue(atlas.Acquire(c, cube, 1, false, 3, out int slotC));
+                Assert.IsTrue(atlas.Acquire(c, cube, 1, false, false, 3, out int slotC));
                 Assert.AreEqual(slotA, slotC, "the least recently used probe gives up its slot");
                 Assert.IsFalse(atlas.IsValid(a));
+                atlas.CommitFrame();
+            }
+            finally
+            {
+                atlas.Dispose();
+                pool.Dispose();
+                UnityEngine.Object.DestroyImmediate(cube);
+            }
+        }
+
+        // A raster reflection volume pins its slot: least-recently-used reuse skips it until the volume unpins it.
+        [Test]
+        public void Atlas_KeepsPinnedSlots_UntilUnpinned()
+        {
+            var pool = new ResourcePool();
+            var atlas = new ReflectionProbeAtlas(pool);
+            Cubemap cube = CreateCube();
+            try
+            {
+                atlas.Configure(32, 1);
+                var volume = new ProbeCubeKey(7, 1);
+                var probe = new ProbeCubeKey(8, 2);
+
+                atlas.BeginFrame();
+                Assert.IsTrue(atlas.Acquire(volume, cube, 1, false, true, 1, out int volumeSlot));
+                Assert.AreEqual(1, RecordUploads(atlas));
+                atlas.MarkRecordedProduced();
+                atlas.CommitFrame();
+
+                atlas.BeginFrame();
+                Assert.IsFalse(atlas.Acquire(probe, cube, 1, false, false, 2, out _), "a pinned slot unused this frame is not reclaimed");
+                atlas.CommitFrame();
+
+                atlas.Unpin(7);
+                atlas.BeginFrame();
+                Assert.IsTrue(atlas.Acquire(probe, cube, 1, false, false, 3, out int probeSlot));
+                Assert.AreEqual(volumeSlot, probeSlot);
+                Assert.IsFalse(atlas.IsValid(volume));
                 atlas.CommitFrame();
             }
             finally
@@ -213,12 +261,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 atlas.Configure(0, 8);
                 Assert.IsFalse(atlas.Enabled);
-                Assert.IsFalse(atlas.Acquire(new ProbeCubeKey(1, 1), null, 1, false, 1, out _));
+                Assert.IsFalse(atlas.Acquire(new ProbeCubeKey(1, 1), null, 1, false, false, 1, out _));
 
                 atlas.Configure(100, 8);
                 Assert.AreEqual(128, atlas.Resolution, "resolution rounds to a power of two");
                 atlas.BeginFrame();
-                Assert.IsTrue(atlas.Acquire(new ProbeCubeKey(1, 1), null, 1, false, 1, out _));
+                Assert.IsTrue(atlas.Acquire(new ProbeCubeKey(1, 1), null, 1, false, false, 1, out _));
                 atlas.CommitFrame();
                 Assert.AreEqual(1, atlas.EntryCount);
                 atlas.Configure(256, 8);
@@ -242,18 +290,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 atlas.Configure(64, 4);
                 var sharedKey = new ProbeCubeKey(0ul, 999ul);
                 atlas.BeginFrame();
-                Assert.IsTrue(atlas.Acquire(sharedKey, cube, 1, false, 1, out int slotA));
-                Assert.IsTrue(atlas.Acquire(sharedKey, cube, 1, false, 1, out int slotB));
+                Assert.IsTrue(atlas.Acquire(sharedKey, cube, 1, false, false, 1, out int slotA));
+                Assert.IsTrue(atlas.Acquire(sharedKey, cube, 1, false, false, 1, out int slotB));
                 Assert.AreEqual(slotA, slotB);
-                Assert.AreEqual(1, atlas.Uploads.Count);
-                atlas.MarkProduced(new[] { sharedKey }, 1);
+                Assert.AreEqual(1, RecordUploads(atlas));
+                atlas.MarkRecordedProduced();
                 atlas.CommitFrame();
 
                 var dynamicKey = new ProbeCubeKey(42ul, 999ul);
                 atlas.BeginFrame();
-                Assert.IsTrue(atlas.Acquire(dynamicKey, cube, 1, true, 2, out int dynamicSlot));
+                Assert.IsTrue(atlas.Acquire(dynamicKey, cube, 1, true, false, 2, out int dynamicSlot));
                 Assert.AreNotEqual(slotA, dynamicSlot);
-                atlas.MarkProduced(new[] { dynamicKey }, 1);
+                Assert.AreEqual(1, RecordUploads(atlas));
+                atlas.MarkRecordedProduced();
                 atlas.CommitFrame();
 
                 Assert.AreEqual(0, atlas.EvictProbe(0ul));

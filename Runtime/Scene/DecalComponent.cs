@@ -31,15 +31,6 @@ namespace InfinityTech.Component
         [Range(0, 180), Tooltip("Surfaces turned this far from the projector are not decaled.")]
         public float endAngleFade = 180;
 
-        [Header("Clustered Decal Surface")]
-        public Color clusteredColor = Color.white;
-        [Range(0, 1)] public float clusteredRoughness = 0.5f;
-        [Range(0, 1)] public float clusteredMetallic = 0.0f;
-        [Range(0, 1)] public float clusteredSpecular = 0.5f;
-        public bool clusteredAffectAlbedo = true;
-        public bool clusteredAffectNormal = false;
-        public bool clusteredAffectMaterial = true;
-
         // The live set of decals by entity id: the authority the scene world's decal table derives from.
         internal static readonly ComponentRegistry<DecalComponent> s_Registry = new ComponentRegistry<DecalComponent>();
         ulong m_RegistryId;
@@ -47,11 +38,17 @@ namespace InfinityTech.Component
         static readonly int s_UVScaleBiasID = Shader.PropertyToID("_DecalUVScaleBias");
         static readonly int s_AngleFadeID = Shader.PropertyToID("_DecalAngleFade");
         MaterialPropertyBlock m_Block;
+        MeshRenderer m_MeshRenderer;
 
         bool m_Registered;
 
+        // The decal's renderer (a required component): a drawn decal draws it; a clustered decal takes the look of its
+        // material (InfinityPipeline/Decal).
+        internal MeshRenderer DecalRenderer => m_MeshRenderer;
+
         void OnEnable()
         {
+            m_MeshRenderer = GetComponent<MeshRenderer>();
             EnsureUnitCube();
             ApplyDrawOrder();
             ApplyClusteredRenderer();
@@ -74,6 +71,7 @@ namespace InfinityTech.Component
 
         void OnValidate()
         {
+            m_MeshRenderer = GetComponent<MeshRenderer>();
             EnsureUnitCube();
             ApplyDrawOrder();
             ApplyClusteredRenderer();
@@ -82,18 +80,13 @@ namespace InfinityTech.Component
         // A clustered decal is uploaded, not drawn. The material's pass enable is shared by every user of that material.
         void ApplyClusteredRenderer()
         {
-            MeshRenderer meshRenderer = GetComponent<MeshRenderer>();
-            meshRenderer.enabled = executionMode != EDecalExecutionMode.Clustered;
+            m_MeshRenderer.enabled = executionMode != EDecalExecutionMode.Clustered;
         }
 
         void ApplyDrawOrder()
         {
-            MeshRenderer meshRenderer = GetComponent<MeshRenderer>();
-            if (meshRenderer != null)
-            {
-                meshRenderer.rendererPriority = drawOrder;
-                ApplyProjection(meshRenderer);
-            }
+            m_MeshRenderer.rendererPriority = drawOrder;
+            ApplyProjection(m_MeshRenderer);
         }
 
         // Projector parameters (Shaders/Library/DecalProjection.hlsl) on this renderer's property block.

@@ -2,8 +2,8 @@
 // The contract compares the reflection probe sampling path, so this fixture always compiles it.
 #define INFINITY_REFLECTION_PROBES
 #include "../../../Shaders/Library/Common.hlsl"
-#include "../../../Shaders/Library/Montcalo.hlsl"
-#include "../../../Shaders/Library/ImageBasedLighting.hlsl"
+#include "../../../Shaders/Library/MonteCarlo.hlsl"
+#include "../../../Shaders/Library/AtmosphereCommon.hlsl"
 #include "../../../Shaders/Library/Lighting/ReflectionProbes.hlsl"
 Texture2DArray<float4> TestArray;
 TextureCube<float4> TestCube;
@@ -20,7 +20,7 @@ void Compare(uint3 id : SV_DispatchThreadID)
     probe.worldToBox1 = float4(0, 1, 0, 0);
     probe.worldToBox2 = float4(0, 0, 1, 0);
     probe.parameters = float4(0.37, 6, 4, 0);
-    Results[id.x * 3] = float4(SampleGGXCubemapArray(TestArray, s.xyz, s.w / 4, 4), 1);
-    Results[id.x * 3 + 1] = float4(SampleReflectionProbe(probe, s.xyz, s.w / 4), 1);
+    Results[id.x * 3] = float4(SampleCubemapArraySeamless(TestArray, 0, s.xyz, saturate(s.w / 4) * 4), 1);
+    Results[id.x * 3 + 1] = float4(SampleReflectionAtlas(SRV_ReflectionProbeAtlas, probe, s.xyz, s.w / 4), 1);
     Results[id.x * 3 + 2] = TestCube.SampleLevel(Global_trilinear_clamp_sampler, s.xyz, s.w);
 }

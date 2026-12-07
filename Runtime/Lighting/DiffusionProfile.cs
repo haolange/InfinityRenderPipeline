@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering
         High = 2
     }
 
-    // GPU-RECORD: DiffusionProfileRecord Shaders/Library/Subsurface.hlsl
+    // GPU-RECORD: DiffusionProfileRecord Shaders/Library/Shading/DiffusionProfile.hlsl
     [StructLayout(LayoutKind.Sequential)]
     public struct DiffusionProfileRecord
     {

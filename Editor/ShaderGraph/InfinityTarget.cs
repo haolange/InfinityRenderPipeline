@@ -10,7 +10,7 @@ using UnityEditor.ShaderGraph.Serialization;
 
 namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
-    // Values match MaterialRouteUtility (_SurfaceRoute, _TranslucentStage) and InfinityLit.
+    // Values match MaterialRouteUtility (_SurfaceRoute, _TranslucentStage) and InfinityPipeline/Surface.
     enum InfinitySurfaceRoute
     {
         Deferred = 0,
@@ -52,6 +52,9 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
 
         public const string kPipelineAssetType = "InfinityTech.Rendering.Pipeline.InfinityRenderPipelineAsset";
         public const string kPipelineTag = "InfinityRenderPipeline";
+        // The routing tags MaterialRouteUtility reads and the mesh pipeline's instancing tag (MeshPassShaderUtility), as
+        // the composition compiler writes them for InfinityPipeline/Surface. A Lit graph has no forward-only keyword.
+        public const string kLitSubShaderTags = "\"InfinityRoutes\" = \"Deferred Forward\" \"InfinityMeshInstancing\" = \"True\"";
         public const string kPackagePath = "Packages/com.infinity.render-pipeline";
         public const string kTemplatePath = kPackagePath + "/Editor/ShaderGraph/Templates/ShaderPass.template";
         public const string kIncludePath = kPackagePath + "/Editor/ShaderGraph/Includes/";

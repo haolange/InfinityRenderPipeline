@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void DecalRecord_MatchesHlslByteSize()
         {
             // DecalRecord in Shaders/Library/DecalCluster.hlsl
-            Assert.AreEqual(128, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Decal.DecalRecord>());
+            Assert.AreEqual(144, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Decal.DecalRecord>());
         }
 
         [Test]
@@ -39,7 +39,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void DiffusionProfileRecord_MatchesHlslByteSize()
         {
-            // DiffusionProfileRecord in Shaders/Library/Subsurface.hlsl
+            // DiffusionProfileRecord in Shaders/Library/Shading/DiffusionProfile.hlsl
             Assert.AreEqual(32, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.DiffusionProfileRecord>());
         }
 
@@ -249,7 +249,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void ReflectionProbeRecord_MatchesHlslByteSize()
         {
-            // ReflectionProbeRecord in Shaders/Library/Lighting/ReflectionProbes.hlsl
+            // ReflectionProbeRecord in Shaders/Library/Lighting/ReflectionProjection.hlsl
             Assert.AreEqual(112, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Reflection.ReflectionProbeRecord>());
         }
 
@@ -258,6 +258,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             // ReflectionUniform in Shaders/Library/Lighting/ReflectionProbes.hlsl
             Assert.AreEqual(48, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Reflection.ReflectionUniform>());
+        }
+
+        [Test]
+        public void WindUniform_MatchesHlslByteSize()
+        {
+            // WindUniform in Shaders/Library/Geometry/WindDeformation.hlsl
+            Assert.AreEqual(368, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.SceneModules.WindUniform>());
         }
     }
 }

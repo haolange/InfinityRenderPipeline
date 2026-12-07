@@ -48,41 +48,45 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        // SSR and SSGI sample already-lit color. Deferred and forward shading occlude their own indirect diffuse and
-        // environment once, then let the screen-space signal replace that term; nothing occludes the replacement.
-        [TestCase("Shaders/Pass/Lighting/DeferredShading.shader", "float alpha = occlusion * (1.0 - saturate(ssgi.a));", "* environmentBRDF * specularOcclusion;")]
-        [TestCase("Shaders/Library/ForwardOutput.hlsl", "diffuseColor * irradiance * occlusion;", "environment * environmentBRDF * specularOcclusion;")]
-        public void IndirectComposition_OccludesOnceBeforeScreenSpaceReplacement(string path, string diffuseOcclusion, string specularOcclusion)
+        // SSR and SSGI sample already-lit color. Every surface-shading pass composes its indirect terms through
+        // ScreenSpaceLighting.hlsl: the material and screen occlusion apply once, then the screen-space signal replaces the
+        // occluded term by its confidence; nothing occludes the replacement.
+        [Test]
+        public void IndirectComposition_OccludesOnceBeforeScreenSpaceReplacement()
         {
-            string source = ReadPackageFile(path);
-            if (source.Contains("ReplaceIndirectDiffuse("))
-            {
-                AssertOccludedOnceBefore(source, diffuseOcclusion, "ReplaceIndirectDiffuse(");
-            }
-            else
-            {
-                Assert.GreaterOrEqual(source.IndexOf(diffuseOcclusion, StringComparison.Ordinal), 0, diffuseOcclusion);
-            }
-            AssertOccludedOnceBefore(source, specularOcclusion, "ReplaceEnvironmentSpecular(");
-            int lastReplacement = source.IndexOf("ReplaceEnvironmentSpecular(", StringComparison.Ordinal);
-            Assert.AreEqual(-1, source.IndexOf("occlusion", lastReplacement, StringComparison.Ordinal), "Nothing after the replacement applies occlusion again.");
+            string source = ReadPackageFile("Shaders/Library/Lighting/ScreenSpaceLighting.hlsl");
+            AssertOccludedOnceBefore(source, "diffuseColor * irradiance * materialOcclusion * screenSpace.occlusion;",
+                "indirect * (1 - saturate(screenSpace.indirectDiffuse.a))");
+            AssertOccludedOnceBefore(source, "radiance *= SpecularOcclusion(screenSpace.occlusion, perceptualRoughness, NoV);",
+                "radiance * (1 - reflectionWeight) + screenSpace.reflection;");
+            int lastReplacement = source.IndexOf("radiance * (1 - reflectionWeight) + screenSpace.reflection;", StringComparison.Ordinal);
+            Assert.AreEqual(-1, source.IndexOf("occlusion", lastReplacement, StringComparison.OrdinalIgnoreCase), "Nothing after the replacement applies occlusion again.");
+
+            // Deferred shading keeps the geometry draw's indirect diffuse through the blend factor: the same occlusion and
+            // SSGI confidence, applied once.
+            string deferred = ReadPackageFile("Shaders/Pass/Lighting/DeferredShading.shader");
+            StringAssert.Contains("float alpha = screenSpace.occlusion * (1.0 - saturate(screenSpace.indirectDiffuse.a));", deferred);
+            StringAssert.Contains("EvaluateEnvironmentSpecular(shading,", deferred);
+            string forward = ReadPackageFile("Shaders/Library/Pass/ForwardShading.hlsl");
+            StringAssert.Contains("EvaluateEnvironmentDiffuse(shading, baked, screenSpace)", forward);
+            StringAssert.Contains("EvaluateEnvironmentSpecular(shading,", forward);
         }
 
         [Test]
-        public void DeferredShading_ReadsOptionalInputsOnlyWhenTheirFeaturesRecord()
+        public void SurfaceLighting_ReadsOptionalInputsOnlyWhenTheirFeaturesRecord()
         {
-            string source = ReadPackageFile("Runtime/Pipeline/Pass/Lighting/DeferredShadingPass.cs");
+            string source = ReadPackageFile("Runtime/Pipeline/Pass/Lighting/SurfaceLightingInputs.cs");
             // The feature set decides whether an optional input exists; QueryTexture then fails loudly if the producer did not register it.
-            StringAssert.Contains("bool hasOcclusion = context.features.ShouldRecord(EFrameFeature.GTAO) || context.features.ShouldRecord(EFrameFeature.RTAO);", source);
-            StringAssert.Contains("bool hasIndirectDiffuse = context.features.ShouldRecord(EFrameFeature.SSGI);", source);
-            StringAssert.Contains("bool hasReflection = context.features.ShouldRecord(EFrameFeature.SSR);", source);
-            StringAssert.Contains("bool hasContactSun = contact && context.lights.SunHasContactShadow;", source);
-            StringAssert.Contains("bool hasContactMask = contact && context.lights.ContactLightCount > 0;", source);
-            AssertGatedRead(source, "hasOcclusion", "occlusionTextureHandle", "OcclusionBuffer");
-            AssertGatedRead(source, "hasIndirectDiffuse", "ssgiTextureHandle", "SSGIBuffer");
-            AssertGatedRead(source, "hasReflection", "ssrTextureHandle", "SSRBuffer");
-            AssertGatedRead(source, "hasContactSun", "contactShadowTextureHandle", "ContactShadowBuffer");
-            AssertGatedRead(source, "hasContactMask", "contactShadowMaskHandle", "ContactShadowMaskBuffer");
+            StringAssert.Contains("hasOcclusion = opaque && (context.features.ShouldRecord(EFrameFeature.GTAO) || context.features.ShouldRecord(EFrameFeature.RTAO)),", source);
+            StringAssert.Contains("hasIndirectDiffuse = opaque && context.features.ShouldRecord(EFrameFeature.SSGI),", source);
+            StringAssert.Contains("hasReflection = opaque && context.features.ShouldRecord(EFrameFeature.SSR),", source);
+            StringAssert.Contains("hasContactSun = contact && context.lights.SunHasContactShadow,", source);
+            StringAssert.Contains("hasContactMask = contact && context.lights.ContactLightCount > 0,", source);
+            AssertGatedQuery(source, "hasOcclusion", "occlusionHandle", "OcclusionBuffer");
+            AssertGatedQuery(source, "hasIndirectDiffuse", "ssgiTextureHandle", "SSGIBuffer");
+            AssertGatedQuery(source, "hasReflection", "ssrTextureHandle", "SSRBuffer");
+            AssertGatedQuery(source, "hasContactSun", "contactShadowSunHandle", "ContactShadowBuffer");
+            AssertGatedQuery(source, "hasContactMask", "contactShadowMaskHandle", "ContactShadowMaskBuffer");
             StringAssert.DoesNotContain("TryQueryTexture(", source);
         }
 
@@ -103,12 +107,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // The only query of the buffer sits inside the feature's branch.
-        static void AssertGatedRead(string source, string flag, string handle, string buffer)
+        static void AssertGatedQuery(string source, string flag, string handle, string buffer)
         {
-            string query = "QueryTexture(InfinityShaderIDs." + buffer + ")";
-            string pattern = @"if \(" + flag + @"\)\s*\{\s*passData\." + handle + @" = passHandle\.ReadTexture\(m_RGBuilder\.scoper\." + Regex.Escape(query) + @"\);";
-            Assert.IsTrue(Regex.IsMatch(source, pattern), flag + " gates the read of " + buffer);
-            Assert.AreEqual(1, Regex.Matches(source, Regex.Escape(query)).Count, buffer + " is queried once.");
+            string query = "graph.scoper.QueryTexture(InfinityShaderIDs." + buffer + ");";
+            string pattern = @"if \(inputs\." + flag + @"\)\s*\{\s*inputs\." + handle + @" = " + Regex.Escape(query);
+            Assert.IsTrue(Regex.IsMatch(source, pattern), flag + " gates the query of " + buffer);
+            Assert.AreEqual(1, Regex.Matches(source, Regex.Escape("QueryTexture(InfinityShaderIDs." + buffer + ")")).Count, buffer + " is queried once.");
         }
     }
 }

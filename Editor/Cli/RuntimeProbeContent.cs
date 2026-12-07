@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Editor
     // RuntimeProbeCommands.cs (the measurement) does not.
     internal static class RuntimeProbeContent
     {
-        const string k_Shader = "InfinityPipeline/InfinityLit";
+        const string k_Shader = "InfinityPipeline/Surface";
         static readonly int ID_SurfaceRoute = Shader.PropertyToID("_SurfaceRoute");
         static readonly int ID_TranslucentStage = Shader.PropertyToID("_TranslucentStage");
 

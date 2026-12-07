@@ -4,6 +4,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using InfinityTech.Component;
+using InfinityTech.Rendering.Decal;
 using InfinityTech.Rendering.Editor;
 using InfinityTech.Rendering.MaterialPipeline;
 
@@ -50,10 +51,10 @@ namespace InfinityTech.Rendering.Editor.Validation
             ground.name = "Ground";
             ground.transform.position = Vector3.zero;
             ground.transform.localScale = new Vector3(2.0f, 1.0f, 2.0f);
-            Shader litShader = Shader.Find("InfinityPipeline/InfinityLit");
+            Shader litShader = Shader.Find("InfinityPipeline/Surface");
             if (litShader == null)
             {
-                throw new System.InvalidOperationException("InfinityRP Validation: InfinityPipeline/InfinityLit shader missing.");
+                throw new System.InvalidOperationException("InfinityRP Validation: InfinityPipeline/Surface shader missing.");
             }
 
             string groundMatPath = MaterialDirectory + "/Ground.mat";
@@ -75,10 +76,10 @@ namespace InfinityTech.Rendering.Editor.Validation
             AssetDatabase.CreateAsset(groundMaterial, groundMatPath);
             ground.GetComponent<MeshRenderer>().sharedMaterial = groundMaterial;
 
-            Shader decalShader = Shader.Find("InfinityPipeline/InfinityDecal");
+            Shader decalShader = Shader.Find("InfinityPipeline/Decal");
             if (decalShader == null)
             {
-                throw new System.InvalidOperationException("InfinityRP Validation: InfinityPipeline/InfinityDecal shader missing.");
+                throw new System.InvalidOperationException("InfinityRP Validation: InfinityPipeline/Decal shader missing.");
             }
 
             Material red = CreateDecal(MaterialDirectory, "Decal_Red", new Vector3(-0.6f, 0.5f, 0.0f), new Vector3(3.0f, 1.5f, 3.0f), new Color(0.85f, 0.15f, 0.12f, 0.85f), 0, decalShader);
@@ -113,6 +114,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Material material = new Material(decalShader);
             material.SetColor("_BaseColor", color);
             material.SetFloat("_Roughness", 0.35f);
+            DecalTargetUtility.ApplyPassState(material);
             AssetDatabase.CreateAsset(material, materialPath);
 
             GameObject decalGo = new GameObject(name);

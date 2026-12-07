@@ -220,7 +220,7 @@ namespace InfinityTech.Rendering.Pipeline
                 Material[] materials = new Material[4];
                 for (int i = 0; i < 4; i++)
                 {
-                    Shader shader = Shader.Find("InfinityPipeline/InfinityLit");
+                    Shader shader = Shader.Find("InfinityPipeline/Surface");
                     if (shader == null)
                     {
                         throw new InvalidOperationException("Fixture shader was not included in this build.");
@@ -230,7 +230,7 @@ namespace InfinityTech.Rendering.Pipeline
                     material.enableInstancing = i >= 2;
                     material.SetFloat("_SurfaceRoute", i % 2);
                     material.SetFloat("_TranslucentStage", 0);
-                    material.SetFloat("_Reflectance", 0);
+                    material.SetFloat("_Metallic", 0);
                     material.SetFloat("_SpecularLevel", 0);
                     material.SetFloat("_Roughness", 1);
                     material.SetColor("_BaseColor", Color.white);

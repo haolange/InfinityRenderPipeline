@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Editor
 {
     /// <summary>
     /// Window/Infinity/Material Conversion Wizard: lists the project's Built-in, URP and HDRP materials that an
-    /// InfinityMaterialUpgraders upgrader converts, with the inputs InfinityLit cannot keep, and converts the checked
+    /// InfinityMaterialUpgraders upgrader converts, with the inputs InfinityPipeline/Surface cannot keep, and converts the checked
     /// ones in place (Undo-able; the asset keeps its GUID, so scenes and prefabs keep their references).
     /// </summary>
     public sealed class InfinityMaterialConversionWizard : EditorWindow
@@ -86,8 +86,9 @@ namespace InfinityTech.Rendering.Editor
         void OnGUI()
         {
             EditorGUILayout.HelpBox("Converts Built-in Standard / Legacy / Unlit, URP Lit / Simple Lit / Unlit and HDRP Lit / Unlit materials to " +
-                "InfinityLit / InfinityUnlit. Smoothness becomes 1 - Roughness, Metallic becomes Reflectance, transparent surfaces become " +
-                "translucent stage T0. Mask, occlusion, detail, height and emission maps have no InfinityLit input and are listed as dropped.", MessageType.Info);
+                "InfinityPipeline/Surface / Unlit. Smoothness becomes 1 - Roughness, cutout surfaces keep Alpha Clip, transparent surfaces become " +
+                "translucent stage T0. Metallic-gloss and HDRP mask maps (smoothness in alpha), detail, height and parallax maps have no Surface " +
+                "input and are listed as dropped.", MessageType.Info);
 
             using (new EditorGUILayout.HorizontalScope())
             {

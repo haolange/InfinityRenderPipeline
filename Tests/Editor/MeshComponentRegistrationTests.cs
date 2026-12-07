@@ -4,6 +4,7 @@ using NUnit.Framework;
 using UnityEngine;
 using InfinityTech.Component;
 using InfinityTech.Rendering.GPUResource;
+using InfinityTech.Rendering.MaterialPipeline;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.MeshPipeline.Tests;
 using InfinityTech.Rendering.SceneModules;
@@ -80,6 +81,88 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     finally { pool.Dispose(); }
                 }
             }
+        }
+
+        // A changed displacement bound keeps the entity: its world box grows by the new margin at the current transform
+        // (a static entity through its next pose, a dynamic one through its mobility record), and the entity is in the
+        // motion pass while the bound is positive.
+        [TestCase(EMeshMobility.Static)]
+        [TestCase(EMeshMobility.Dynamic)]
+        public void ChangedDisplacement_KeepsTheEntity_AndWidensItsWorldBox(EMeshMobility mobility)
+        {
+            var meshShader = MeshTestUtility.LoadMeshDrawShader();
+            GameObject go = null;
+            Material material = null;
+            MeshAsset asset = null;
+            var pool = new ResourcePool();
+            var sceneWorld = new SceneWorld(pool, meshShader, InfinityMeshPasses.all, InfinityMeshPasses.Shadow);
+            MeshComponent component = null;
+            try
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                go.SetActive(false);
+                go.transform.SetPositionAndRotation(new Vector3(3, 1, -2), Quaternion.Euler(0, 30, 0));
+                // A thin axis: a margin folded into local space by the smallest scale would be 20 times too wide on the others.
+                go.transform.localScale = new Vector3(0.05f, 2.0f, 1.0f);
+                Mesh mesh = go.GetComponent<MeshFilter>().sharedMesh;
+                material = MeshTestUtility.CreateRoutedMaterial(0, 0, "WindDisplacement");
+                material.EnableKeyword("_WIND");
+                material.SetFloat("_WindMaxDisplacement", 0.5f);
+                MaterialRouteUtility.ApplyPassState(material);
+                go.GetComponent<Renderer>().sharedMaterial = material;
+                asset = ScriptableObject.CreateInstance<MeshAsset>();
+                asset.hideFlags = HideFlags.DontSave;
+                asset.InitializeSingleLevel(mesh, default);
+                component = go.AddComponent<MeshComponent>();
+                component.MeshAsset = asset;
+                component.SetMaterials(new[] { material });
+                component.Mobility = mobility;
+                component.MotionVector = EMotionType.Camera;
+                go.SetActive(true);
+                SceneWorldTestUtility.UpdateOwn(sceneWorld, component);
+
+                MeshWorld world = sceneWorld.meshes;
+                MeshEntityId entity = component.entityId;
+                Assert.IsTrue(world.IsAlive(entity));
+                AssertWorldBox(world, entity, mesh, go.transform, 0.5f);
+                Assert.AreEqual(1, world.GetPassCache(InfinityMeshPasses.Motion).memberEntityCount, "displaced vertices draw motion vectors");
+
+                material.SetFloat("_WindMaxDisplacement", 1.5f);
+                MaterialRouteUtility.ApplyPassState(material);
+                SceneWorldTestUtility.UpdateOwn(sceneWorld, component);
+                Assert.AreEqual(entity, component.entityId, "a changed bound keeps the entity");
+                AssertWorldBox(world, entity, mesh, go.transform, 1.5f);
+
+                material.SetFloat("_WindMaxDisplacement", 0.0f);
+                MaterialRouteUtility.ApplyPassState(material);
+                SceneWorldTestUtility.UpdateOwn(sceneWorld, component);
+                Assert.AreEqual(entity, component.entityId);
+                AssertWorldBox(world, entity, mesh, go.transform, 0.0f);
+                Assert.AreEqual(0, world.GetPassCache(InfinityMeshPasses.Motion).memberEntityCount, "without displacement a camera-motion entity leaves the motion pass");
+            }
+            finally
+            {
+                try
+                {
+                    if (go != null) UnityEngine.Object.DestroyImmediate(go);
+                    SceneWorldTestUtility.UpdateOwn(sceneWorld, component);
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(material);
+                    UnityEngine.Object.DestroyImmediate(asset);
+                    try { SceneWorldTestUtility.Dispose(sceneWorld); }
+                    finally { pool.Dispose(); }
+                }
+            }
+        }
+
+        static void AssertWorldBox(MeshWorld world, MeshEntityId entity, Mesh mesh, Transform transform, float margin)
+        {
+            Assert.IsTrue(world.TryGetPose(entity, out Unity.Mathematics.float4x4 _, out InfinityTech.Core.Geometry.BoundingBox bounds));
+            InfinityTech.Core.Geometry.BoundingBox expected = new MeshEntityBounds(mesh.bounds, margin).ToWorld(transform.localToWorldMatrix);
+            Assert.That(Unity.Mathematics.math.cmax(Unity.Mathematics.math.abs(bounds.center - expected.center)), Is.LessThan(1e-4f), "center");
+            Assert.That(Unity.Mathematics.math.cmax(Unity.Mathematics.math.abs(bounds.extents - expected.extents)), Is.LessThan(1e-4f), "extents grow by the margin");
         }
 
         [Test]

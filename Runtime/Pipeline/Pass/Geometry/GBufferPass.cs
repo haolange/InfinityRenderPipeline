@@ -59,6 +59,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle dBufferBHandle;
             public RGTextureHandle dBufferCHandle;
             public RGBufferHandle atmosphereSkySHHandle;
+            public RGTextureHandle shadingLookupHandle;
         }
 
         internal void RasterGBuffer(in ViewContext context, in RGMeshViewHandle viewHandle)
@@ -128,6 +129,8 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle dBufferBHandle = bindDBuffer ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DBufferB) : default;
             RGTextureHandle dBufferCHandle = bindDBuffer ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DBufferC) : default;
             RGBufferHandle atmosphereSkySHHandle = m_RGBuilder.scoper.QueryBuffer(InfinityShaderIDs.AtmosphereSkySH);
+            // The layers of a forward material's surface attenuate its geometry diffuse color by their directional albedo.
+            RGTextureHandle shadingLookupHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.ShadingLookup);
 
             RGRendererListHandle gbufferRendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, InfinityPassIDs.RasterGBufferPass,
                 new RenderQueueRange(0, 2999), SortingCriteria.QuantizedFrontToBack, PerObjectData.Lightmaps | PerObjectData.LightProbe | PerObjectData.ShadowMask | PerObjectData.OcclusionProbe | PerObjectData.LightProbeProxyVolume | PerObjectData.OcclusionProbeProxyVolume, m_Settings.enableInstanceBatch));
@@ -159,6 +162,7 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.meshDrawListHandle = passHandle.UseMeshDrawList(gbufferMeshDrawListHandle);
                     passData.rendererListHandle = passHandle.UseRendererList(gbufferRendererListHandle);
                     passData.atmosphereSkySHHandle = passHandle.ReadBuffer(atmosphereSkySHHandle);
+                    passData.shadingLookupHandle = passHandle.ReadTexture(shadingLookupHandle);
                     if (bindDBuffer)
                     {
                         passData.dBufferAHandle = passHandle.ReadTexture(dBufferAHandle);
@@ -178,6 +182,7 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetKeyword(GBufferPassUtilityData.SidebandKeyword, passData.sideband);
                     cmdEncoder.SetGlobalVector(GBufferPassUtilityData.MixedLightChannelsID, passData.mixedLightChannels);
                     cmdEncoder.SetGlobalBuffer(InfinityShaderIDs.AtmosphereSkySH, passData.atmosphereSkySHHandle);
+                    cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_ShadingLookup, passData.shadingLookupHandle);
                     if (passData.bindDBuffer)
                     {
                         cmdEncoder.SetGlobalTexture(InfinityShaderIDs.DBufferA, passData.dBufferAHandle);

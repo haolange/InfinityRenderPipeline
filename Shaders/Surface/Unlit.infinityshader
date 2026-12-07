@@ -1,0 +1,19 @@
+// InfinityPipeline/Unlit: base map times base color times vertex color, alpha blended, in Unity's unlit pass and the
+// T2 stage.
+
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Geometry.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Surface.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Passes.infinityshaderlib";
+
+shader "InfinityPipeline/Unlit"
+{
+    category unlit;
+    geometry Mesh;
+    surface Unlit;
+    feature AlphaClip;
+    passes UnlitStages;
+    tag "Queue" = "Transparent";
+    tag "RenderType" = "Transparent";
+    tag "IgnoreProjector" = "True";
+    inspector "InfinityTech.Rendering.Editor.InfinityMaterialGUI";
+}

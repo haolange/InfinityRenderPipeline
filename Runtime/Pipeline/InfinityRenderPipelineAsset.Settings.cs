@@ -35,6 +35,7 @@ namespace InfinityTech.Rendering.Pipeline
             internal readonly bool supportProbeVolumeGPUStreaming, supportProbeVolumeDiskStreaming, supportProbeVolumeScenarios, supportProbeVolumeScenarioBlending;
             internal readonly FrameSettings defaultFrameSettings, reflectionFrameSettings;
             internal readonly int reflectionProbeResolution, maxReflectionProbes, cookieAtlasResolution, cookieMaxSize;
+            internal readonly int decalTextureResolution, decalTextureSlots;
             internal readonly EDepthStencilFormat depthStencilFormat;
             internal readonly bool enableRenderingLayers;
             internal readonly bool enableAnalyticShadow;
@@ -78,6 +79,8 @@ namespace InfinityTech.Rendering.Pipeline
                 reflectionFrameSettings = asset.reflectionFrameSettings;
                 reflectionProbeResolution = asset.reflectionProbeResolution;
                 maxReflectionProbes = asset.maxReflectionProbes;
+                decalTextureResolution = asset.decalTextureResolution;
+                decalTextureSlots = asset.decalTextureSlots;
                 cookieAtlasResolution = asset.cookieAtlasResolution;
                 cookieMaxSize = asset.cookieMaxSize;
                 depthStencilFormat = asset.m_DepthStencilFormat;

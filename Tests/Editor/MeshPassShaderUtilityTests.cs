@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void FindPassIndex_ShaderReplacement_ResolvesCurrentShaderIncludingMissingPass()
         {
-            Shader lit = Shader.Find("InfinityPipeline/InfinityLit");
+            Shader lit = Shader.Find("InfinityPipeline/Surface");
             Shader fullscreen = Shader.Find("InfinityPipeline/Utility/DrawFullScreen");
             Assert.NotNull(lit);
             Assert.NotNull(fullscreen);
@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void FindPassIndex_RejectsMissingMaterialOrLightMode()
         {
-            var material = new Material(Shader.Find("InfinityPipeline/InfinityLit"));
+            var material = new Material(Shader.Find("InfinityPipeline/Surface"));
             try
             {
                 Assert.Throws<ArgumentNullException>(() => MeshPassShaderUtility.FindPassIndex(null, "RasterGBufferPass"));
@@ -54,9 +54,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void MeshInstancing_IsDeclaredByInfinityLit()
+        public void MeshInstancing_IsDeclaredBySurface()
         {
-            Shader lit = Shader.Find("InfinityPipeline/InfinityLit");
+            Shader lit = Shader.Find("InfinityPipeline/Surface");
             Shader fullscreen = Shader.Find("InfinityPipeline/Utility/DrawFullScreen");
             Assert.NotNull(lit);
             Assert.NotNull(fullscreen);

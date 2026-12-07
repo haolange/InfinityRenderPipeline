@@ -52,11 +52,38 @@ def run_dxc(dxc, src_path, entry, profile, defines, incdirs):
         return errs[:8] or [(p.stderr or 'unknown failure')[:400]]
     return None
 
+def link_dir(src, dst):
+    target = os.path.abspath(src)
+    try:
+        os.symlink(target, dst)
+    except OSError:
+        if os.name != "nt":
+            raise
+        subprocess.check_call(
+            ["cmd", "/c", "mklink", "/J", dst, target],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+def cleanup_root(root):
+    if not root or not os.path.exists(root):
+        return
+    pk = os.path.join(root, "Packages")
+    if os.path.isdir(pk):
+        for entry in os.listdir(pk):
+            p = os.path.join(pk, entry)
+            if os.path.islink(p) and os.name != "nt":
+                os.unlink(p)
+            else:
+                os.rmdir(p)
+        os.rmdir(pk)
+    os.rmdir(root)
+
 def stage_root(repo, corerp):
     root = tempfile.mkdtemp(prefix="irp_inc_")
     pk = os.path.join(root, "Packages"); os.makedirs(pk)
-    os.symlink(os.path.abspath(corerp), os.path.join(pk, "com.unity.render-pipelines.core"))
-    os.symlink(os.path.abspath(repo), os.path.join(pk, "com.infinity.render-pipeline"))
+    link_dir(corerp, os.path.join(pk, "com.unity.render-pipelines.core"))
+    link_dir(repo, os.path.join(pk, "com.infinity.render-pipeline"))
     return root
 
 def check_compute(dxc, repo, path, incdirs, failures, counts):
@@ -101,20 +128,24 @@ def main():
     ap.add_argument("--only", default=None, help="substring filter on relative path")
     a = ap.parse_args()
     root = stage_root(a.repo, a.corerp)
-    incdirs = [root]
-    failures, counts = [], {'compiled': 0}
-    walks = [os.walk(os.path.join(a.repo, d)) for d in ("Shaders", "Tests/Editor/Shaders") if os.path.isdir(os.path.join(a.repo, d))]
-    for dp, _, fs in (entry for w in walks for entry in w):
-        for fn in sorted(fs):
-            p = os.path.join(dp, fn)
-            rel = os.path.relpath(p, a.repo)
-            if a.only and a.only not in rel: continue
-            if fn.endswith(".compute"):
-                check_compute(a.dxc, a.repo, p, incdirs, failures, counts)
-            elif fn.endswith(".shader"):
-                check_shader(a.dxc, a.repo, p, incdirs, failures, counts)
-    json.dump({"counts": counts, "failures": failures}, open(a.out, "w"), indent=1)
-    print(f"compiled={counts['compiled']} failures={len(failures)}")
+    try:
+        incdirs = [root]
+        failures, counts = [], {'compiled': 0}
+        walks = [os.walk(os.path.join(a.repo, d)) for d in ("Shaders", "Tests/Editor/Shaders") if os.path.isdir(os.path.join(a.repo, d))]
+        for dp, _, fs in (entry for w in walks for entry in w):
+            for fn in sorted(fs):
+                p = os.path.join(dp, fn)
+                rel = os.path.relpath(p, a.repo)
+                if a.only and a.only not in rel: continue
+                if fn.endswith(".compute"):
+                    check_compute(a.dxc, a.repo, p, incdirs, failures, counts)
+                elif fn.endswith(".shader"):
+                    check_shader(a.dxc, a.repo, p, incdirs, failures, counts)
+        with open(a.out, "w") as out_file:
+            json.dump({"counts": counts, "failures": failures}, out_file, indent=1)
+        print(f"compiled={counts['compiled']} failures={len(failures)}")
+    finally:
+        cleanup_root(root)
 
 if __name__ == "__main__":
     main()

@@ -6,16 +6,16 @@
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
 #include "GBufferNormal.hlsl"
 
-// GBuffer A (R8G8B8A8_SRGB): albedo rgb, roughness. GBuffer B (R8G8B8A8_UNorm): octahedral normal xy, metallic, specular.
-// Deferred and forward pixels both write it; for a forward pixel it is the surface proxy of the screen-space effects.
-
-struct SurfaceData
+// GBuffer A (R8G8B8A8_SRGB): base color rgb, roughness. GBuffer B (R8G8B8A8_UNorm): octahedral normal xy, metallic,
+// specular level. A deferred pixel stores its Standard surface; a forward pixel stores the proxy its shading model exports
+// (ExportSurfaceProxy) for the screen-space, ray-tracing and reflection consumers.
+struct SurfaceProxy
 {
-    float3 Albedo;
-    float  Roughness;
-    float3 Normal;
-    float  Metallic;
-    float  Specular;
+    float3 baseColor;
+    float roughness;
+    float3 normalWS;
+    float metallic;
+    float specularLevel;
 };
 
 float DecodeGBufferRoughness(float4 gBufferA)
@@ -23,21 +23,23 @@ float DecodeGBufferRoughness(float4 gBufferA)
     return gBufferA.a;
 }
 
-void EncodeSurfaceGBuffer(SurfaceData surface, out float4 gBufferA, out float4 gBufferB)
+void EncodeSurfaceProxy(SurfaceProxy proxy, out float4 gBufferA, out float4 gBufferB)
 {
-    gBufferA = float4(surface.Albedo, surface.Roughness);
-    gBufferB = float4(EncodeOctahedralNormal(surface.Normal), surface.Metallic, surface.Specular);
+    gBufferA = float4(proxy.baseColor, proxy.roughness);
+    gBufferB = float4(EncodeOctahedralNormal(proxy.normalWS), proxy.metallic, proxy.specularLevel);
 }
 
-void DecodeSurface(uint2 pixel, Texture2D texA, Texture2D texB, out SurfaceData surface)
+SurfaceProxy DecodeSurfaceProxy(uint2 pixel, Texture2D textureA, Texture2D textureB)
 {
-    float4 gBufferA = texA[pixel];
-    float4 gBufferB = texB[pixel];
-    surface.Albedo = gBufferA.rgb;
-    surface.Roughness = gBufferA.a;
-    surface.Normal = DecodeGBufferNormal(gBufferB);
-    surface.Metallic = gBufferB.b;
-    surface.Specular = gBufferB.a;
+    float4 gBufferA = textureA[pixel];
+    float4 gBufferB = textureB[pixel];
+    SurfaceProxy proxy;
+    proxy.baseColor = gBufferA.rgb;
+    proxy.roughness = gBufferA.a;
+    proxy.normalWS = DecodeGBufferNormal(gBufferB);
+    proxy.metallic = gBufferB.b;
+    proxy.specularLevel = gBufferB.a;
+    return proxy;
 }
 
 #endif

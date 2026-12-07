@@ -1,0 +1,22 @@
+// InfinityPipeline/LayeredSurface: two to four material layers painted by vertex color or a blend mask, optionally
+// height blended and coated.
+
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Geometry.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Shading.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Surface.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Passes.infinityshaderlib";
+
+shader "InfinityPipeline/LayeredSurface"
+{
+    category surface;
+    geometry Mesh;
+    surface Layered;
+    shading Surface;
+    feature AlphaClip, LayerCount, LayerBlendMask, LayerNormalMaps, LayerMaskMaps, HeightBlend, Coating;
+    passes Opaque, Meta;
+    meshinstancing;
+    instancing "procedural:SetupInfinityInstance renderinglayer";
+    tag "RenderType" = "Opaque";
+    tag "IgnoreProjector" = "True";
+    inspector "InfinityTech.Rendering.Editor.InfinityMaterialGUI";
+}

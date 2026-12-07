@@ -6,7 +6,7 @@ namespace InfinityTech.Component
     public static class LivenessMarkerUtility
     {
         public const string ObjectName = "LivenessMarker";
-        public const string LitShaderName = "InfinityPipeline/InfinityLit";
+        public const string LitShaderName = "InfinityPipeline/Surface";
 
         public static LivenessMarker EnsureInScene(Camera camera)
         {
@@ -50,7 +50,7 @@ namespace InfinityTech.Component
             Shader shader = Shader.Find(LitShaderName);
             if (shader == null)
             {
-                throw new InvalidOperationException("InfinityRP: InfinityPipeline/InfinityLit shader missing.");
+                throw new InvalidOperationException("InfinityRP: InfinityPipeline/Surface shader missing.");
             }
 
             Material material = new Material(shader);

@@ -955,6 +955,35 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void SubResourceColorAttachment_BindsOutsideNativeGroups_AndRejectsNegativeIndices()
+        {
+            RGBuilder graph = GraphWithCaps(true);
+            try
+            {
+                RGTextureHandle targetHandle = graph.CreateTexture(Color("SubResourceTarget"));
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("WholeTarget"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.SetColorAttachment(targetHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("MipAndSlice"));
+                    passHandle.EnablePassCulling(false);
+                    Assert.Throws<ArgumentOutOfRangeException>(() => passHandle.SetColorAttachment(targetHandle, 0, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, -1, 0));
+                    Assert.Throws<ArgumentOutOfRangeException>(() => passHandle.SetColorAttachment(targetHandle, 0, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, 0, -2));
+                    passHandle.SetColorAttachment(targetHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, 1, 2);
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+
+                Compile(graph);
+                Assert.GreaterOrEqual(graph.CompiledPass(0).mergeGroup, 0, "mip 0, slice 0 binds as before");
+                Assert.Less(graph.CompiledPass(1).mergeGroup, 0, "another mip or slice binds outside native render-pass groups");
+            }
+            finally { graph.Dispose(); }
+        }
+
+        [Test]
         public void InputAttachment_Color_FallsBackAndSplitsGroup_WhenCapabilityUnsupported()
         {
             RGBuilder graph = GraphWithCaps(false);

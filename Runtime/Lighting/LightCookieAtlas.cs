@@ -43,7 +43,7 @@ namespace InfinityTech.Rendering.LightPipeline
     }
 
     // A texture copy the cookie pass records this frame.
-    internal struct CookieUpload
+    internal struct CookieUpload : IAtlasUpload<CookieKey>
     {
         public CookieKey key;
         public Texture source;
@@ -51,68 +51,42 @@ namespace InfinityTech.Rendering.LightPipeline
         public ECookieChannels channels;
         public Vector2Int position;
         public int size;
+
+        public CookieKey Key => key;
+        public Texture Source => source;
     }
 
     /// <summary>
     /// Light cookie and IES atlas: one persistent RGBA8 texture with a full mip chain; textures live in power-of-two
     /// blocks (AtlasQuadAllocator) keyed by texture identity and layout, re-uploaded when the source contents change.
-    /// Same transaction as the cached shadow atlas: an upload is pending until its pass is queued (MarkProduced) and
-    /// committed with a submitted frame; a failed frame invalidates the blocks it wrote. Blocks of textures not used
-    /// this frame are evicted least-recently-used when space runs out.
+    /// The atlas content transaction (AtlasContent, shared with the reflection probe atlas and the decal arrays): an upload
+    /// is pending until its pass is queued (MarkRecordedProduced) and committed with a submitted frame; a failed frame
+    /// invalidates the blocks it wrote. Blocks of textures not used this frame are evicted least-recently-used when space
+    /// runs out.
     /// </summary>
     internal sealed class LightCookieAtlas : IFrameTransaction, IDisposable
     {
         public static readonly int AtlasID = Shader.PropertyToID("_LightCookieAtlasTexture");
         public const int MinBlockSize = 16;
 
-        readonly struct SourceState : IEquatable<SourceState>
-        {
-            readonly Hash128 imageHash;
-            readonly GraphicsFormat format;
-            readonly int width, height, mipCount;
-            readonly ECookieChannels channels;
-
-            public SourceState(Texture texture, int width, int height, ECookieChannels channels)
-            {
-                imageHash = default;
-#if UNITY_EDITOR
-                // Reimport can preserve both the native texture identity and updateCount.
-                if (texture != null)
-                {
-                    imageHash = texture.imageContentsHash;
-                }
-#endif
-                format = texture != null ? texture.graphicsFormat : GraphicsFormat.None;
-                this.width = width;
-                this.height = height;
-                mipCount = texture != null ? texture.mipmapCount : 0;
-                this.channels = channels;
-            }
-
-            public bool Equals(SourceState other) => imageHash == other.imageHash && format == other.format
-                && width == other.width && height == other.height && mipCount == other.mipCount && channels == other.channels;
-        }
-
-        struct Entry
+        struct Entry : IAtlasEntry
         {
             public Vector2Int position;
             public int size;
-            public bool valid;
-            public uint updateCount;
             public int lastUsedFrame;
-            public bool pending;
-            public bool produced;
-            public uint pendingUpdateCount;
-            public SourceState source;
-            public SourceState pendingSource;
+            AtlasContent m_Content;
+
+            public AtlasContent Content
+            {
+                get => m_Content;
+                set => m_Content = value;
+            }
         }
 
         readonly HistoryCache m_History;
         readonly Dictionary<CookieKey, Entry> m_Entries = new Dictionary<CookieKey, Entry>();
         readonly List<CookieKey> m_Scratch = new List<CookieKey>();
-        readonly List<CookieUpload> m_Uploads = new List<CookieUpload>();
-        CookieUpload[] m_RecordedUploads;
-        int m_RecordedCount;
+        readonly AtlasUploadQueue<CookieKey, CookieUpload> m_Uploads = new AtlasUploadQueue<CookieKey, CookieUpload>();
         AtlasQuadAllocator m_Allocator;
 
         public int AtlasSize
@@ -128,8 +102,6 @@ namespace InfinityTech.Rendering.LightPipeline
         public int MipCount => AtlasSize > 0 ? (int)Math.Log(AtlasSize, 2) + 1 : 1;
         public int EntryCount => m_Entries.Count;
         public bool Enabled => AtlasSize > 0;
-        // Uploads recorded by Acquire this frame, consumed by the cookie pass.
-        public List<CookieUpload> Uploads => m_Uploads;
         // Textures that did not fit this frame (Rendering Debugger).
         public int RejectedThisFrame
         {
@@ -140,7 +112,7 @@ namespace InfinityTech.Rendering.LightPipeline
         public void BeginFrame()
         {
             m_History.BeginFrame();
-            m_Uploads.Clear();
+            m_Uploads.Pending.Clear();
             RejectedThisFrame = 0;
         }
 
@@ -227,21 +199,17 @@ namespace InfinityTech.Rendering.LightPipeline
             }
 
             entry.lastUsedFrame = frame;
-            var source = new SourceState(texture, width, height, channels);
-            bool current = entry.pending
-                ? entry.pendingUpdateCount == updateCount && entry.pendingSource.Equals(source)
-                : entry.valid && entry.updateCount == updateCount && entry.source.Equals(source);
-            if (!current)
+            var source = new TextureSourceState(texture, width, height, (int)channels);
+            AtlasContent content = entry.Content;
+            if (!content.IsCurrent(frame, updateCount, source, false))
             {
-                entry.pending = true;
-                entry.produced = false;
-                entry.pendingUpdateCount = updateCount;
-                entry.pendingSource = source;
+                content.Reserve(frame, updateCount, source);
                 if (texture != null)
                 {
-                    m_Uploads.Add(new CookieUpload { key = key, source = texture, layout = layout, channels = channels, position = entry.position, size = size });
+                    m_Uploads.Pending.Add(new CookieUpload { key = key, source = texture, layout = layout, channels = channels, position = entry.position, size = size });
                 }
             }
+            entry.Content = content;
             m_Entries[key] = entry;
             float inv = 1.0f / AtlasSize;
             uvRect = new Vector4(entry.position.x * inv, entry.position.y * inv, size * inv, size * inv);
@@ -258,7 +226,7 @@ namespace InfinityTech.Rendering.LightPipeline
                 int oldest = int.MaxValue;
                 foreach (KeyValuePair<CookieKey, Entry> pair in m_Entries)
                 {
-                    if (pair.Value.lastUsedFrame >= frame || pair.Value.pending)
+                    if (pair.Value.lastUsedFrame >= frame || pair.Value.Content.Pending)
                     {
                         continue;
                     }
@@ -280,162 +248,30 @@ namespace InfinityTech.Rendering.LightPipeline
             return true;
         }
 
-        // Copies this camera's pending uploads into the atlas scratch and clears the list. The scratch grows by
-        // doubling and is reused by the next camera after this camera's queue observer has run.
-        public bool TakeUploads(out CookieUpload[] uploads, out int count)
-        {
-            count = m_Uploads.Count;
-            if (count == 0)
-            {
-                uploads = null;
-                return false;
-            }
+        // Takes this camera's pending uploads for its cookie pass; the atlas keeps them for its queue observer.
+        public bool TakeUploads(out CookieUpload[] uploads, out int count) => m_Uploads.Take(out uploads, out count);
 
-            EnsureRecordedCapacity(count);
-            m_Uploads.CopyTo(0, m_RecordedUploads, 0, count);
-            m_Uploads.Clear();
-            m_RecordedCount = count;
-            uploads = m_RecordedUploads;
-            return true;
-        }
+        // Queue acceptance overwrites the recorded blocks: the old committed versions must not become reusable if a later
+        // update is discarded before it reaches the queue.
+        public void MarkRecordedProduced() => m_Uploads.MarkRecordedProduced(m_Entries);
 
-        public void MarkProduced(CookieKey[] keys, int count)
-        {
-            for (int i = 0; i < count; ++i)
-            {
-                MarkPendingProduced(keys[i]);
-            }
-        }
-
-        public void MarkRecordedProduced()
-        {
-            int count = m_RecordedCount;
-            m_RecordedCount = 0;
-            for (int i = 0; i < count; ++i)
-            {
-                MarkPendingProduced(m_RecordedUploads[i].key);
-            }
-        }
-
-        void EnsureRecordedCapacity(int count)
-        {
-            if (m_RecordedUploads != null && m_RecordedUploads.Length >= count)
-            {
-                return;
-            }
-
-            int capacity = m_RecordedUploads == null ? 4 : m_RecordedUploads.Length;
-            while (capacity < count)
-            {
-                capacity *= 2;
-            }
-
-            m_RecordedUploads = new CookieUpload[capacity];
-        }
-
-        // Queue acceptance overwrites this physical block. The old committed version must not become
-        // reusable if a later update is discarded before it reaches the queue.
-        void MarkPendingProduced(CookieKey key)
-        {
-            if (m_Entries.TryGetValue(key, out Entry entry) && entry.pending)
-            {
-                entry.valid = false;
-                entry.produced = true;
-                m_Entries[key] = entry;
-            }
-        }
-
-        // The atlas is written in place. After a queue failure an accepted upload may still write a slot, so its pending
-        // state stays for frame completion to invalidate; otherwise the failed camera's reservations return.
-        public void CameraFailed(bool queueUncertain)
-        {
-            if (!queueUncertain)
-            {
-                DiscardUnproducedPending();
-            }
-        }
-
-        // Recording can consume the upload list before any pass reaches its queue. A failed camera must
-        // return those reservations so another camera can upload the same texture version this frame.
-        // Keep committed contents and accepted production: neither was changed by an unqueued upload.
-        public void DiscardUnproducedPending()
-        {
-            m_Scratch.Clear();
-            m_Scratch.AddRange(m_Entries.Keys);
-            foreach (CookieKey key in m_Scratch)
-            {
-                Entry entry = m_Entries[key];
-                if (!entry.pending || entry.produced)
-                {
-                    continue;
-                }
-                entry.pending = false;
-                m_Entries[key] = entry;
-            }
-
-            for (int i = m_Uploads.Count - 1; i >= 0; --i)
-            {
-                if (!m_Entries.TryGetValue(m_Uploads[i].key, out Entry entry) || !entry.pending)
-                    m_Uploads.RemoveAt(i);
-            }
-        }
+        public void CameraFailed(bool queueUncertain) => m_Uploads.CameraFailed(queueUncertain, m_Entries, m_Scratch);
 
         public void CommitFrame()
         {
             m_History.CommitFrame();
-            m_Scratch.Clear();
-            m_Scratch.AddRange(m_Entries.Keys);
-            foreach (CookieKey key in m_Scratch)
-            {
-                Entry entry = m_Entries[key];
-                if (!entry.pending)
-                {
-                    continue;
-                }
-                entry.valid = entry.produced;
-                if (entry.produced)
-                {
-                    entry.updateCount = entry.pendingUpdateCount;
-                    entry.source = entry.pendingSource;
-                }
-                entry.pending = false;
-                entry.produced = false;
-                m_Entries[key] = entry;
-            }
+            AtlasContentTable.Commit(m_Entries, m_Scratch);
         }
 
         public void RollbackPending()
         {
             m_History.RollbackPending();
-            m_Scratch.Clear();
-            m_Scratch.AddRange(m_Entries.Keys);
-            foreach (CookieKey key in m_Scratch)
-            {
-                Entry entry = m_Entries[key];
-                if (!entry.pending)
-                {
-                    continue;
-                }
-                entry.valid = false;
-                entry.pending = false;
-                entry.produced = false;
-                m_Entries[key] = entry;
-            }
+            AtlasContentTable.Rollback(m_Entries, m_Scratch);
         }
 
-        public bool IsValid(in CookieKey key) => m_Entries.TryGetValue(key, out Entry entry) && entry.valid;
+        public bool IsValid(in CookieKey key) => m_Entries.TryGetValue(key, out Entry entry) && entry.Content.Valid;
 
-        public void InvalidateAll()
-        {
-            m_Scratch.Clear();
-            m_Scratch.AddRange(m_Entries.Keys);
-            foreach (CookieKey key in m_Scratch)
-            {
-                Entry entry = m_Entries[key];
-                entry.valid = false;
-                m_Entries[key] = entry;
-            }
-        }
+        public void InvalidateAll() => AtlasContentTable.Invalidate(m_Entries, m_Scratch);
 
         public void FlushRetired(ResourceReuseFence fence) => m_History.FlushRetired(fence);
 

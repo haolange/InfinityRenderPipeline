@@ -40,11 +40,14 @@ namespace InfinityTech.Rendering.Reflection
         }
     }
 
-    internal struct ProbeCubeUpload
+    internal struct ProbeCubeUpload : IAtlasUpload<ProbeCubeKey>
     {
         public ProbeCubeKey key;
         public Texture source;
         public int slot;
+
+        public ProbeCubeKey Key => key;
+        public Texture Source => source;
     }
 
     /// <summary>
@@ -53,59 +56,32 @@ namespace InfinityTech.Rendering.Reflection
     /// a slot or its contents, sampling format or Texture.updateCount changes. A realtime probe is filtered every frame
     /// it is visible (once per frame across cameras). Same transaction as the cookie atlas: filtering is pending until its
     /// pass is queued and the frame is submitted; a failed frame invalidates what it wrote. Slots of probes not used
-    /// this frame are reused least-recently-used.
+    /// this frame are reused least-recently-used; a pinned slot (a registered raster reflection volume) is never
+    /// reclaimed until its owner unpins or evicts it.
     /// </summary>
     internal sealed class ReflectionProbeAtlas : IFrameTransaction, IDisposable
     {
         public static readonly int AtlasID = Shader.PropertyToID("_ReflectionProbeAtlasTexture");
 
-        readonly struct SourceState : IEquatable<SourceState>
-        {
-            readonly Hash128 imageHash;
-            readonly GraphicsFormat format;
-            readonly int width, height, mipCount;
-
-            public SourceState(Texture texture)
-            {
-                imageHash = default;
-#if UNITY_EDITOR
-                // Reimport can preserve both texture identity and updateCount.
-                if (texture != null)
-                {
-                    imageHash = texture.imageContentsHash;
-                }
-#endif
-                format = texture != null ? texture.graphicsFormat : GraphicsFormat.None;
-                width = texture != null ? texture.width : 0;
-                height = texture != null ? texture.height : 0;
-                mipCount = texture != null ? texture.mipmapCount : 0;
-            }
-
-            public bool Equals(SourceState other) => imageHash == other.imageHash && format == other.format
-                && width == other.width && height == other.height && mipCount == other.mipCount;
-        }
-
-        struct Entry
+        struct Entry : IAtlasEntry
         {
             public int slot;
-            public bool valid;
-            public uint updateCount;
+            public bool pinned;
             public int lastUsedFrame;
-            public bool pending;
-            public bool produced;
-            public uint pendingUpdateCount;
-            public SourceState source;
-            public SourceState pendingSource;
-            public int pendingFrame;
+            AtlasContent m_Content;
+
+            public AtlasContent Content
+            {
+                get => m_Content;
+                set => m_Content = value;
+            }
         }
 
         readonly HistoryCache m_History;
         readonly Dictionary<ProbeCubeKey, Entry> m_Entries = new Dictionary<ProbeCubeKey, Entry>();
         readonly List<ProbeCubeKey> m_Scratch = new List<ProbeCubeKey>();
         readonly Stack<int> m_FreeSlots = new Stack<int>();
-        readonly List<ProbeCubeUpload> m_Uploads = new List<ProbeCubeUpload>();
-        ProbeCubeUpload[] m_RecordedUploads;
-        int m_RecordedCount;
+        readonly AtlasUploadQueue<ProbeCubeKey, ProbeCubeUpload> m_Uploads = new AtlasUploadQueue<ProbeCubeKey, ProbeCubeUpload>();
 
         public int Resolution
         {
@@ -120,7 +96,6 @@ namespace InfinityTech.Rendering.Reflection
         public int MipCount => Resolution > 0 ? (int)Math.Log(Resolution, 2) + 1 : 1;
         public bool Enabled => Resolution > 0 && SlotCount > 0;
         public int EntryCount => m_Entries.Count;
-        public List<ProbeCubeUpload> Uploads => m_Uploads;
         public int RejectedThisFrame
         {
             get;
@@ -130,7 +105,7 @@ namespace InfinityTech.Rendering.Reflection
         public void BeginFrame()
         {
             m_History.BeginFrame();
-            m_Uploads.Clear();
+            m_Uploads.Pending.Clear();
             RejectedThisFrame = 0;
         }
 
@@ -179,8 +154,8 @@ namespace InfinityTech.Rendering.Reflection
         }
 
         // Slot of the probe's cube, queuing a filter pass when it is new, changed or realtime. False when disabled or
-        // every slot is in use this frame.
-        public bool Acquire(in ProbeCubeKey key, Texture source, uint updateCount, bool realtime, int frame, out int slot)
+        // every slot is in use this frame or pinned. A pinned entry keeps its slot across frames.
+        public bool Acquire(in ProbeCubeKey key, Texture source, uint updateCount, bool realtime, bool pinned, int frame, out int slot)
         {
             slot = -1;
             if (!Enabled)
@@ -198,22 +173,18 @@ namespace InfinityTech.Rendering.Reflection
             }
 
             entry.lastUsedFrame = frame;
-            var sourceState = new SourceState(source);
-            bool current = entry.pending
-                ? entry.pendingFrame == frame && entry.pendingUpdateCount == updateCount && entry.pendingSource.Equals(sourceState)
-                : !realtime && entry.valid && entry.updateCount == updateCount && entry.source.Equals(sourceState);
-            if (!current)
+            entry.pinned = pinned;
+            var sourceState = new TextureSourceState(source);
+            AtlasContent content = entry.Content;
+            if (!content.IsCurrent(frame, updateCount, sourceState, realtime))
             {
-                entry.pending = true;
-                entry.produced = false;
-                entry.pendingUpdateCount = updateCount;
-                entry.pendingSource = sourceState;
-                entry.pendingFrame = frame;
+                content.Reserve(frame, updateCount, sourceState);
                 if (source != null)
                 {
-                    m_Uploads.Add(new ProbeCubeUpload { key = key, source = source, slot = entry.slot });
+                    m_Uploads.Pending.Add(new ProbeCubeUpload { key = key, source = source, slot = entry.slot });
                 }
             }
+            entry.Content = content;
             m_Entries[key] = entry;
             slot = entry.slot;
             return true;
@@ -232,7 +203,7 @@ namespace InfinityTech.Rendering.Reflection
             int oldest = int.MaxValue;
             foreach (KeyValuePair<ProbeCubeKey, Entry> pair in m_Entries)
             {
-                if (pair.Value.lastUsedFrame >= frame || pair.Value.pending)
+                if (pair.Value.lastUsedFrame >= frame || pair.Value.Content.Pending || pair.Value.pinned)
                 {
                     continue;
                 }
@@ -252,6 +223,25 @@ namespace InfinityTech.Rendering.Reflection
             return true;
         }
 
+        // Lets least-recently-used reuse reclaim the probe's pinned slots once they go unused (a volume whose cube changed).
+        public void Unpin(ulong probeId)
+        {
+            m_Scratch.Clear();
+            foreach (KeyValuePair<ProbeCubeKey, Entry> pair in m_Entries)
+            {
+                if (pair.Key.probeId == probeId && pair.Value.pinned)
+                {
+                    m_Scratch.Add(pair.Key);
+                }
+            }
+            for (int i = 0; i < m_Scratch.Count; ++i)
+            {
+                Entry entry = m_Entries[m_Scratch[i]];
+                entry.pinned = false;
+                m_Entries[m_Scratch[i]] = entry;
+            }
+        }
+
         // Immediately frees committed slots belonging to an unloaded or destroyed dynamic/realtime probe.
         // Shared static cubemap entries (probeId == 0) remain resident until LRU pressure evicts them.
         public int EvictProbe(ulong probeId)
@@ -264,7 +254,7 @@ namespace InfinityTech.Rendering.Reflection
             m_Scratch.Clear();
             foreach (KeyValuePair<ProbeCubeKey, Entry> pair in m_Entries)
             {
-                if (pair.Key.probeId == probeId && !pair.Value.pending)
+                if (pair.Key.probeId == probeId && !pair.Value.Content.Pending)
                 {
                     m_Scratch.Add(pair.Key);
                 }
@@ -279,160 +269,28 @@ namespace InfinityTech.Rendering.Reflection
             return m_Scratch.Count;
         }
 
-        // Copies this camera's pending filters into the atlas scratch and clears the list. The scratch grows by
-        // doubling and is reused by the next camera after this camera's queue observer has run.
-        public bool TakeUploads(out ProbeCubeUpload[] uploads, out int count)
-        {
-            count = m_Uploads.Count;
-            if (count == 0)
-            {
-                uploads = null;
-                return false;
-            }
+        // Takes this camera's pending filters for its filter pass; the atlas keeps them for its queue observer.
+        public bool TakeUploads(out ProbeCubeUpload[] uploads, out int count) => m_Uploads.Take(out uploads, out count);
 
-            EnsureRecordedCapacity(count);
-            m_Uploads.CopyTo(0, m_RecordedUploads, 0, count);
-            m_Uploads.Clear();
-            m_RecordedCount = count;
-            uploads = m_RecordedUploads;
-            return true;
-        }
+        public void MarkRecordedProduced() => m_Uploads.MarkRecordedProduced(m_Entries);
 
-        public void MarkProduced(ProbeCubeKey[] keys, int count)
-        {
-            for (int i = 0; i < count; ++i)
-            {
-                MarkPendingProduced(keys[i]);
-            }
-        }
-
-        public void MarkRecordedProduced()
-        {
-            int count = m_RecordedCount;
-            m_RecordedCount = 0;
-            for (int i = 0; i < count; ++i)
-            {
-                MarkPendingProduced(m_RecordedUploads[i].key);
-            }
-        }
-
-        void EnsureRecordedCapacity(int count)
-        {
-            if (m_RecordedUploads != null && m_RecordedUploads.Length >= count)
-            {
-                return;
-            }
-
-            int capacity = m_RecordedUploads == null ? 4 : m_RecordedUploads.Length;
-            while (capacity < count)
-            {
-                capacity *= 2;
-            }
-
-            m_RecordedUploads = new ProbeCubeUpload[capacity];
-        }
-
-        // Queue acceptance overwrites the physical slot. A later discarded update cannot make its
-        // previously committed contents reusable again.
-        void MarkPendingProduced(ProbeCubeKey key)
-        {
-            if (m_Entries.TryGetValue(key, out Entry entry) && entry.pending)
-            {
-                entry.valid = false;
-                entry.produced = true;
-                m_Entries[key] = entry;
-            }
-        }
-
-        // The atlas is written in place. After a queue failure an accepted upload may still write a slot, so its pending
-        // state stays for frame completion to invalidate; otherwise the failed camera's reservations return.
-        public void CameraFailed(bool queueUncertain)
-        {
-            if (!queueUncertain)
-            {
-                DiscardUnproducedPending();
-            }
-        }
-
-        // Recording consumes uploads before queue acceptance. Return unproduced reservations
-        // after a camera fails so the next camera can filter the same version this frame.
-        public void DiscardUnproducedPending()
-        {
-            m_Scratch.Clear();
-            m_Scratch.AddRange(m_Entries.Keys);
-            foreach (ProbeCubeKey key in m_Scratch)
-            {
-                Entry entry = m_Entries[key];
-                if (!entry.pending || entry.produced)
-                {
-                    continue;
-                }
-                entry.pending = false;
-                m_Entries[key] = entry;
-            }
-            for (int i = m_Uploads.Count - 1; i >= 0; --i)
-            {
-                if (!m_Entries.TryGetValue(m_Uploads[i].key, out Entry entry) || !entry.pending)
-                    m_Uploads.RemoveAt(i);
-            }
-        }
+        public void CameraFailed(bool queueUncertain) => m_Uploads.CameraFailed(queueUncertain, m_Entries, m_Scratch);
 
         public void CommitFrame()
         {
             m_History.CommitFrame();
-            m_Scratch.Clear();
-            m_Scratch.AddRange(m_Entries.Keys);
-            foreach (ProbeCubeKey key in m_Scratch)
-            {
-                Entry entry = m_Entries[key];
-                if (!entry.pending)
-                {
-                    continue;
-                }
-                entry.valid = entry.produced;
-                if (entry.produced)
-                {
-                    entry.updateCount = entry.pendingUpdateCount;
-                    entry.source = entry.pendingSource;
-                }
-                entry.pending = false;
-                entry.produced = false;
-                m_Entries[key] = entry;
-            }
+            AtlasContentTable.Commit(m_Entries, m_Scratch);
         }
 
         public void RollbackPending()
         {
             m_History.RollbackPending();
-            m_Scratch.Clear();
-            m_Scratch.AddRange(m_Entries.Keys);
-            foreach (ProbeCubeKey key in m_Scratch)
-            {
-                Entry entry = m_Entries[key];
-                if (!entry.pending)
-                {
-                    continue;
-                }
-                entry.valid = false;
-                entry.pending = false;
-                entry.produced = false;
-                m_Entries[key] = entry;
-            }
+            AtlasContentTable.Rollback(m_Entries, m_Scratch);
         }
 
-        public bool IsValid(in ProbeCubeKey key) => m_Entries.TryGetValue(key, out Entry entry) && entry.valid;
+        public bool IsValid(in ProbeCubeKey key) => m_Entries.TryGetValue(key, out Entry entry) && entry.Content.Valid;
 
-        public void InvalidateAll()
-        {
-            m_Scratch.Clear();
-            m_Scratch.AddRange(m_Entries.Keys);
-            foreach (ProbeCubeKey key in m_Scratch)
-            {
-                Entry entry = m_Entries[key];
-                entry.valid = false;
-                m_Entries[key] = entry;
-            }
-        }
+        public void InvalidateAll() => AtlasContentTable.Invalidate(m_Entries, m_Scratch);
 
         public void FlushRetired(ResourceReuseFence fence) => m_History.FlushRetired(fence);
 

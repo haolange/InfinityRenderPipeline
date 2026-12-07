@@ -110,7 +110,9 @@ namespace InfinityTech.Rendering.Pipeline
             public Vector4 resolution;
             public RGRendererListHandle rendererListHandle;
             public RGTextureHandle depthTextureHandle;
+            public RGTextureHandle gBufferAHandle;
             public RGTextureHandle gBufferBHandle;
+            public RGTextureHandle atlasHandle;
         }
 
         sealed class ReflectionProbeProduction : IRGPassQueueObserver
@@ -181,7 +183,8 @@ namespace InfinityTech.Rendering.Pipeline
             context.features.MarkProduced(EFrameFeature.ReflectionProbes);
         }
 
-        // Raster reflection path: executes only when programmable RasterReflectionVolumes are active in the scene.
+        // Raster reflection volumes with an atlas slot draw their meshes (InfinityPipeline/RasterReflection) into the raster
+        // reflection target: depth, the GBuffer surface proxy and the probe atlas their cubes were filtered into this frame.
         internal void RasterReflections(in ViewContext context)
         {
             if (context.reflections.RasterReflectionCount == 0 || !context.features.ShouldRecord(EFrameFeature.ReflectionProbes))
@@ -200,7 +203,9 @@ namespace InfinityTech.Rendering.Pipeline
             };
             RGTextureHandle rasterReflectionHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.RasterReflectionBuffer, rasterDescriptor);
             RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
+            RGTextureHandle gBufferAHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferA);
             RGTextureHandle gBufferBHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferB);
+            RGTextureHandle atlasHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.ReflectionProbeAtlas);
 
             RGRendererListHandle rendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(
                 context.cullingResults, context.camera, InfinityPassIDs.RasterReflectionPass,
@@ -217,13 +222,17 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.resolution = new Vector4(width, height, 1.0f / width, 1.0f / height);
                 passData.rendererListHandle = passHandle.UseRendererList(rendererListHandle);
                 passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
+                passData.gBufferAHandle = passHandle.ReadTexture(gBufferAHandle);
                 passData.gBufferBHandle = passHandle.ReadTexture(gBufferBHandle);
+                passData.atlasHandle = passHandle.ReadTexture(atlasHandle);
 
                 passHandle.SetExecuteFunc((in RasterReflectionPassData passData, in RGRasterEncoder cmdEncoder) =>
                 {
                     cmdEncoder.SetGlobalVector(ReflectionProbePassUtilityData.RasterReflectionResolutionID, passData.resolution);
                     cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
+                    cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_GBufferTextureA, passData.gBufferAHandle);
                     cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_GBufferTextureB, passData.gBufferBHandle);
+                    cmdEncoder.SetGlobalTexture(ReflectionShaderIDs.ReflectionProbeAtlas, passData.atlasHandle);
                     cmdEncoder.DrawRendererList(passData.rendererListHandle);
                 });
             }

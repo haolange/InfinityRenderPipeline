@@ -111,7 +111,7 @@ internal sealed class DepthOnlyPipeline : InfinityRenderPipelineBase
 
 | Stage | Written by |
 |---|---|
-| `opaque` | Geometry indirect diffuse, then deferred lighting, deferred emission, forward shading and skin scattering (`LightingBuffer`) |
+| `opaque` | Geometry indirect diffuse, then deferred lighting, deferred emission, forward shading and screen-space scattering (`LightingBuffer`) |
 | `fogged` | The fog composite when volumetric fog or clouds record; otherwise the opaque stage |
 | `resolved` | Temporal anti-aliasing or super resolution; otherwise the fogged stage |
 | `display` | Post processing, or the debug view when one is active |

@@ -7,7 +7,7 @@
 Texture2D _DepthTexture;
 #endif
 
-void frag(PackedVaryings packedInput, out float4 gBufferA : SV_Target0, out float4 gBufferB : SV_Target1)
+float4 frag(PackedVaryings packedInput) : SV_Target0
 {
     Varyings input = UnpackVaryings(packedInput);
     float2 screenUV = input.positionCS.xy * rcp(_ScreenParams.xy);
@@ -27,12 +27,18 @@ void frag(PackedVaryings packedInput, out float4 gBufferA : SV_Target0, out floa
     surface.alpha *= DecalAngleFade(positionWS, normalWS, _WorldSpaceCameraPos);
     clip(surface.alpha - 0.5);
 
-    SurfaceData data;
-    data.Albedo = surface.baseColor * surface.occlusion;
-    data.Normal = normalize(mul(surface.normalTS, float3x3(tangentWS, bitangentWS, normalWS)));
-    data.Roughness = surface.roughness;
-    data.Metallic = surface.metallic;
-    data.Specular = surface.specularLevel;
-    EncodeSurfaceGBuffer(data, gBufferA, gBufferB);
+    SurfaceProxy proxy;
+    proxy.baseColor = surface.baseColor * surface.occlusion;
+    proxy.normalWS = normalize(mul(surface.normalTS, float3x3(tangentWS, bitangentWS, normalWS)));
+    proxy.roughness = surface.roughness;
+    proxy.metallic = surface.metallic;
+    proxy.specularLevel = surface.specularLevel;
+    float4 gBufferA, gBufferB;
+    EncodeSurfaceProxy(proxy, gBufferA, gBufferB);
+#ifdef SHADERPASS_DIRECT_DECAL_REPLACE_A
+    return gBufferA;
+#else
+    return gBufferB;
+#endif
 }
 #endif

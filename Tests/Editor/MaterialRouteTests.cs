@@ -34,15 +34,53 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             MaterialRouteUtility.ReadMeshRoute(m_Material, out _, out _, out int queue, out _);
             Assert.AreEqual(previousQueue + 1, queue);
 
-            Shader skin = Shader.Find("InfinityPipeline/InfinitySkin");
-            Assert.NotNull(skin);
-            // Skin validation rejects any route but forward opaque, and assigning the shader validates immediately.
+            Shader hair = Shader.Find("InfinityPipeline/Hair");
+            Assert.NotNull(hair);
+            // Hair offers the forward route only; the material takes it before the swap is validated.
             m_Material.SetFloat("_SurfaceRoute", 1);
             m_Material.SetFloat("_TranslucentStage", 0);
-            m_Material.shader = skin;
+            m_Material.shader = hair;
             InfinityTech.Component.MeshComponent.NotifyMaterialRoutingChanged(m_Material);
             MaterialRouteUtility.ReadMeshRoute(m_Material, out _, out _, out _, out Shader shader);
-            Assert.AreSame(skin, shader, "A shader swap is part of the shared route state.");
+            Assert.AreSame(hair, shader, "A shader swap is part of the shared route state.");
+        }
+
+        [Test]
+        public void RoutingChanged_FollowsAMaterialThatStopsAndStartsReading()
+        {
+            m_Material.EnableKeyword("_WIND");
+            m_Material.SetFloat("_WindMaxDisplacement", -1.0f);
+            Assert.Throws<InvalidOperationException>(() => MaterialRouteUtility.ReadMeshRoute(m_Material, out _, out _, out _, out Shader _),
+                "a negative bound is refused where the frame first reads it");
+            int raised = 0;
+            Action<Material> count = changed =>
+            {
+                if (changed == m_Material) ++raised;
+            };
+            MaterialRouteUtility.routingChanged += count;
+            try
+            {
+                m_Material.SetFloat("_WindMaxDisplacement", 1.0f);
+                MaterialRouteUtility.ApplyPassState(m_Material);
+                Assert.AreEqual(1, raised, "the first successful read is a change for the components that refused the material");
+                MaterialRouteUtility.NotifyRoutingChanged(m_Material);
+                Assert.AreEqual(1, raised, "an unchanged material raises nothing");
+
+                // A drawn material that stops reading drops its cached route: its components read it again and refuse it.
+                m_Material.SetFloat("_WindMaxDisplacement", float.NaN);
+                Assert.Throws<InvalidOperationException>(() => MaterialRouteUtility.ApplyPassState(m_Material));
+                Assert.AreEqual(2, raised, "the components that drew the material are told");
+                Assert.Throws<InvalidOperationException>(() => MaterialRouteUtility.ReadMeshRoute(m_Material, out _, out _, out _, out Shader _),
+                    "the last valid route is not kept");
+                m_Material.SetFloat("_WindMaxDisplacement", 2.0f);
+                MaterialRouteUtility.ApplyPassState(m_Material);
+                Assert.AreEqual(3, raised);
+                Assert.AreEqual(2.0f, MaterialRouteUtility.ReadMeshDisplacement(m_Material));
+            }
+            finally
+            {
+                MaterialRouteUtility.routingChanged -= count;
+            }
         }
 
         Material m_Material;
@@ -50,7 +88,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [SetUp]
         public void SetUp()
         {
-            Shader shader = Shader.Find("InfinityPipeline/InfinityLit");
+            Shader shader = Shader.Find("InfinityPipeline/Surface");
             Assert.NotNull(shader);
             m_Material = new Material(shader);
         }
@@ -131,17 +169,22 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void Skin_DrawsTheGBufferProxyAndForwardShading()
+        public void ForwardKeyword_TakesTheForwardRoute_AndScatteringSetsTheSubsurfaceStencil()
         {
             Material skin = CreateSkinMaterial();
             try
             {
+                skin.SetFloat("_SurfaceRoute", 0);
                 MaterialRouteUtility.ApplyPassState(skin);
+                Assert.AreEqual(1.0f, skin.GetFloat("_SurfaceRoute"), "A forward-only feature decides the route.");
                 Assert.IsTrue(skin.GetShaderPassEnabled("RasterGBufferPass"));
                 Assert.IsTrue(skin.GetShaderPassEnabled("RasterForwardPass"));
                 Assert.IsTrue(skin.GetShaderPassEnabled("RasterDepthPass"));
                 Assert.IsTrue(skin.GetShaderPassEnabled("MotionVectors"));
-                Assert.Less(skin.FindPass("RasterTranslucentT0Pass"), 0, "Skin has no translucent stage.");
+                Assert.AreEqual((float)StencilBits.Subsurface, skin.GetFloat("_StencilRefGBuffer"));
+                string before = EditorJsonUtility.ToJson(skin);
+                MaterialRouteUtility.ApplyPassState(skin);
+                Assert.AreEqual(before, EditorJsonUtility.ToJson(skin));
             }
             finally
             {
@@ -149,17 +192,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        // Skin scattering reads the sideband after forward shading; a skin material is Forward opaque or nothing.
-        [TestCase(0, 0)]
-        [TestCase(1, 1)]
-        public void Skin_RejectsAnyRouteButForwardOpaque(int route, int stage)
+        [Test]
+        public void ForwardKeyword_ValidationRejectsTheDeferredRoute_WithoutWriting()
         {
             Material skin = CreateSkinMaterial();
             try
             {
-                skin.SetFloat("_SurfaceRoute", route);
-                skin.SetFloat("_TranslucentStage", stage);
-                Assert.Throws<InvalidOperationException>(() => MaterialRouteUtility.ApplyPassState(skin));
+                skin.SetFloat("_SurfaceRoute", 0);
+                string before = EditorJsonUtility.ToJson(skin);
+                Assert.Throws<InvalidOperationException>(() => MaterialRouteUtility.Read(skin, out _, out _));
+                Assert.AreEqual(before, EditorJsonUtility.ToJson(skin));
             }
             finally
             {
@@ -167,11 +209,35 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        // Screen-space scattering reads the sideband after forward shading of opaque pixels. The rejection comes before any
+        // write, including the forward route the scattering keyword would otherwise force.
+        [Test]
+        public void Scattering_RejectsATranslucentStage_WithoutWriting()
+        {
+            Material skin = CreateSkinMaterial();
+            try
+            {
+                skin.SetFloat("_SurfaceRoute", 0);
+                skin.SetFloat("_TranslucentStage", 1);
+                string before = EditorJsonUtility.ToJson(skin);
+                Assert.Throws<InvalidOperationException>(() => MaterialRouteUtility.ApplyPassState(skin));
+                Assert.AreEqual(before, EditorJsonUtility.ToJson(skin));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(skin);
+            }
+        }
+
+        // The Skin preset of InfinityPipeline/Surface: screen-space scattering and the second specular lobe.
         static Material CreateSkinMaterial()
         {
-            Shader skin = Shader.Find("InfinityPipeline/InfinitySkin");
-            Assert.NotNull(skin);
-            return new Material(skin);
+            Shader surface = Shader.Find("InfinityPipeline/Surface");
+            Assert.NotNull(surface);
+            var skin = new Material(surface);
+            skin.SetKeyword(new UnityEngine.Rendering.LocalKeyword(surface, "_SUBSURFACE_SCREENSPACE"), true);
+            skin.SetKeyword(new UnityEngine.Rendering.LocalKeyword(surface, "_MULTILOBE"), true);
+            return skin;
         }
 
         [Test]
@@ -181,7 +247,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             m_Material.SetShaderPassEnabled("RasterGBufferPass", true);
             m_Material.SetShaderPassEnabled("RasterForwardPass", false);
             string before = EditorJsonUtility.ToJson(m_Material);
-            new InfinityLitGUI().ValidateMaterial(m_Material);
+            new InfinityMaterialGUI().ValidateMaterial(m_Material);
             Assert.AreEqual(before, EditorJsonUtility.ToJson(m_Material));
         }
     }

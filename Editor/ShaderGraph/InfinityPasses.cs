@@ -3,9 +3,10 @@ using UnityEditor.ShaderGraph;
 
 namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
-    // Pass descriptions shared by the Infinity sub-targets. LightMode tags, keywords and render states mirror
-    // Shaders/Surface/InfinityLit.shader, InfinityUnlit.shader and InfinityDecal.shader; vertex and fragment code lives in
-    // Editor/ShaderGraph/Includes (SHADERPASS selects the stage, InfinitySGShaderPass.hlsl).
+    // Pass descriptions shared by the Infinity sub-targets. LightMode tags, keywords and render states mirror the composed
+    // passes (Shaders/Composition/Passes.infinityshaderlib) and Decal.shader; the fragment code in
+    // Editor/ShaderGraph/Includes adapts the graph's outputs to the composed passes' shading (Shaders/Library/Pass/*Shading.hlsl),
+    // with SHADERPASS (InfinitySGCore.hlsl) selecting the stage.
     static class InfinityPasses
     {
         // LightMode tags (InfinityPassIDs).
@@ -23,15 +24,15 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         public const string kMeta = "Meta";
         public const string kRasterDBufferPass = "RasterDBufferPass";
         public const string kRasterDirectDecalPass = "RasterDirectDecalPass";
-        public const string kRasterDirectDecalNormalPass = "RasterDirectDecalNormalPass";
+        public const string kRasterDirectDecalReplaceAPass = "RasterDirectDecalReplaceAPass";
+        public const string kRasterDirectDecalReplaceBPass = "RasterDirectDecalReplaceBPass";
 
         // Shader Graph's assembly cannot reference Infinity's runtime assembly. The stencil check matches this to StencilBits.Deferred.
         internal const int k_DeferredStencilBit = 2;
 
         const string kCore = InfinityTarget.kIncludePath + "InfinitySGCore.hlsl";
         const string kGraphFunctions = InfinityTarget.kIncludePath + "InfinitySGGraphFunctions.hlsl";
-        const string kBakedLighting = InfinityTarget.kIncludePath + "InfinitySGBakedLighting.hlsl";
-        const string kSurfaceLighting = InfinityTarget.kIncludePath + "InfinitySGSurfaceLighting.hlsl";
+        const string kShading = InfinityTarget.kIncludePath + "InfinitySGShading.hlsl";
         const string kTranslucent = InfinityTarget.kIncludePath + "InfinitySGTranslucent.hlsl";
         const string kVaryings = InfinityTarget.kIncludePath + "InfinitySGVaryings.hlsl";
         const string kDepthOnly = InfinityTarget.kIncludePath + "InfinitySGDepthOnlyPass.hlsl";
@@ -40,6 +41,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         const string kForward = InfinityTarget.kIncludePath + "InfinitySGForwardPass.hlsl";
         const string kMotion = InfinityTarget.kIncludePath + "InfinitySGMotionPass.hlsl";
         const string kTranslucentPass = InfinityTarget.kIncludePath + "InfinitySGTranslucentPass.hlsl";
+        const string kUnlitPass = InfinityTarget.kIncludePath + "InfinitySGUnlitPass.hlsl";
         const string kMetaPass = InfinityTarget.kIncludePath + "InfinitySGMetaPass.hlsl";
         const string kDecalPass = InfinityTarget.kIncludePath + "InfinitySGDecalPass.hlsl";
         const string kDirectDecalPass = InfinityTarget.kIncludePath + "InfinitySGDirectDecalPass.hlsl";
@@ -175,15 +177,22 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         };
 
         // --------------------------------------------------------------------------------------------------------
-        // Pragmas and keywords (raw multi_compile lines, as InfinityLit declares them)
+        // Pragmas and keywords (raw multi_compile lines, as the composed passes declare them)
 
+        // The mesh pipeline draws Lit graphs as procedural instances (Shaders/Library/GPUScene.hlsl).
         static readonly PragmaCollection Instanced = new PragmaCollection
         {
             { Pragma.Target(ShaderModel.Target45) },
             { Pragma.MultiCompileInstancing },
-            { Pragma.InstancingOptions(InstancingOptions.RenderingLayer) },
+            { new PragmaDescriptor { value = "instancing_options procedural:SetupInfinityInstance renderinglayer" } },
             { Pragma.Vertex("vert") },
             { Pragma.Fragment("frag") },
+        };
+
+        static readonly PragmaCollection InstancedDithered = new PragmaCollection
+        {
+            { Instanced },
+            { new PragmaDescriptor { value = "multi_compile _ INFINITY_LOD_DITHER" } },
         };
 
         static readonly PragmaCollection NotInstanced = new PragmaCollection
@@ -200,6 +209,26 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             { new PragmaDescriptor { value = "multi_compile _ SHADOWS_SHADOWMASK" } },
             { new PragmaDescriptor { value = "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2" } },
         };
+
+        static readonly string[] LightingKeywords =
+        {
+            "multi_compile _ INFINITY_ANALYTIC_SHADOW", "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP",
+            "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS", "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG",
+            "multi_compile _ INFINITY_LIGHT_COOKIES", "multi_compile _ INFINITY_REFLECTION_PROBES",
+        };
+
+        static readonly string[] ScreenSpaceKeywords =
+        {
+            "multi_compile _ INFINITY_AO", "multi_compile _ INFINITY_SSGI", "multi_compile _ INFINITY_SSR",
+            "multi_compile _ INFINITY_CONTACT_SUN", "multi_compile _ INFINITY_CONTACT_MASK", "multi_compile _ INFINITY_RASTER_REFLECTION",
+        };
+
+        static string[] Concat(params string[][] groups)
+        {
+            var lines = new System.Collections.Generic.List<string>();
+            foreach (string[] group in groups) lines.AddRange(group);
+            return lines.ToArray();
+        }
 
         static PragmaCollection With(PragmaCollection pragmas, params string[] lines)
         {
@@ -221,10 +250,22 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             stages = KeywordShaderStage.Fragment,
         };
 
+        // An additive translucent stage keeps the whole scene behind it (TranslucentShading.hlsl).
+        static readonly KeywordDescriptor TranslucentAdditive = new KeywordDescriptor
+        {
+            displayName = "Additive Translucency",
+            referenceName = "INFINITY_TRANSLUCENT_ADDITIVE",
+            type = KeywordType.Boolean,
+            definition = KeywordDefinition.Predefined,
+            scope = KeywordScope.Local,
+            stages = KeywordShaderStage.Fragment,
+        };
+
         static DefineCollection Defines(InfinityTarget target)
         {
             var defines = new DefineCollection();
             if (target.alphaClip) defines.Add(AlphaTestOn, 1);
+            if (target.translucent && target.blendMode == InfinityBlendMode.Additive) defines.Add(TranslucentAdditive, 1);
             return defines;
         }
 
@@ -296,15 +337,17 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             return states;
         }
 
-        // Translucent stages blend color in target 0 and overwrite reactive and motion.
-        static RenderStateCollection TranslucentStates(InfinityTarget target)
+        // Translucent stages blend color in target 0 and overwrite reactive and motion. Lit stages write color premultiplied
+        // by coverage (ShadeTranslucent), so Alpha and Premultiply both blend One OneMinusSrcAlpha and Additive adds it;
+        // the unlit stage writes straight color and alpha.
+        static RenderStateCollection TranslucentStates(InfinityTarget target, bool premultipliedOutput)
         {
             string color;
             switch (target.blendMode)
             {
+                case InfinityBlendMode.Additive: color = premultipliedOutput ? "Blend 0 One One" : "Blend 0 SrcAlpha One"; break;
                 case InfinityBlendMode.Premultiply: color = "Blend 0 One OneMinusSrcAlpha"; break;
-                case InfinityBlendMode.Additive: color = "Blend 0 SrcAlpha One"; break;
-                default: color = "Blend 0 SrcAlpha OneMinusSrcAlpha"; break;
+                default: color = premultipliedOutput ? "Blend 0 One OneMinusSrcAlpha" : "Blend 0 SrcAlpha OneMinusSrcAlpha"; break;
             }
             return new RenderStateCollection
             {
@@ -386,46 +429,54 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         }
 
         public static PassDescriptor RasterShadowPass(InfinityTarget target) =>
-            Pass(kRasterShadowPass, "SHADERPASS_SHADOWS", AlphaBlocks, ShadowFields, DepthOnlyStates(target), Instanced, Defines(target), Includes(null, kDepthOnly), false);
+            Pass(kRasterShadowPass, "SHADERPASS_SHADOWS", AlphaBlocks, ShadowFields, DepthOnlyStates(target), InstancedDithered, Defines(target), Includes(null, kDepthOnly), false);
 
         public static PassDescriptor ShadowCaster(InfinityTarget target) =>
             Pass(kShadowCaster, "SHADERPASS_SHADOWS", AlphaBlocks, ShadowFields, DepthOnlyStates(target), Instanced, Defines(target), Includes(null, kDepthOnly), false);
 
         public static PassDescriptor RasterDepthPass(InfinityTarget target) =>
-            Pass(kRasterDepthPass, "SHADERPASS_DEPTH", AlphaBlocks, PositionFields, DepthOnlyStates(target), Instanced, Defines(target), Includes(null, kDepthOnly), true);
+            Pass(kRasterDepthPass, "SHADERPASS_DEPTH", AlphaBlocks, PositionFields, DepthOnlyStates(target), InstancedDithered, Defines(target), Includes(null, kDepthOnly), true);
 
         public static PassDescriptor RasterGBufferPass(InfinityTarget target) =>
             Pass(kRasterGBufferPass, "SHADERPASS_GBUFFER", LitBlocks, SurfaceFields, GBufferStates(target),
-                With(new PragmaCollection { Instanced, BakedLightingKeywords }, "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS", "multi_compile _ INFINITY_SIDEBAND"),
-                Defines(target), Includes(kBakedLighting, kGBuffer), true);
+                With(new PragmaCollection { InstancedDithered, BakedLightingKeywords }, "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS", "multi_compile _ INFINITY_SIDEBAND"),
+                Defines(target), Includes(kShading, kGBuffer), true);
 
         public static PassDescriptor RasterEmissivePass(InfinityTarget target) =>
-            Pass(kRasterEmissivePass, "SHADERPASS_EMISSIVE", LitBlocks, SurfaceFields, EmissiveStates(target), Instanced, Defines(target), Includes(null, kEmissive), false);
+            Pass(kRasterEmissivePass, "SHADERPASS_EMISSIVE", LitBlocks, SurfaceFields, EmissiveStates(target), InstancedDithered, Defines(target), Includes(null, kEmissive), false);
 
         public static PassDescriptor RasterForwardPass(InfinityTarget target) =>
             Pass(kRasterForwardPass, "SHADERPASS_FORWARD", LitBlocks, SurfaceFields, ForwardStates(target),
-                With(new PragmaCollection { Instanced, BakedLightingKeywords }, "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS", "multi_compile _ INFINITY_SIDEBAND", "multi_compile _ INFINITY_FORWARD_AO", "multi_compile _ INFINITY_FORWARD_SSGI", "multi_compile _ INFINITY_FORWARD_SSR", "multi_compile _ INFINITY_FORWARD_CONTACT_SUN", "multi_compile _ INFINITY_FORWARD_CONTACT_MASK", "multi_compile _ INFINITY_FORWARD_ANALYTIC_SHADOW", "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP", "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS", "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG", "multi_compile _ INFINITY_LIGHT_COOKIES", "multi_compile _ INFINITY_REFLECTION_PROBES"),
-                Defines(target), Includes(kSurfaceLighting, kForward), true);
+                With(new PragmaCollection { InstancedDithered, BakedLightingKeywords },
+                    Concat(new[] { "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS", "multi_compile _ INFINITY_SIDEBAND" }, ScreenSpaceKeywords, LightingKeywords)),
+                Defines(target), Includes(kShading, kForward), true);
 
         public static PassDescriptor MotionVectors(InfinityTarget target) =>
-            Pass(kMotionVectors, "SHADERPASS_MOTION", AlphaBlocks, PositionFields, MotionStates(target), Instanced, Defines(target), Includes(null, kMotion), false);
+            Pass(kMotionVectors, "SHADERPASS_MOTION", AlphaBlocks, PositionFields, MotionStates(target), InstancedDithered, Defines(target), Includes(null, kMotion), false);
 
         public static PassDescriptor RasterTranslucentDepthPass(InfinityTarget target) =>
             Pass(kRasterTranslucentDepthPass, "SHADERPASS_TRANSLUCENT_DEPTH", AlphaBlocks, PositionFields, DepthOnlyStates(target), Instanced, Defines(target), Includes(null, kDepthOnly), false);
 
         public static PassDescriptor RasterTranslucentT0Pass(InfinityTarget target) =>
-            Pass(kRasterTranslucentT0Pass, "SHADERPASS_TRANSLUCENT_T0", LitBlocks, SurfaceFields, TranslucentStates(target),
-                With(Instanced, "multi_compile _ INFINITY_WRITE_REACTIVE_MASK", "multi_compile _ _VOLUMETRIC_FOG", "multi_compile _ _AERIAL_PERSPECTIVE"),
-                Defines(target), Includes(kTranslucent, kTranslucentPass), false);
+            Pass(kRasterTranslucentT0Pass, "SHADERPASS_TRANSLUCENT_T0", LitBlocks, SurfaceFields, TranslucentStates(target, true),
+                With(new PragmaCollection { Instanced, BakedLightingKeywords },
+                    Concat(new[] { "multi_compile _ INFINITY_WRITE_REACTIVE_MASK", "multi_compile _ _VOLUMETRIC_FOG", "multi_compile _ _AERIAL_PERSPECTIVE" }, LightingKeywords)),
+                Defines(target), Includes(kShading, kTranslucentPass), false);
 
         public static PassDescriptor RasterTranslucentT1Pass(InfinityTarget target) =>
-            Pass(kRasterTranslucentT1Pass, "SHADERPASS_TRANSLUCENT_T1", LitBlocks, SurfaceFields, TranslucentStates(target),
-                With(Instanced, "multi_compile _ INFINITY_WRITE_REACTIVE_MASK", "multi_compile _ _REFRACTION_PYRAMID"),
-                Defines(target), Includes(kTranslucent, kTranslucentPass), false);
+            Pass(kRasterTranslucentT1Pass, "SHADERPASS_TRANSLUCENT_T1", LitBlocks, SurfaceFields, TranslucentStates(target, true),
+                With(new PragmaCollection { Instanced, BakedLightingKeywords },
+                    Concat(new[] { "multi_compile _ INFINITY_WRITE_REACTIVE_MASK", "multi_compile _ _REFRACTION_PYRAMID" }, LightingKeywords)),
+                Defines(target), Includes(kShading, kTranslucentPass), false);
 
-        public static PassDescriptor RasterTranslucentT2Pass(InfinityTarget target, BlockFieldDescriptor[] pixelBlocks) =>
-            Pass(kRasterTranslucentT2Pass, "SHADERPASS_TRANSLUCENT_T2", pixelBlocks, PositionFields, TranslucentStates(target), With(Instanced, "multi_compile _ INFINITY_WRITE_REACTIVE_MASK"),
-                Defines(target), Includes(kTranslucent, kTranslucentPass), true);
+        public static PassDescriptor RasterTranslucentT2Pass(InfinityTarget target) =>
+            Pass(kRasterTranslucentT2Pass, "SHADERPASS_TRANSLUCENT_T2", LitBlocks, SurfaceFields, TranslucentStates(target, true),
+                With(new PragmaCollection { Instanced, BakedLightingKeywords }, Concat(new[] { "multi_compile _ INFINITY_WRITE_REACTIVE_MASK" }, LightingKeywords)),
+                Defines(target), Includes(kShading, kTranslucentPass), true);
+
+        public static PassDescriptor RasterTranslucentT2UnlitPass(InfinityTarget target) =>
+            Pass(kRasterTranslucentT2Pass, "SHADERPASS_TRANSLUCENT_T2", ColorBlocks, PositionFields, TranslucentStates(target, false), With(Instanced, "multi_compile _ INFINITY_WRITE_REACTIVE_MASK"),
+                Defines(target), Includes(kTranslucent, kUnlitPass), true);
 
         public static PassDescriptor Meta(InfinityTarget target) =>
             Pass(kMeta, "SHADERPASS_META", MetaBlocks, MetaFields, MetaStates, NotInstanced, Defines(target), Includes(null, kMetaPass), false);
@@ -455,7 +506,10 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         public static PassDescriptor RasterDirectDecalPass(InfinityTarget target) =>
             Pass(kRasterDirectDecalPass, "SHADERPASS_DIRECT_DECAL", DecalBlocks, PositionFields, DirectDecalStates, NotInstanced, new DefineCollection(), Includes(null, kDirectDecalPass), false);
 
-        public static PassDescriptor RasterDirectDecalNormalPass(InfinityTarget target) =>
-            Pass(kRasterDirectDecalNormalPass, "SHADERPASS_DIRECT_DECAL_NORMAL", DecalBlocks, PositionFields, DirectDecalNormalStates, NotInstanced, new DefineCollection(), Includes(null, kDirectDecalNormalPass), false);
+        public static PassDescriptor RasterDirectDecalReplaceAPass(InfinityTarget target) =>
+            Pass(kRasterDirectDecalReplaceAPass, "SHADERPASS_DIRECT_DECAL_REPLACE_A", DecalBlocks, PositionFields, DirectDecalNormalStates, NotInstanced, new DefineCollection(), Includes(null, kDirectDecalNormalPass), false);
+
+        public static PassDescriptor RasterDirectDecalReplaceBPass(InfinityTarget target) =>
+            Pass(kRasterDirectDecalReplaceBPass, "SHADERPASS_DIRECT_DECAL_REPLACE_B", DecalBlocks, PositionFields, DirectDecalNormalStates, NotInstanced, new DefineCollection(), Includes(null, kDirectDecalNormalPass), false);
     }
 }

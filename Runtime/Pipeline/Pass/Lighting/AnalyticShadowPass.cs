@@ -74,7 +74,6 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal static class AnalyticShadowPassUtilityData
     {
-        internal static readonly GlobalKeyword ForwardAnalyticShadowKeyword = GlobalKeyword.Create("INFINITY_FORWARD_ANALYTIC_SHADOW");
         internal static readonly ProfilingSampler UploadSampler = new ProfilingSampler("UploadAnalyticShadowData");
     }
 

@@ -2,6 +2,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Component;
+using InfinityTech.Rendering.Decal;
 using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.Pipeline;
 
@@ -9,7 +10,7 @@ namespace InfinityTech.Rendering.Editor
 {
     /// <summary>
     /// GameObject/Light/Infinity (every light shape, authored in Unreal form and synced to the native Light),
-    /// GameObject/Rendering/Infinity (volumes, decal, reflection probes, light probe group) and
+    /// GameObject/Rendering/Infinity (volumes, decal, reflection probes, light probe group, wind zones) and
     /// Assets/Create/Rendering/Infinity (volume profile with the default components). Each object is created under the
     /// context object or at the Scene view pivot, selected, and undoable.
     /// </summary>
@@ -140,6 +141,23 @@ namespace InfinityTech.Rendering.Editor
             Finish(go, "Create " + name);
         }
 
+        [MenuItem(RenderingMenu + "Wind Zone (Directional)", false, RenderingPriority + 60)]
+        static void CreateDirectionalWindZone(MenuCommand command) => CreateWindZone(command, "Wind Zone", WindZoneMode.Directional);
+
+        [MenuItem(RenderingMenu + "Wind Zone (Spherical)", false, RenderingPriority + 61)]
+        static void CreateSphericalWindZone(MenuCommand command) => CreateWindZone(command, "Wind Zone (Spherical)", WindZoneMode.Spherical);
+
+        // A WindZone with the data that registers it with the pipeline's wind.
+        static void CreateWindZone(MenuCommand command, string name, WindZoneMode mode)
+        {
+            GameObject go = Place(new GameObject(name), command);
+            WindZone zone = go.AddComponent<WindZone>();
+            zone.mode = mode;
+            zone.radius = 20.0f;
+            InfinityAdditionalWindZoneData.GetOrCreate(zone, false);
+            Finish(go, "Create " + name);
+        }
+
         [MenuItem(RenderingMenu + "Light Probe Group", false, RenderingPriority + 42)]
         static void CreateLightProbeGroup(MenuCommand command)
         {
@@ -167,10 +185,11 @@ namespace InfinityTech.Rendering.Editor
         {
             var material = AssetDatabase.LoadAssetAtPath<Material>(DefaultDecalMaterialPath);
             if (material != null) return material;
-            Shader shader = Shader.Find("InfinityPipeline/InfinityDecal");
+            Shader shader = Shader.Find("InfinityPipeline/Decal");
             if (shader == null) return null;
             material = new Material(shader) { name = "InfinityDefaultDecal" };
             material.SetColor("_BaseColor", new Color(0.5f, 0.5f, 0.5f, 1));
+            DecalTargetUtility.ApplyPassState(material);
             AssetDatabase.CreateAsset(material, DefaultDecalMaterialPath);
             return material;
         }

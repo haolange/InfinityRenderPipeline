@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void LitAndTerrain_DeclareClusteredDecals()
         {
-            foreach (string shaderName in new[] { "InfinityPipeline/InfinityLit", "InfinityPipeline/TerrainLit" })
+            foreach (string shaderName in new[] { "InfinityPipeline/Surface", "InfinityPipeline/TerrainLit" })
             {
                 Shader shader = Shader.Find(shaderName);
                 Assert.IsNotNull(shader, shaderName);
@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        [TestCase("InfinityPipeline/InfinityLit")]
+        [TestCase("InfinityPipeline/Surface")]
         [TestCase("InfinityPipeline/TerrainLit")]
         public void ProbeVolumeShaders_DeclareGlobalBands(string shaderName)
         {
@@ -99,7 +99,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void ActualShaderCallback_PreservesRealUnlitPassIdentity()
         {
             Assert.IsTrue(InfinityShaderStripper.IsInfinityActive);
-            Shader shader = AssetDatabase.LoadAssetAtPath<Shader>("Packages/com.infinity.render-pipeline/Shaders/Surface/InfinityUnlit.shader");
+            Shader shader = AssetDatabase.LoadAssetAtPath<Shader>("Packages/com.infinity.render-pipeline/Shaders/Surface/Unlit.infinityshader");
             Assert.IsNotNull(shader);
             Assert.AreEqual(new ShaderTagId("SRPDefaultUnlit"), shader.FindPassTagValue(0, 0, new ShaderTagId("LightMode")));
             var variants = new List<UnityEditor.Rendering.ShaderCompilerData> { default, default };

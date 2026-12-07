@@ -2,7 +2,7 @@ using UnityEditor.ShaderGraph;
 
 namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
-    // Surface inputs of InfinityLit that Shader Graph's standard blocks do not name: roughness (not smoothness) and the
+    // Surface inputs of InfinityPipeline/Surface that Shader Graph's standard blocks do not name: roughness (not smoothness) and the
     // Unreal-style specular level (0.5 = 4% reflectance at normal incidence).
     static class InfinityBlockFields
     {

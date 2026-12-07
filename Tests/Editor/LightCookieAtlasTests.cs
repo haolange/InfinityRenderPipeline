@@ -45,9 +45,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(LightCookieAtlas.MinBlockSize, LightCookieAtlas.RequestedSize(1, 1, ECookieLayout.Projected, 512));
         }
 
-        static bool Acquire(LightCookieAtlas atlas, ulong id, uint updateCount, int frame, out Vector4 rect)
-            => atlas.Acquire(null, ECookieLayout.Projected, ECookieChannels.RGB, id, updateCount, 64, 64, frame, out rect);
-
         [Test]
         public void TakeUploads_ReusesTheArray_AndMarksProduced()
         {
@@ -67,7 +64,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsTrue(atlas.TakeUploads(out CookieUpload[] first, out int firstCount));
                 Assert.AreEqual(1, firstCount);
                 Assert.AreEqual(key, first[0].key);
-                Assert.AreEqual(0, atlas.Uploads.Count);
+                Assert.IsFalse(atlas.TakeUploads(out _, out int remaining), "the camera took every queued upload");
+                Assert.AreEqual(0, remaining);
 
                 atlas.BeginFrame();
                 Assert.IsTrue(atlas.Acquire(texture, ECookieLayout.Projected, ECookieChannels.RGB, 7, 2, 64, 64, 2, out _));
@@ -92,26 +90,31 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             var pool = new ResourcePool();
             var atlas = new LightCookieAtlas(pool);
+            // A live source: a copy of a destroyed (or missing) texture writes nothing and is never produced.
+            Texture2D texture = new Texture2D(4, 4, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
             try
             {
                 atlas.Configure(256, 128);
                 var key = new CookieKey(7, ECookieLayout.Projected);
 
                 atlas.BeginFrame();
-                Assert.IsTrue(Acquire(atlas, 7, 1, 1, out Vector4 rect));
+                Assert.IsTrue(atlas.Acquire(texture, ECookieLayout.Projected, ECookieChannels.RGB, 7, 1, 64, 64, 1, out Vector4 rect));
                 Assert.AreEqual(64.0f / 256.0f, rect.z, 1e-6f);
-                atlas.MarkProduced(new[] { key }, 1);
+                Assert.IsTrue(atlas.TakeUploads(out _, out int uploadCount));
+                Assert.AreEqual(1, uploadCount);
+                atlas.MarkRecordedProduced();
                 atlas.CommitFrame();
                 Assert.IsTrue(atlas.IsValid(key));
 
                 atlas.BeginFrame();
-                Assert.IsTrue(Acquire(atlas, 7, 1, 2, out Vector4 again));
+                Assert.IsTrue(atlas.Acquire(texture, ECookieLayout.Projected, ECookieChannels.RGB, 7, 1, 64, 64, 2, out Vector4 again));
                 Assert.AreEqual(rect, again, "same block while the texture is unchanged");
+                Assert.IsFalse(atlas.TakeUploads(out _, out _), "an unchanged texture needs no upload");
                 atlas.CommitFrame();
-                Assert.IsTrue(atlas.IsValid(key), "an unchanged texture needs no upload");
+                Assert.IsTrue(atlas.IsValid(key));
 
                 atlas.BeginFrame();
-                Acquire(atlas, 7, 2, 3, out _);
+                Assert.IsTrue(atlas.Acquire(texture, ECookieLayout.Projected, ECookieChannels.RGB, 7, 2, 64, 64, 3, out _));
                 atlas.RollbackPending();
                 Assert.IsFalse(atlas.IsValid(key), "a failed re-upload leaves the block invalid");
             }
@@ -119,6 +122,37 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 atlas.Dispose();
                 pool.Dispose();
+                UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
+        [Test]
+        public void ACopyOfADestroyedSource_IsNotProduced()
+        {
+            var pool = new ResourcePool();
+            var atlas = new LightCookieAtlas(pool);
+            Texture2D texture = new Texture2D(4, 4, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                atlas.Configure(256, 128);
+                var key = new CookieKey(7, ECookieLayout.Projected);
+                atlas.BeginFrame();
+                Assert.IsTrue(atlas.Acquire(texture, ECookieLayout.Projected, ECookieChannels.RGB, 7, 1, 64, 64, 1, out _));
+                Assert.IsTrue(atlas.TakeUploads(out _, out _));
+                // Destroyed after recording: the cookie pass skips it, so its block holds nothing new.
+                UnityEngine.Object.DestroyImmediate(texture);
+                atlas.MarkRecordedProduced();
+                atlas.CommitFrame();
+                Assert.IsFalse(atlas.IsValid(key));
+            }
+            finally
+            {
+                atlas.Dispose();
+                pool.Dispose();
+                if (texture != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(texture);
+                }
             }
         }
 

@@ -27,7 +27,7 @@ int RTAO_FrameIndex;
 float RTAO_FarDepth;
 float4x4 Matrix_InvViewFlipYJitterProj;
 
-// Matches Montcalo.hlsl::GetBNDSequenceSample (Heitz et al. 2019 blue-noise Sobol).
+// Matches MonteCarlo.hlsl::GetBNDSequenceSample (Heitz et al. 2019 blue-noise Sobol).
 float GetRTAOBNDSample(uint2 pixelCoord, int sampleIndex, int sampleDimension)
 {
     pixelCoord = pixelCoord & 127u;

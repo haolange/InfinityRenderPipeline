@@ -15,7 +15,6 @@
 #pragma kernel OcclusionFinalize
 #pragma multi_compile_local _ AO_FULL_RES
 #pragma multi_compile_local _ AO_HIT_DISTANCE
-#pragma enable_debug_symbols
 
 RWTexture2D<float> UAV_OcclusionTexture;
 [numthreads(16, 16, 1)]

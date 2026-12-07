@@ -15,10 +15,10 @@ namespace InfinityTech.Rendering.Pipeline
         [ResourcePath("Runtime/Resources/Materials/M_Blit.mat")]
         public Material blitMaterial;
 
-        [ResourcePath("Shaders/Surface/InfinityLit.shader")]
+        [ResourcePath("Shaders/Surface/Surface.infinityshader")]
         public Shader defaultLitShader;
 
-        [ResourcePath("Shaders/Surface/InfinityUnlit.shader")]
+        [ResourcePath("Shaders/Surface/Unlit.infinityshader")]
         public Shader defaultUnlitShader;
 
         [ResourcePath("Runtime/Resources/Materials/M_DefaultUnlit.mat")]

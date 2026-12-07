@@ -20,21 +20,68 @@ namespace InfinityTech.Rendering.Decal
         public static readonly RGResourceKey DecalRecordBuffer = new RGResourceKey("_DecalRecordBuffer");
         public static readonly RGResourceKey DecalClusterHeaderBuffer = new RGResourceKey("_DecalClusterHeaderBuffer");
         public static readonly RGResourceKey DecalClusterIndexBuffer = new RGResourceKey("_DecalClusterIndexBuffer");
+        // The texture arrays of the clustered decal maps in the camera graph, by EDecalTextureChannel.
+        public static readonly RGResourceKey[] DecalTextureArrays =
+        {
+            new RGResourceKey("_DecalBaseColorArray"),
+            new RGResourceKey("_DecalNormalArray"),
+            new RGResourceKey("_DecalMaskArray"),
+        };
     }
 
-    // One clustered decal record (drawOrder ascending priority).
+    // The properties of InfinityPipeline/Decal (Shaders/Surface/Decal.shader): the drawn passes read them on the GPU,
+    // DecalContext reads them into clustered decal records, DecalTargetUtility reads the target.
+    internal static class DecalMaterialShaderIDs
+    {
+        public static readonly int BaseMap = Shader.PropertyToID("_BaseMap");
+        public static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
+        public static readonly int NormalMap = Shader.PropertyToID("_NormalMap");
+        public static readonly int NormalScale = Shader.PropertyToID("_NormalScale");
+        public static readonly int MaskMap = Shader.PropertyToID("_MaskMap");
+        public static readonly int Roughness = Shader.PropertyToID("_Roughness");
+        public static readonly int Metallic = Shader.PropertyToID("_Metallic");
+        public static readonly int SpecularLevel = Shader.PropertyToID("_SpecularLevel");
+        public static readonly int AffectBaseColor = Shader.PropertyToID("_AffectBaseColor");
+        public static readonly int AffectNormal = Shader.PropertyToID("_AffectNormal");
+        public static readonly int AffectMaterial = Shader.PropertyToID("_AffectMaterial");
+        public static readonly int DecalTarget = Shader.PropertyToID("_DecalTarget");
+        public static readonly int DecalReplaceNormal = Shader.PropertyToID("_DecalReplaceNormal");
+        public static readonly int DecalReplaceMaskA = Shader.PropertyToID("_DecalReplaceMaskA");
+        public static readonly int DecalReplaceMaskB = Shader.PropertyToID("_DecalReplaceMaskB");
+    }
+
+    // One clustered decal (DecalContext.BuildRecord), in drawOrder ascending priority.
     // GPU-RECORD: DecalRecord Shaders/Library/DecalCluster.hlsl
     [StructLayout(LayoutKind.Sequential)]
     internal struct DecalRecord
     {
+        // World to decal box rows; normalized xyz are the projector's right, up and forward axes.
         public Vector4 worldToBox0;
         public Vector4 worldToBox1;
         public Vector4 worldToBox2;
-        public Vector4 albedoAlpha;
+        // Linear base color; w = opacity.
+        public Vector4 baseColor;
+        // x = roughness, y = metallic, z = specular level, w = normal scale.
         public Vector4 materialParams;
-        public Vector4 normalBlend;
-        public Vector4 angleFadeParams;
-        public Vector4 layerAndFlags;
+        // DecalComponent.AngleFadeParameters.
+        public Vector4 angleFade;
+        // xy = uv scale, zw = uv bias.
+        public Vector4 uvScaleBias;
+        // Base color, normal and mask slices in DecalTextureArray; -1 without a map.
+        public Vector4 mapSlices;
+        // x = rendering layer mask, y = affect mask (Shaders/Library/Material/DecalLook.hlsl DECAL_AFFECT_*).
+        public Vector4 layerAndAffect;
+    }
+
+    // The look a clustered decal takes from its InfinityPipeline/Decal material, read once per material per camera.
+    internal struct ClusteredDecalLook
+    {
+        public Vector4 baseColor;
+        public Vector4 materialParams;
+        public Vector4 mapSlices;
+        public float affectMask;
+        // Every assigned map has a texture array slice; a decal without one draws nothing this frame.
+        public bool admitted;
     }
 
     // Camera-constant decal cluster parameters uploaded once before the camera graph.
@@ -52,7 +99,10 @@ namespace InfinityTech.Rendering.Decal
 
     /// <summary>
     /// Per-camera view layer across all decal paths (DBuffer, DirectGBuffer, Clustered): tallies raster decal counts and
-    /// builds a drawOrder-preserving 3D cluster index for clustered decals with zero steady-state allocations.
+    /// builds a drawOrder-preserving 3D cluster index for clustered decals with zero steady-state allocations. A clustered
+    /// decal's look comes from its renderer's InfinityPipeline/Decal material, read once per material per camera; its maps
+    /// take slices of the DecalTextureArray. A material without the decal properties is an error (R8); a decal whose maps
+    /// find no slice draws nothing this frame, and the Editor warns once per run of such frames.
     /// </summary>
     internal sealed class DecalContext : IDisposable
     {
@@ -60,10 +110,23 @@ namespace InfinityTech.Rendering.Decal
         public const int ClusterZSlices = 16;
 
         static readonly int s_RecordStride = Marshal.SizeOf<DecalRecord>();
+        // The properties a clustered decal material must declare, with their names for the error.
+        static readonly int[] s_LookPropertyIDs =
+        {
+            DecalMaterialShaderIDs.BaseMap, DecalMaterialShaderIDs.BaseColor, DecalMaterialShaderIDs.NormalMap, DecalMaterialShaderIDs.NormalScale,
+            DecalMaterialShaderIDs.MaskMap, DecalMaterialShaderIDs.Roughness, DecalMaterialShaderIDs.Metallic, DecalMaterialShaderIDs.SpecularLevel,
+            DecalMaterialShaderIDs.AffectBaseColor, DecalMaterialShaderIDs.AffectNormal, DecalMaterialShaderIDs.AffectMaterial,
+        };
+        static readonly string[] s_LookPropertyNames =
+        {
+            "_BaseMap", "_BaseColor", "_NormalMap", "_NormalScale", "_MaskMap", "_Roughness", "_Metallic", "_SpecularLevel",
+            "_AffectBaseColor", "_AffectNormal", "_AffectMaterial",
+        };
 
         struct ClusteredCandidate
         {
             public DecalComponent component;
+            public Material material;
             public int drawOrder;
             public int4 tileRect;
             public float2 depthRange;
@@ -74,6 +137,7 @@ namespace InfinityTech.Rendering.Decal
         readonly SpatialClusterIndex m_ClusterIndex = new SpatialClusterIndex();
         readonly List<ClusteredCandidate> m_Candidates = new List<ClusteredCandidate>();
         readonly List<DecalRecord> m_Records = new List<DecalRecord>();
+        readonly Dictionary<ulong, ClusteredDecalLook> m_Looks = new Dictionary<ulong, ClusteredDecalLook>();
         readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
         DecalRecord[] m_Upload = new DecalRecord[1];
         GraphicsBuffer m_RecordBuffer;
@@ -81,6 +145,9 @@ namespace InfinityTech.Rendering.Decal
         int m_DBufferCount;
         int m_DirectCount;
         int m_DirectNormalCount;
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        int m_LastRejectionFrame = int.MinValue;
+#endif
 
         internal DecalContext()
         {
@@ -107,10 +174,11 @@ namespace InfinityTech.Rendering.Decal
             m_ClusterIndex.FlushRetired();
         }
 
-        internal void Build(SceneTable<DecalComponent> decalTable, Camera camera, int2 screenSize)
+        internal void Build(SceneTable<DecalComponent> decalTable, DecalTextureArray textures, Camera camera, int2 screenSize, int frame)
         {
             m_Candidates.Clear();
             m_Records.Clear();
+            m_Looks.Clear();
             m_DBufferCount = 0;
             m_DirectCount = 0;
             m_DirectNormalCount = 0;
@@ -130,19 +198,22 @@ namespace InfinityTech.Rendering.Decal
                 {
                     continue;
                 }
+                Material material = decal.DecalRenderer.sharedMaterial;
+                if (material == null)
+                {
+                    throw new InvalidOperationException($"Decal '{decal.name}' has no material.");
+                }
 
                 if (decal.executionMode != EDecalExecutionMode.Clustered)
                 {
-                    MeshRenderer renderer = decal.GetComponent<MeshRenderer>();
-                    EDecalTarget target = DecalTargetUtility.Read(renderer.sharedMaterial);
-                    if (target == EDecalTarget.DBuffer)
+                    if (DecalTargetUtility.Read(material) == EDecalTarget.DBuffer)
                     {
                         m_DBufferCount++;
                     }
                     else
                     {
                         m_DirectCount++;
-                        if (renderer.sharedMaterial.HasProperty("_DecalReplaceNormal") && renderer.sharedMaterial.GetFloat("_DecalReplaceNormal") != 0.0f)
+                        if (DecalTargetUtility.ClipReplaces(material))
                         {
                             m_DirectNormalCount++;
                         }
@@ -165,6 +236,7 @@ namespace InfinityTech.Rendering.Decal
                 m_Candidates.Add(new ClusteredCandidate
                 {
                     component = decal,
+                    material = material,
                     drawOrder = decal.drawOrder,
                     tileRect = tileRect,
                     depthRange = depthRange
@@ -176,33 +248,28 @@ namespace InfinityTech.Rendering.Decal
                 m_Candidates.Sort(s_ByDrawOrder);
             }
 
+            int rejected = 0;
             int count = math.min(m_Candidates.Count, SpatialProjection.MaxIndexedItems);
             for (int i = 0; i < count; ++i)
             {
                 ClusteredCandidate candidate = m_Candidates[i];
-                DecalComponent decal = candidate.component;
-                Transform t = decal.transform;
-                Matrix4x4 worldToLocal = t.worldToLocalMatrix;
-
-                uint affectMask = (decal.clusteredAffectAlbedo ? 1u : 0u)
-                    | (decal.clusteredAffectNormal ? 2u : 0u)
-                    | (decal.clusteredAffectMaterial ? 4u : 0u);
-                Vector3 up = t.up.normalized;
-                Color linearColor = decal.clusteredColor.linear;
-
-                m_Records.Add(new DecalRecord
+                ulong materialId = UnityEntityId.ToUInt64(candidate.material);
+                if (!m_Looks.TryGetValue(materialId, out ClusteredDecalLook look))
                 {
-                    worldToBox0 = worldToLocal.GetRow(0),
-                    worldToBox1 = worldToLocal.GetRow(1),
-                    worldToBox2 = worldToLocal.GetRow(2),
-                    albedoAlpha = new Vector4(linearColor.r, linearColor.g, linearColor.b, linearColor.a),
-                    materialParams = new Vector4(decal.clusteredRoughness, decal.clusteredMetallic, decal.clusteredSpecular, affectMask),
-                    normalBlend = new Vector4(up.x, up.y, up.z, 1.0f),
-                    angleFadeParams = DecalComponent.AngleFadeParameters(decal.startAngleFade, decal.endAngleFade),
-                    layerAndFlags = new Vector4(RenderingLayerUtility.Validate((uint)decal.renderingLayerMask), 0.0f, 0.0f, 0.0f)
-                });
+                    look = ReadLook(candidate.material, textures, frame);
+                    m_Looks.Add(materialId, look);
+                }
+                if (!look.admitted)
+                {
+                    rejected++;
+                    continue;
+                }
+                m_Records.Add(BuildRecord(candidate.component, look));
                 m_ClusterIndex.AddItem(candidate.tileRect, candidate.depthRange);
             }
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            ReportRejections(rejected, frame);
+#endif
 
             m_ClusterIndex.FinalizeBuild();
 
@@ -218,6 +285,99 @@ namespace InfinityTech.Rendering.Decal
                 m_RecordCapacity = nextCapacity;
             }
         }
+
+        // The look of a clustered decal material: its constants, and a texture array slice for each assigned map (queuing
+        // the copy of a map that is new or changed). A material without the InfinityPipeline/Decal properties is an error.
+        internal static ClusteredDecalLook ReadLook(Material material, DecalTextureArray textures, int frame)
+        {
+            string missing = MissingLookProperty(material);
+            if (missing != null)
+            {
+                throw new InvalidOperationException($"Material '{material.name}' ({material.shader.name}) has no {missing}: "
+                    + "a clustered decal takes its look from an InfinityPipeline/Decal material.");
+            }
+            Color baseColor = material.GetColor(DecalMaterialShaderIDs.BaseColor).linear;
+            var look = new ClusteredDecalLook
+            {
+                baseColor = new Vector4(baseColor.r, baseColor.g, baseColor.b, baseColor.a),
+                materialParams = new Vector4(material.GetFloat(DecalMaterialShaderIDs.Roughness), material.GetFloat(DecalMaterialShaderIDs.Metallic),
+                    material.GetFloat(DecalMaterialShaderIDs.SpecularLevel), material.GetFloat(DecalMaterialShaderIDs.NormalScale)),
+                affectMask = (material.GetFloat(DecalMaterialShaderIDs.AffectBaseColor) > 0.5f ? 1 : 0)
+                    | (material.GetFloat(DecalMaterialShaderIDs.AffectNormal) > 0.5f ? 2 : 0)
+                    | (material.GetFloat(DecalMaterialShaderIDs.AffectMaterial) > 0.5f ? 4 : 0),
+                admitted = true,
+            };
+            look.mapSlices = new Vector4(
+                MapSlice(material.GetTexture(DecalMaterialShaderIDs.BaseMap), EDecalTextureChannel.BaseColor, textures, frame, ref look.admitted),
+                MapSlice(material.GetTexture(DecalMaterialShaderIDs.NormalMap), EDecalTextureChannel.Normal, textures, frame, ref look.admitted),
+                MapSlice(material.GetTexture(DecalMaterialShaderIDs.MaskMap), EDecalTextureChannel.Mask, textures, frame, ref look.admitted),
+                0.0f);
+            return look;
+        }
+
+        // The first property of the clustered decal look the material does not declare, or null.
+        internal static string MissingLookProperty(Material material)
+        {
+            for (int i = 0; i < s_LookPropertyIDs.Length; ++i)
+            {
+                if (!material.HasProperty(s_LookPropertyIDs[i]))
+                {
+                    return s_LookPropertyNames[i];
+                }
+            }
+            return null;
+        }
+
+        static float MapSlice(Texture map, EDecalTextureChannel channel, DecalTextureArray textures, int frame, ref bool admitted)
+        {
+            if (map == null)
+            {
+                return -1.0f;
+            }
+            if (textures.Acquire(channel, map, frame, out int slice))
+            {
+                return slice;
+            }
+            admitted = false;
+            return -1.0f;
+        }
+
+        // The record of a clustered decal: its box and projector from the component, its look from the material.
+        internal static DecalRecord BuildRecord(DecalComponent decal, in ClusteredDecalLook look)
+        {
+            Matrix4x4 worldToBox = decal.transform.worldToLocalMatrix;
+            // All-zero scale means identity, as DecalProjectedUV reads an unset property block.
+            Vector2 uvScale = decal.uvScale == Vector2.zero ? Vector2.one : decal.uvScale;
+            return new DecalRecord
+            {
+                worldToBox0 = worldToBox.GetRow(0),
+                worldToBox1 = worldToBox.GetRow(1),
+                worldToBox2 = worldToBox.GetRow(2),
+                baseColor = look.baseColor,
+                materialParams = look.materialParams,
+                angleFade = DecalComponent.AngleFadeParameters(decal.startAngleFade, decal.endAngleFade),
+                uvScaleBias = new Vector4(uvScale.x, uvScale.y, decal.uvBias.x, decal.uvBias.y),
+                mapSlices = look.mapSlices,
+                layerAndAffect = new Vector4(RenderingLayerUtility.Validate((uint)decal.renderingLayerMask), look.affectMask, 0.0f, 0.0f)
+            };
+        }
+
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        // Once per run of frames with rejections: their decals draw nothing until slots free.
+        void ReportRejections(int rejected, int frame)
+        {
+            if (rejected == 0)
+            {
+                return;
+            }
+            if (m_LastRejectionFrame < frame - 1)
+            {
+                Debug.LogWarning($"InfinityRP: {rejected} clustered decal(s) draw nothing: their maps found no slot in the decal texture arrays "
+                    + "(Map Resolution is 0, or every slot is in use this frame). Raise Map Slots (Decal > Clustered Decal Maps) on the pipeline asset.");
+            }
+            m_LastRejectionFrame = frame;
+        }
+#endif
 
         internal DecalUniform ResolveUniform(bool enabled)
         {

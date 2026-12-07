@@ -8,6 +8,7 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using InfinityTech.Component;
 using InfinityTech.Rendering.LightPipeline;
+using InfinityTech.Rendering.MaterialPipeline;
 using InfinityTech.Rendering.Pipeline;
 using InfinityTech.Rendering.Pipeline.Editor;
 
@@ -154,6 +155,44 @@ namespace InfinityTech.Rendering.Editor
             },
             new InfinityWizardCheck
             {
+                title = "Wind zones registered",
+                description = "Every WindZone in the loaded scenes has Infinity Additional Wind Zone Data, which registers it with the pipeline's wind.",
+                scope = EWizardScope.Scene,
+                isSatisfied = () => UnregisteredWindZones().Count == 0,
+                fix = () =>
+                {
+                    foreach (WindZone zone in UnregisteredWindZones())
+                    {
+                        InfinityAdditionalWindZoneData.GetOrCreate(zone, true);
+                    }
+                },
+            },
+            new InfinityWizardCheck
+            {
+                title = "Wind materials are valid",
+                description = "Every material in the loaded scenes that enables a vertex displacement feature (Wind) reads without error: a finite Max Displacement of 0 or more. A Mesh Component does not draw such a material, and wind bends a renderer with it the wrong way. Correct the materials yourself.",
+                scope = EWizardScope.Scene,
+                isSatisfied = () => InvalidDisplacementMaterials().Count == 0,
+                fix = null,
+            },
+            new InfinityWizardCheck
+            {
+                title = "Wind surfaces are not batched statically",
+                description = "Static batching merges meshes into world space, so wind would bend them about the world origin instead of each object's pivot.",
+                scope = EWizardScope.Scene,
+                isSatisfied = () => StaticallyBatchedWindRenderers().Count == 0,
+                fix = () =>
+                {
+                    foreach (Renderer renderer in StaticallyBatchedWindRenderers())
+                    {
+                        GameObject go = renderer.gameObject;
+                        Undo.RecordObject(go, "Clear Batching Static");
+                        GameObjectUtility.SetStaticEditorFlags(go, GameObjectUtility.GetStaticEditorFlags(go) & ~StaticEditorFlags.BatchingStatic);
+                    }
+                },
+            },
+            new InfinityWizardCheck
+            {
                 title = "Scene materials use Infinity shaders",
                 description = "No renderer in the loaded scenes uses a Built-in, URP or HDRP material the Material Conversion Wizard can convert.",
                 scope = EWizardScope.Scene,
@@ -224,7 +263,9 @@ namespace InfinityTech.Rendering.Editor
         {
             try
             {
-                InfinityRenderPipelineGlobalSettings.Require();
+                InfinityRenderPipelineGlobalSettings settings = InfinityRenderPipelineGlobalSettings.Require();
+                if (settings.HasMissingResourcePaths())
+                    return false;
                 // Capture diagnostics and URT Player shader references should both be present on Editor GlobalSettings.
                 bool hasCapture = GraphicsSettings.TryGetRenderPipelineSettings(out InfinityRenderPipelineCaptureShaders capture) && capture != null;
                 bool hasRayTracing = GraphicsSettings.TryGetRenderPipelineSettings(out InfinityRenderPipelineRayTracingShaders rayTracing) && rayTracing != null;
@@ -237,8 +278,8 @@ namespace InfinityTech.Rendering.Editor
         }
 
         // Registers an existing GlobalSettings asset, or creates one; Unity completes the containers of a newly registered
-        // asset. On a registered asset this explicit Fix adds missing shader containers (dirty, not saved); any other missing
-        // container is reported, not rewritten.
+        // asset. On a registered asset this explicit Fix adds missing shader containers and reloads null [ResourcePath]
+        // fields (dirty, not saved); any other missing container is reported, not rewritten.
         static void FixGlobalSettings()
         {
             var registered = GraphicsSettings.GetSettingsForRenderPipeline<InfinityRenderPipeline>() as InfinityRenderPipelineGlobalSettings;
@@ -246,10 +287,11 @@ namespace InfinityTech.Rendering.Editor
             {
                 bool addedCapture = registered.AddMissingCaptureShaders();
                 bool addedRayTracing = registered.AddMissingRayTracingShaders();
-                if (addedCapture || addedRayTracing)
+                bool reloadedResources = registered.ReloadMissingResourcePaths();
+                if (addedCapture || addedRayTracing || reloadedResources)
                 {
                     Selection.activeObject = registered;
-                    Debug.Log($"[InfinityRP] Updated shader containers on {AssetDatabase.GetAssetPath(registered)}; save the asset to keep it.");
+                    Debug.Log($"[InfinityRP] Updated shader resources on {AssetDatabase.GetAssetPath(registered)}; save the asset to keep it.");
                     return;
                 }
             }
@@ -311,6 +353,33 @@ namespace InfinityTech.Rendering.Editor
 
         static List<Material> ConvertibleSceneMaterials() => LoadedSceneComponents<Renderer>()
             .SelectMany(r => r.sharedMaterials).Where(m => InfinityMaterialUpgraders.Find(m) != null).Distinct().ToList();
+
+        static List<WindZone> UnregisteredWindZones() => LoadedSceneComponents<WindZone>()
+            .Where(zone => !zone.TryGetComponent(out InfinityAdditionalWindZoneData _)).ToList();
+
+        // An invalid displacement bound is reported by its own check; the batching check reads only valid materials.
+        static List<Renderer> StaticallyBatchedWindRenderers() => LoadedSceneComponents<Renderer>()
+            .Where(r => GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)
+                && r.sharedMaterials.Any(m => !HasInvalidDisplacement(m) && MaterialRouteUtility.DisplacesVertices(m))).ToList();
+
+        static List<Material> InvalidDisplacementMaterials() => LoadedSceneComponents<Renderer>().SelectMany(r => r.sharedMaterials)
+            .Concat(LoadedSceneComponents<MeshComponent>().SelectMany(c => c.Materials.ToArray()))
+            .Where(HasInvalidDisplacement).Distinct().ToList();
+
+        // The wizard observes the failure MaterialRouteUtility raises when it reads a displacement bound (a negative or
+        // non-finite bound, or a malformed InfinityVertexDisplacement tag of the shader).
+        static bool HasInvalidDisplacement(Material material)
+        {
+            try
+            {
+                MaterialRouteUtility.DisplacesVertices(material);
+                return false;
+            }
+            catch (InvalidOperationException)
+            {
+                return true;
+            }
+        }
 
         static List<Light> UnbakeableLightmappedLights() => LoadedSceneComponents<Light>()
             .Where(l => l.lightmapBakeType != LightmapBakeType.Realtime && !LightShapeUtility.IsBakeable(ShapeOf(l))).ToList();

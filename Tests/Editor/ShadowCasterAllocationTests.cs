@@ -216,7 +216,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                             new BoundingBox((float3)dynGo.transform.position, new float3(0.5f)),
                             MeshTestUtility.Desc(EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow, layerMask: 1, renderingLayerMask: 1));
                         MeshTestUtility.SetSingleElement(update, dynamicEntity, meshId, 0, materialId, state);
-                        update.SetEntityMobility(dynamicEntity, dynGo.transform, new BoundingBox(float3.zero, new float3(0.5f)));
+                        update.SetEntityMobility(dynamicEntity, dynGo.transform, new MeshEntityBounds(new BoundingBox(float3.zero, new float3(0.5f)), 0.0f));
                         update.Commit();
                     }
                     dynGo.transform.position = new Vector3(1f, 0f, 5f);
@@ -280,7 +280,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         staticEntity = AddCaster(update, meshId, materialId, state, behind, extents, casterFlags, 1, 1);
                         AddCaster(update, meshId, materialId, state, new float3(4, 1, -9), new float3(0.25f), casterFlags, 1, 1);
                         MeshEntityId dynamicEntity = AddCaster(update, meshId, materialId, state, (float3)dynGo.transform.position, extents, casterFlags, 1, 1);
-                        update.SetEntityMobility(dynamicEntity, dynGo.transform, new BoundingBox(float3.zero, extents));
+                        update.SetEntityMobility(dynamicEntity, dynGo.transform, new MeshEntityBounds(new BoundingBox(float3.zero, extents), 0.0f));
                         update.Commit();
                     }
                     world.UpdateDynamicPoses();

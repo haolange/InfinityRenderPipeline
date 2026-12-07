@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using UnityEngine;
 using Unity.Mathematics;
 using UnityEngine.Rendering;
@@ -10,7 +9,6 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class SubsurfacePassUtilityData
     {
         internal static readonly string IrradianceTextureName = "SubsurfaceIrradiance";
-        internal static readonly int SRV_DiffusionProfilesID = Shader.PropertyToID("SRV_DiffusionProfiles");
         internal static readonly int SRV_SubsurfaceIrradianceID = Shader.PropertyToID("SRV_SubsurfaceIrradiance");
         internal static readonly int SubsurfaceResolutionID = Shader.PropertyToID("_SubsurfaceResolution");
         internal static readonly int SubsurfaceSamplingID = Shader.PropertyToID("_SubsurfaceSampling");
@@ -18,35 +16,19 @@ namespace InfinityTech.Rendering.Pipeline
 
     // Screen-space scattering of skin, two full-screen draws admitted by the subsurface stencil bit (Shaders/Library/Subsurface.hlsl):
     // extract each skin pixel's diffuse into a temporary irradiance target, then blur it within one profile and blend it
-    // over Scene Color. It runs after forward shading, the last writer of the skin's color and diffuse share.
-    internal sealed class SubsurfacePass : System.IDisposable
+    // over Scene Color. It runs after forward shading, the last writer of the skin's color and diffuse share. The
+    // diffusion profile records come from ShadingLookupTables through the graph.
+    internal sealed class SubsurfacePass
     {
         readonly RGBuilder m_RGBuilder;
         readonly InfinityRenderPipelineResources m_Resources;
         readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly ResourcePool m_ResourcePool;
-        // The pass-owned diffusion profile buffer and the records it was last uploaded from.
-        BufferHandle m_DiffusionProfileBufferHandle;
-        DiffusionProfileRecord[] m_DiffusionProfileRecords = System.Array.Empty<DiffusionProfileRecord>();
 
-        internal SubsurfacePass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings, ResourcePool resourcePool)
+        internal SubsurfacePass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings)
         {
             m_RGBuilder = graph;
             m_Resources = resources;
             m_Settings = settings;
-            m_ResourcePool = resourcePool;
-        }
-
-        // Returns the diffusion buffer to the pool; the pipeline disposes this pass before the render context disposes the pool.
-        public void Dispose()
-        {
-            BufferHandle bufferHandle = m_DiffusionProfileBufferHandle;
-            m_DiffusionProfileBufferHandle = default;
-            m_DiffusionProfileRecords = System.Array.Empty<DiffusionProfileRecord>();
-            if (bufferHandle.buffer != null)
-            {
-                m_ResourcePool.ReleaseBuffer(bufferHandle);
-            }
         }
 
         struct SubsurfacePassData
@@ -62,51 +44,13 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle irradianceTextureHandle;
         }
 
-        int EnsureDiffusionProfileBuffer(DiffusionProfile[] profiles)
-        {
-            int profileCount = profiles != null ? profiles.Length : 0;
-            int uploadCount = math.max(1, profileCount);
-            bool changed = m_DiffusionProfileRecords.Length != uploadCount;
-            for (int i = 0; i < uploadCount && !changed; ++i)
-            {
-                var record = i < profileCount && profiles[i] != null ? profiles[i].ToRecord() : default;
-                changed = !record.scatterAlbedoDistance.Equals(m_DiffusionProfileRecords[i].scatterAlbedoDistance)
-                    || !record.parameters.Equals(m_DiffusionProfileRecords[i].parameters);
-            }
-            if (changed)
-            {
-                var next = m_ResourcePool.GetBuffer(new BufferDescriptor(uploadCount, Marshal.SizeOf<DiffusionProfileRecord>()) { name = "DiffusionProfiles" });
-                var nextRecords = new DiffusionProfileRecord[uploadCount];
-                for (int i = 0; i < profileCount; ++i)
-                {
-                    nextRecords[i] = profiles[i] != null ? profiles[i].ToRecord() : default;
-                }
-                try
-                {
-                    next.buffer.SetData(nextRecords);
-                }
-                catch
-                {
-                    m_ResourcePool.ReleaseBuffer(next);
-                    throw;
-                }
-                if (m_DiffusionProfileBufferHandle.buffer != null)
-                {
-                    m_ResourcePool.ReleaseBuffer(m_DiffusionProfileBufferHandle);
-                }
-                m_DiffusionProfileBufferHandle = next;
-                m_DiffusionProfileRecords = nextRecords;
-            }
-            return profileCount;
-        }
-
         internal void RasterSubsurfaceScattering(in ViewContext context)
         {
             if (!context.features.ShouldRecord(EFrameFeature.SubsurfaceScattering))
             {
                 return;
             }
-            int profileCount = EnsureDiffusionProfileBuffer(m_Settings.diffusionProfiles);
+            int profileCount = m_Settings.diffusionProfileCount;
             int2 size = context.dimensions.internalSize;
             var resolution = new Vector4(size.x, size.y, 1.0f / size.x, 1.0f / size.y);
             var sampling = new Vector4(context.volumes.subsurfaceScattering.numSamples.value, profileCount, 0, 0);
@@ -124,6 +68,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
             RGTextureHandle gBufferBHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferB);
             RGTextureHandle sidebandHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.SidebandBuffer);
+            RGBufferHandle profileBufferHandle = m_RGBuilder.scoper.QueryBuffer(InfinityShaderIDs.DiffusionProfiles);
 
             using (new RGProfilingScope(m_RGBuilder, ProfilingSampler.Get(CustomSamplerId.RasterSubsurfaceScattering)))
             {
@@ -155,7 +100,7 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.shaderPass = m_Resources.blitPasses.subsurfaceScatter;
                     passData.resolution = resolution;
                     passData.sampling = sampling;
-                    passData.profileBufferHandle = passHandle.ReadBuffer(m_RGBuilder.ImportBuffer(m_DiffusionProfileBufferHandle));
+                    passData.profileBufferHandle = passHandle.ReadBuffer(profileBufferHandle);
                     passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
                     passData.gBufferBHandle = passHandle.ReadTexture(gBufferBHandle);
                     passData.sidebandHandle = passHandle.ReadTexture(sidebandHandle);
@@ -164,7 +109,7 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         cmdEncoder.SetGlobalVector(SubsurfacePassUtilityData.SubsurfaceResolutionID, passData.resolution);
                         cmdEncoder.SetGlobalVector(SubsurfacePassUtilityData.SubsurfaceSamplingID, passData.sampling);
-                        cmdEncoder.SetGlobalBuffer(SubsurfacePassUtilityData.SRV_DiffusionProfilesID, passData.profileBufferHandle);
+                        cmdEncoder.SetGlobalBuffer(PassShaderIDs.SRV_DiffusionProfiles, passData.profileBufferHandle);
                         cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
                         cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_GBufferTextureB, passData.gBufferBHandle);
                         cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_Sideband, passData.sidebandHandle);

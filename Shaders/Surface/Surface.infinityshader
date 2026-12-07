@@ -1,0 +1,104 @@
+// InfinityPipeline/Surface: the metallic-workflow surface with its optical features. A preset is a set of features and
+// parameter values; the material's local keywords are the feature state, and the inspector shows the preset they match.
+
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Geometry.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Shading.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Surface.infinityshaderlib";
+import "Packages/com.infinity.render-pipeline/Shaders/Composition/Passes.infinityshaderlib";
+
+shader "InfinityPipeline/Surface"
+{
+    category surface;
+    geometry Mesh;
+    surface Standard;
+    shading Surface;
+    feature NormalMap, MaskMap, OcclusionMap, EmissionMap, AlphaClip, Wind, Anisotropy, Coating, Sheen, Subsurface, Transmission, MultiLobe, Iridescence;
+    passes Opaque, Emissive, Translucent, Meta;
+    meshinstancing;
+    instancing "procedural:SetupInfinityInstance renderinglayer";
+    tag "RenderType" = "Opaque";
+    tag "IgnoreProjector" = "True";
+    inspector "InfinityTech.Rendering.Editor.InfinityMaterialGUI";
+
+    preset "Standard"
+    {
+    }
+
+    preset "Skin"
+    {
+        feature Subsurface _SUBSURFACE_SCREENSPACE;
+        feature MultiLobe;
+        _SurfaceRoute = 1;
+        _Roughness = 0.45;
+        _SpecularLevel = 0.35;
+        _SecondLobeRoughnessScale = 0.5;
+        _SecondLobeMix = 0.85;
+    }
+
+    preset "Skin Pre-integrated"
+    {
+        feature Subsurface _SUBSURFACE_PREINTEGRATED;
+        feature MultiLobe;
+        _SurfaceRoute = 1;
+        _Roughness = 0.45;
+        _SpecularLevel = 0.35;
+        _SecondLobeRoughnessScale = 0.5;
+        _SecondLobeMix = 0.85;
+    }
+
+    preset "Cloth"
+    {
+        feature Sheen;
+        _SurfaceRoute = 1;
+        _Roughness = 0.8;
+        _SheenRoughness = 0.5;
+    }
+
+    preset "Silk"
+    {
+        feature Sheen;
+        feature Anisotropy;
+        _SurfaceRoute = 1;
+        _Roughness = 0.4;
+        _Anisotropy = 0.8;
+        _SheenRoughness = 0.3;
+    }
+
+    preset "Brushed Metal"
+    {
+        feature Anisotropy;
+        _SurfaceRoute = 1;
+        _Metallic = 1;
+        _Roughness = 0.35;
+        _Anisotropy = 0.7;
+    }
+
+    preset "Coated"
+    {
+        feature Coating;
+        _SurfaceRoute = 1;
+        _CoatMask = 1;
+        _CoatRoughness = 0.05;
+    }
+
+    // Alpha-clipped two-sided leaves and grass in the wind, lit through from behind.
+    preset "Foliage"
+    {
+        feature AlphaClip;
+        feature Wind;
+        feature Transmission;
+        _SurfaceRoute = 1;
+        _CullMode = 0;
+        _Roughness = 0.6;
+        _SpecularLevel = 0.35;
+        _TransmissionColor = (0.45, 0.55, 0.2);
+    }
+
+    preset "Glass"
+    {
+        _TranslucentStage = 2;
+        _Metallic = 0;
+        _Roughness = 0.05;
+        _Transmittance = 1;
+    }
+}

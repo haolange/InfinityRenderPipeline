@@ -356,6 +356,12 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         frameTransactions[i].BeginFrame();
                     }
+                    // The scene wind is built once per frame and uploaded once per render call, before the cameras: every
+                    // pass that draws a _WIND surface reads it.
+                    renderContext.sceneWorld.wind.Update(frameContext.frame, WindModule.SceneTime());
+                    renderContext.windUniform.Upload(cmdBuffer, renderContext.sceneWorld.wind.ResolveUniform());
+                    scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
+                    cmdBuffer.Clear();
                     for (int i = 0; i < cameras.Count; ++i)
                     {
                         RenderCamera(frameContext, cameras[i], cameras, cmdBuffer, ref firstCameraException);
@@ -702,11 +708,14 @@ namespace InfinityTech.Rendering.Pipeline
                     using (PipelineCpuMarkers.s_ProcessLightResolveProbes.Auto())
                     {
                         sceneWorld.probes.atlas.Configure(m_Settings.reflectionProbeResolution, m_Settings.maxReflectionProbes);
-                        sceneWorld.probes.context.Build(
-                            setup.frameSettings.IsEnabled(EFrameSetting.ReflectionProbes) ? sceneWorld.probes.atlas : null,
-                            sceneWorld.probes.table, sceneWorld.probes.rasterTable.count, cullingResults, camera, setup.dimensions.internalSize, frameContext.frame);
+                        // Raster reflection volumes acquire their pinned slots for every camera (Acquire is idempotent within a frame).
+                        sceneWorld.probes.UpdateVolumes(frameContext.frame);
+                        bool probesEnabled = setup.frameSettings.IsEnabled(EFrameSetting.ReflectionProbes);
+                        sceneWorld.probes.context.Build(probesEnabled ? sceneWorld.probes.atlas : null, sceneWorld.probes.table,
+                            probesEnabled ? sceneWorld.probes.RasterReflectionCount : 0, cullingResults, camera, setup.dimensions.internalSize, frameContext.frame);
                     }
-                    sceneWorld.decals.context.Build(sceneWorld.decals.table, camera, setup.dimensions.internalSize);
+                    sceneWorld.decals.textures.Configure(m_Settings.decalTextureResolution, m_Settings.decalTextureSlots);
+                    sceneWorld.decals.context.Build(sceneWorld.decals.table, sceneWorld.decals.textures, camera, setup.dimensions.internalSize, frameContext.frame);
                     m_AnalyticLights.Clear();
                     var lightRecords = lightContext.Records;
                     for (int li = 0; li < lightRecords.Length; ++li)

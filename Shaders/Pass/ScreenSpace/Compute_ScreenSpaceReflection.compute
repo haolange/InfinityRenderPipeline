@@ -34,7 +34,7 @@
 #include "../../Library/ScreenSpaceReprojection.hlsl"
 #include "../../Library/TemporalColorSource.hlsl"
 #include "../../Library/GBufferPack.hlsl"
-#include "../../Library/BSDF.hlsl"
+#include "../../Library/BSDF/Microfacet.hlsl"
 #include "../../Library/RayTracing/ScreenSpaceRayTrace/SSRTRayCast.hlsl"
 #include "../../Library/RayTracing/ScreenSpaceRayTrace/ScreenSpaceTraceTiles.hlsl"
 #include "../../Library/ScreenSpaceDenoise/TemporalAccumulation.hlsl"
@@ -387,7 +387,7 @@ void SSRClassify(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThrea
     gs_RayCount[groupIndex] = requested;
     GroupMemoryBarrierWithGroupSync();
     uint exclusive = 0;
-    [unroll]
+    [loop]
     for (uint lane = 0; lane < groupIndex; ++lane)
     {
         exclusive += gs_RayCount[lane];

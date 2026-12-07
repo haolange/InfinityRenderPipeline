@@ -1,6 +1,6 @@
 #ifndef INFINITY_DECAL_PROJECTION
 #define INFINITY_DECAL_PROJECTION
-// Decal projector parameters (DecalComponent, per-renderer property block) shared by InfinityDecal.shader and the
+// Decal projector parameters (DecalComponent, per-renderer property block) shared by Decal.shader and the
 // Shader Graph decal pass. Unset values (all zero) mean identity UVs and no angle fade.
 // _DecalUVScaleBias: xy = uv scale, zw = uv bias.
 // _DecalAngleFade: x, y = fade = saturate(cos(angle) * x + y) between the start and end angles; z = 1 when enabled.

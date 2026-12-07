@@ -6,7 +6,7 @@
 #include "../../../Shaders/Library/GPUScene.hlsl"
 #include "../../../Shaders/Library/RayTracing/ScreenSpaceRayTrace/SSRTRayCast.hlsl"
 #include "../../../Shaders/Library/ShadowSampling.hlsl"
-#include "../../../Shaders/Library/IndirectComposition.hlsl"
+#include "../../../Shaders/Library/Lighting/ScreenSpaceLighting.hlsl"
 Texture2D<float> SurfaceDepth;
 Texture2D<float> DepthPyramid;
 Texture2D<float> ShadowRamp;
@@ -34,14 +34,25 @@ void MixedShadowContract(uint3 id : SV_DispatchThreadID)
 [numthreads(1, 1, 1)]
 void EnergyContract(uint3 id : SV_DispatchThreadID)
 {
-    // Threads 0..2 replace indirect diffuse (diffuse color 1), threads 3..5 environment specular (environment BRDF 0.5), at
-    // confidence 0, 0.5 and 1 with a screen-space result equal to the term it replaces: the sum must not change.
+    // Threads 0..2 replace indirect diffuse (diffuse color 1), threads 3..5 environment specular (fully rough, so specular
+    // occlusion of unit screen occlusion is 1), at confidence 0, 0.5 and 1 with a screen-space result equal to the term it
+    // replaces: the sum must not change.
     float confidence = (id.x % 3) * 0.5;
     float3 direct = float3(1, 2, 3);
     float3 existing = float3(0.2, 0.4, 0.6);
+    ScreenSpaceLighting screenSpace = NeutralScreenSpaceLighting();
+    if (id.x < 3)
+    {
+        screenSpace.indirectDiffuse = float4(existing * confidence, confidence);
+    }
+    else
+    {
+        screenSpace.reflection = existing * confidence;
+        screenSpace.reflectionConfidence = float2(confidence, confidence);
+    }
     float3 replaced = id.x < 3
-        ? ReplaceIndirectDiffuse(existing, 1, float4(existing * confidence, confidence))
-        : ReplaceEnvironmentSpecular(existing, 0.5, existing / 0.5 * confidence, float2(confidence, confidence));
+        ? ComposeIndirectDiffuse(screenSpace, 1, existing, 1)
+        : ComposeEnvironmentSpecular(screenSpace, existing, 1, 1);
     Results[id.x] = float4(direct + replaced, 1);
 }
 

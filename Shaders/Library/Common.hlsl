@@ -4,13 +4,6 @@
 #include "ColorUtility.hlsl"
 #include "TextureView.hlsl"
 
-//#define float half
-//#define float2 half2
-//#define float3 half3
-//#define float4 half4
-//#define float3x3 half3x3
-//#define float4x4 half4x4
-//#define float4x3 half4x3
 #define Pi 3.1415926
 #define Inv_Pi 0.3183091
 #define Two_Pi 6.2831852
@@ -18,26 +11,6 @@
 #define Inv_Two_Pi 0.15915494
 
 SamplerState Global_point_clamp_sampler, Global_bilinear_clamp_sampler, Global_trilinear_clamp_sampler, Global_point_repeat_sampler, Global_bilinear_repeat_sampler, Global_trilinear_repeat_sampler, Global_point_mirror_sampler, Global_bilinear_mirror_sampler;
-
-float Square(float x)
-{
-    return x * x;
-}
-
-float2 Square(float2 x)
-{
-    return x * x;
-}
-
-float3 Square(float3 x)
-{
-    return x * x;
-}
-
-float4 Square(float4 x)
-{
-    return x * x;
-}
 
 float pow2(float x)
 {

@@ -215,7 +215,6 @@ float sigmoid_shaper( float x)
 // ------- Red modifier functions
 float cubic_basis_shaper(float x, float w)// w is full base width of the shaper function (in degrees)
 {
-	//return Square( smoothstep( 0, 1, 1 - abs( 2 * x/w ) ) );
 
 	float M[4][4] =
 	{

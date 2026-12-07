@@ -98,7 +98,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         TransformAccessArray m_DynamicTransforms;
         NativeList<int> m_DynamicToEntity;
-        NativeList<BoundingBox> m_DynamicLocalBounds;
+        NativeList<MeshEntityBounds> m_DynamicBounds;
         MeshEntityGrid m_Grid;
 
         bool m_Disposed;
@@ -223,7 +223,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_EntityDirty.Init();
             m_DynamicTransforms = new TransformAccessArray(256);
             m_DynamicToEntity = new NativeList<int>(256, Allocator.Persistent);
-            m_DynamicLocalBounds = new NativeList<BoundingBox>(256, Allocator.Persistent);
+            m_DynamicBounds = new NativeList<MeshEntityBounds>(256, Allocator.Persistent);
             m_Grid = new MeshEntityGrid();
             InitializeTransaction();
             m_Gpu = new MeshWorldGPU(this, resourcePool);
@@ -329,7 +329,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         struct MeshDynamicPoseJob : IJobParallelForTransform
         {
             [ReadOnly] public NativeArray<int> dynamicToEntity;
-            [ReadOnly] public NativeArray<BoundingBox> localBounds;
+            [ReadOnly] public NativeArray<MeshEntityBounds> bounds;
             [NativeDisableParallelForRestriction] public NativeArray<float4x4> entityTransforms;
             [NativeDisableParallelForRestriction] public NativeArray<BoundingBox> entityBounds;
             [WriteOnly] public NativeArray<byte> changed;
@@ -344,9 +344,8 @@ namespace InfinityTech.Rendering.MeshPipeline
                 {
                     return;
                 }
-                BoundingBox local = localBounds[index];
                 entityTransforms[entity] = matrix;
-                entityBounds[entity] = BoundingBox.Transform(local, matrix);
+                entityBounds[entity] = bounds[index].ToWorld(matrix);
             }
         }
 
@@ -400,7 +399,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             JobHandle handle = new MeshDynamicPoseJob
             {
                 dynamicToEntity = m_DynamicToEntity.AsArray(),
-                localBounds = m_DynamicLocalBounds.AsArray(),
+                bounds = m_DynamicBounds.AsArray(),
                 entityTransforms = m_EntityTransforms.AsArray(),
                 entityBounds = m_EntityBounds.AsArray(),
                 changed = changed
@@ -424,15 +423,16 @@ namespace InfinityTech.Rendering.MeshPipeline
             changedCount.Dispose();
         }
 
-        void RegisterDynamic(int entity, Transform transform, in BoundingBox localBounds)
+        void RegisterDynamic(int entity, Transform transform, in MeshEntityBounds bounds)
         {
             int slot = m_EntityToDynamic[entity];
             if (slot >= 0)
             {
                 m_DynamicTransforms[slot] = transform;
-                if (!m_DynamicLocalBounds[slot].Equals(localBounds))
+                if (!m_DynamicBounds[slot].Equals(bounds))
                 {
-                    m_DynamicLocalBounds[slot] = localBounds;
+                    m_DynamicBounds[slot] = bounds;
+                    WriteDerivedBounds(entity, bounds);
                     dynamicGridRevision++;
                 }
                 return;
@@ -440,10 +440,26 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_EntityToDynamic[entity] = m_DynamicToEntity.Length;
             m_DynamicTransforms.Add(transform);
             m_DynamicToEntity.Add(entity);
-            m_DynamicLocalBounds.Add(localBounds);
+            m_DynamicBounds.Add(bounds);
+            WriteDerivedBounds(entity, bounds);
             staticPoseRevision++;
             transformRevision++;
             TouchBothGrids();
+        }
+
+        // The world box of a dynamic entity follows its bounds at its last read transform until the pose job reads a new
+        // one, so a changed margin applies without a transform change.
+        void WriteDerivedBounds(int entity, in MeshEntityBounds bounds)
+        {
+            BoundingBox world = bounds.ToWorld(m_EntityTransforms[entity]);
+            if (m_EntityBounds[entity].Equals(world))
+            {
+                return;
+            }
+            m_EntityBounds[entity] = world;
+            m_TransformDirty.Mark(entity);
+            m_EntityDirty.Mark(entity);
+            transformRevision++;
         }
 
         void UnregisterDynamic(int entity)
@@ -457,7 +473,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             int moved = m_DynamicToEntity[last];
             m_DynamicTransforms.RemoveAtSwapBack(slot);
             m_DynamicToEntity.RemoveAtSwapBack(slot);
-            m_DynamicLocalBounds.RemoveAtSwapBack(slot);
+            m_DynamicBounds.RemoveAtSwapBack(slot);
             if (moved != entity)
             {
                 m_EntityToDynamic[moved] = slot;
@@ -539,7 +555,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 m_DynamicTransforms.Dispose();
             }
             m_DynamicToEntity.Dispose();
-            m_DynamicLocalBounds.Dispose();
+            m_DynamicBounds.Dispose();
             if (failures.Count == 1)
             {
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();

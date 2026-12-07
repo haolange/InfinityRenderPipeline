@@ -27,6 +27,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly ProfilerMarker s_RecordComputeReflectionProbes = Define("Record.ComputeReflectionProbes");
         internal static readonly ProfilerMarker s_RecordComputeCombineLuts = Define("Record.ComputeCombineLuts");
         internal static readonly ProfilerMarker s_RecordComputeAtmosphericLUT = Define("Record.ComputeAtmosphericLUT");
+        internal static readonly ProfilerMarker s_RecordComputeShadingLookup = Define("Record.ComputeShadingLookup");
         internal static readonly ProfilerMarker s_RecordComputeTemporalColorPyramid = Define("Record.ComputeTemporalColorPyramid");
         internal static readonly ProfilerMarker s_RecordPrepareMeshMotion = Define("Record.PrepareMeshMotion");
         internal static readonly ProfilerMarker s_RecordCullMainMeshViews = Define("Record.CullMainMeshViews");

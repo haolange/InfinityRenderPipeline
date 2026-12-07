@@ -84,7 +84,8 @@ namespace InfinityTech.Rendering.Editor.Build
         static readonly HashSet<ShaderTagId> s_UsedLightModes = new HashSet<ShaderTagId>
         {
             ShaderTagId.none, new ShaderTagId("SRPDefaultUnlit"), new ShaderTagId("ShadowCaster"), new ShaderTagId("MotionVectors"), new ShaderTagId("Meta"),
-            InfinityPassIDs.RasterDepthPass, InfinityPassIDs.RasterDBufferPass, InfinityPassIDs.RasterDirectDecalPass, InfinityPassIDs.RasterDirectDecalNormalPass,
+            InfinityPassIDs.RasterDepthPass, InfinityPassIDs.RasterDBufferPass, InfinityPassIDs.RasterDirectDecalPass,
+            InfinityPassIDs.RasterDirectDecalReplaceAPass, InfinityPassIDs.RasterDirectDecalReplaceBPass,
             InfinityPassIDs.RasterGBufferPass, InfinityPassIDs.RasterShadowPass,
             InfinityPassIDs.RasterEmissivePass, InfinityPassIDs.RasterForwardPass, InfinityPassIDs.RasterReflectionPass,
             InfinityPassIDs.RasterTranslucentDepthPass, InfinityPassIDs.RasterTranslucentT0Pass,

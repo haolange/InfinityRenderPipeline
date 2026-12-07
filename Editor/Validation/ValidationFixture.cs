@@ -79,15 +79,15 @@ namespace InfinityTech.Rendering.Editor.Validation
 
         public Material Lit(string name, Color color, float roughness, float metallic = 0, Color? emission = null)
         {
-            m_LitShader ??= Shader.Find("InfinityPipeline/InfinityLit");
+            m_LitShader ??= Shader.Find("InfinityPipeline/Surface");
             if (m_LitShader == null)
             {
-                throw new InvalidOperationException("InfinityRP Validation: InfinityPipeline/InfinityLit shader missing.");
+                throw new InvalidOperationException("InfinityRP Validation: InfinityPipeline/Surface shader missing.");
             }
             var material = new Material(m_LitShader) { name = name };
             material.SetColor("_BaseColor", color);
             material.SetFloat("_Roughness", roughness);
-            material.SetFloat("_Reflectance", metallic);
+            material.SetFloat("_Metallic", metallic);
             material.SetFloat("_SpecularLevel", 0.5f);
             Color emissionColor = emission ?? Color.black;
             material.SetColor("_EmissionColor", emissionColor);

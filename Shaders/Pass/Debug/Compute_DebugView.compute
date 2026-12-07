@@ -113,27 +113,26 @@ void DebugViewGBuffer(uint3 id : SV_DispatchThreadID)
     }
 
     float3 color;
-    SurfaceData surfaceData;
     uint width, height;
     InfinityGetDimensions(SRV_GBufferTextureA, width, height);
     uint2 inputPixel = min((uint2)(((id.xy + 0.5) * DV_Resolution.zw) * uint2(width, height)), uint2(width, height) - 1);
-    DecodeSurface(inputPixel, SRV_GBufferTextureA, SRV_GBufferTextureB, surfaceData);
+    SurfaceProxy surfaceData = DecodeSurfaceProxy(inputPixel, SRV_GBufferTextureA, SRV_GBufferTextureB);
     bool validSurface = abs(SRV_DepthTexture[inputPixel] - DV_FarDepth) > 1e-5;
     if (DV_Mode == DEBUGVIEW_ALBEDO)
     {
-        color = surfaceData.Albedo;
+        color = surfaceData.baseColor;
     }
     else if (DV_Mode == DEBUGVIEW_NORMAL)
     {
-        color = surfaceData.Normal * 0.5 + 0.5;
+        color = surfaceData.normalWS * 0.5 + 0.5;
     }
     else if (DV_Mode == DEBUGVIEW_METALLIC)
     {
-        color = surfaceData.Metallic.xxx;
+        color = surfaceData.metallic.xxx;
     }
     else if (DV_Mode == DEBUGVIEW_SPECULAR)
     {
-        color = surfaceData.Specular.xxx;
+        color = surfaceData.specularLevel.xxx;
     }
     else if (DV_Mode == DEBUGVIEW_SURFACESTENCIL)
     {
@@ -150,7 +149,7 @@ void DebugViewGBuffer(uint3 id : SV_DispatchThreadID)
     }
     else
     {
-        color = surfaceData.Roughness.xxx;
+        color = surfaceData.roughness.xxx;
     }
 
     UAV_PostProcessTexture[id.xy] = float4(color, 1.0);

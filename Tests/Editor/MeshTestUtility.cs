@@ -21,7 +21,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
     internal static unsafe class MeshTestUtility
     {
         internal const string MeshDrawShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Mesh/Compute_MeshDrawPipeline.compute";
-        internal const string InstancedShaderName = "InfinityPipeline/InfinityLit";
+        internal const string InstancedShaderName = "InfinityPipeline/Surface";
 
         /// <summary>
         /// A material state that no preset accepts: opaque presets end at queue 2999 and translucent presets require a
