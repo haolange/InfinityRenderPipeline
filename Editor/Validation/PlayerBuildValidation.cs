@@ -28,14 +28,14 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [MenuItem("Window/Infinity/Build macOS Player")]
-        public static void BuildMacOSPlayer() => BuildMacOSPlayer(new[] { "Assets/Scene/Spazon/Scene_Spazon.unity" }, true);
+        public static void BuildMacOSPlayer() => BuildMacOSPlayer(new[] { "Assets/Scenes/Spazon/Scenes/Scene_Spazon.unity" }, true);
 
         [MenuItem("Window/Infinity/Build macOS Release Player")]
-        public static void BuildMacOSReleasePlayer() => BuildMacOSPlayer(new[] { "Assets/Scene/Spazon/Scene_Spazon.unity" }, false);
+        public static void BuildMacOSReleasePlayer() => BuildMacOSPlayer(new[] { "Assets/Scenes/Spazon/Scenes/Scene_Spazon.unity" }, false);
 
         [MenuItem("Window/Infinity/Build macOS Fault Fixture Player")]
         static void BuildFaultFixturePlayer() => BuildMacOSPlayer(new[] {
-            "Assets/Scene/Validation/Validation_LocalLights.unity", "Assets/Scene/Spazon/Scene_Spazon.unity" }, true);
+            "Assets/Scenes/Validation/Validation_LocalLights.unity", "Assets/Scenes/Spazon/Scenes/Scene_Spazon.unity" }, true);
 
         internal static string BuildMacOSPlayer(string[] scenes, bool development, string runDirectory = null)
         {

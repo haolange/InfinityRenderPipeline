@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class CreateUIValidationScene
     {
-        const string ScenePath = "Assets/Scene/Validation/Validation_UI.unity";
+        const string ScenePath = "Assets/Scenes/Validation/Validation_UI.unity";
 
         [MenuItem("Window/Infinity/Create UI Fixture", false, 60)]
         public static void Create()
@@ -39,19 +39,19 @@ namespace InfinityTech.Rendering.Editor.Validation
                 return inter;
             }
 
-            const string FontPath = "Assets/Scene/Validation/Fonts/ValidationTMP-SDF.asset";
+            const string FontPath = "Assets/Scenes/Validation/Fonts/ValidationTMP-SDF.asset";
             TMP_FontAsset existing = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
             if (existing != null)
             {
                 return existing;
             }
 
-            if (!AssetDatabase.IsValidFolder("Assets/Scene/Validation/Fonts"))
+            if (!AssetDatabase.IsValidFolder("Assets/Scenes/Validation/Fonts"))
             {
-                AssetDatabase.CreateFolder("Assets/Scene/Validation", "Fonts");
+                AssetDatabase.CreateFolder("Assets/Scenes/Validation", "Fonts");
             }
 
-            const string TtfPath = "Assets/Scene/Validation/Fonts/Arial.ttf";
+            const string TtfPath = "Assets/Scenes/Validation/Fonts/Arial.ttf";
             if (!System.IO.File.Exists(TtfPath))
             {
                 string osFont = "/System/Library/Fonts/Supplemental/Arial.ttf";
@@ -77,9 +77,9 @@ namespace InfinityTech.Rendering.Editor.Validation
                 throw new System.InvalidOperationException("InfinityRP: TMP_FontAsset.CreateFontAsset returned null.");
             }
 
-            if (!AssetDatabase.IsValidFolder("Assets/Scene/Validation/Fonts"))
+            if (!AssetDatabase.IsValidFolder("Assets/Scenes/Validation/Fonts"))
             {
-                AssetDatabase.CreateFolder("Assets/Scene/Validation", "Fonts");
+                AssetDatabase.CreateFolder("Assets/Scenes/Validation", "Fonts");
             }
 
             AssetDatabase.CreateAsset(created, FontPath);
@@ -88,10 +88,10 @@ namespace InfinityTech.Rendering.Editor.Validation
 
         static void DirectoryEnsure()
         {
-            if (!AssetDatabase.IsValidFolder("Assets/Scene"))
-                AssetDatabase.CreateFolder("Assets", "Scene");
-            if (!AssetDatabase.IsValidFolder("Assets/Scene/Validation"))
-                AssetDatabase.CreateFolder("Assets/Scene", "Validation");
+            if (!AssetDatabase.IsValidFolder("Assets/Scenes"))
+                AssetDatabase.CreateFolder("Assets", "Scenes");
+            if (!AssetDatabase.IsValidFolder("Assets/Scenes/Validation"))
+                AssetDatabase.CreateFolder("Assets/Scenes", "Validation");
         }
 
         static void CreateOverlay(string name)

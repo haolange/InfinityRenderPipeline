@@ -32,43 +32,43 @@ namespace InfinityTech.Rendering.Editor.Validation
         [MenuItem(MenuRoot + "Open Volume Fixture", false, 50)]
         public static void OpenVolumeFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scene/Validation/Validation_Volume.unity", "Validation_Volume.unity missing. Run Create Volume Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Volume.unity", "Validation_Volume.unity missing. Run Create Volume Fixture first.");
         }
 
         [MenuItem(MenuRoot + "Open Spazon", false, 51)]
         public static void OpenSpazon()
         {
-            OpenSceneWhenEditMode("Assets/Scene/Spazon/Scene_Spazon.unity", "Scene_Spazon.unity missing.");
+            OpenSceneWhenEditMode("Assets/Scenes/Spazon/Scenes/Scene_Spazon.unity", "Scene_Spazon.unity missing.");
         }
 
         [MenuItem(MenuRoot + "Open Decal Fixture", false, 53)]
         public static void OpenDecalFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scene/Validation/Validation_Decal.unity", "Validation_Decal.unity missing. Run Create Decal Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Decal.unity", "Validation_Decal.unity missing. Run Create Decal Fixture first.");
         }
 
         [MenuItem(MenuRoot + "Open Local Lights Fixture", false, 55)]
         public static void OpenLocalLightsFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scene/Validation/Validation_LocalLights.unity", "Validation_LocalLights.unity missing. Run Create Local Lights Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_LocalLights.unity", "Validation_LocalLights.unity missing. Run Create Local Lights Fixture first.");
         }
 
         [MenuItem(MenuRoot + "Open Temporal Fixture", false, 56)]
         public static void OpenTemporalFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scene/Validation/Validation_Temporal.unity", "Validation_Temporal.unity missing. Run Create Temporal Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Temporal.unity", "Validation_Temporal.unity missing. Run Create Temporal Fixture first.");
         }
 
         [MenuItem(MenuRoot + "Open Translucent Fixture", false, 58)]
         public static void OpenTranslucentFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scene/Validation/Validation_Translucent.unity", "Validation_Translucent.unity missing. Run Create Translucent Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Translucent.unity", "Validation_Translucent.unity missing. Run Create Translucent Fixture first.");
         }
 
         [MenuItem(MenuRoot + "Open Output Fixture", false, 59)]
         public static void OpenOutputFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scene/Validation/Validation_Output.unity", "Validation_Output.unity missing. Run Create Output Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Output.unity", "Validation_Output.unity missing. Run Create Output Fixture first.");
         }
 
         [MenuItem(MenuRoot + "Validate Default Volume Profile", false, 49)]

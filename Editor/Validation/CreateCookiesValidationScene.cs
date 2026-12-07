@@ -19,7 +19,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             "1000 1000 300 300 900 900 250 250 700 700 200 200 500 500 150 150 300 100 0\n";
 
         [MenuItem("Window/Infinity/Create Cookies Fixture", false, 57)]
-        public static void Create() => CreateInDirectory("Assets/Scene/Validation");
+        public static void Create() => CreateInDirectory("Assets/Scenes/Validation");
 
         internal static void CreateInDirectory(string sceneDirectory)
         {

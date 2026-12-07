@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     public static class CreateReflectionProbesValidationScene
     {
         [MenuItem("Window/Infinity/Create Reflection Probes Fixture", false, 57)]
-        public static void Create() => CreateInDirectory("Assets/Scene/Validation");
+        public static void Create() => CreateInDirectory("Assets/Scenes/Validation");
 
         internal static void CreateInDirectory(string sceneDirectory)
         {

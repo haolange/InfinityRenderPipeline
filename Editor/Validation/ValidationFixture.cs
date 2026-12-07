@@ -15,14 +15,14 @@ using InfinityTech.Rendering.MaterialPipeline;
 namespace InfinityTech.Rendering.Editor.Validation
 {
     /// <summary>
-    /// Shared builder of the 0.5.0 validation fixtures (Assets/Scene/Validation/Validation_&lt;name&gt;.unity with its
+    /// Shared builder of the 0.5.0 validation fixtures (Assets/Scenes/Validation/Validation_&lt;name&gt;.unity with its
     /// materials and profile in Validation_&lt;name&gt;Assets). Re-running a creator replaces the scene and its assets.
     /// </summary>
     internal sealed class ValidationFixture
     {
         public delegate void ShapeEdit(ref LightSourceShape shape);
 
-        const string SceneDirectory = "Assets/Scene/Validation";
+        const string SceneDirectory = "Assets/Scenes/Validation";
 
         readonly string m_Name;
         readonly string m_SceneDirectory;

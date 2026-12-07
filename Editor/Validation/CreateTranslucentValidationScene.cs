@@ -15,7 +15,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     {
 
         [MenuItem("Window/Infinity/Create Translucent Fixture", false, 58)]
-        public static void Create() => CreateInDirectory("Assets/Scene/Validation");
+        public static void Create() => CreateInDirectory("Assets/Scenes/Validation");
 
         internal static void CreateInDirectory(string sceneDirectory)
         {

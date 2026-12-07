@@ -109,7 +109,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.Greater(cases.Count, 0);
             foreach (ImageRegressionRunner.Case c in cases)
             {
-                StringAssert.StartsWith("Assets/Scene/Validation/Validation_", c.scenePath);
+                StringAssert.StartsWith("Assets/Scenes/Validation/Validation_", c.scenePath);
                 Assert.AreEqual("Camera", c.camera);
             }
         }

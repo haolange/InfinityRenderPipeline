@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class CreateTemporalValidationScene
     {
-        const string SceneDirectory = "Assets/Scene/Validation";
+        const string SceneDirectory = "Assets/Scenes/Validation";
         const string ScenePath = SceneDirectory + "/Validation_Temporal.unity";
         const string MaterialDirectory = SceneDirectory + "/TemporalMaterials";
         const string VolumeProfilePath = SceneDirectory + "/Validation_Temporal_Volume.asset";
@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 return;
             }
 
-            Directory.CreateDirectory(Path.Combine(Application.dataPath, "Scene/Validation/TemporalMaterials"));
+            Directory.CreateDirectory(Path.Combine(Application.dataPath, "Scenes/Validation/TemporalMaterials"));
 
             if (File.Exists(ScenePath))
             {

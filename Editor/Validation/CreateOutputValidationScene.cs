@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class CreateOutputValidationScene
     {
-        const string SceneDirectory = "Assets/Scene/Validation";
+        const string SceneDirectory = "Assets/Scenes/Validation";
         const string ScenePath = SceneDirectory + "/Validation_Output.unity";
         const string MaterialDirectory = SceneDirectory + "/OutputMaterials";
         const string VolumeProfilePath = SceneDirectory + "/Validation_Output_Volume.asset";
@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 return;
             }
 
-            Directory.CreateDirectory(Path.Combine(Application.dataPath, "Scene/Validation/OutputMaterials"));
+            Directory.CreateDirectory(Path.Combine(Application.dataPath, "Scenes/Validation/OutputMaterials"));
 
             if (File.Exists(ScenePath))
             {

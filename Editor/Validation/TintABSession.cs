@@ -194,8 +194,8 @@ namespace InfinityTech.Rendering.Editor.Validation
                 m_OriginalTint = sourceGrading.Tint.value;
                 if (m_ObserveOnly)
                 {
-                    if (AssetDatabase.GetAssetPath(sourceVolume.sharedProfile) != "Assets/Profile/PostProcessProfile.asset" ||
-                        AssetDatabase.AssetPathToGUID("Assets/Profile/PostProcessProfile.asset") != "6120dfbb55a89ad41877ce889bb04749" ||
+                    if (AssetDatabase.GetAssetPath(sourceVolume.sharedProfile) != "Assets/Scenes/Spazon/Profiles/PostProcessProfile.asset" ||
+                        AssetDatabase.AssetPathToGUID("Assets/Scenes/Spazon/Profiles/PostProcessProfile.asset") != "6120dfbb55a89ad41877ce889bb04749" ||
                         m_OriginalTint != 0)
                         throw new InvalidOperationException("Source observation requires the exact migrated neutral profile.");
                     if (sourceVolume.HasInstantiatedProfile())

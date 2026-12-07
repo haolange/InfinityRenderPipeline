@@ -82,7 +82,7 @@ namespace InfinityTech.Rendering.Editor.Validation
         static readonly string[] s_Names = { "AreaLights", "LocalLights", "Decal", "Translucent", "Shadows", "Cookies", "ReflectionProbes", "ScreenSpace" };
         internal static List<Case> DefaultCases() => s_Names.Select(name => new Case
         {
-            name = name, scenePath = "Assets/Scene/Validation/Validation_" + name + ".unity"
+            name = name, scenePath = "Assets/Scenes/Validation/Validation_" + name + ".unity"
         }).ToList();
 
         static State s_State;

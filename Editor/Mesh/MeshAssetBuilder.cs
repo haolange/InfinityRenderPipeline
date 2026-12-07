@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Editor
     /// </summary>
     internal static class MeshAssetBuilder
     {
-        internal const string SingleLevelFolder = "Assets/InfinityMeshAssets";
+        internal const string SingleLevelFolder = "Assets/Generated/InfinityMeshAssets";
 
         /// <summary>
         /// With a LODGroup, LOD i is the MeshFilter mesh of the one renderer of LOD i at its
@@ -110,7 +110,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Editor
         }
 
         /// <summary>
-        /// <c>Assets/InfinityMeshAssets/&lt;MeshName&gt;_&lt;first 8 GUID characters&gt;_&lt;local file id, hex&gt;.asset</c>.
+        /// <c>Assets/Generated/InfinityMeshAssets/&lt;MeshName&gt;_&lt;first 8 GUID characters&gt;_&lt;local file id, hex&gt;.asset</c>.
         /// GUID and local id identify the mesh inside its file, so several meshes of one model and the built-in meshes get
         /// distinct paths. Characters outside ASCII letters, digits, '-' and '_' become '_', the same on every OS.
         /// </summary>
@@ -170,7 +170,10 @@ namespace InfinityTech.Rendering.MeshPipeline.Editor
             asset.InitializeSingleLevel(mesh, defaults);
             if (!AssetDatabase.IsValidFolder(SingleLevelFolder))
             {
-                AssetDatabase.CreateFolder("Assets", Path.GetFileName(SingleLevelFolder));
+                const string generatedFolder = "Assets/Generated";
+                if (!AssetDatabase.IsValidFolder(generatedFolder))
+                    AssetDatabase.CreateFolder("Assets", "Generated");
+                AssetDatabase.CreateFolder(generatedFolder, Path.GetFileName(SingleLevelFolder));
             }
             AssetDatabase.CreateAsset(asset, path);
             created = true;

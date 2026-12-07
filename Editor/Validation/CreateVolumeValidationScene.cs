@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class CreateVolumeValidationScene
     {
-        const string SceneDirectory = "Assets/Scene/Validation";
+        const string SceneDirectory = "Assets/Scenes/Validation";
         const string ScenePath = SceneDirectory + "/Validation_Volume.unity";
         const string GlobalProfilePath = SceneDirectory + "/Validation_Volume_Global.asset";
         const string LocalProfilePath = SceneDirectory + "/Validation_Volume_Local.asset";
@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 return;
             }
 
-            Directory.CreateDirectory(Path.Combine(Application.dataPath, "Scene/Validation"));
+            Directory.CreateDirectory(Path.Combine(Application.dataPath, "Scenes/Validation"));
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
