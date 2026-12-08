@@ -22,7 +22,11 @@ print(pid)
 PYTHON
 )"
 fi
-WINDOW_ARGUMENTS=("$PROJECT_NAME" "$WINDOW_PID")
+WINDOW_KIND="editor"
+if [[ -n "$PLAYER_PID" ]]; then
+  WINDOW_KIND="player"
+fi
+WINDOW_ARGUMENTS=("$PROJECT_NAME" "$WINDOW_PID" "$WINDOW_KIND")
 mkdir -p "$(dirname "$OUT_PATH")"
 MODULE_CACHE="$(mktemp -d "$(dirname "$OUT_PATH")/.window-capture.XXXXXX")"
 trap 'rm -rf -- "$MODULE_CACHE"' EXIT

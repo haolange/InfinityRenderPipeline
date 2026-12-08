@@ -5,12 +5,17 @@ import CoreGraphics
 let projectName = CommandLine.arguments.dropFirst().first ?? ""
 let playerPidArgument = CommandLine.arguments.dropFirst(2).first
 let playerPid = playerPidArgument.flatMap(Int.init)
+let windowKind = CommandLine.arguments.dropFirst(3).first ?? "editor"
 if playerPidArgument != nil && (playerPid == nil || playerPid! <= 0) {
     FileHandle.standardError.write(Data("Player PID must be a positive integer.\n".utf8))
     exit(2)
 }
 guard !projectName.isEmpty else {
-    FileHandle.standardError.write(Data("Usage: UnityWindowId.swift <project-name>\n".utf8))
+    FileHandle.standardError.write(Data("Usage: UnityWindowId.swift <project-name> [pid] [editor|player]\n".utf8))
+    exit(2)
+}
+guard windowKind == "editor" || windowKind == "player" else {
+    FileHandle.standardError.write(Data("Window kind must be editor or player.\n".utf8))
     exit(2)
 }
 guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
@@ -27,7 +32,7 @@ let candidates = windows.filter { window in
 }
 let matches = candidates.filter { window in
     guard let title = window[kCGWindowName as String] as? String else { return false }
-    if playerPid != nil { return !title.isEmpty }
+    if windowKind == "player" { return !title.isEmpty }
     // Unity's main title contains the project between scene and platform fields.
     return title.contains(" - " + projectName + " - ")
 }
