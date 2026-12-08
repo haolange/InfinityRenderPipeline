@@ -29,6 +29,9 @@ Texture2D<uint> SRV_ContactShadowMask;
 struct LightVisibilityInputs
 {
     float3 positionWS;
+    // The geometric receiver plane (FacetNormalWS), not the normal-mapped shading normal: shadow filters compare their
+    // taps across it.
+    float3 receiverNormalWS;
     float viewDepth;
     float2 bakedVisibility;
     uint2 positionSS;
@@ -38,10 +41,12 @@ struct LightVisibilityInputs
 };
 
 // Screen-space contact results exist only for pixels of the opaque depth: a translucent surface passes false.
-LightVisibilityInputs PrepareLightVisibility(float3 positionWS, float viewDepth, float2 bakedVisibility, uint2 positionSS, uint layer, bool screenSpaceContact)
+LightVisibilityInputs PrepareLightVisibility(float3 positionWS, float3 receiverNormalWS, float viewDepth, float2 bakedVisibility, uint2 positionSS, uint layer,
+    bool screenSpaceContact)
 {
     LightVisibilityInputs inputs;
     inputs.positionWS = positionWS;
+    inputs.receiverNormalWS = receiverNormalWS;
     inputs.viewDepth = viewDepth;
     inputs.bakedVisibility = bakedVisibility;
     inputs.positionSS = positionSS;
@@ -63,11 +68,11 @@ LightVisibilityInputs PrepareLightVisibility(float3 positionWS, float viewDepth,
     return inputs;
 }
 
-// shadowNormal offsets the shadow lookup (ShadowNormal of the shading model). isSun selects the contact sun result.
-float DirectionalLightVisibility(LightRecord light, LightVisibilityInputs inputs, float3 shadowNormal, bool isSun)
+// isSun selects the contact sun result.
+float DirectionalLightVisibility(LightRecord light, LightVisibilityInputs inputs, bool isSun)
 {
     bool realtimeShadow = _CascadeCount > 0 && (light.flags & LIGHT_FLAG_SHADOW) != 0 && light.shadowSliceCount > 0;
-    float shadow = realtimeShadow ? SampleCascadeShadow(SRV_CascadeShadowMap, light, inputs.positionWS, inputs.viewDepth, shadowNormal) : 1.0;
+    float shadow = realtimeShadow ? SampleCascadeShadow(SRV_CascadeShadowMap, light, inputs.positionWS, inputs.viewDepth, inputs.receiverNormalWS) : 1.0;
     shadow = MixBakedAndRealtimeShadow(light, shadow, inputs.bakedVisibility, inputs.viewDepth);
     if (isSun && (light.flags & LIGHT_FLAG_CONTACT) != 0)
     {
@@ -79,10 +84,10 @@ float DirectionalLightVisibility(LightRecord light, LightVisibilityInputs inputs
     return shadow;
 }
 
-float LocalLightVisibility(LightRecord light, LightVisibilityInputs inputs, float3 shadowNormal)
+float LocalLightVisibility(LightRecord light, LightVisibilityInputs inputs)
 {
 #if defined(INFINITY_LOCAL_SHADOW_MAP)
-    float shadow = MixBakedAndRealtimeShadow(light, SampleLocalShadow(SRV_LocalShadowMap, light, inputs.positionWS, shadowNormal), inputs.bakedVisibility, inputs.viewDepth);
+    float shadow = MixBakedAndRealtimeShadow(light, SampleLocalShadow(SRV_LocalShadowMap, light, inputs.positionWS, inputs.receiverNormalWS), inputs.bakedVisibility, inputs.viewDepth);
 #else
     float shadow = MixBakedAndRealtimeShadow(light, 1, inputs.bakedVisibility, inputs.viewDepth);
 #endif

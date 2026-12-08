@@ -34,8 +34,9 @@ TranslucentFragmentOutput ShadeTranslucent(SurfaceGeometry geometry, SurfaceData
 
     BakedLighting baked = FetchBakedLighting(geometry.lightmapUV, geometry.positionWS, surface.normalWS, geometry.viewWS, geometry.positionCS.xy, geometry.renderingLayer);
     ScreenSpaceLighting screenSpace = NeutralScreenSpaceLighting();
-    LightVisibilityInputs visibility = PrepareLightVisibility(geometry.positionWS, geometry.viewDepth, SelectMixedLightVisibility(baked.shadowmask),
-        geometry.positionSS, geometry.renderingLayer, false);
+    float3 receiverNormalWS = FacetNormalWS(ddx(geometry.positionWS), ddy(geometry.positionWS), geometry.normalWS);
+    LightVisibilityInputs visibility = PrepareLightVisibility(geometry.positionWS, receiverNormalWS, geometry.viewDepth,
+        SelectMixedLightVisibility(baked.shadowmask), geometry.positionSS, geometry.renderingLayer, false);
     LightingResult direct = EvaluateDirectLighting(shading, visibility);
     float3 diffuse = EvaluateEnvironmentDiffuse(shading, baked, screenSpace) + direct.diffuse + direct.transmission;
     float3 specular = EvaluateEnvironmentSpecular(shading, geometry.positionWS, geometry.positionSS, geometry.viewDepth, screenSpace) + direct.specular;

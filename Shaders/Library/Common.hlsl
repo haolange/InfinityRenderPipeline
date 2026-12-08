@@ -559,6 +559,29 @@ float3 GetWorldSpacePos(float3 NDCPos, float4x4 matrix_InvViewProj)
     return worldPos.xyz / worldPos.w;
 }
 
+// A surface tangent along one screen axis from the pixel's two neighbours on that axis: each offset is the neighbour's
+// position minus the center's, and the neighbour whose eye depth is closer to the center's is used (the -1 side on a
+// tie), so the tangent never spans a depth edge. A missing neighbour passes a zero offset and eye depth 1e9.
+float3 ScreenSpaceAxisTangent(float3 negativeOffset, float negativeEyeDepth, float3 positiveOffset, float positiveEyeDepth, float centerEyeDepth)
+{
+    return abs(negativeEyeDepth - centerEyeDepth) <= abs(positiveEyeDepth - centerEyeDepth) ? -negativeOffset : positiveOffset;
+}
+
+// The facet normal spanned by two surface tangents, on the side of fallbackNormal. Degenerate tangents (one missing, or
+// within 0.06 degrees of parallel) return fallbackNormal; the test is relative to the tangents' lengths, so it holds at
+// every distance from the camera.
+float3 FacetNormalWS(float3 tangentX, float3 tangentY, float3 fallbackNormal)
+{
+    float3 normal = cross(tangentX, tangentY);
+    float lengthSquared = dot(normal, normal);
+    if (!(lengthSquared > 1e-6 * dot(tangentX, tangentX) * dot(tangentY, tangentY)))
+    {
+        return fallbackNormal;
+    }
+    normal *= rsqrt(lengthSquared);
+    return dot(normal, fallbackNormal) < 0 ? -normal : normal;
+}
+
 float3 GetViewDir(float3 worldPos, float3 viewPivot)
 {
     return normalize(worldPos - viewPivot);

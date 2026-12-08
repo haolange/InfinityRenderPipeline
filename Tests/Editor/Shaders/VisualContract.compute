@@ -3,6 +3,7 @@
 #pragma kernel EnergyContract
 #pragma kernel ReceiverPlaneContract
 #pragma kernel MeshNormalContract
+#pragma kernel FacetNormalContract
 #include "../../../Shaders/Library/GPUScene.hlsl"
 #include "../../../Shaders/Library/RayTracing/ScreenSpaceRayTrace/SSRTRayCast.hlsl"
 #include "../../../Shaders/Library/ShadowSampling.hlsl"
@@ -73,4 +74,23 @@ float4x4 ObjectToWorld;
 void MeshNormalContract(uint3 id : SV_DispatchThreadID)
 {
     Results[0] = float4(MeshNormalToWorld(ObjectToWorld, normalize(float3(1, 2, 3))), MeshTransformSign(ObjectToWorld));
+}
+// Threads 0-3: FacetNormalWS of 0.1 mm tangents facing the fallback, the same with the fallback flipped, parallel tangents and a
+// missing tangent. Threads 4-6: ScreenSpaceAxisTangent picks the neighbour closer in eye depth, the -1 side on a tie, and never
+// a missing neighbour.
+[numthreads(1, 1, 1)]
+void FacetNormalContract(uint3 id : SV_DispatchThreadID)
+{
+    float3 fallback = normalize(float3(0.2, 1, 0.1));
+    float3 tangentX = float3(1e-4, 5e-5, 0);
+    float3 tangentY = float3(0, 5e-5, 1e-4);
+    float3 result = 0;
+    if (id.x == 0) result = FacetNormalWS(tangentX, tangentY, fallback);
+    else if (id.x == 1) result = FacetNormalWS(tangentX, tangentY, -fallback);
+    else if (id.x == 2) result = FacetNormalWS(tangentX, 2 * tangentX, fallback);
+    else if (id.x == 3) result = FacetNormalWS(tangentX, 0, fallback);
+    else if (id.x == 4) result = ScreenSpaceAxisTangent(float3(-1, 0, 0), 10.5, float3(1, 0, 0.5), 10.1, 10);
+    else if (id.x == 5) result = ScreenSpaceAxisTangent(float3(-1, 0, 0), 10.2, float3(1, 0, 1), 9.8, 10);
+    else result = ScreenSpaceAxisTangent(0, 1e9, float3(1, 0, 0.2), 50, 10);
+    Results[id.x] = float4(result, 0);
 }

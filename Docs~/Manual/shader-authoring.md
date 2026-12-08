@@ -166,7 +166,7 @@ textures), which the component that reads it declares.
 |---|---|
 | geometry | `Attributes`, `Varyings`, `GeometryVertex`, `GeometryFragment` → `SurfaceGeometry`, from the `INFINITY_ATTRIBUTE_*` and `INFINITY_VARYING_*` defines the compiler emits |
 | surface | `SurfaceData EvaluateSurface(SurfaceGeometry)`, `float SurfaceCoverage(SurfaceGeometry)`, `SURFACE_ALPHA_CUTOFF` |
-| shading | The model: `ShadingData`, `PrepareShading`, `ShadowNormal`, `EvaluateDirectLight`, `GeometryDiffuseColor`, `EvaluateEnvironmentDiffuse`, `EvaluateEnvironmentSpecular`, `ExportSurfaceProxy`, `SubsurfaceProfile` |
+| shading | The model: `ShadingData`, `PrepareShading`, `EvaluateDirectLight`, `GeometryDiffuseColor`, `EvaluateEnvironmentDiffuse`, `EvaluateEnvironmentSpecular`, `ExportSurfaceProxy`, `SubsurfaceProfile` |
 
 `SurfaceData` (`Shaders/Library/Material/SurfaceData.hlsl`) is the contract between surface and shading. Its optional
 fields exist only when their feature keyword is on, so a surface writes `surface.coatMask` inside `#if defined(_COATING)`.

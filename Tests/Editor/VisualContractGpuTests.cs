@@ -109,6 +109,32 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally { UnityEngine.Object.DestroyImmediate(shader); }
         }
+        // The shadow receiver's facet normal holds at sub-millimetre tangents (no absolute threshold), faces the fallback side,
+        // and falls back where the facet is degenerate; each axis tangent comes from the neighbour closer in eye depth.
+        [Test]
+        public void FacetNormal_IsScaleInvariantAndUsesTheCloserNeighbour()
+        {
+            var shader = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath));
+            try
+            {
+                Vector4[] values = Run(shader, "FacetNormalContract", 7);
+                Vector3 fallback = new Vector3(0.2f, 1, 0.1f).normalized;
+                Vector3 facet = Vector3.Cross(new Vector3(1e-4f, 5e-5f, 0), new Vector3(0, 5e-5f, 1e-4f)).normalized;
+                Vector3[] expected =
+                {
+                    Vector3.Dot(facet, fallback) < 0 ? -facet : facet,
+                    Vector3.Dot(facet, fallback) < 0 ? facet : -facet,
+                    fallback,
+                    fallback,
+                    new Vector3(1, 0, 0.5f),
+                    new Vector3(1, 0, 0),
+                    new Vector3(1, 0, 0.2f),
+                };
+                for (int i = 0; i < expected.Length; i++)
+                    Assert.That(Vector3.Distance(values[i], expected[i]), Is.LessThan(1e-4f), $"thread {i}: {values[i]}");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(shader); }
+        }
         [TestCase(1f)]
         [TestCase(-1f)]
         public void MeshNormal_NonuniformAndMirroredTransformMatchesInverseTranspose(float handedness)
