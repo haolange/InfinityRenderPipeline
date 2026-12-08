@@ -124,7 +124,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_FinalOutputPass = new FinalOutputPass(graph, resources);
                 m_PostProcessingPass = new PostProcessingPass(graph, resources, m_FinalOutputPass);
                 m_UIOverlayPass = new UIOverlayPass(graph);
-                m_UtilityPass = new UtilityPass(graph, resources, m_PostProcessingPass, m_UIOverlayPass, m_FinalOutputPass
+                m_UtilityPass = new UtilityPass(graph, m_PostProcessingPass, m_UIOverlayPass, m_FinalOutputPass
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_DebugViewPass, m_RenderCapturePass
 #endif
@@ -219,9 +219,11 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 meshViews = m_MeshOcclusionPass.CullMainViews(context, meshMotion);
             }
+            RGMeshDrawListHandle depthDrawListHandle;
+            RGMeshDrawListHandle recoveryDrawListHandle = RGMeshDrawListHandle.InvalidHandle;
             using (PipelineCpuMarkers.s_RecordRasterDepth.Auto())
             {
-                m_DepthPass.RasterDepth(context, meshViews.depthViewHandle);
+                depthDrawListHandle = m_DepthPass.RasterDepth(context, meshViews.depthViewHandle);
             }
             // The early views test the Hi-Z of the depth just recorded, so they follow it.
             if (meshViews.twoStage)
@@ -237,7 +239,7 @@ namespace InfinityTech.Rendering.Pipeline
                 }
                 using (PipelineCpuMarkers.s_RecordRasterDepthRecovery.Auto())
                 {
-                    m_MeshOcclusionPass.RasterDepthRecovery(meshViews.recoveryViewHandle);
+                    recoveryDrawListHandle = m_MeshOcclusionPass.RasterDepthRecovery(meshViews.recoveryViewHandle);
                 }
             }
             using (PipelineCpuMarkers.s_RecordRasterDBuffer.Auto())
@@ -391,7 +393,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_TemporalReconstructionPass.ComputeTemporalReconstruction(context);
             using (PipelineCpuMarkers.s_RecordRecordCameraOutput.Auto())
             {
-                m_UtilityPass.RecordCameraOutput(context);
+                m_UtilityPass.RecordCameraOutput(context, depthDrawListHandle, recoveryDrawListHandle, m_DepthPass);
             }
         }
 

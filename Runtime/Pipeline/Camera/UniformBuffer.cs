@@ -2,6 +2,7 @@ using System;
 using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Rendering.RenderGraph;
 
 namespace InfinityTech.Rendering.Pipeline
 {
@@ -36,6 +37,9 @@ namespace InfinityTech.Rendering.Pipeline
             commands.SetBufferData(m_Buffer, m_Staging);
             commands.SetGlobalConstantBuffer(m_Buffer, s_NameID, 0, s_Size);
         }
+
+        // Restore the camera-owned binding after a pass temporarily substitutes its own graph constants.
+        internal void Bind(in RGRasterEncoder commands) => commands.SetGlobalConstantBuffer(m_Buffer, s_NameID, 0, s_Size);
 
         // Released directly, not behind the state's reuse fence: the fence guards pooled resources handed to a new
         // owner, and this buffer never enters the pool. Unity destroys a released buffer after the GPU is done with it.

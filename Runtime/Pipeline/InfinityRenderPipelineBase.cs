@@ -202,29 +202,36 @@ namespace InfinityTech.Rendering.Pipeline
         {
             float2 resolution = renderSize;
             cmdBuffer.SetGlobalVector(PassShaderIDs.ScreenParams, new Vector4(resolution.x, resolution.y, 1f + 1f / resolution.x, 1f + 1f / resolution.y));
-            viewBuffer.Upload(cmdBuffer, new ViewUniform
+            viewBuffer.Upload(cmdBuffer, CreateViewUniform());
+        }
+
+        // Editor overlays use a second depth draw at display resolution with the camera's unjittered projection.
+        internal ViewUniform CreateViewUniform(bool unjittered = false)
+        {
+            Matrix4x4 rasterViewProjection = unjittered ? matrix_Proj * matrix_WorldToView : matrix_ViewJitterProj;
+            return new ViewUniform
             {
                 matrix_WorldToView = matrix_WorldToView,
                 matrix_ViewToWorld = matrix_ViewToWorld,
                 matrix_Proj = matrix_Proj,
                 matrix_InvProj = matrix_InvProj,
                 matrix_FlipYProj = matrix_FlipYProj,
-                matrix_FlipYJitterProj = matrix_FlipYJitterProj,
-                matrix_InvFlipYJitterProj = matrix_InvFlipYJitterProj,
-                matrix_ViewJitterProj = matrix_ViewJitterProj,
-                matrix_InvViewJitterProj = matrix_InvViewJitterProj,
+                matrix_FlipYJitterProj = unjittered ? matrix_FlipYProj : matrix_FlipYJitterProj,
+                matrix_InvFlipYJitterProj = unjittered ? matrix_FlipYProj.inverse : matrix_InvFlipYJitterProj,
+                matrix_ViewJitterProj = rasterViewProjection,
+                matrix_InvViewJitterProj = unjittered ? rasterViewProjection.inverse : matrix_InvViewJitterProj,
                 matrix_ViewFlipYProj = matrix_ViewFlipYProj,
                 matrix_InvViewFlipYProj = matrix_InvViewFlipYProj,
-                matrix_ViewFlipYJitterProj = matrix_ViewFlipYJitterProj,
-                matrix_InvViewFlipYJitterProj = matrix_InvViewFlipYJitterProj,
+                matrix_ViewFlipYJitterProj = unjittered ? matrix_ViewFlipYProj : matrix_ViewFlipYJitterProj,
+                matrix_InvViewFlipYJitterProj = unjittered ? matrix_InvViewFlipYProj : matrix_InvViewFlipYJitterProj,
                 matrix_LastViewFlipYProj = matrix_LastViewFlipYProj,
                 matrix_LastViewFlipYJitterProj = matrix_LastViewFlipYJitterProj,
                 view_DepthParameters = m_DepthParameters,
-                view_JitterUV = new Vector4(currentJitterUV.x, currentJitterUV.y, previousJitterUV.x, previousJitterUV.y),
+                view_JitterUV = new Vector4(unjittered ? 0 : currentJitterUV.x, unjittered ? 0 : currentJitterUV.y, previousJitterUV.x, previousJitterUV.y),
                 view_TemporalParameters = m_TemporalParameters,
                 view_SkyLightDiffuse = m_SkyLightDiffuse,
                 view_SkyLightSpecular = m_SkyLightSpecular
-            });
+            };
         }
     }
 

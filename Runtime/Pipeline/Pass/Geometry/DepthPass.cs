@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // viewHandle is the mesh view the depth list draws: the main view, or with two-stage occlusion the history view.
-        internal void RasterDepth(in ViewContext context, in RGMeshViewHandle viewHandle)
+        internal RGMeshDrawListHandle RasterDepth(in ViewContext context, in RGMeshViewHandle viewHandle)
         {
             context.features.ThrowIfCannotProduce(EFrameFeature.Depth);
             RGMeshDrawListHandle depthMeshDrawListHandle = m_RGBuilder.CreateMeshDrawList(viewHandle, m_DepthMeshPass);
@@ -62,6 +62,66 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             context.features.MarkProduced(EFrameFeature.Depth);
+            return depthMeshDrawListHandle;
         }
+
+#if UNITY_EDITOR
+        static readonly int s_ViewUniformId = Shader.PropertyToID(nameof(ViewUniform));
+
+        struct EditorOverlayDepthPassData
+        {
+            public RGMeshDrawListHandle meshDrawListHandle;
+            public RGMeshDrawListHandle recoveryDrawListHandle;
+            public RGRendererListHandle rendererListHandle;
+            public RGConstantsHandle unjitteredViewHandle;
+            public UniformBuffer<ViewUniform> cameraView;
+            public Vector4 displayScreenParams, renderScreenParams;
+        }
+
+        // A resampled jittered depth cannot recover a stable silhouette from a single frame. Draw the same opaque
+        // geometry on the display grid using the unjittered view, then restore the camera's normal global constants.
+        internal void RasterEditorOverlayDepth(in ViewContext context, in RGMeshDrawListHandle depthDrawListHandle,
+            in RGMeshDrawListHandle recoveryDrawListHandle)
+        {
+            var size = context.dimensions.displaySize;
+            var renderSize = context.dimensions.internalSize;
+            var descriptor = TextureDescriptor.CreateDepthStencil("DisplayDepthTexture", size.x, size.y,
+                m_Settings.config.depthStencilFormat, ETextureSizingDomain.Display);
+            RGTextureHandle depthHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.DisplayDepthBuffer, descriptor);
+            RGRendererListHandle rendererHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera,
+                InfinityPassIDs.RasterDepthPass, new RenderQueueRange(0, 2999), SortingCriteria.QuantizedFrontToBack,
+                PerObjectData.None, m_Settings.enableInstanceBatch));
+
+            RGRasterPassHandle<EditorOverlayDepthPassData> passHandle = m_RGBuilder.AddRasterPass<EditorOverlayDepthPassData>(
+                ProfilingSampler.Get(CustomSamplerId.RasterEditorOverlayDepth));
+            passHandle.EnableNativeRenderPass(false);
+            passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+            ref EditorOverlayDepthPassData data = ref passHandle.GetPassData();
+            data.meshDrawListHandle = passHandle.UseMeshDrawList(depthDrawListHandle);
+            data.recoveryDrawListHandle = recoveryDrawListHandle.IsValid ? passHandle.UseMeshDrawList(recoveryDrawListHandle) : default;
+            data.rendererListHandle = passHandle.UseRendererList(rendererHandle);
+            data.unjitteredViewHandle = passHandle.WriteConstants(context.cameraUniform.CreateViewUniform(unjittered: true));
+            data.cameraView = context.state.viewUniform;
+            data.displayScreenParams = new Vector4(size.x, size.y, 1f + 1f / size.x, 1f + 1f / size.y);
+            data.renderScreenParams = new Vector4(renderSize.x, renderSize.y, 1f + 1f / renderSize.x, 1f + 1f / renderSize.y);
+            passHandle.SetExecuteFunc((in EditorOverlayDepthPassData passData, in RGRasterEncoder commands) =>
+            {
+                commands.SetGlobalConstantBuffer(s_ViewUniformId, passData.unjitteredViewHandle);
+                commands.SetGlobalVector(PassShaderIDs.ScreenParams, passData.displayScreenParams);
+                try
+                {
+                    commands.SubmitMeshDrawList(passData.meshDrawListHandle);
+                    if (passData.recoveryDrawListHandle.IsValid)
+                        commands.SubmitMeshDrawList(passData.recoveryDrawListHandle);
+                    commands.DrawRendererList(passData.rendererListHandle);
+                }
+                finally
+                {
+                    passData.cameraView.Bind(commands);
+                    commands.SetGlobalVector(PassShaderIDs.ScreenParams, passData.renderScreenParams);
+                }
+            });
+        }
+#endif
     }
 }

@@ -3,6 +3,7 @@ using Unity.Mathematics;
 using InfinityTech.Rendering.GPUResource;
 using UnityEngine.Rendering;
 using InfinityTech.Rendering.RenderGraph;
+using InfinityTech.Rendering.MeshPipeline;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering.RendererUtils;
 
@@ -19,16 +20,12 @@ namespace InfinityTech.Rendering.Pipeline
         readonly PostProcessingPass m_PostProcessingPass;
         readonly UIOverlayPass m_UIOverlayPass;
         readonly FinalOutputPass m_FinalOutputPass;
-#if UNITY_EDITOR
-        // Only the Editor overlay depth reads a blit pass index.
-        readonly InfinityRenderPipelineResources m_Resources;
-#endif
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         readonly DebugViewPass m_DebugViewPass;
         readonly RenderCapturePass m_RenderCapturePass;
 #endif
 
-        internal UtilityPass(RGBuilder graph, InfinityRenderPipelineResources resources, PostProcessingPass postProcessingPass, UIOverlayPass uiOverlayPass,
+        internal UtilityPass(RGBuilder graph, PostProcessingPass postProcessingPass, UIOverlayPass uiOverlayPass,
             FinalOutputPass finalOutputPass
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , DebugViewPass debugViewPass, RenderCapturePass renderCapturePass
@@ -39,9 +36,6 @@ namespace InfinityTech.Rendering.Pipeline
             m_PostProcessingPass = postProcessingPass;
             m_UIOverlayPass = uiOverlayPass;
             m_FinalOutputPass = finalOutputPass;
-#if UNITY_EDITOR
-            m_Resources = resources;
-#endif
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             m_DebugViewPass = debugViewPass;
             m_RenderCapturePass = renderCapturePass;
@@ -49,15 +43,9 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
 #if UNITY_EDITOR
-        struct DisplayDepthPassData
-        {
-            public RGTextureHandle sourceHandle;
-            public int shaderPass;
-        }
-
-        // Editor overlays depth-test on the display grid. The camera depth serves as is only when it already lies on that
-        // grid: rendered at display size without this frame's jitter. Otherwise RasterUpscaleDepth rebuilds it unjittered.
-        void RasterUpscaleDepthForEditorOverlays(in ViewContext context)
+        // Reuse camera depth only when it already lies on the unjittered display grid.
+        void PrepareEditorOverlayDepth(in ViewContext context, in RGMeshDrawListHandle depthDrawListHandle,
+            in RGMeshDrawListHandle recoveryDrawListHandle, DepthPass depthPass)
         {
             RGTextureHandle sourceHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
             var dimensions = context.dimensions;
@@ -66,25 +54,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.DisplayDepthBuffer, sourceHandle);
                 return;
             }
-            var descriptor = m_RGBuilder.GetTextureDescriptor(sourceHandle);
-            descriptor.width = dimensions.displaySize.x;
-            descriptor.height = dimensions.displaySize.y;
-            descriptor.name = "DisplayDepthTexture";
-            descriptor.sizingDomain = ETextureSizingDomain.Display;
-            descriptor.viewDivisor = 1;
-            RGTextureHandle outputHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.DisplayDepthBuffer, descriptor);
-            {
-                RGRasterPassHandle<DisplayDepthPassData> passHandle = m_RGBuilder.AddRasterPass<DisplayDepthPassData>(ProfilingSampler.Get(CustomSamplerId.RasterUpscaleDepthForEditorOverlays));
-                passHandle.SetDepthStencilAttachment(outputHandle, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, EDepthAccess.Write);
-                ref DisplayDepthPassData passData = ref passHandle.GetPassData();
-                passData.sourceHandle = passHandle.ReadTexture(sourceHandle);
-                passData.shaderPass = m_Resources.blitPasses.upscaleDepth;
-                passHandle.SetExecuteFunc((in DisplayDepthPassData passData, in RGRasterEncoder commands) =>
-                {
-                    commands.SetGlobalTexture(PassShaderIDs.InfinitySourceDepth, passData.sourceHandle);
-                    commands.DrawProcedural(Matrix4x4.identity, GraphicsUtility.BlitMaterial, passData.shaderPass, MeshTopology.Triangles, 3);
-                });
-            }
+            depthPass.RasterEditorOverlayDepth(context, depthDrawListHandle, recoveryDrawListHandle);
         }
 
         // WireOverlay Graph
@@ -163,7 +133,8 @@ namespace InfinityTech.Rendering.Pipeline
         }
 #endif
 
-        internal void RecordCameraOutput(in ViewContext context)
+        internal void RecordCameraOutput(in ViewContext context, in RGMeshDrawListHandle depthDrawListHandle,
+            in RGMeshDrawListHandle recoveryDrawListHandle, DepthPass depthPass)
         {
             bool wire = false, gizmos = false;
 #if UNITY_EDITOR
@@ -201,7 +172,7 @@ namespace InfinityTech.Rendering.Pipeline
 #if UNITY_EDITOR
                 if (plan.editorDepth)
                 {
-                    RasterUpscaleDepthForEditorOverlays(context);
+                    PrepareEditorOverlayDepth(context, depthDrawListHandle, recoveryDrawListHandle, depthPass);
                 }
                 if (plan.wireOverlay)
                 {

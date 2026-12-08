@@ -97,7 +97,7 @@ namespace InfinityTech.Rendering.Pipeline
         static int HiZMipCount(int2 size) => PyramidMipBatch.MipCount((size.x + 1) / 2, (size.y + 1) / 2);
 
         // The remainder depth list: what the history view's depth list left visible under the early occluder.
-        internal void RasterDepthRecovery(in RGMeshViewHandle recoveryViewHandle)
+        internal RGMeshDrawListHandle RasterDepthRecovery(in RGMeshViewHandle recoveryViewHandle)
         {
             RGMeshDrawListHandle drawsHandle = m_RGBuilder.CreateMeshDrawList(recoveryViewHandle, m_DepthMeshPass);
             {
@@ -109,6 +109,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.meshDrawListHandle = passHandle.UseMeshDrawList(drawsHandle);
                 passHandle.SetExecuteFunc((in DepthPass.DepthPassData passData, in RGRasterEncoder commands) => commands.SubmitMeshDrawList(passData.meshDrawListHandle));
             }
+            return drawsHandle;
         }
     }
 }

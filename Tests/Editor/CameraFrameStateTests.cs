@@ -17,6 +17,35 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             ETemporalReconstructionMode.NativeAA, ETemporalQuality.Quality,
             size, size, 1.0f, 0.0f, 0.35f, 8, 1.0f, true, true, true, true, false, false, false);
 
+        [Test]
+        public void EditorOverlayView_UsesUnjitteredProjectionWithoutChangingCameraState()
+        {
+            var go = new GameObject("EditorOverlayView");
+            try
+            {
+                var camera = go.AddComponent<Camera>();
+                camera.transform.SetPositionAndRotation(new Vector3(1, 2, 3), Quaternion.Euler(12, 31, 0));
+                var size = new Unity.Mathematics.int2(640, 480);
+                var uniform = new CameraUniform();
+                uniform.UpdateCurrFrameData(camera, size, EHistoryReset.None, ActiveNativeReq(size), 1.0);
+                ViewUniform normal = uniform.CreateViewUniform();
+                ViewUniform overlay = uniform.CreateViewUniform(unjittered: true);
+
+                Assert.AreNotEqual(Vector2.zero, uniform.currentJitterUV);
+                Assert.AreEqual(uniform.matrix_ViewJitterProj, normal.matrix_ViewJitterProj);
+                Assert.AreEqual(uniform.matrix_Proj * uniform.matrix_WorldToView, overlay.matrix_ViewJitterProj);
+                Assert.AreEqual(uniform.matrix_ViewFlipYProj, overlay.matrix_ViewFlipYJitterProj);
+                Assert.AreEqual(uniform.matrix_InvViewFlipYProj, overlay.matrix_InvViewFlipYJitterProj);
+                Assert.AreEqual(0, overlay.view_JitterUV.x);
+                Assert.AreEqual(0, overlay.view_JitterUV.y);
+                Assert.AreEqual(normal.matrix_ViewJitterProj, uniform.CreateViewUniform().matrix_ViewJitterProj);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
         [TestCase(CameraType.Preview)]
         [TestCase(CameraType.Reflection)]
         public void HistoryReset_NonTemporalCamerasResetEveryFrameAndNeverJitter(CameraType type)

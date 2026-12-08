@@ -321,7 +321,6 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly int cameraMotion;
         internal readonly int finalOutput;
         internal readonly int postCombine;
-        internal readonly int upscaleDepth;
         internal readonly int copyShadowDepthTile;
         internal readonly int subsurfaceExtract;
         internal readonly int subsurfaceScatter;
@@ -331,7 +330,6 @@ namespace InfinityTech.Rendering.Pipeline
             cameraMotion = Find(material, "RasterCameraMotion");
             finalOutput = Find(material, "RasterFinalOutput");
             postCombine = Find(material, "RasterPostCombine");
-            upscaleDepth = Find(material, "RasterUpscaleDepth");
             copyShadowDepthTile = Find(material, "RasterCopyShadowDepthTile");
             subsurfaceExtract = Find(material, "RasterSubsurfaceExtract");
             subsurfaceScatter = Find(material, "RasterSubsurfaceScatter");
