@@ -125,8 +125,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
                 };
                 RenderPipelineManager.beginContextRendering += render;
+                EditorWindow previousFocus = EditorWindow.focusedWindow;
+                SceneView sceneView = SceneView.lastActiveSceneView;
                 try
                 {
+                    sceneView?.Focus();
                     double deadline = EditorApplication.timeSinceStartup + 15;
                     while (!executed && EditorApplication.timeSinceStartup < deadline)
                     {
@@ -166,6 +169,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 finally
                 {
                     RenderPipelineManager.beginContextRendering -= render;
+                    if (previousFocus != null)
+                    {
+                        previousFocus.Focus();
+                    }
                 }
             }
             finally
