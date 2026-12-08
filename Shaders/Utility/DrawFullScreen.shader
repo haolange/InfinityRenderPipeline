@@ -147,6 +147,7 @@
             #pragma vertex vert
             #pragma fragment frag
             #include "../Library/Common.hlsl"
+            #include "../Library/ScreenSpaceDepth.hlsl"
             #include "../Library/FullScreenTriangle.hlsl"
             Texture2D<float> _InfinitySourceDepth;
             struct Varyings { float2 uv : TEXCOORD0; float4 position : SV_POSITION; };
@@ -157,9 +158,28 @@
                 o.uv = FullScreenTriangleUV(vertexID);
                 return o;
             }
+            float FartherDepth(float a, float b)
+            {
+#if UNITY_REVERSED_Z
+                return min(a, b);
+#else
+                return max(a, b);
+#endif
+            }
+            // The camera depth was rasterized with this frame's jitter (jittered UV = display UV + View_JitterUV.xy). The
+            // display-grid depth is the farthest of the 2x2 source texels around the jittered position, so a silhouette
+            // the jitter moves across a gizmo never hides it, and the result does not crawl over the jitter sequence.
             float frag(Varyings i) : SV_Depth
             {
-                return InfinitySampleLevel(_InfinitySourceDepth,Global_point_clamp_sampler,i.uv,0);
+                uint width, height;
+                InfinityGetDimensions(_InfinitySourceDepth, width, height);
+                int2 maxTexel = int2(width, height) - 1;
+                int2 origin = (int2)floor((i.uv + View_JitterUV.xy) * float2(width, height) - 0.5);
+                float depth00 = _InfinitySourceDepth.Load(int3(clamp(origin, 0, maxTexel), 0));
+                float depth10 = _InfinitySourceDepth.Load(int3(clamp(origin + int2(1, 0), 0, maxTexel), 0));
+                float depth01 = _InfinitySourceDepth.Load(int3(clamp(origin + int2(0, 1), 0, maxTexel), 0));
+                float depth11 = _InfinitySourceDepth.Load(int3(clamp(origin + int2(1, 1), 0, maxTexel), 0));
+                return FartherDepth(FartherDepth(depth00, depth10), FartherDepth(depth01, depth11));
             }
             ENDHLSL
         }

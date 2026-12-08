@@ -55,11 +55,13 @@ namespace InfinityTech.Rendering.Pipeline
             public int shaderPass;
         }
 
+        // Editor overlays depth-test on the display grid. The camera depth serves as is only when it already lies on that
+        // grid: rendered at display size without this frame's jitter. Otherwise RasterUpscaleDepth rebuilds it unjittered.
         void RasterUpscaleDepthForEditorOverlays(in ViewContext context)
         {
             RGTextureHandle sourceHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
             var dimensions = context.dimensions;
-            if (!dimensions.downscaled)
+            if (!dimensions.downscaled && context.cameraUniform.currentJitterUV == Vector2.zero)
             {
                 m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.DisplayDepthBuffer, sourceHandle);
                 return;

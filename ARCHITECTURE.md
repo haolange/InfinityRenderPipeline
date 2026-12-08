@@ -484,7 +484,7 @@ Screen-space overlay UI records for a Game camera with no target texture, with `
 - Native renderer-list draws use `unity_MatrixPreviousM` and skinned previous positions. The pipeline keeps no second native pose history, sets no per-renderer property blocks and never substitutes another camera's latest object pose.
 - Encoded targets never alias `PostProcessBuffer` or `DisplayColorBuffer`. A later output draw encodes an already composed buffer and does not grade again. Read-only post bypass may alias its source. An overlay writer requires its own target.
 - The backbuffer enters only through `ImportBackbuffer`; `RTHandle.SetTexture` is internal to Core RP; rebinding reallocates when the identifier changes. `ReactiveMask` has no standalone clear dispatch.
-- Display-depth upsampling exists only for recorded Editor overlays that need it. `TAAConfidenceBuffer` is created only when `debugView != None` or this frame's capture requests confidence. Capture changes neither debug view nor history.
+- Display-depth upsampling exists only for recorded Editor overlays that need it. The camera depth is the overlay depth only at display size without jitter; otherwise `RasterUpscaleDepth` reads the 2×2 source texels around the jittered position (display UV + `View_JitterUV.xy`) and writes the farthest, so gizmo occlusion stays on the display grid through the jitter sequence. `TAAConfidenceBuffer` is created only when `debugView != None` or this frame's capture requests confidence. Capture changes neither debug view nor history.
 - Explicit Unity camera targets are imported by identifier.
 
 ## 14. Editor and capture
