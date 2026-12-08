@@ -4,7 +4,7 @@ The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTim
 
 ### Scene_Showroom shadow, decal and Scene view fixes — static gate only, 2026-12-08 (no Editor)
 
-Branch `claude/stoic-johnson-lvq9jp`, commits `6117fe0` (DBuffer depth declaration and execute-time binding check), `91129a0` (per-camera frame interval), `8f24c47` (local shadow budget, per-camera tier history, shadow distance fade), `30b0493` (shadow receiver facet normal), `cd022f0` (Editor overlay depth). The container had no Unity, .NET or DXC.
+Branch `claude/stoic-johnson-lvq9jp`, commits `6117fe0` (DBuffer depth declaration and execute-time binding check), `91129a0` (per-camera frame interval), `8f24c47` (local shadow budget, per-camera tier history, shadow distance fade), `30b0493` (shadow receiver facet normal), `cd022f0` (Editor overlay depth), then the fixes from an independent review of those five (a held tile counts only from the camera's previous allocation, the facet-normal GPU test expectation, documentation). The container had no Unity, .NET or DXC.
 
 What ran and passed:
 
@@ -21,7 +21,7 @@ Blocked: `shader_check.py` and `shadergraph_check.py`. The Unity package host an
 2. DXC, FXC, Metal and Vulkan compilation of `Common.hlsl`, `LightVisibility.hlsl`, `ForwardShading.hlsl`, `TranslucentShading.hlsl`, `DeferredShading.shader`, `Compute_ScreenSpaceIndirectDiffuse.compute`, `ShadowSampling.hlsl`, the volumetric fog and cloud computes, `DrawFullScreen.shader` and Shader Graph Lit passes.
 3. DBuffer: Frame Debugger shows `RasterDBuffer` as its own native group between the depth prepass and GBuffer on Metal; the walking-and-jumping puddle repro in `Scene_Showroom` no longer loses decals; no Editor console flood from the binding check on any shipped pass.
 4. Shadow receiver plane: the wooden-floor A/B (normal strength 1 vs 0) shows no visibility difference above noise for sun PCSS and local PCF / PCSS; SSGI `TwoPhase` near-camera surfaces show no new artifacts from the macro normal change.
-5. Local shadow allocation: the 0.1 m chair repro changes at most one tier and never shows or hides a whole shadow; a light crossing Shadow Distance fades continuously; Scene and Game views together no longer move each other's tiers; Rendering Debugger downgraded / dropped counts match the new definitions.
+5. Local shadow allocation: the 0.1 m chair repro changes at most one tier and never shows or hides a whole shadow; a light crossing Shadow Distance fades continuously; Scene and Game views together no longer move each other's tiers; a light that leaves the candidates and returns is not ranked as an incumbent; Rendering Debugger downgraded / dropped counts match the new definitions.
 6. Scene view: with TAA at native resolution and a still Scene camera, gizmo occlusion along silhouettes is identical frame to frame over one jitter cycle; an intermittently repainted Scene view reports its real interval in `cameraUniform.deltaTime` and auto exposure adapts at that rate.
 7. Example project: `localShadowMapResolution` 4096 (asset change outside this package).
 

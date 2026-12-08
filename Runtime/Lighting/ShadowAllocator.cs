@@ -226,6 +226,9 @@ namespace InfinityTech.Rendering.LightPipeline
             int maxLocalLights = math.max(1, settings.maxLocalLights);
             Vector3 cameraPosition = camera != null ? camera.transform.position : Vector3.zero;
             ActiveCascadeCount = settings.cascadeCount > 0 ? math.clamp(settings.cascadeCount, 1, CascadeCount) : 0;
+            // Opened before any early return: a frame that grants no local tile still ends what this camera's lights held.
+            ulong cameraId = UnityEntityId.ToUInt64(camera);
+            ShadowResolutionHistory.Allocation allocation = m_ResolutionHistory.BeginAllocation(cameraId, frame);
 
             if (settings.shadowDistance <= 0)
             {
@@ -243,7 +246,7 @@ namespace InfinityTech.Rendering.LightPipeline
             }
             using (LightCpuMarkers.s_AllocateLocal.Auto())
             {
-                AllocateLocal(records, cullingResults, additionalData, camera, cameraPosition, settings, localRes, minTileResolution, maxTileResolution, maxLocalLights, frame, realtime, shadowCache);
+                AllocateLocal(records, cullingResults, additionalData, camera, cameraId, allocation, cameraPosition, settings, localRes, minTileResolution, maxTileResolution, maxLocalLights, frame, realtime, shadowCache);
             }
         }
 
@@ -414,7 +417,7 @@ namespace InfinityTech.Rendering.LightPipeline
             NativeList<LightRecord> records,
             in CullingResults cullingResults,
             InfinityAdditionalLightData[] additionalData,
-            Camera camera, Vector3 cameraPosition,
+            Camera camera, ulong cameraId, in ShadowResolutionHistory.Allocation allocation, Vector3 cameraPosition,
             in ShadowAllocatorSettings settings,
             int localRes,
             int minTileResolution,
@@ -426,7 +429,6 @@ namespace InfinityTech.Rendering.LightPipeline
             var cachedSampling = new NativeArray<LocalShadowCache.SamplingState>(math.max(1, records.Length * MaxLocalFaces), Allocator.Temp, NativeArrayOptions.UninitializedMemory);
             var cachedFaces = new NativeArray<int>(math.max(1, records.Length), Allocator.Temp);
             ulong sceneMask = CameraSceneCulling.Mask(camera);
-            ulong cameraId = UnityEntityId.ToUInt64(camera);
             if (shadowCache != null)
                 for (int i = 0; i < records.Length; ++i)
                 {
@@ -500,7 +502,7 @@ namespace InfinityTech.Rendering.LightPipeline
                     desiredRes = m_ResolutionHistory.Resolve(lightId, cameraId, projectedPixels, faces,
                         minTileResolution, maxTileResolution, localRes, realtime, frame);
                 }
-                desiredRes = m_ResolutionHistory.CapUpgrade(lightId, cameraId, desiredRes, realtime, out bool incumbent);
+                desiredRes = m_ResolutionHistory.CapUpgrade(lightId, cameraId, allocation, desiredRes, realtime, out bool incumbent);
 
                 scores[write] = score * fade * (incumbent ? ShadowResolutionHistory.IncumbentScoreBias : 1.0f);
                 recordIndices[write] = i;
@@ -685,7 +687,7 @@ namespace InfinityTech.Rendering.LightPipeline
                 {
                     downgradedLights++;
                 }
-                m_ResolutionHistory.CommitAssigned(lightIds[c], cameraId, packed, realtime, frame);
+                m_ResolutionHistory.CommitAssigned(lightIds[c], cameraId, allocation, packed, realtime, frame);
             }
             LocalDowngradedLightCount = downgradedLights;
 
@@ -712,9 +714,13 @@ namespace InfinityTech.Rendering.LightPipeline
         // 1 while the light's nearest point is within 90% of the shadow distance, falling linearly to 0 at the distance. It is
         // the light-level half of the fade the shader applies by receiver view depth over the same span
         // (MixBakedAndRealtimeShadow), so a light leaving the distance fades instead of popping. 0 excludes the light.
-        // Allocate returns before this when shadowDistance <= 0.
+        // Without a shadow distance there is nothing to fade by.
         internal static float ShadowDistanceFade(in LightRecord record, Vector3 cameraPosition, float shadowDistance)
         {
+            if (shadowDistance <= 0.0f)
+            {
+                return 1.0f;
+            }
             Vector3 lightPosition = new Vector3(record.positionRange.x, record.positionRange.y, record.positionRange.z);
             float nearest = Vector3.Distance(cameraPosition, lightPosition) - math.max(0.0f, record.positionRange.w);
             return math.saturate((shadowDistance - nearest) / (0.1f * shadowDistance));

@@ -133,6 +133,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(0.5f, Fade(100.0f), 1e-5f, "Nearest point at 95 m.");
             Assert.AreEqual(0.0f, Fade(105.0f), 1e-5f, "Nearest point at the shadow distance.");
             Assert.AreEqual(0.0f, Fade(150.0f), 1e-5f);
+            Assert.AreEqual(1.0f, ShadowAllocator.ShadowDistanceFade(
+                new LightRecord { positionRange = new UnityEngine.Vector4(0, 0, 150, 5) }, UnityEngine.Vector3.zero, 0), "No shadow distance, no distance fade.");
         }
     }
 }

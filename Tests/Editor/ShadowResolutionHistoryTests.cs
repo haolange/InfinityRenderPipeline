@@ -54,15 +54,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void EachCameraKeepsItsOwnTiers()
         {
             var history = new ShadowResolutionHistory();
+            ShadowResolutionHistory.Allocation firstA = history.BeginAllocation(CameraA, 1);
+            ShadowResolutionHistory.Allocation firstB = history.BeginAllocation(CameraB, 1);
             Assert.AreEqual(1024, history.Resolve(10, CameraA, 1200f, 1, 128, 1024, 2048, time: 0.0, frame: 1));
             Assert.AreEqual(128, history.Resolve(10, CameraB, 90f, 1, 128, 1024, 2048, time: 0.0, frame: 1));
-            history.CommitAssigned(10, CameraA, 1024, 0.0, 1);
-            history.CommitAssigned(10, CameraB, 0, 0.0, 1);
+            history.CommitAssigned(10, CameraA, firstA, 1024, 0.0, 1);
+            history.CommitAssigned(10, CameraB, firstB, 0, 0.0, 1);
 
+            ShadowResolutionHistory.Allocation secondA = history.BeginAllocation(CameraA, 2);
+            ShadowResolutionHistory.Allocation secondB = history.BeginAllocation(CameraB, 2);
             Assert.AreEqual(1024, history.Resolve(10, CameraA, 1200f, 1, 128, 1024, 2048, time: 1.0, frame: 2));
-            Assert.AreEqual(1024, history.CapUpgrade(10, CameraA, 1024, 1.0, out bool incumbentA));
+            Assert.AreEqual(1024, history.CapUpgrade(10, CameraA, secondA, 1024, 1.0, out bool incumbentA));
             Assert.IsTrue(incumbentA);
-            Assert.AreEqual(1024, history.CapUpgrade(10, CameraB, 1024, 1.0, out bool incumbentB));
+            Assert.AreEqual(1024, history.CapUpgrade(10, CameraB, secondB, 1024, 1.0, out bool incumbentB));
             Assert.IsFalse(incumbentB, "A light dropped by one camera's allocation is no incumbent there, whatever another camera holds.");
         }
 
@@ -70,28 +74,54 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void AssignedTier_CapsUpgradesForTheCooldownAndPassesDowngrades()
         {
             var history = new ShadowResolutionHistory();
-            Assert.AreEqual(1024, history.CapUpgrade(7, CameraA, 1024, 0.0, out bool incumbent));
+            ShadowResolutionHistory.Allocation allocation = history.BeginAllocation(CameraA, 1);
+            Assert.AreEqual(1024, history.CapUpgrade(7, CameraA, allocation, 1024, 0.0, out bool incumbent));
             Assert.IsFalse(incumbent, "A light that never held a tile is not capped.");
+            history.CommitAssigned(7, CameraA, allocation, 512, 0.0, 1);
 
-            history.CommitAssigned(7, CameraA, 512, 0.0, 1);
-            Assert.AreEqual(512, history.CapUpgrade(7, CameraA, 1024, 0.1, out incumbent));
+            allocation = history.BeginAllocation(CameraA, 2);
+            Assert.AreEqual(512, history.CapUpgrade(7, CameraA, allocation, 1024, 0.1, out incumbent));
             Assert.IsTrue(incumbent);
-            Assert.AreEqual(128, history.CapUpgrade(7, CameraA, 128, 0.1, out _), "Downgrades are never held back.");
-
+            Assert.AreEqual(128, history.CapUpgrade(7, CameraA, allocation, 128, 0.1, out _), "Downgrades are never held back.");
             // Forced down by the budget: it may not climb back until the cooldown has elapsed.
-            history.CommitAssigned(7, CameraA, 256, 0.2, 2);
-            Assert.AreEqual(256, history.CapUpgrade(7, CameraA, 1024, 0.3, out _));
-            Assert.AreEqual(256, history.CapUpgrade(7, CameraA, 1024, 0.2 + ShadowResolutionHistory.CooldownSeconds - 0.01, out _));
-            Assert.AreEqual(1024, history.CapUpgrade(7, CameraA, 1024, 0.2 + ShadowResolutionHistory.CooldownSeconds + 0.001, out _));
+            history.CommitAssigned(7, CameraA, allocation, 256, 0.2, 2);
 
+            allocation = history.BeginAllocation(CameraA, 3);
+            Assert.AreEqual(256, history.CapUpgrade(7, CameraA, allocation, 1024, 0.3, out _));
+            Assert.AreEqual(256, history.CapUpgrade(7, CameraA, allocation, 1024, 0.2 + ShadowResolutionHistory.CooldownSeconds - 0.01, out _));
+            Assert.AreEqual(1024, history.CapUpgrade(7, CameraA, allocation, 1024, 0.2 + ShadowResolutionHistory.CooldownSeconds + 0.001, out _));
             // Committing the same tier again does not restart the cooldown.
-            history.CommitAssigned(7, CameraA, 256, 0.4, 3);
-            Assert.AreEqual(1024, history.CapUpgrade(7, CameraA, 1024, 0.5, out _));
+            history.CommitAssigned(7, CameraA, allocation, 256, 0.4, 3);
+
+            allocation = history.BeginAllocation(CameraA, 4);
+            Assert.AreEqual(1024, history.CapUpgrade(7, CameraA, allocation, 1024, 0.5, out _));
+            history.CommitAssigned(7, CameraA, allocation, 0, 0.6, 4);
 
             // Dropped: no incumbent, no cap.
-            history.CommitAssigned(7, CameraA, 0, 0.6, 4);
-            Assert.AreEqual(1024, history.CapUpgrade(7, CameraA, 1024, 0.61, out incumbent));
+            allocation = history.BeginAllocation(CameraA, 5);
+            Assert.AreEqual(1024, history.CapUpgrade(7, CameraA, allocation, 1024, 0.61, out incumbent));
             Assert.IsFalse(incumbent);
+        }
+
+        // A light that left the candidates for one allocation (faded out, culled, shadows off) gave its tile back; when it
+        // returns it is a newcomer, neither ranked as an incumbent nor capped by the tier it held before.
+        [Test]
+        public void AssignedTier_EndsWhenAnAllocationPassesTheLightBy()
+        {
+            var history = new ShadowResolutionHistory();
+            ShadowResolutionHistory.Allocation allocation = history.BeginAllocation(CameraA, 1);
+            history.CommitAssigned(7, CameraA, allocation, 512, 0.0, 1);
+
+            history.BeginAllocation(CameraA, 2);
+            allocation = history.BeginAllocation(CameraA, 3);
+            Assert.AreEqual(1024, history.CapUpgrade(7, CameraA, allocation, 1024, 0.1, out bool incumbent));
+            Assert.IsFalse(incumbent);
+
+            // The tile it takes on return is a change, so the cooldown starts again from it.
+            history.CommitAssigned(7, CameraA, allocation, 512, 0.1, 3);
+            allocation = history.BeginAllocation(CameraA, 4);
+            Assert.AreEqual(512, history.CapUpgrade(7, CameraA, allocation, 1024, 0.2, out incumbent));
+            Assert.IsTrue(incumbent);
         }
 
         [Test]
@@ -110,19 +140,25 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             Assert.AreEqual(2, history.EntryCount);
 
+            // One warm-up allocation reaches every path, so the measured frames are steady state only.
+            AllocateTwoLights(history, 261);
             long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int f = 261; f < 600; ++f)
-            {
-                double time = f / 60.0;
-                int first = history.Resolve(1, CameraA, 300f, 1, 128, 1024, 2048, time, f);
-                int second = history.Resolve(2, CameraA, 520f, 1, 128, 1024, 2048, time, f);
-                first = history.CapUpgrade(1, CameraA, first, time, out _);
-                second = history.CapUpgrade(2, CameraA, second, time, out _);
-                history.CommitAssigned(1, CameraA, first, time, f);
-                history.CommitAssigned(2, CameraA, (f & 1) == 0 ? second : 128, time, f);
-            }
+            for (int f = 262; f < 600; ++f)
+                AllocateTwoLights(history, f);
             long after = GC.GetAllocatedBytesForCurrentThread();
             Assert.AreEqual(0L, after - before, "Steady-state ShadowResolutionHistory must allocate 0 managed bytes.");
+        }
+
+        static void AllocateTwoLights(ShadowResolutionHistory history, int frame)
+        {
+            double time = frame / 60.0;
+            ShadowResolutionHistory.Allocation allocation = history.BeginAllocation(CameraA, frame);
+            int first = history.Resolve(1, CameraA, 300f, 1, 128, 1024, 2048, time, frame);
+            int second = history.Resolve(2, CameraA, 520f, 1, 128, 1024, 2048, time, frame);
+            first = history.CapUpgrade(1, CameraA, allocation, first, time, out _);
+            second = history.CapUpgrade(2, CameraA, allocation, second, time, out _);
+            history.CommitAssigned(1, CameraA, allocation, first, time, frame);
+            history.CommitAssigned(2, CameraA, allocation, (frame & 1) == 0 ? second : 128, time, frame);
         }
     }
 }

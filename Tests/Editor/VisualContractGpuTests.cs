@@ -119,7 +119,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 Vector4[] values = Run(shader, "FacetNormalContract", 7);
                 Vector3 fallback = new Vector3(0.2f, 1, 0.1f).normalized;
-                Vector3 facet = Vector3.Cross(new Vector3(1e-4f, 5e-5f, 0), new Vector3(0, 5e-5f, 1e-4f)).normalized;
+                // The kernel's tangents are these times 1e-4; normalizing their tiny cross product on the CPU would return zero.
+                Vector3 facet = Vector3.Cross(new Vector3(1, 0.5f, 0), new Vector3(0, 0.5f, 1)).normalized;
                 Vector3[] expected =
                 {
                     Vector3.Dot(facet, fallback) < 0 ? -facet : facet,
