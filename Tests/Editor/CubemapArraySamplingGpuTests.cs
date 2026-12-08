@@ -327,6 +327,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     commands.SetComputeVectorParam(m_FilterShader, "CubeFilter_Params", new Vector4(8, 0, roughness, 0));
                     // Both kernels see exactly source mip zero, so their only difference is the sampling surface.
                     commands.SetComputeVectorParam(m_FilterShader, "CubeFilter_Source", new Vector4(16, 1, 1, 64));
+                    commands.SetComputeVectorParam(m_FilterShader, "CubeFilter_HDRDecode", CubeFilterUtilityData.LinearHDRDecode);
                     int cubeKernel = m_FilterShader.FindKernel("FilterCubeToArray");
                     int arrayKernel = m_FilterShader.FindKernel("FilterArrayToArray");
                     commands.SetComputeTextureParam(m_FilterShader, cubeKernel, "SRV_CubeSource", m_Cube);

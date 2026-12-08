@@ -40,8 +40,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         static Vector4[][] Filter(Cubemap source, float roughness, float intensity)
         {
-            var shader = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath);
-            Assert.IsNotNull(shader, ShaderPath);
+            var sourceShader = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath);
+            Assert.IsNotNull(sourceShader, ShaderPath);
+            var shader = Object.Instantiate(sourceShader);
             var target = new RenderTexture(new RenderTextureDescriptor(Size, Size, GraphicsFormat.R32G32B32A32_SFloat, 0)
             {
                 dimension = TextureDimension.Tex2DArray, volumeDepth = 6, enableRandomWrite = true, mipCount = 1
@@ -52,6 +53,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 int kernel = shader.FindKernel("FilterCubeToArray");
                 shader.SetVector("CubeFilter_Params", new Vector4(Size, 0, roughness, 0));
                 shader.SetVector("CubeFilter_Source", new Vector4(Size, source.mipmapCount, intensity, 64));
+                shader.SetVector("CubeFilter_HDRDecode", CubeFilterUtilityData.LinearHDRDecode);
                 shader.SetTexture(kernel, "SRV_CubeSource", source);
                 shader.SetTexture(kernel, "UAV_CubeArray", target);
                 shader.Dispatch(kernel, (Size + 7) / 8, (Size + 7) / 8, 6);
@@ -70,6 +72,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 target.Release();
                 Object.DestroyImmediate(target);
+                Object.DestroyImmediate(shader);
             }
         }
 
