@@ -250,6 +250,7 @@ Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/
 - The `redundantparam` static check: a pass receives its dependencies in its constructor.
 
 ### Fixed
+- DBuffer decals sampled depth they only attached read-only, so the graph merged `RasterDBuffer` into the depth prepass native group and, on tile-based GPUs, decals read the previous frame's depth and were clipped while the camera moved. The pass declares the depth sample with `ReadTexture` and forms its own group. Editor and checks builds reject any graph handle an executing pass binds without declaring it.
 - A replaced pipeline lost every light enabled before it existed (its light table was filled only by enable callbacks). A new scene world derives its tables from the component registries.
 - Lightmap snapshots reject destroyed Unity texture wrappers and invalidate on Editor scene/open-close and Play transitions, restoring native color/direction/Shadowmask bindings without fetching a new array on stable frames. Runtime LightmapSettings edits retain the explicit notification contract.
 - Close the approved remaining macOS Metal Editor acceptance: 625/625 Infinity-only tests, eight normal regressions

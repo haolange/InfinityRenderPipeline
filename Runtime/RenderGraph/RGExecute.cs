@@ -614,7 +614,13 @@ namespace InfinityTech.Rendering.RenderGraph
                                 passScopeOpen = true;
                             }
                         }
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        m_Resources.executingPass = info.pass;
+#endif
                         info.pass.Execute(ref graphContext);
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        m_Resources.executingPass = null;
+#endif
                         if (nativeGrouped)
                         {
                             if (passScopeOpen)
@@ -636,6 +642,9 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                     finally
                     {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        m_Resources.executingPass = null;
+#endif
                         if (passScopeOpen)
                         {
                             passScope.Dispose();

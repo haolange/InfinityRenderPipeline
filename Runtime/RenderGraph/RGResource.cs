@@ -247,6 +247,52 @@ namespace InfinityTech.Rendering.RenderGraph
             m_Pool.EnsureRecording();
         }
 
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        // The pass whose execute function is recording; set only around IRGPass.Execute. Encoder binders check every graph
+        // handle against it, so a texture bound without ReadTexture / WriteTexture fails instead of reading an attachment
+        // the compiler did not order (for example the depth of a native group the pass joined).
+        internal IRGPass executingPass;
+
+        // Textures must be declared sampled (ReadTexture / WriteTexture) or pass-local; buffers and constants must be read,
+        // written or pass-local. Attachments alone do not declare a shader binding.
+        internal void RequireDeclaredBinding(in RGResourceHandle handle)
+        {
+            IRGPass pass = executingPass;
+            if (pass == null || !handle.IsValid() || (uint)handle.iType >= (uint)ERGResourceType.Max)
+            {
+                return;
+            }
+            bool declared = ContainsHandle(pass.temporalResourceList[handle.iType], handle);
+            if (!declared && handle.type == ERGResourceType.Texture)
+            {
+                declared = ContainsHandle(pass.sampledResources, handle);
+            }
+            else if (!declared)
+            {
+                declared = ContainsHandle(pass.resourceReadLists[handle.iType], handle) || ContainsHandle(pass.resourceWriteLists[handle.iType], handle);
+            }
+            if (!declared)
+            {
+                bool live = handle.index < m_Resources[handle.iType].size && m_Resources[handle.iType][handle.index].generation == handle.generation;
+                string resourceName = live ? GetResourceName(handle) : handle.type + " " + handle.index;
+                string declaration = handle.type == ERGResourceType.Texture ? "ReadTexture or WriteTexture" : "ReadBuffer, WriteBuffer or WriteConstants";
+                throw new InvalidOperationException($"'{pass.name}' binds '{resourceName}' without declaring it; declare it with {declaration} when recording the pass.");
+            }
+        }
+
+        static bool ContainsHandle(List<RGResourceHandle> handles, in RGResourceHandle handle)
+        {
+            for (int i = 0; i < handles.Count; ++i)
+            {
+                if (handles[i].Equals(handle))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+#endif
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal string GetResourceName(in RGResourceHandle handle)
         {
