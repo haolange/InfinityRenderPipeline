@@ -161,5 +161,49 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(1.0f, ShadowAllocator.ShadowDistanceFade(
                 new LightRecord { positionRange = new UnityEngine.Vector4(0, 0, 150, 5) }, UnityEngine.Vector3.zero, 0), "No shadow distance, no distance fade.");
         }
+
+        static LightRecord ConeSpot(float range, float halfAngleDegrees) => new LightRecord
+        {
+            flags = LightRecordFlags.SpotCone,
+            positionRange = new UnityEngine.Vector4(0, 0, 0, range),
+            forward = new UnityEngine.Vector4(0, 0, 1, UnityEngine.Mathf.Cos(halfAngleDegrees * UnityEngine.Mathf.Deg2Rad)),
+        };
+
+        [Test]
+        public void ProjectedExtent_SpotUpToNinetyDegreesIsTheConeEndCapRadius()
+        {
+            foreach (float halfAngle in new[] { 15f, 30f, 45f })
+            {
+                float expected = 10f * UnityEngine.Mathf.Sin(halfAngle * UnityEngine.Mathf.Deg2Rad);
+                Assert.AreEqual(expected, ShadowAllocator.ProjectedExtent(ConeSpot(10f, halfAngle)), 1e-3f, $"half angle {halfAngle}");
+            }
+        }
+
+        [Test]
+        public void ProjectedExtent_WiderSpotsGrowWithTheProjectionTangent()
+        {
+            float ninety = ShadowAllocator.ProjectedExtent(ConeSpot(10f, 45f));
+            float hundredTwenty = ShadowAllocator.ProjectedExtent(ConeSpot(10f, 60f));
+            Assert.AreEqual(UnityEngine.Mathf.Tan(60f * UnityEngine.Mathf.Deg2Rad), hundredTwenty / ninety, 1e-3f,
+                "Over a receiver at a fixed distance a 120° tile spans tan(60°)/tan(45°) the width of a 90° tile.");
+            Assert.AreEqual(ShadowAllocator.ProjectedExtent(ConeSpot(10f, 44.9f)), ShadowAllocator.ProjectedExtent(ConeSpot(10f, 45.1f)), 0.05f,
+                "The extent is continuous where the reference plane stops moving.");
+            Assert.IsFalse(float.IsInfinity(ShadowAllocator.ProjectedExtent(ConeSpot(10f, 90f))), "A hemispherical cone stays finite.");
+        }
+
+        [Test]
+        public void ProjectedExtent_PyramidMatchesTheConeOfTheSameHalfAngle()
+        {
+            foreach (float halfAngle in new[] { 30f, 60f })
+            {
+                var pyramid = new LightRecord
+                {
+                    flags = LightRecordFlags.SpotPyramid,
+                    positionRange = new UnityEngine.Vector4(0, 0, 0, 10f),
+                    area = new UnityEngine.Vector4(UnityEngine.Mathf.Tan(halfAngle * UnityEngine.Mathf.Deg2Rad), 0.1f, 0, 0),
+                };
+                Assert.AreEqual(ShadowAllocator.ProjectedExtent(ConeSpot(10f, halfAngle)), ShadowAllocator.ProjectedExtent(pyramid), 1e-3f, $"half angle {halfAngle}");
+            }
+        }
     }
 }

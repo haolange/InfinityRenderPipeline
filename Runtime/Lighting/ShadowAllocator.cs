@@ -364,33 +364,44 @@ namespace InfinityTech.Rendering.LightPipeline
             return accepted;
         }
 
-        static float ComputeProjectedPixels(in LightRecord record, Light light, Camera camera, float distance, int minTileResolution, int localRes)
+        // cos(45°): the half angle past which a spot's reference plane stops approaching the light.
+        const float ReferenceCosine = 0.70710678f;
+
+        // The world-space half extent a local shadow tile must resolve. A spot's perspective tile spans 2·h·tan(half angle) at
+        // axial distance h, so the reference plane sits at range·cos(half angle) up to 45° (the cone's end cap, where the
+        // half width is range·sin) and stays at range·cos(45°) beyond: wider cones then grow with tan, as their projection
+        // does over a receiver at a fixed distance, instead of with sin, which undercounts them by 1/cos(half angle).
+        internal static float ProjectedExtent(in LightRecord record)
         {
             float range = math.max(record.positionRange.w, 0.1f);
-            float extent = range;
             int flags = record.flags;
             if ((flags & LightRecordFlags.SpotBox) != 0)
             {
-                extent = math.max(0.25f, math.max(record.area.x, record.area.y));
+                return math.max(0.25f, math.max(record.area.x, record.area.y));
             }
-            else if ((flags & LightRecordFlags.SpotCone) != 0)
+            if ((flags & LightRecordFlags.SpotCone) != 0)
             {
-                float cosOuter = Mathf.Clamp(record.forward.w, 0f, 0.9999f);
-                float sinOuter = Mathf.Sqrt(Mathf.Max(0f, 1f - cosOuter * cosOuter));
-                extent = math.max(0.25f, range * sinOuter);
+                float cosineHalfAngle = math.clamp(record.forward.w, 1e-4f, 0.9999f);
+                float tangentHalfAngle = math.sqrt(1f - cosineHalfAngle * cosineHalfAngle) / cosineHalfAngle;
+                return math.max(0.25f, range * math.max(cosineHalfAngle, ReferenceCosine) * tangentHalfAngle);
             }
-            else if ((flags & LightRecordFlags.SpotPyramid) != 0)
+            if ((flags & LightRecordFlags.SpotPyramid) != 0)
             {
-                float tanMax = math.max(record.area.x, record.area.y);
-                float sinApprox = tanMax / math.sqrt(1f + tanMax * tanMax);
-                extent = math.max(0.25f, range * sinApprox);
+                float tangentHalfAngle = math.max(record.area.x, record.area.y);
+                float cosineHalfAngle = math.rsqrt(1f + tangentHalfAngle * tangentHalfAngle);
+                return math.max(0.25f, range * math.max(cosineHalfAngle, ReferenceCosine) * tangentHalfAngle);
             }
-            else if ((flags & LightRecordFlags.Planar) != 0)
+            if ((flags & LightRecordFlags.Planar) != 0)
             {
                 float emitterSize = record.area.x > 0 && record.area.y > 0 ? math.max(record.area.x, record.area.y) : record.shape.x * 2f;
-                extent = math.max(emitterSize, range * 0.75f);
+                return math.max(emitterSize, range * 0.75f);
             }
+            return range;
+        }
 
+        static float ComputeProjectedPixels(in LightRecord record, Camera camera, float distance, int minTileResolution, int localRes)
+        {
+            float extent = ProjectedExtent(record);
             float screenHeight = camera != null ? math.max(1f, camera.pixelHeight) : 1080f;
             float projScale = 1.7320508f;
             float coverage = 1f;
@@ -499,7 +510,7 @@ namespace InfinityTech.Rendering.LightPipeline
                 }
                 else
                 {
-                    float projectedPixels = ComputeProjectedPixels(record, visible.light, camera, distance, minTileResolution, localRes);
+                    float projectedPixels = ComputeProjectedPixels(record, camera, distance, minTileResolution, localRes);
                     desiredRes = m_ResolutionHistory.Resolve(lightId, cameraId, projectedPixels, faces,
                         minTileResolution, maxTileResolution, localRes, realtime, frame);
                 }
