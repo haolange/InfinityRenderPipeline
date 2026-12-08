@@ -4,7 +4,7 @@ The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTim
 
 ### Scene_Showroom shadow, decal and Scene view fixes — local Metal acceptance, 2026-12-09
 
-The requested branch started at `4a46b73`; the results below use code at `a27ddee4` on the existing `InfinityExample` Editor (Unity 6000.6.11f1, Apple M3 Max, Metal, PID 51231). Evidence is retained locally under `InfinityExample/intermediate/scene-showroom-fixes/20261208T161211Z-50510/` and is not part of the repository.
+The requested branch started at `4a46b73`; the results below use code at `a27ddee4` on the existing `InfinityExample` Editor (Unity 6000.6.11f1, Apple M3 Max, Metal, PID 51231). The local intermediate evidence directory was deleted after acceptance at the user’s request; the file names below identify the records used during verification.
 
 - **Compilation and EditMode — PASS.** The requested targeted filters passed all 38 cases (`post-fallback-contract-targeted-summary.txt`). The Metal sweep compiled 156/156 default shader passes and compute kernels (`metal-shaders-after-fallback/report.json`). The complete EditMode run finished 1,214 passed, zero failed and one skipped because the device does not support async compute (`test-full-after-fallback-contract/results.xml`). Static check reports zero errors or warnings and its 61 tests pass (`fallback-static-check.txt`, `fallback-static-check-tests.txt`).
 - **DBuffer grouping — PASS.** The Frame Debugger event tree places `RasterDepth` in `(RP 0:0)`, `RasterDBuffer` alone in `(RP 1:0)`, and `RasterGBuffer` in `(RP 2:0)` (`frame-tree-after-fallback-puddle/groups.json`). The event-detail exporter reported a changed event count after recording the tree (`frame-tree-after-fallback-puddle/frame-tree.json`).
