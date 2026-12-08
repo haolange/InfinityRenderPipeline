@@ -83,6 +83,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 if (!reference)
                 {
                     shader.EnableKeyword("TAA_REACTIVE_MASK");
+                    shader.EnableKeyword("TAA_SHARPEN");
                     if (upscaling)
                     {
                         shader.EnableKeyword("TAA_UPSCALING");
