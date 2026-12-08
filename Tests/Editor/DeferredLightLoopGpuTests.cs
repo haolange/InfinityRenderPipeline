@@ -29,7 +29,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         static readonly float[] s_Occlusions = { 1.0f, 0.25f, 0.0f };
 
         [UnityTest]
-        public IEnumerator EmissionUsesThePixelStencilEvenWithAStalePassEnable([Values(false, true)] bool deferred)
+        public IEnumerator EmissionUsesThePixelStencilEvenWithAStalePassEnable([Values(false, true)] bool deferred, [Values(false, true)] bool mapped)
         {
             const float surfaceDepth = 0.5f;
             var initial = new Color(0.125f, 0.25f, 0.375f, 1f);
@@ -39,6 +39,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsNotNull(shader);
             var material = new Material(shader);
             var mesh = new Mesh();
+            Texture2D emissionMap = null;
             var target = new RenderTexture(new RenderTextureDescriptor(4, 4)
             {
                 graphicsFormat = GraphicsFormat.R32G32B32A32_SFloat,
@@ -52,12 +53,22 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsTrue(target.Create());
                 material.SetFloat("_SurfaceRoute", deferred ? 0f : 1f);
                 material.SetColor("_EmissionColor", emission);
+                if (mapped)
+                {
+                    emissionMap = new Texture2D(1, 1, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Point };
+                    emissionMap.SetPixel(0, 0, Color.blue);
+                    emissionMap.Apply();
+                    material.SetTexture("_EmissionMap", emissionMap);
+                    MaterialKeywordUtility.ApplyTextureKeywords(material);
+                }
                 MaterialRouteUtility.ApplyPassState(material);
                 string passName = MaterialRouteUtility.EmissivePassName;
                 Assert.AreEqual(deferred, material.GetShaderPassEnabled(passName));
                 material.SetShaderPassEnabled(passName, true);
                 int passIndex = material.FindPass(passName);
                 Assert.GreaterOrEqual(passIndex, 0);
+                ShaderUtil.CompilePass(material, passIndex);
+                Assert.IsFalse(ShaderUtil.ShaderHasError(shader), "The selected emission shader variant must compile.");
                 int stencil = (int)material.GetFloat("_StencilRefGBuffer") | StencilBits.UserMask;
                 mesh.vertices = new[] { new Vector3(-1, -1, surfaceDepth), new Vector3(-1, 3, surfaceDepth), new Vector3(3, -1, surfaceDepth) };
                 mesh.triangles = new[] { 0, 1, 2, 2, 1, 0 };
@@ -87,8 +98,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsFalse(readbackPending);
                 Assert.IsFalse(readback.hasError);
                 Color after = readback.GetData<Color>()[10];
-                Assert.AreEqual(deferred ? before + emission : before, after);
-                TestContext.Progress.WriteLine($"{(deferred ? "Deferred" : "Forward")}: Scene Color {before} -> {after} with stencil 0x{stencil:X2}.");
+                var expectedEmission = mapped ? new Color(0f, 0f, 1f, 0f) : emission;
+                Assert.AreEqual(deferred ? before + expectedEmission : before, after);
+                TestContext.Progress.WriteLine($"{(deferred ? "Deferred" : "Forward")}, {(mapped ? "mapped" : "constant")}: Scene Color {before} -> {after} with stencil 0x{stencil:X2}.");
             }
             finally
             {
@@ -99,6 +111,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     UnityEngine.Object.DestroyImmediate(target);
                     UnityEngine.Object.DestroyImmediate(mesh);
                     UnityEngine.Object.DestroyImmediate(material);
+                    if (emissionMap != null) UnityEngine.Object.DestroyImmediate(emissionMap);
                 }
             }
         }

@@ -29,7 +29,7 @@ surface Standard
             texture2D _MaskMap "Mask Map" sampler(_BaseMap) tooltip("R metallic, G occlusion, A roughness") = white;
             texture2D _OcclusionMap "Occlusion Map" sampler(_BaseMap) = white;
             float _OcclusionStrength "Occlusion Strength" range(0, 1) = 1;
-            texture2D _EmissionMap "Emission Map" sampler(_BaseMap) = white;
+            texture2D _EmissionMap "Emission Map" = white;
             color _EmissionColor "Emission" hdr = (0, 0, 0, 1);
         }
         group "Translucency"
