@@ -51,7 +51,8 @@ namespace InfinityTech.Component
         [SerializeField] ELightIntensityEditMode m_IntensityEditMode = ELightIntensityEditMode.PhysicallyBased;
         [SerializeField] EShadowFilter m_ShadowFilter = EShadowFilter.PCF;
         [SerializeField] EShadowUpdateMode m_ShadowUpdateMode = EShadowUpdateMode.EveryFrame;
-        [Tooltip(ShadowDistanceTooltip)]
+        // Commit a typed distance once so one Undo restores its previous value.
+        [Delayed, Tooltip(ShadowDistanceTooltip)]
         [SerializeField] float m_ShadowDistance;
         int m_ShadowRequestCount;
         int m_EnableGeneration;
