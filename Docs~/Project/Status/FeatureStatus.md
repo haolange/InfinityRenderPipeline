@@ -2,15 +2,15 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
-### Wide spot shadow resolution and per-light shadow distance — static gate only, 2026-12-09 (no Editor)
+### Wide spot shadow resolution and per-light shadow distance — static gate only, 2026-12-08 (no Editor)
 
 Static check reports zero errors and warnings and its 61 tests pass; changed signatures were searched across Runtime, Editor, Tests and Docs~. No Unity, .NET or DXC ran.
 
 `TODO(UNVERIFIED)`:
 
-1. C# and shader compilation on Metal; `ShadowBudgetTests` (`ProjectedExtent_*`, `LightShadowDistance_OverridesTheAssetOnlyWhenSet`, `LongestShadowDistance_FollowsEditsEnablesAndDisables`), `VisualContractGpuTests.MixedShadow_UsesEachSlotAndDistanceMode` (16 threads, local threads ignore receiver depth) and `LightShapeTests.BareSnapshot_AndFirstEditMatchRealtimeDefaults`.
+1. C# and shader compilation on Metal; `ShadowBudgetTests` (`ProjectedExtent_*`, `LightShadowDistance_OverridesTheAssetOnlyWhenSet`, `LongestShadowDistance_FollowsEditsEnablesAndDisables`), `VisualContractGpuTests.MixedShadow_UsesEachSlotAndDistanceMode` (24 threads; local threads fade receivers against their own `misc.w` distance) and `LightShapeTests.BareSnapshot_AndFirstEditMatchRealtimeDefaults`.
 2. Scene_Showroom with a 4096² local atlas: the 120° pendants' desired and assigned tiers rise above the 90° control light's at the same distance, and the lounge-chair shadow is visibly finer than at `b6a827a2`; 90° and narrower spots keep their previous tiers.
-3. A local light whose `shadowDistance` exceeds the asset's keeps its shadow beyond the asset distance and fades over the last 10% of its own; a shorter one fades early; 0 matches `b6a827a2`. Directional shadows and cascades are unchanged when no light outranges the asset.
+3. A local light whose `shadowDistance` exceeds the asset's keeps its shadow on receivers and at light distances beyond the asset's and fades over the last 10% of its own, with no caster missing near that edge; a shorter one fades early; 0 matches `b6a827a2` pixel for pixel. Directional shadows and cascades are unchanged when no light outranges the asset.
 4. Loading `InfinityExample` scenes and prefabs marks no asset dirty (the new field loads as 0).
 
 ### Scene_Showroom shadow, decal and Scene view fixes — local Metal acceptance, 2026-12-09

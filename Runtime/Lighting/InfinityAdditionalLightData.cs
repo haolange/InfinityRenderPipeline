@@ -79,26 +79,32 @@ namespace InfinityTech.Component
             set => m_ShadowUpdateMode = value;
         }
 
-        // 0 follows the pipeline asset's Shadow Distance. Negative values are stored as 0.
+        // 0 follows the pipeline asset's Shadow Distance; a negative or non-finite value is stored as 0. Only local lights
+        // read it. Not animatable: an animated field would bypass the culling distance below.
         public float shadowDistance
         {
             get => m_ShadowDistance;
             set
             {
-                m_ShadowDistance = Mathf.Max(0.0f, value);
+                m_ShadowDistance = IsOwnShadowDistance(value) ? value : 0.0f;
                 s_LongestShadowDistanceDirty = true;
             }
         }
 
+        // A stored value is a distance of the light's own only when positive and finite; anything else (0, or a negative
+        // or NaN written past the setter by serialization) follows the asset.
+        static bool IsOwnShadowDistance(float value) => value > 0.0f && !float.IsInfinity(value);
+
         // The shadow distance a local light uses: its own when set, otherwise the asset's.
         internal static float ResolveShadowDistance(InfinityAdditionalLightData data, float assetShadowDistance)
-            => data != null && data.m_ShadowDistance > 0.0f ? data.m_ShadowDistance : assetShadowDistance;
+            => data != null && IsOwnShadowDistance(data.m_ShadowDistance) ? data.m_ShadowDistance : assetShadowDistance;
 
         static float s_LongestShadowDistance;
         static bool s_LongestShadowDistanceDirty = true;
 
-        // The longest shadow distance an enabled light sets, 0 when none sets one. Culling reaches it so a light that
-        // outranges the asset's Shadow Distance keeps its casters. Rebuilt only after an enable, disable or edit.
+        // The longest shadow distance an enabled local light sets, 0 when none sets one. Culling reaches it so a light that
+        // outranges the asset's Shadow Distance keeps its casters. Rebuilt only after an enable, disable or edit (a light's
+        // kind changes through a shape edit, which marks it too).
         internal static float ResolveLongestShadowDistance()
         {
             if (s_LongestShadowDistanceDirty)
@@ -106,7 +112,10 @@ namespace InfinityTech.Component
                 float longest = 0.0f;
                 foreach (InfinityAdditionalLightData data in s_Registry.components)
                 {
-                    longest = Mathf.Max(longest, data.m_ShadowDistance);
+                    if (IsOwnShadowDistance(data.m_ShadowDistance) && data.shape.kind == ELightKind.Local)
+                    {
+                        longest = Mathf.Max(longest, data.m_ShadowDistance);
+                    }
                 }
                 s_LongestShadowDistance = longest;
                 s_LongestShadowDistanceDirty = false;
@@ -137,6 +146,7 @@ namespace InfinityTech.Component
         {
             m_Shape = value;
             m_ShapeAuthored = true;
+            s_LongestShadowDistanceDirty = true;
             LightShapeUtility.ApplyToUnityLight(attachedLight, m_Shape);
         }
 
@@ -161,6 +171,7 @@ namespace InfinityTech.Component
         {
             m_Shape = LightShapeUtility.FromUnityLight(attachedLight);
             m_ShapeAuthored = true;
+            s_LongestShadowDistanceDirty = true;
         }
 
         // Adopts the native shape when the component is added, so adding it never changes how the light renders.

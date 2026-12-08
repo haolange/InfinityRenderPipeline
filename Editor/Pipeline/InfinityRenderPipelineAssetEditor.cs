@@ -317,7 +317,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
                     new GUIContent("Cascade Shadow Map Resolution", "2x2 directional cascade atlas resolution (D32F)."),
                     s_ShadowResolutionValues, s_ShadowResolutionLabels);
                 InfinityInspectorGUI.DrawFloatFieldWithUnit(m_ShadowDistance,
-                    new GUIContent("Shadow Distance", "Maximum shadow rendering distance from camera in meters."), "m", 0.0f);
+                    new GUIContent("Shadow Distance", "Directional shadows end here, and local lights without their own Shadow Distance fade out by it (meters). 0 turns realtime shadows off."), "m", 0.0f);
                 EditorGUILayout.PropertyField(m_CascadeCount, new GUIContent("Cascade Count", "Directional shadow cascades (1-4)."));
                 EditorGUILayout.LabelField(new GUIContent("Cascade Splits", "Split positions as fractions of Shadow Distance; drag handles or edit ratios directly."));
                 InfinityInspectorGUI.DrawCascadeSplitBar(m_CascadeSplitRatios, m_CascadeCount.intValue, m_ShadowDistance.floatValue, ShadowAllocator.DefaultCascadeRatios);

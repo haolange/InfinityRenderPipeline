@@ -51,7 +51,8 @@ namespace InfinityTech.Rendering.LightPipeline
         // x = diffuse weight, y = specular weight, z = volumetric intensity, w = volumetric shadow weight.
         public Vector4 weights;
         // x = shadow strength, y = shadow distance fade of a local shadow (ShadowAllocator.ShadowDistanceFade; 1 otherwise),
-        // z = contact shadow bit, w = reserved.
+        // z = contact shadow bit, w = a packed local shadow's shadow distance (InfinityAdditionalLightData.ResolveShadowDistance;
+        // 0 otherwise, where the shader reads the asset's distance).
         public Vector4 misc;
         public Vector4 shadowAtlasRect;
         public int lightLayer;

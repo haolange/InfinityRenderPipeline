@@ -78,9 +78,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally { Shader.SetGlobalVector("_ZBufferParams", oldZ); Shader.SetGlobalVector("_ProjectionParams", oldProjection); UnityEngine.Object.DestroyImmediate(shader); UnityEngine.Object.DestroyImmediate(depth); UnityEngine.Object.DestroyImmediate(closest); }
         }
-        // lightFade is the light's shadow distance fade (record misc.y). For the directional light it and the receiver's
-        // view-depth fade are one realtime-to-baked transition; a local light fades by its own distance only, so receivers past
-        // the asset's distance keep a light's shadow when the light outranges it.
+        // lightFade is the light's shadow distance fade (record misc.y). It and the receiver's view-depth fade are one
+        // realtime-to-baked transition, against the asset's distance for the directional light and against the light's own
+        // (misc.w) for a local light, so a light that outranges the asset keeps its shadow on receivers past the asset's.
         [TestCase(0, 0f, 1f)]
         [TestCase(0, 0.5f, 1f)]
         [TestCase(0, 1f, 1f)]
@@ -98,7 +98,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 shader.SetFloat("ShadowStrength", strength);
                 shader.SetFloat("ShadowDistanceFade", lightFade);
                 using var shadow = new UniformBinding<ShadowUniform>(new ShadowUniform { shadowmaskMode = mode, shadowDistance = 100 });
-                Vector4[] values = Run(shader, "MixedShadowContract", 16);
+                Vector4[] values = Run(shader, "MixedShadowContract", 24);
                 for (int i = 0; i < 12; i++)
                 {
                     float baked = 0.1f * (1 + i % 2);
@@ -107,9 +107,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     float expected = mode == 0 ? baked : Mathf.Lerp(0.6f, baked, fade);
                     Assert.That(values[i].x, Is.EqualTo(Mathf.Lerp(1, expected, strength)).Within(1e-5f), $"directional thread {i}");
                 }
-                for (int i = 12; i < 16; i++)
+                for (int i = 12; i < 24; i++)
                 {
-                    float expected = Mathf.Lerp(0.6f, 1, 1 - lightFade);
+                    int band = ((i - 12) % 6) / 2;
+                    float receiverDepth = band == 0 ? 50 : band == 1 ? 95 : 100;
+                    float lightDistance = i < 18 ? 100 : 200;
+                    float receiverFade = Mathf.Clamp01((receiverDepth / lightDistance - 0.9f) * 10);
+                    float fade = 1 - (1 - receiverFade) * lightFade;
+                    float expected = Mathf.Lerp(0.6f, 1, fade);
                     Assert.That(values[i].x, Is.EqualTo(Mathf.Lerp(1, expected, strength)).Within(1e-5f), $"local thread {i}");
                 }
             }

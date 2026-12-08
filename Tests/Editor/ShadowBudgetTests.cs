@@ -223,6 +223,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 data.shadowDistance = -5f;
                 Assert.AreEqual(0f, data.shadowDistance);
                 Assert.AreEqual(30f, InfinityAdditionalLightData.ResolveShadowDistance(data, 30f));
+                data.shadowDistance = float.NaN;
+                Assert.AreEqual(0f, data.shadowDistance, "NaN is stored as 0.");
+                data.shadowDistance = float.PositiveInfinity;
+                Assert.AreEqual(0f, data.shadowDistance, "Infinity is stored as 0.");
+                using (var serialized = new UnityEditor.SerializedObject(data))
+                {
+                    serialized.FindProperty("m_ShadowDistance").floatValue = float.NaN;
+                    serialized.ApplyModifiedPropertiesWithoutUndo();
+                }
+                Assert.AreEqual(30f, InfinityAdditionalLightData.ResolveShadowDistance(data, 30f), "A NaN written past the setter follows the asset.");
+                data.shadowDistance = 0f;
 
                 // The light's own distance moves its fade: nearest point at 45 m is inside 50 m but past 30 m.
                 var record = new LightRecord { positionRange = new UnityEngine.Vector4(0, 0, 50, 5) };
@@ -245,8 +256,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             float before = InfinityAdditionalLightData.ResolveLongestShadowDistance();
             float longer = before + 1000f;
             var go = new UnityEngine.GameObject("LongestShadowDistanceLight", typeof(UnityEngine.Light));
+            var sun = new UnityEngine.GameObject("LongestShadowDistanceSun", typeof(UnityEngine.Light));
             try
             {
+                sun.GetComponent<UnityEngine.Light>().type = UnityEngine.LightType.Directional;
+                var sunData = sun.AddComponent<InfinityAdditionalLightData>();
+                sunData.shadowDistance = longer * 10f;
+                Assert.AreEqual(before, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "A directional light's value is not read.");
+
                 var data = go.AddComponent<InfinityAdditionalLightData>();
                 Assert.AreEqual(before, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "0 adds no distance.");
                 data.shadowDistance = longer;
@@ -265,6 +282,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally
             {
                 UnityEngine.Object.DestroyImmediate(go);
+                UnityEngine.Object.DestroyImmediate(sun);
             }
             Assert.AreEqual(before, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "A destroyed light stops counting.");
         }
