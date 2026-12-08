@@ -45,44 +45,94 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(1, dropped);
         }
 
-        [Test]
-        public void VariableBudget_DowngradesLowerPriorityLightsBeforeDropping()
+        static int SelectVariable(float[] scores, int[] faces, int[] desired, int maxLights, long totalTexels, int minTile,
+            out int[] records, out int[] resolutions, out long texelsUsed, out int downgraded, out int dropped)
         {
-            // 1024x1024 atlas = 1,048,576 texels, min tile = 128.
-            // Light 0 (score 10, 1 face, desired 1024 -> 1,048,576? Wait: test 5 lights wanting 512 each in 1024x1024:
-            // Light 0..2 take 3 * 512^2 = 786,432; Light 3 wants 512 (262,144 -> leaves 0) -> wait: test 4 * 512 desired + 256 desired:
-            // Let's take total 1,048,576 texels:
-            //   Candidate 0: score 10, 1 face, desired 512 (262,144) -> accepted at 512, rem 786,432
-            //   Candidate 1: score  9, 1 face, desired 512 (262,144) -> accepted at 512, rem 524,288
-            //   Candidate 2: score  8, 1 face, desired 512 (262,144) -> accepted at 512, rem 262,144
-            //   Candidate 3: score  7, 6 faces, desired 512 (6*262k=1.5M) -> steps to 256 (6*65536=393,216 > 262k) -> steps to 128 (6*16384=98,304 <= 262k): downgraded! rem 163,840
-            //   Candidate 4: score  6, 1 face, desired 512 (262k) -> steps to 256 (65,536 <= 163k): downgraded! rem 98,304
-            //   Candidate 5: score  5, 6 faces, desired 256 -> even at 128 needs 98,304 <= 98,304 -> accepted at 128! rem 0
-            //   Candidate 6: score  4, 1 face, desired 128 -> dropped!
-            long totalTexels = 1024L * 1024L;
-            using var scores = new NativeArray<float>(new[] { 10f, 9f, 8f, 7f, 6f, 5f, 4f }, Allocator.Temp);
-            using var records = new NativeArray<int>(new[] { 0, 1, 2, 3, 4, 5, 6 }, Allocator.Temp);
-            using var faces = new NativeArray<int>(new[] { 1, 1, 1, 6, 1, 6, 1 }, Allocator.Temp);
-            using var desired = new NativeArray<int>(new[] { 512, 512, 512, 512, 512, 256, 128 }, Allocator.Temp);
+            var recordValues = new int[scores.Length];
+            for (int i = 0; i < recordValues.Length; ++i)
+                recordValues[i] = i;
+            using var scoreArray = new NativeArray<float>(scores, Allocator.Temp);
+            using var recordArray = new NativeArray<int>(recordValues, Allocator.Temp);
+            using var faceArray = new NativeArray<int>(faces, Allocator.Temp);
+            using var desiredArray = new NativeArray<int>(desired, Allocator.Temp);
             using var acceptedRecords = new NativeArray<int>(16, Allocator.Temp);
             using var acceptedResolutions = new NativeArray<int>(16, Allocator.Temp);
+            int count = ShadowAllocator.SelectWithinVariableBudget(scoreArray, recordArray, faceArray, desiredArray, maxLights, totalTexels, minTile,
+                acceptedRecords, acceptedResolutions, scores.Length, out texelsUsed, out downgraded, out dropped);
+            records = new int[count];
+            resolutions = new int[count];
+            NativeArray<int>.Copy(acceptedRecords, records, count);
+            NativeArray<int>.Copy(acceptedResolutions, resolutions, count);
+            return count;
+        }
 
-            int count = ShadowAllocator.SelectWithinVariableBudget(
-                scores, records, faces, desired, 16, totalTexels, 128,
-                acceptedRecords, acceptedResolutions, 7,
-                out long texelsUsed, out int downgraded, out int dropped);
+        [Test]
+        public void VariableBudget_AdmitsEveryLightAtTheMinimumTileBeforeAnyUpgrade()
+        {
+            // 1024x1024 atlas, min tile 128 (16,384 texels). Admission: 1+1+1+6+1+6+1 = 17 minimum tiles = 278,528 texels,
+            // so all seven lights are admitted and 770,048 texels remain for upgrades, in score order:
+            //   0, 1, 2 (1 face, 512): +245,760 each -> remaining 32,768
+            //   3 (6 faces, 512): 256 needs +294,912 -> stays 128, downgraded
+            //   4 (1 face, 512): 256 needs +49,152 -> stays 128, downgraded
+            //   5 (6 faces, 256): stays 128, downgraded
+            //   6 (1 face, 128): already at its tier
+            int count = SelectVariable(new[] { 10f, 9f, 8f, 7f, 6f, 5f, 4f }, new[] { 1, 1, 1, 6, 1, 6, 1 }, new[] { 512, 512, 512, 512, 512, 256, 128 },
+                16, 1024L * 1024L, 128, out int[] records, out int[] resolutions, out long texelsUsed, out int downgraded, out int dropped);
 
-            Assert.AreEqual(6, count);
-            Assert.AreEqual(totalTexels, texelsUsed);
+            Assert.AreEqual(7, count);
+            Assert.AreEqual(0, dropped, "The lowest-priority light keeps a minimum tile instead of being dropped by greedy upgrades.");
             Assert.AreEqual(3, downgraded);
+            Assert.AreEqual(1015808L, texelsUsed);
+            CollectionAssert.AreEqual(new[] { 512, 512, 512, 128, 128, 128, 128 }, resolutions);
+            CollectionAssert.AreEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }, records);
+        }
+
+        [Test]
+        public void VariableBudget_AnUpgradeThatDoesNotFitDoesNotBlockLaterOnes()
+        {
+            // 512x512 atlas, min tile 64 (4,096 texels). Admission: 6+1+1 minimum tiles = 32,768 -> 229,376 remain.
+            //   0 (6 faces, 512): 256 needs +368,640, 128 needs +73,728 -> 128, downgraded, remaining 155,648
+            //   1 (1 face, 512): 512 needs +258,048, 256 needs +61,440 -> 256, downgraded, remaining 94,208
+            //   2 (1 face, 256): +61,440 -> 256, remaining 32,768
+            int count = SelectVariable(new[] { 3f, 2f, 1f }, new[] { 6, 1, 1 }, new[] { 512, 512, 256 },
+                8, 512L * 512L, 64, out int[] records, out int[] resolutions, out long texelsUsed, out int downgraded, out int dropped);
+
+            Assert.AreEqual(3, count);
+            CollectionAssert.AreEqual(new[] { 0, 1, 2 }, records);
+            CollectionAssert.AreEqual(new[] { 128, 256, 256 }, resolutions);
+            Assert.AreEqual(2, downgraded);
+            Assert.AreEqual(0, dropped);
+            Assert.AreEqual(229376L, texelsUsed);
+        }
+
+        [Test]
+        public void VariableBudget_DropsOnlyWhenTheMinimumTileDoesNotFit()
+        {
+            // 256x256 atlas, min tile 64: room for 16 minimum tiles. Two point lights take 12, the third (6 faces) does not
+            // fit, the spot still does and then upgrades into the space left.
+            int count = SelectVariable(new[] { 4f, 3f, 2f, 1f }, new[] { 6, 6, 6, 1 }, new[] { 64, 64, 64, 128 },
+                8, 256L * 256L, 64, out int[] records, out int[] resolutions, out long texelsUsed, out int downgraded, out int dropped);
+
+            Assert.AreEqual(3, count);
+            CollectionAssert.AreEqual(new[] { 0, 1, 3 }, records);
+            CollectionAssert.AreEqual(new[] { 64, 64, 128 }, resolutions);
             Assert.AreEqual(1, dropped);
-            Assert.AreEqual(512, acceptedResolutions[0]);
-            Assert.AreEqual(512, acceptedResolutions[1]);
-            Assert.AreEqual(512, acceptedResolutions[2]);
-            Assert.AreEqual(128, acceptedResolutions[3]);
-            Assert.AreEqual(256, acceptedResolutions[4]);
-            Assert.AreEqual(128, acceptedResolutions[5]);
-            Assert.AreEqual(5, acceptedRecords[5]);
+            Assert.AreEqual(0, downgraded);
+            Assert.AreEqual(12L * 4096L + 16384L, texelsUsed);
+        }
+
+        [Test]
+        public void ShadowDistanceFade_FallsOverTheLastTenthOfTheDistance()
+        {
+            // Light 5 m in range; the camera is at the origin and the shadow distance is 100 m.
+            static float Fade(float lightDistance) => ShadowAllocator.ShadowDistanceFade(
+                new LightRecord { positionRange = new UnityEngine.Vector4(0, 0, lightDistance, 5) }, UnityEngine.Vector3.zero, 100);
+
+            Assert.AreEqual(1.0f, Fade(2.0f), 1e-5f, "A camera inside the light's range sees its full shadow.");
+            Assert.AreEqual(1.0f, Fade(95.0f), 1e-5f, "Nearest point at 90 m.");
+            Assert.AreEqual(0.5f, Fade(100.0f), 1e-5f, "Nearest point at 95 m.");
+            Assert.AreEqual(0.0f, Fade(105.0f), 1e-5f, "Nearest point at the shadow distance.");
+            Assert.AreEqual(0.0f, Fade(150.0f), 1e-5f);
         }
     }
 }

@@ -705,7 +705,7 @@ namespace InfinityTech.Rendering.Pipeline
                         }
                     }
                     lightContext.Build(cullingResults, sceneWorld.lights.table, camera, shadowSettings, setup.dimensions.internalSize, sceneWorld.meshes,
-                        sceneWorld.lights.shadowCasterPass, frameContext.frame, setup.policy.shadows ? sceneWorld.lights.shadowCache : null);
+                        sceneWorld.lights.shadowCasterPass, frameContext.frame, frameContext.realtime, setup.policy.shadows ? sceneWorld.lights.shadowCache : null);
                     using (PipelineCpuMarkers.s_ProcessLightResolveCookies.Auto())
                     {
                         sceneWorld.lights.cookieAtlas.Configure(m_Settings.cookieAtlasResolution, m_Settings.cookieMaxSize);

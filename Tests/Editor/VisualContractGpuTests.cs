@@ -78,24 +78,31 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally { Shader.SetGlobalVector("_ZBufferParams", oldZ); Shader.SetGlobalVector("_ProjectionParams", oldProjection); UnityEngine.Object.DestroyImmediate(shader); UnityEngine.Object.DestroyImmediate(depth); UnityEngine.Object.DestroyImmediate(closest); }
         }
-        [TestCase(0, 0f)]
-        [TestCase(0, 0.5f)]
-        [TestCase(0, 1f)]
-        [TestCase(1, 0f)]
-        [TestCase(1, 0.5f)]
-        [TestCase(1, 1f)]
-        public void MixedShadow_UsesEachSlotAndDistanceMode(int mode, float strength)
+        // lightFade is the light's shadow distance fade (record misc.y); it and the receiver's view-depth fade are one
+        // realtime-to-baked transition, so a fading light keeps its baked shadow.
+        [TestCase(0, 0f, 1f)]
+        [TestCase(0, 0.5f, 1f)]
+        [TestCase(0, 1f, 1f)]
+        [TestCase(1, 0f, 1f)]
+        [TestCase(1, 0.5f, 1f)]
+        [TestCase(1, 1f, 1f)]
+        [TestCase(0, 1f, 0.5f)]
+        [TestCase(1, 1f, 0.5f)]
+        [TestCase(1, 1f, 0f)]
+        public void MixedShadow_UsesEachSlotAndDistanceMode(int mode, float strength, float lightFade)
         {
             var shader = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath));
             try
             {
                 shader.SetFloat("ShadowStrength", strength);
+                shader.SetFloat("ShadowDistanceFade", lightFade);
                 using var shadow = new UniformBinding<ShadowUniform>(new ShadowUniform { shadowmaskMode = mode, shadowDistance = 100 });
                 Vector4[] values = Run(shader, "MixedShadowContract", 12);
                 for (int i = 0; i < values.Length; i++)
                 {
                     float baked = 0.1f * (1 + i % 2);
-                    float fade = i < 4 ? 0 : i < 8 ? 0.5f : 1;
+                    float receiverFade = i < 4 ? 0 : i < 8 ? 0.5f : 1;
+                    float fade = 1 - (1 - receiverFade) * lightFade;
                     float expected = mode == 0 ? baked : Mathf.Lerp(0.6f, baked, fade);
                     Assert.That(values[i].x, Is.EqualTo(Mathf.Lerp(1, expected, strength)).Within(1e-5f));
                 }
