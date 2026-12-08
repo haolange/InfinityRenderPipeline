@@ -175,7 +175,7 @@ Decoupled macro screen traversal from `NumSteps` (`budget`) geometric precision 
 
 ### RenderGraph read-only input attachments & RasterCameraMotion subpass merge — 2026-12-02
 
-Upgraded `RGBuilder` / `RGCompile` / `RGExecute` / `RGDebug` (`InfinityRenderGraphViewer`), `MotionPass` (`RasterCameraMotion`), `DrawFullScreen.shader`, and added `Shaders/Library/InputAttachment.hlsl` with native `SubPassDescriptor.inputs` merging and per-pass all-or-nothing `_UnityFBInput0..7` SRV fallback (`INFINITY_INPUT_ATTACHMENT_FETCH`).
+Upgraded `RGBuilder` / `RGCompile` / `RGExecute` / `RGDebug` (`InfinityRenderGraphViewer`), `MotionPass` (`RasterCameraMotion`), `DrawFullScreen.shader`, and added `Shaders/Library/InputAttachment.hlsl` with native `SubPassDescriptor.inputs` merging and per-pass all-or-nothing SRV fallback (`SRV_InputAttachment0..7`; named `_UnityFBInput0..7` until `a27ddee4`) (`INFINITY_INPUT_ATTACHMENT_FETCH`).
 
 1. **Static & offline shader gates (`2026-12-02`)**:
    - `python -B Tools/StaticCheck/static_check.py --repo .`: `0 error(s), 0 warning(s)` (re-run after final doc updates).
