@@ -2,6 +2,29 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Scene_Showroom shadow, decal and Scene view fixes — static gate only, 2026-12-08 (no Editor)
+
+Branch `claude/stoic-johnson-lvq9jp`, commits `6117fe0` (DBuffer depth declaration and execute-time binding check), `91129a0` (per-camera frame interval), `8f24c47` (local shadow budget, per-camera tier history, shadow distance fade), `30b0493` (shadow receiver facet normal), `cd022f0` (Editor overlay depth). The container had no Unity, .NET or DXC.
+
+What ran and passed:
+
+1. `Tools/StaticCheck/static_check.py --repo .`: `0 error(s), 0 warning(s)` after every commit.
+2. `Tools/StaticCheck/test_static_check.py`: `61/61` (adds the guard check for `executingPass` / `RequireDeclaredBinding`).
+3. Consumer closure by repository-wide search (Runtime, Editor including `Editor/Cli` and `Editor/ShaderGraph`, Shaders, Tests, Docs~, Tools) for every changed signature and removed symbol.
+4. Static binding audit of every graph pass against the new execute-time check: each RG texture, buffer and constants handle bound through a checked encoder API is declared at record time, directly or through the `Read` of `LightLoopInputs`, `ReflectionInputs`, `SurfaceLightingInputs`, `ShadowInputs`, `AnalyticShadowInputs`, `ClusteredDecalInputs` and `ReadTemporalColorView`. `RasterDBuffer` was the only undeclared binding.
+
+Blocked: `shader_check.py` and `shadergraph_check.py`. The Unity package host and GitHub releases are refused by the container's network policy, and running a DXC binary fetched from conda-forge was refused by the session's permission policy.
+
+`TODO(UNVERIFIED)`:
+
+1. C# compilation and the EditMode tests touched or added: `RenderGraphCompileTests.RasterDBuffer_SampledDepth_DecidesNativeGroupMembership`, `RenderGraphBindingTests.ExecutingPass_BindsOnlyDeclared*`, `CameraFrameStateTests.CameraUniform_DeltaTimeIsTheIntervalSinceTheLastCommittedFrame`, `ShadowBudgetTests`, `ShadowResolutionHistoryTests`, `LightRecordTests`, and the GPU contracts `VisualContractGpuTests.MixedShadow_UsesEachSlotAndDistanceMode` and `FacetNormal_IsScaleInvariantAndUsesTheCloserNeighbour`; then the full EditMode suite for regressions.
+2. DXC, FXC, Metal and Vulkan compilation of `Common.hlsl`, `LightVisibility.hlsl`, `ForwardShading.hlsl`, `TranslucentShading.hlsl`, `DeferredShading.shader`, `Compute_ScreenSpaceIndirectDiffuse.compute`, `ShadowSampling.hlsl`, the volumetric fog and cloud computes, `DrawFullScreen.shader` and Shader Graph Lit passes.
+3. DBuffer: Frame Debugger shows `RasterDBuffer` as its own native group between the depth prepass and GBuffer on Metal; the walking-and-jumping puddle repro in `Scene_Showroom` no longer loses decals; no Editor console flood from the binding check on any shipped pass.
+4. Shadow receiver plane: the wooden-floor A/B (normal strength 1 vs 0) shows no visibility difference above noise for sun PCSS and local PCF / PCSS; SSGI `TwoPhase` near-camera surfaces show no new artifacts from the macro normal change.
+5. Local shadow allocation: the 0.1 m chair repro changes at most one tier and never shows or hides a whole shadow; a light crossing Shadow Distance fades continuously; Scene and Game views together no longer move each other's tiers; Rendering Debugger downgraded / dropped counts match the new definitions.
+6. Scene view: with TAA at native resolution and a still Scene camera, gizmo occlusion along silhouettes is identical frame to frame over one jitter cycle; an intermittently repainted Scene view reports its real interval in `cameraUniform.deltaTime` and auto exposure adapts at that rate.
+7. Example project: `localShadowMapResolution` 4096 (asset change outside this package).
+
 ### Infinity Shader material library — local Windows Direct3D 12 verification, 2026-12-06
 
 Verified locally on `Unity 6000.6.11f1` (Windows Direct3D 12, `NVIDIA GeForce RTX 5090`, host project `InfinityExample`) after nine minimal convergence fixes (`Decal.shader` Replace Normal pass split, `ShaderCompositionCompiler` `Version = 4` omitted `InfinitySubsurfaceKeyword` guard, `MonteCarlo.hlsl` `SinTheta` zero-roughness guard, `Compute_ScreenSpaceReflection.compute` `[loop]`, `InfinityRenderPipelineGlobalSettings` missing `ResourcePath` reload, `WindTests`/`DeferredLightLoopGpuTests` isolation, and Windows NTFS junction/newline fixes in `Tools/StaticCheck/`). Evidence root: `D:/Projects/Unity/InfinityExample/intermediate/infinity-shader-verify/run-01/`.
