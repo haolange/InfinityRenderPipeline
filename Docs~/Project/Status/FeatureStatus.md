@@ -2,6 +2,17 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Wide spot shadow resolution and per-light shadow distance — static gate only, 2026-12-09 (no Editor)
+
+Static check reports zero errors and warnings and its 61 tests pass; changed signatures were searched across Runtime, Editor, Tests and Docs~. No Unity, .NET or DXC ran.
+
+`TODO(UNVERIFIED)`:
+
+1. C# and shader compilation on Metal; `ShadowBudgetTests` (`ProjectedExtent_*`, `LightShadowDistance_OverridesTheAssetOnlyWhenSet`, `LongestShadowDistance_FollowsEditsEnablesAndDisables`), `VisualContractGpuTests.MixedShadow_UsesEachSlotAndDistanceMode` (16 threads, local threads ignore receiver depth) and `LightShapeTests.BareSnapshot_AndFirstEditMatchRealtimeDefaults`.
+2. Scene_Showroom with a 4096² local atlas: the 120° pendants' desired and assigned tiers rise above the 90° control light's at the same distance, and the lounge-chair shadow is visibly finer than at `b6a827a2`; 90° and narrower spots keep their previous tiers.
+3. A local light whose `shadowDistance` exceeds the asset's keeps its shadow beyond the asset distance and fades over the last 10% of its own; a shorter one fades early; 0 matches `b6a827a2`. Directional shadows and cascades are unchanged when no light outranges the asset.
+4. Loading `InfinityExample` scenes and prefabs marks no asset dirty (the new field loads as 0).
+
 ### Scene_Showroom shadow, decal and Scene view fixes — local Metal acceptance, 2026-12-09
 
 The requested branch started at `4a46b73`; the results below use code at `a27ddee4` on the existing `InfinityExample` Editor (Unity 6000.6.11f1, Apple M3 Max, Metal, PID 51231). Evidence is retained locally under `InfinityExample/intermediate/scene-showroom-fixes/20261208T161211Z-50510/` and is not part of the repository.
