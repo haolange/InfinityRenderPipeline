@@ -89,6 +89,76 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        struct DeclarationPassData { }
+
+        // While a pass executes, a texture binds only when the pass declared it sampled. A read-only depth attachment is
+        // not that declaration: it is the DBuffer defect, where the decal sampled depth its native group had not stored.
+        [Test]
+        public void ExecutingPass_BindsOnlyDeclaredTextures()
+        {
+            var factory = new RGResourceFactory();
+            using (var commands = new CommandBuffer())
+            {
+                try
+                {
+                    RGTextureHandle depthHandle = factory.ImportBackbuffer(s_External, new TextureDescriptor(4, 4) { name = "DeclarationDepth" });
+                    var pass = new RGPass<DeclarationPassData> { name = "DeclarationDecal" };
+                    pass.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+                    var encoder = new RGRasterEncoder(commands, factory);
+                    factory.executingPass = pass;
+
+                    var error = Assert.Throws<InvalidOperationException>(() => encoder.SetGlobalTexture(s_PlainProperty, depthHandle, RenderTextureSubElement.Depth));
+                    StringAssert.Contains("'DeclarationDecal'", error.Message);
+                    StringAssert.Contains("'DeclarationDepth'", error.Message);
+                    StringAssert.Contains("ReadTexture", error.Message);
+                    Assert.AreEqual(0, commands.sizeInBytes, "A rejected binding records nothing.");
+
+                    RGPassDeclaration.ReadTexture(pass, factory, depthHandle);
+                    encoder.SetGlobalTexture(s_PlainProperty, depthHandle, RenderTextureSubElement.Depth);
+                    Assert.Greater(commands.sizeInBytes, 0);
+
+                    factory.executingPass = null;
+                    Assert.DoesNotThrow(() => encoder.SetGlobalTexture(s_PlainProperty, depthHandle), "Outside pass execution nothing is checked.");
+                }
+                finally
+                {
+                    factory.executingPass = null;
+                    factory.Dispose();
+                }
+            }
+        }
+
+        // Buffers and constants bind only when read, written or pass-local. The declaration is checked before the
+        // resource is resolved, so an undeclared buffer reports the missing declaration, not its lifetime.
+        [Test]
+        public void ExecutingPass_BindsOnlyDeclaredBuffers()
+        {
+            var factory = new RGResourceFactory();
+            using (var commands = new CommandBuffer())
+            {
+                try
+                {
+                    RGBufferHandle bufferHandle = factory.CreateBuffer(new BufferDescriptor(4, sizeof(uint)) { name = "DeclarationBuffer" });
+                    var pass = new RGPass<DeclarationPassData> { name = "DeclarationReader" };
+                    var encoder = new RGComputeEncoder(commands, factory);
+                    factory.executingPass = pass;
+
+                    var undeclared = Assert.Throws<InvalidOperationException>(() => encoder.SetGlobalBuffer(s_PlainProperty, bufferHandle));
+                    StringAssert.Contains("'DeclarationReader'", undeclared.Message);
+                    StringAssert.Contains("'DeclarationBuffer'", undeclared.Message);
+
+                    RGPassDeclaration.ReadBuffer(pass, factory, bufferHandle);
+                    var unallocated = Assert.Throws<InvalidOperationException>(() => encoder.SetGlobalBuffer(s_PlainProperty, bufferHandle));
+                    StringAssert.DoesNotContain("without declaring", unallocated.Message, "A declared buffer passes the declaration check and reaches the lifetime check.");
+                }
+                finally
+                {
+                    factory.executingPass = null;
+                    factory.Dispose();
+                }
+            }
+        }
+
         [Test]
         public void GraphTexture_FromAClearedGraph_IsRejectedWhereItIsBound()
         {

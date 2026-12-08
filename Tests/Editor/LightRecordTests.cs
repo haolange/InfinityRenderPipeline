@@ -39,6 +39,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(1.0f, record.radiance.w, 1e-4f);
                 Assert.IsTrue(record.IsDirectional);
                 Assert.AreEqual(0.35f, record.misc.x, 1e-5f);
+                Assert.AreEqual(1.0f, record.misc.y, "Only the shadow allocator fades a light's shadow.");
                 Assert.AreEqual(-1, record.cookieIndex);
             }
             finally

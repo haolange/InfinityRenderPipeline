@@ -139,32 +139,6 @@
         }
         Pass
         {
-            Name "RasterUpscaleDepth"
-            ZTest Always ZWrite On ColorMask 0 Cull Off
-            HLSLPROGRAM
-            #include "Packages/com.infinity.render-pipeline/Shaders/Library/TextureView.hlsl"
-            #pragma target 4.5
-            #pragma vertex vert
-            #pragma fragment frag
-            #include "../Library/Common.hlsl"
-            #include "../Library/FullScreenTriangle.hlsl"
-            Texture2D<float> _InfinitySourceDepth;
-            struct Varyings { float2 uv : TEXCOORD0; float4 position : SV_POSITION; };
-            Varyings vert(uint vertexID : SV_VertexID)
-            {
-                Varyings o;
-                o.position = FullScreenTrianglePosition(vertexID);
-                o.uv = FullScreenTriangleUV(vertexID);
-                return o;
-            }
-            float frag(Varyings i) : SV_Depth
-            {
-                return InfinitySampleLevel(_InfinitySourceDepth,Global_point_clamp_sampler,i.uv,0);
-            }
-            ENDHLSL
-        }
-        Pass
-        {
             Name "RasterCopyShadowDepthTile"
             ZTest Always ZWrite On ColorMask 0 Cull Off
             HLSLPROGRAM

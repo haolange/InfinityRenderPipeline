@@ -671,9 +671,15 @@ float SampleLocalShadowVolumetric(Texture2D<float> localShadowMap, LightRecord l
 }
 
 // bakedVisibility holds the two mixed directional lights' baked visibility (sideband G and B); only a light with a slot reads it.
+// Realtime shadow hands over to baked visibility over the last tenth of the light's shadow distance (the asset's for a
+// directional light, LightShadowDistance for a local one), by the receiver's view depth and by the light's nearest point
+// (LightShadowDistanceFade): one transition, whichever reaches the distance first. Culling covers the longest such distance,
+// so no receiver keeps a shadow whose casters were culled.
 float MixBakedAndRealtimeShadow(LightRecord light, float realtime, float2 bakedVisibility, float viewDepth)
 {
-    float fade = saturate((viewDepth / max(_InfinityShadowDistance, 0.001) - 0.9) * 10);
+    float shadowDistance = IsDirectionalLight(light) ? _InfinityShadowDistance : LightShadowDistance(light);
+    float receiverFade = saturate((viewDepth / max(shadowDistance, 0.001) - 0.9) * 10);
+    float fade = 1 - (1 - receiverFade) * LightShadowDistanceFade(light);
     float combined = lerp(realtime, 1, fade);
     if (LightHasFlag(light, LIGHT_FLAG_SHADOWMASK) && light.bakedVisibilitySlot >= 0)
     {

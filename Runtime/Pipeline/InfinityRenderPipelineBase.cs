@@ -80,6 +80,10 @@ namespace InfinityTech.Rendering.Pipeline
         private Matrix4x4 m_PreparedProjection, m_LastProjection;
         private int2 m_PreparedRenderSize;
         private float m_PreparedDeltaTime;
+        private double m_PreparedRealtime;
+        private double m_CommittedRealtime;
+        // The interval of a camera's first frame, which has no committed frame to measure from.
+        private const float NominalFrameSeconds = 1.0f / 60.0f;
         private int m_CommittedFrames;
         private bool m_HasPreparedView;
 
@@ -99,7 +103,9 @@ namespace InfinityTech.Rendering.Pipeline
                 || camera.projectionMatrix != m_LastProjection;
         }
 
-        internal void UpdateCurrFrameData(Camera camera, int2 renderSize, EHistoryReset historyReset, in TemporalFrameRequirements temporalRequirements, float frameDeltaTime)
+        // realtime is FrameContext.realtime. deltaTime is the time since this camera's last committed frame, so a view
+        // that is drawn intermittently (an occluded Scene view) sees its own interval, not the Editor tick's.
+        internal void UpdateCurrFrameData(Camera camera, int2 renderSize, EHistoryReset historyReset, in TemporalFrameRequirements temporalRequirements, double realtime)
         {
             bool resetHistory = historyReset != EHistoryReset.None;
             m_HasPreparedView = true;
@@ -107,7 +113,8 @@ namespace InfinityTech.Rendering.Pipeline
             m_PreparedRotation = camera.transform.rotation;
             m_PreparedProjection = camera.projectionMatrix;
             m_PreparedRenderSize = math.max(renderSize, new int2(1, 1));
-            m_PreparedDeltaTime = math.max(frameDeltaTime, 1e-4f);
+            m_PreparedRealtime = realtime;
+            m_PreparedDeltaTime = m_HasCommittedView ? (float)math.max(realtime - m_CommittedRealtime, 1e-4) : NominalFrameSeconds;
             int phaseCount = math.max(1, temporalRequirements.jitterPhaseCount);
             rawFrameIndex = m_CommittedFrames;
             frameIndex = rawFrameIndex % phaseCount;
@@ -180,6 +187,7 @@ namespace InfinityTech.Rendering.Pipeline
             lastWorldPos = preparedWorldPos;
             priorRenderSize = m_PreparedRenderSize;
             lastDeltaTime = m_PreparedDeltaTime;
+            m_CommittedRealtime = m_PreparedRealtime;
             matrix_LastViewFlipYProj = matrix_ViewFlipYProj;
             matrix_LastViewFlipYJitterProj = matrix_ViewFlipYJitterProj;
             m_LastCameraPosition = m_PreparedPosition;
@@ -194,29 +202,36 @@ namespace InfinityTech.Rendering.Pipeline
         {
             float2 resolution = renderSize;
             cmdBuffer.SetGlobalVector(PassShaderIDs.ScreenParams, new Vector4(resolution.x, resolution.y, 1f + 1f / resolution.x, 1f + 1f / resolution.y));
-            viewBuffer.Upload(cmdBuffer, new ViewUniform
+            viewBuffer.Upload(cmdBuffer, CreateViewUniform());
+        }
+
+        // Editor overlays use a second depth draw at display resolution with the camera's unjittered projection.
+        internal ViewUniform CreateViewUniform(bool unjittered = false)
+        {
+            Matrix4x4 rasterViewProjection = unjittered ? matrix_Proj * matrix_WorldToView : matrix_ViewJitterProj;
+            return new ViewUniform
             {
                 matrix_WorldToView = matrix_WorldToView,
                 matrix_ViewToWorld = matrix_ViewToWorld,
                 matrix_Proj = matrix_Proj,
                 matrix_InvProj = matrix_InvProj,
                 matrix_FlipYProj = matrix_FlipYProj,
-                matrix_FlipYJitterProj = matrix_FlipYJitterProj,
-                matrix_InvFlipYJitterProj = matrix_InvFlipYJitterProj,
-                matrix_ViewJitterProj = matrix_ViewJitterProj,
-                matrix_InvViewJitterProj = matrix_InvViewJitterProj,
+                matrix_FlipYJitterProj = unjittered ? matrix_FlipYProj : matrix_FlipYJitterProj,
+                matrix_InvFlipYJitterProj = unjittered ? matrix_FlipYProj.inverse : matrix_InvFlipYJitterProj,
+                matrix_ViewJitterProj = rasterViewProjection,
+                matrix_InvViewJitterProj = unjittered ? rasterViewProjection.inverse : matrix_InvViewJitterProj,
                 matrix_ViewFlipYProj = matrix_ViewFlipYProj,
                 matrix_InvViewFlipYProj = matrix_InvViewFlipYProj,
-                matrix_ViewFlipYJitterProj = matrix_ViewFlipYJitterProj,
-                matrix_InvViewFlipYJitterProj = matrix_InvViewFlipYJitterProj,
+                matrix_ViewFlipYJitterProj = unjittered ? matrix_ViewFlipYProj : matrix_ViewFlipYJitterProj,
+                matrix_InvViewFlipYJitterProj = unjittered ? matrix_InvViewFlipYProj : matrix_InvViewFlipYJitterProj,
                 matrix_LastViewFlipYProj = matrix_LastViewFlipYProj,
                 matrix_LastViewFlipYJitterProj = matrix_LastViewFlipYJitterProj,
                 view_DepthParameters = m_DepthParameters,
-                view_JitterUV = new Vector4(currentJitterUV.x, currentJitterUV.y, previousJitterUV.x, previousJitterUV.y),
+                view_JitterUV = new Vector4(unjittered ? 0 : currentJitterUV.x, unjittered ? 0 : currentJitterUV.y, previousJitterUV.x, previousJitterUV.y),
                 view_TemporalParameters = m_TemporalParameters,
                 view_SkyLightDiffuse = m_SkyLightDiffuse,
                 view_SkyLightSpecular = m_SkyLightSpecular
-            });
+            };
         }
     }
 
@@ -554,7 +569,7 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 skyLight = SkyLightState.FromComponent(activeSkyLight);
             }
-            state.cameraUniform.UpdateCurrFrameData(camera, dimensions.internalSize, historyReset, in temporalRequirements, Time.unscaledDeltaTime);
+            state.cameraUniform.UpdateCurrFrameData(camera, dimensions.internalSize, historyReset, in temporalRequirements, frameContext.realtime);
             state.cameraUniform.SetSkyLight(in skyLight);
 
             FeatureSupportContext featureSupport = ResolveFeatureSupport(policy, frameSettings, volumes);
@@ -656,7 +671,9 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     camera.TryGetCullingParameters(out ScriptableCullingParameters cullingParameters);
                     bool castShadows = setup.policy.shadows;
-                    cullingParameters.shadowDistance = castShadows ? m_Settings.shadowDistance : 0f;
+                    // A local light may outrange the asset's Shadow Distance; casters are culled to the longest one in use.
+                    cullingParameters.shadowDistance = castShadows && m_Settings.shadowDistance > 0f
+                        ? Mathf.Max(m_Settings.shadowDistance, InfinityAdditionalLightData.ResolveLongestShadowDistance()) : 0f;
                     CullingOptions shadowCullingOption = castShadows ? CullingOptions.ShadowCasters : CullingOptions.None;
                     cullingParameters.cullingOptions = shadowCullingOption | CullingOptions.NeedsLighting |
                         CullingOptions.NeedsReflectionProbes | CullingOptions.DisablePerObjectCulling;
@@ -697,7 +714,7 @@ namespace InfinityTech.Rendering.Pipeline
                         }
                     }
                     lightContext.Build(cullingResults, sceneWorld.lights.table, camera, shadowSettings, setup.dimensions.internalSize, sceneWorld.meshes,
-                        sceneWorld.lights.shadowCasterPass, frameContext.frame, setup.policy.shadows ? sceneWorld.lights.shadowCache : null);
+                        sceneWorld.lights.shadowCasterPass, frameContext.frame, frameContext.realtime, setup.policy.shadows ? sceneWorld.lights.shadowCache : null);
                     using (PipelineCpuMarkers.s_ProcessLightResolveCookies.Auto())
                     {
                         sceneWorld.lights.cookieAtlas.Configure(m_Settings.cookieAtlasResolution, m_Settings.cookieMaxSize);

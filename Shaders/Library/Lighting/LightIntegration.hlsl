@@ -36,7 +36,7 @@ LightingResult EvaluateDirectLighting(ShadingData shading, LightVisibilityInputs
         {
             continue;
         }
-        float shadow = DirectionalLightVisibility(light, visibility, ShadowNormal(shading, sample.L), i == g_SunRecordIndex);
+        float shadow = DirectionalLightVisibility(light, visibility, i == g_SunRecordIndex);
         AccumulateLighting(total, result, sample.radiance * shadow);
     }
 
@@ -66,7 +66,7 @@ LightingResult EvaluateDirectLighting(ShadingData shading, LightVisibilityInputs
         {
             continue;
         }
-        float shadow = LocalLightVisibility(light, visibility, ShadowNormal(shading, sample.L));
+        float shadow = LocalLightVisibility(light, visibility);
         AccumulateLighting(total, result, sample.radiance * shadow);
     }
     return total;

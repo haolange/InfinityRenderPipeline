@@ -495,9 +495,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     float alpha = signal == Signal.Step ? .8f : signal == Signal.ZeroConfidence ? 0 : signal == Signal.LowConfidence ? .0001f : signal == Signal.InvalidCenter ? 0 : .5f;
                     bool ditheredHistory = signal != Signal.ZeroConfidence && signal != Signal.InvalidCenter
                         && signal != Signal.RejectOffscreen && signal != Signal.RejectNonFiniteMotion && signal != Signal.RejectNormal;
-                    Assert.AreEqual(alpha * .5f, run.color[i], 2e-5f);
-                    Assert.AreEqual(alpha * .25f, run.color[i + 1], 2e-5f);
-                    Assert.AreEqual(alpha * .125f, run.color[i + 2], 2e-5f);
+                    // The step clips history against 3x3 floating-point moments; cancellation in the variance can
+                    // perturb the clipped value even for a constant neighbourhood. Keep the energy bound tight.
+                    float colorTolerance = signal == Signal.Step ? 1e-4f : 2e-5f;
+                    Assert.AreEqual(alpha * .5f, run.color[i], colorTolerance);
+                    Assert.AreEqual(alpha * .25f, run.color[i + 1], colorTolerance);
+                    Assert.AreEqual(alpha * .125f, run.color[i + 2], colorTolerance);
+                    if (signal == Signal.Step)
+                    {
+                        Assert.AreEqual(.5f, run.color[i + 1] / run.color[i], 1e-4f, "The lighting step preserves chromaticity.");
+                        Assert.AreEqual(.25f, run.color[i + 2] / run.color[i], 1e-4f, "The lighting step preserves chromaticity.");
+                    }
                     Assert.AreEqual(alpha, run.color[i + 3], ditheredHistory ? (0.51f / 255f + 2e-5f) : 2e-5f);
                 }
             }

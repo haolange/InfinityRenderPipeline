@@ -44,6 +44,7 @@ Shader "InfinityPipeline/DeferredShading"
             #include "../../Library/FullScreenTriangle.hlsl"
             #include "../../Library/Sideband.hlsl"
             #include "../../Library/ViewUniform.hlsl"
+            #include "../../Library/ScreenSpaceDepth.hlsl"
             #include "../../Library/Shading/SurfaceShading.hlsl"
             #include "../../Library/Lighting/LightIntegration.hlsl"
 
@@ -76,6 +77,36 @@ Shader "InfinityPipeline/DeferredShading"
                 return output;
             }
 
+            // One depth neighbour of a pixel: its position minus positionWS and its eye depth. A neighbour outside the
+            // render area or on the far plane is missing: zero offset, eye depth 1e9 (ScreenSpaceAxisTangent).
+            void LoadDepthNeighbour(uint2 pixelCoord, int2 direction, float3 positionWS, out float3 offset, out float eyeDepth)
+            {
+                int2 neighbour = clamp((int2)pixelCoord + direction, 0, (int2)DeferredShading_Resolution.xy - 1);
+                float neighbourDepth = SRV_DepthTexture[neighbour];
+                offset = 0;
+                eyeDepth = 1e9;
+                if (any(neighbour != (int2)pixelCoord) && !ScreenSpaceIsFarDepth(neighbourDepth))
+                {
+                    float2 neighbourUV = (neighbour + 0.5) * DeferredShading_Resolution.zw;
+                    offset = GetWorldSpacePos(GetNDCPos(neighbourUV, neighbourDepth), Matrix_InvViewFlipYJitterProj) - positionWS;
+                    eyeDepth = ScreenSpaceLinearEyeDepth(neighbourDepth);
+                }
+            }
+
+            // The receiver plane of the depth buffer around the pixel; proxyNormal where it is degenerate.
+            float3 DepthFacetNormalWS(uint2 pixelCoord, float rawDepth, float3 positionWS, float3 proxyNormal)
+            {
+                float3 left, right, down, up;
+                float leftEye, rightEye, downEye, upEye;
+                LoadDepthNeighbour(pixelCoord, int2(-1, 0), positionWS, left, leftEye);
+                LoadDepthNeighbour(pixelCoord, int2(1, 0), positionWS, right, rightEye);
+                LoadDepthNeighbour(pixelCoord, int2(0, -1), positionWS, down, downEye);
+                LoadDepthNeighbour(pixelCoord, int2(0, 1), positionWS, up, upEye);
+                float centerEye = ScreenSpaceLinearEyeDepth(rawDepth);
+                return FacetNormalWS(ScreenSpaceAxisTangent(left, leftEye, right, rightEye, centerEye),
+                    ScreenSpaceAxisTangent(down, downEye, up, upEye, centerEye), proxyNormal);
+            }
+
             // Blend One SrcAlpha over the geometry draw's indirect diffuse: rgb is direct light, environment specular and
             // SSGI, alpha the factor that keeps the occluded indirect diffuse (screen occlusion times one minus the SSGI
             // confidence), so the pixel's result equals the Surface model's ComposeIndirectDiffuse in forward.
@@ -99,7 +130,9 @@ Shader "InfinityPipeline/DeferredShading"
 
                 ShadingData shading = PrepareShading(SurfaceFromProxy(proxy), viewDir);
                 ScreenSpaceLighting screenSpace = LoadScreenSpaceLighting(pixelCoord, viewDepth, positionWS, proxy.normalWS, lightChannels);
-                LightVisibilityInputs visibility = PrepareLightVisibility(positionWS, viewDepth, sideband.BakedVisibility, pixelCoord, lightChannels, true);
+                float3 receiverNormalWS = DepthFacetNormalWS(pixelCoord, rawDepth, positionWS, proxy.normalWS);
+                LightVisibilityInputs visibility = PrepareLightVisibility(positionWS, receiverNormalWS, viewDepth, sideband.BakedVisibility, pixelCoord,
+                    lightChannels, true);
                 LightingResult direct = EvaluateDirectLighting(shading, visibility);
                 float3 specular = EvaluateEnvironmentSpecular(shading, positionWS, pixelCoord, viewDepth, screenSpace);
                 float3 indirectDiffuse = GeometryDiffuseColor(shading) * screenSpace.indirectDiffuse.rgb;

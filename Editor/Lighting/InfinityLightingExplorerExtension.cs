@@ -100,6 +100,7 @@ namespace InfinityTech.Rendering.Editor
                 }),
                 Column(LightingExplorerTableColumn.DataType.Enum, "Shadow Filter", "m_ShadowFilter", 90),
                 Column(LightingExplorerTableColumn.DataType.Enum, "Shadow Update", "m_ShadowUpdateMode", 100),
+                Column(LightingExplorerTableColumn.DataType.Float, "Shadow Distance", "m_ShadowDistance", 90),
                 Column(LightingExplorerTableColumn.DataType.Checkbox, "Contact Shadows", "enableContactShadow", 60),
                 Column(LightingExplorerTableColumn.DataType.Checkbox, "Volumetric", "enableVolumetric", 60),
                 Column(LightingExplorerTableColumn.DataType.Float, "Max Distance", "maxDrawDistance", 80),

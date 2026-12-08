@@ -30,7 +30,7 @@
 
 // The Surface shading model: a metallic-workflow GGX interface over a Lambert base, with optional optical features, each
 // a material local keyword. A program includes exactly one shading model; its fixed function names bind the light loop,
-// the environment and the pass functions at compile time (PrepareShading, ShadowNormal, EvaluateDirectLight,
+// the environment and the pass functions at compile time (PrepareShading, EvaluateDirectLight,
 // EvaluateEnvironmentDiffuse, EvaluateEnvironmentSpecular, ExportSurfaceProxy, SubsurfaceProfile).
 //   _ANISOTROPY                Anisotropic GGX along the surface tangent; image lighting reads a bent normal.
 //   _COATING                   A dielectric coat (F0 0.04) over the base; the base is attenuated by the coat's albedo.
@@ -129,16 +129,6 @@ ShadingData PrepareShading(SurfaceData surface, float3 V)
     shading.scaledCurvature = profileSlot < profileCount ? SRV_DiffusionProfiles[profileSlot].scatterAlbedoDistance.w * surface.curvature : 0;
 #endif
     return shading;
-}
-
-// The normal that offsets a shadow lookup: a transmitting surface lit from behind offsets toward the light.
-float3 ShadowNormal(ShadingData shading, float3 L)
-{
-#if defined(_TRANSMISSION)
-    return dot(shading.N, L) < 0 ? -shading.N : shading.N;
-#else
-    return shading.N;
-#endif
 }
 
 float3 SurfaceLobeSpecular(ShadingData shading, float3 L)

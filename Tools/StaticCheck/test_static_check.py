@@ -176,6 +176,17 @@ class StaticCheckTests(unittest.TestCase):
         self.assertEqual(['Runtime/Pass.cs:4: diagnostics outside #if UNITY_EDITOR || UNITY_ENABLE_CHECKS',
                           'Runtime/Pass.cs:6: diagnostics outside #if UNITY_EDITOR || UNITY_ENABLE_CHECKS'], [o[2] for o in out])
 
+    def test_render_graph_binding_check_stays_diagnostic(self):
+        self.write('Runtime/RenderGraph/Core.cs', '#if UNITY_EDITOR || UNITY_ENABLE_CHECKS\nresources.RequireDeclaredBinding(handle);\n#endif\n'
+                   'commands.SetGlobalBuffer(id, buffer);\n')
+        out = []
+        static_check.check_diagnostics(str(self.repo), out)
+        self.assertEqual([], out)
+        self.write('Runtime/RenderGraph/Core.cs', 'resources.RequireDeclaredBinding(handle);\nm_Resources.executingPass = pass;\n')
+        static_check.check_diagnostics(str(self.repo), out)
+        self.assertEqual(['Runtime/RenderGraph/Core.cs:1: diagnostics outside #if UNITY_EDITOR || UNITY_ENABLE_CHECKS',
+                          'Runtime/RenderGraph/Core.cs:2: diagnostics outside #if UNITY_EDITOR || UNITY_ENABLE_CHECKS'], [o[2] for o in out])
+
     def test_debug_views_and_debugger_state_stay_diagnostic(self):
         self.write('Runtime/Pass.cs', 'int shaderField = shaders.debugViewShader;\n#if UNITY_EDITOR || UNITY_ENABLE_CHECKS\n'
                    'bool run = context.debugView != EDebugView.None;\nInfinityDebugDisplaySettings.current.mesh.entityCount = 1;\n#endif\n')

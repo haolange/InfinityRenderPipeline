@@ -25,8 +25,9 @@ ForwardFragmentOutput ShadeForward(SurfaceGeometry geometry, SurfaceData surface
 
     BakedLighting baked = FetchBakedLighting(geometry.lightmapUV, geometry.positionWS, surface.normalWS, geometry.viewWS, geometry.positionCS.xy, geometry.renderingLayer);
     ScreenSpaceLighting screenSpace = LoadScreenSpaceLighting(geometry.positionSS, geometry.viewDepth, geometry.positionWS, shading.N, geometry.renderingLayer);
-    LightVisibilityInputs visibility = PrepareLightVisibility(geometry.positionWS, geometry.viewDepth, SelectMixedLightVisibility(baked.shadowmask),
-        geometry.positionSS, geometry.renderingLayer, true);
+    float3 receiverNormalWS = FacetNormalWS(ddx(geometry.positionWS), ddy(geometry.positionWS), geometry.normalWS);
+    LightVisibilityInputs visibility = PrepareLightVisibility(geometry.positionWS, receiverNormalWS, geometry.viewDepth,
+        SelectMixedLightVisibility(baked.shadowmask), geometry.positionSS, geometry.renderingLayer, true);
     LightingResult direct = EvaluateDirectLighting(shading, visibility);
     float3 indirectDiffuse = EvaluateEnvironmentDiffuse(shading, baked, screenSpace);
     float3 specular = EvaluateEnvironmentSpecular(shading, geometry.positionWS, geometry.positionSS, geometry.viewDepth, screenSpace);

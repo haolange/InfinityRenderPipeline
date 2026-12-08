@@ -78,27 +78,72 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally { Shader.SetGlobalVector("_ZBufferParams", oldZ); Shader.SetGlobalVector("_ProjectionParams", oldProjection); UnityEngine.Object.DestroyImmediate(shader); UnityEngine.Object.DestroyImmediate(depth); UnityEngine.Object.DestroyImmediate(closest); }
         }
-        [TestCase(0, 0f)]
-        [TestCase(0, 0.5f)]
-        [TestCase(0, 1f)]
-        [TestCase(1, 0f)]
-        [TestCase(1, 0.5f)]
-        [TestCase(1, 1f)]
-        public void MixedShadow_UsesEachSlotAndDistanceMode(int mode, float strength)
+        // lightFade is the light's shadow distance fade (record misc.y). It and the receiver's view-depth fade are one
+        // realtime-to-baked transition, against the asset's distance for the directional light and against the light's own
+        // (misc.w) for a local light, so a light that outranges the asset keeps its shadow on receivers past the asset's.
+        [TestCase(0, 0f, 1f)]
+        [TestCase(0, 0.5f, 1f)]
+        [TestCase(0, 1f, 1f)]
+        [TestCase(1, 0f, 1f)]
+        [TestCase(1, 0.5f, 1f)]
+        [TestCase(1, 1f, 1f)]
+        [TestCase(0, 1f, 0.5f)]
+        [TestCase(1, 1f, 0.5f)]
+        [TestCase(1, 1f, 0f)]
+        public void MixedShadow_UsesEachSlotAndDistanceMode(int mode, float strength, float lightFade)
         {
             var shader = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath));
             try
             {
                 shader.SetFloat("ShadowStrength", strength);
+                shader.SetFloat("ShadowDistanceFade", lightFade);
                 using var shadow = new UniformBinding<ShadowUniform>(new ShadowUniform { shadowmaskMode = mode, shadowDistance = 100 });
-                Vector4[] values = Run(shader, "MixedShadowContract", 12);
-                for (int i = 0; i < values.Length; i++)
+                Vector4[] values = Run(shader, "MixedShadowContract", 24);
+                for (int i = 0; i < 12; i++)
                 {
                     float baked = 0.1f * (1 + i % 2);
-                    float fade = i < 4 ? 0 : i < 8 ? 0.5f : 1;
+                    float receiverFade = i < 4 ? 0 : i < 8 ? 0.5f : 1;
+                    float fade = 1 - (1 - receiverFade) * lightFade;
                     float expected = mode == 0 ? baked : Mathf.Lerp(0.6f, baked, fade);
-                    Assert.That(values[i].x, Is.EqualTo(Mathf.Lerp(1, expected, strength)).Within(1e-5f));
+                    Assert.That(values[i].x, Is.EqualTo(Mathf.Lerp(1, expected, strength)).Within(1e-5f), $"directional thread {i}");
                 }
+                for (int i = 12; i < 24; i++)
+                {
+                    int band = ((i - 12) % 6) / 2;
+                    float receiverDepth = band == 0 ? 50 : band == 1 ? 95 : 100;
+                    float lightDistance = i < 18 ? 100 : 200;
+                    float receiverFade = Mathf.Clamp01((receiverDepth / lightDistance - 0.9f) * 10);
+                    float fade = 1 - (1 - receiverFade) * lightFade;
+                    float expected = Mathf.Lerp(0.6f, 1, fade);
+                    Assert.That(values[i].x, Is.EqualTo(Mathf.Lerp(1, expected, strength)).Within(1e-5f), $"local thread {i}");
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(shader); }
+        }
+        // The shadow receiver's facet normal holds at sub-millimetre tangents (no absolute threshold), faces the fallback side,
+        // and falls back where the facet is degenerate; each axis tangent comes from the neighbour closer in eye depth.
+        [Test]
+        public void FacetNormal_IsScaleInvariantAndUsesTheCloserNeighbour()
+        {
+            var shader = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath));
+            try
+            {
+                Vector4[] values = Run(shader, "FacetNormalContract", 7);
+                Vector3 fallback = new Vector3(0.2f, 1, 0.1f).normalized;
+                // The kernel's tangents are these times 1e-4; normalizing their tiny cross product on the CPU would return zero.
+                Vector3 facet = Vector3.Cross(new Vector3(1, 0.5f, 0), new Vector3(0, 0.5f, 1)).normalized;
+                Vector3[] expected =
+                {
+                    Vector3.Dot(facet, fallback) < 0 ? -facet : facet,
+                    Vector3.Dot(facet, fallback) < 0 ? facet : -facet,
+                    fallback,
+                    fallback,
+                    new Vector3(1, 0, 0.5f),
+                    new Vector3(1, 0, 0),
+                    new Vector3(1, 0, 0.2f),
+                };
+                for (int i = 0; i < expected.Length; i++)
+                    Assert.That(Vector3.Distance(values[i], expected[i]), Is.LessThan(1e-4f), $"thread {i}: {values[i]}");
             }
             finally { UnityEngine.Object.DestroyImmediate(shader); }
         }

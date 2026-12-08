@@ -33,7 +33,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     size, size, 1.0f, 0.0f, 0.35f, 8, 1.0f, true, true, true, true, false, false, false);
                 EHistoryReset reset = frameState.ResolveHistoryReset(camera, CameraRenderPolicy.For(CameraType.Game), true, 0, 1,
                     new CameraDimensionDescriptor(size, 1.0f, false, new Rect(0, 0, 1, 1)));
-                frameState.cameraUniform.UpdateCurrFrameData(camera, size, reset, in requirements, 1.0f / 60.0f);
+                frameState.cameraUniform.UpdateCurrFrameData(camera, size, reset, in requirements, 0.0);
 
                 Assert.AreEqual(EHistoryReset.NewCamera, reset);
                 Assert.AreEqual(0.0f, frameState.cameraUniform.jitter.x);

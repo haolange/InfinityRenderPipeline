@@ -22,11 +22,20 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         #region Graph resources
-        RenderTargetIdentifier Identify(in RGTextureHandle textureHandle) => resources.ResolveTexture(textureHandle).resource;
+        RenderTargetIdentifier Identify(in RGTextureHandle textureHandle)
+        {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            resources.RequireDeclaredBinding(textureHandle.handle);
+#endif
+            return resources.ResolveTexture(textureHandle).resource;
+        }
 
         // Resolves a graph texture once. Returns true with the logical view to write when the property has a registered view.
         internal bool ResolveTexture(int nameID, in RGTextureHandle textureHandle, int mip, out RenderTargetIdentifier identifier, out int viewID, out Vector4 view)
         {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            resources.RequireDeclaredBinding(textureHandle.handle);
+#endif
             RGTexture resource = resources.ResolveTexture(textureHandle);
             identifier = resource.resource;
             if (!TextureViewBindings.TryGetViewID(nameID, out viewID))
@@ -149,19 +158,42 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         internal void SetGlobalBuffer(int nameID, in RGBufferHandle bufferHandle)
-            => commands.SetGlobalBuffer(nameID, resources.ResolveBuffer(bufferHandle).resource);
+        {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            resources.RequireDeclaredBinding(bufferHandle.handle);
+#endif
+            commands.SetGlobalBuffer(nameID, resources.ResolveBuffer(bufferHandle).resource);
+        }
 
         internal void SetComputeBufferParam(ComputeShader shader, int kernel, int nameID, in RGBufferHandle bufferHandle)
-            => commands.SetComputeBufferParam(shader, kernel, nameID, resources.ResolveBuffer(bufferHandle).resource);
+        {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            resources.RequireDeclaredBinding(bufferHandle.handle);
+#endif
+            commands.SetComputeBufferParam(shader, kernel, nameID, resources.ResolveBuffer(bufferHandle).resource);
+        }
 
         internal void SetComputeConstantBufferParam(ComputeShader shader, int nameID, in RGConstantsHandle constantsHandle)
-            => commands.SetComputeConstantBufferParam(shader, nameID, resources.ResolveBuffer(constantsHandle.bufferHandle).resource, 0, constantsHandle.size);
+        {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            resources.RequireDeclaredBinding(constantsHandle.bufferHandle.handle);
+#endif
+            commands.SetComputeConstantBufferParam(shader, nameID, resources.ResolveBuffer(constantsHandle.bufferHandle).resource, 0, constantsHandle.size);
+        }
 
         internal void SetGlobalConstantBuffer(int nameID, in RGConstantsHandle constantsHandle)
-            => commands.SetGlobalConstantBuffer(resources.ResolveBuffer(constantsHandle.bufferHandle).resource, nameID, 0, constantsHandle.size);
+        {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            resources.RequireDeclaredBinding(constantsHandle.bufferHandle.handle);
+#endif
+            commands.SetGlobalConstantBuffer(resources.ResolveBuffer(constantsHandle.bufferHandle).resource, nameID, 0, constantsHandle.size);
+        }
 
         internal void DispatchComputeIndirect(ComputeShader shader, int kernel, in RGBufferHandle argsBufferHandle, uint argsOffset)
         {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            resources.RequireDeclaredBinding(argsBufferHandle.handle);
+#endif
             RGBuffer resource = resources.ResolveBuffer(argsBufferHandle);
             if ((resource.descriptor.target & GraphicsBuffer.Target.IndirectArguments) == 0)
                 throw new InvalidOperationException($"RG buffer {resource.GetName()} is not an IndirectArguments buffer.");

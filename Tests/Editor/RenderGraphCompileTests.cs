@@ -954,6 +954,61 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { graph.Dispose(); }
         }
 
+        // DBuffer decals sample the depth they also attach read-only. Declared, the sample keeps DBuffer out of the depth
+        // pass's native group (the depth is stored first); undeclared, DBuffer joins that group and samples memory the
+        // group has not stored yet.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RasterDBuffer_SampledDepth_DecidesNativeGroupMembership(bool declaresDepthSample)
+        {
+            RGBuilder graph = GraphWithCaps(true);
+            try
+            {
+                RGTextureHandle depthHandle = graph.CreateTexture(Depth("DepthTexture"));
+                var dBufferHandles = new[] { graph.CreateTexture(Color("DBufferA")), graph.CreateTexture(Color("DBufferB")), graph.CreateTexture(Color("DBufferC")) };
+
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterDepth"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterDBuffer"));
+                    passHandle.EnablePassCulling(false);
+                    for (int i = 0; i < dBufferHandles.Length; ++i)
+                    {
+                        passHandle.SetColorAttachment(dBufferHandles[i], i, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                    }
+                    passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+                    if (declaresDepthSample)
+                    {
+                        passHandle.ReadTexture(depthHandle);
+                    }
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+
+                Compile(graph);
+                RGPassCompileInfo depthPass = graph.CompiledPass(0);
+                RGPassCompileInfo dBufferPass = graph.CompiledPass(1);
+                Assert.GreaterOrEqual(depthPass.mergeGroup, 0);
+                Assert.GreaterOrEqual(dBufferPass.mergeGroup, 0);
+                if (declaresDepthSample)
+                {
+                    Assert.AreNotEqual(depthPass.mergeGroup, dBufferPass.mergeGroup);
+                    Assert.AreEqual(RenderBufferStoreAction.Store, graph.CompiledGroupAttachmentStore(depthPass.mergeGroup, 0));
+                    RGNativePassGroup dBufferGroup = graph.NativeGroup(dBufferPass.mergeGroup);
+                    Assert.AreEqual(1, dBufferGroup.subpasses.Count);
+                    Assert.AreEqual(EDepthAccess.ReadOnly, dBufferGroup.subpasses[0].depthAccess);
+                }
+                else
+                {
+                    Assert.AreEqual(depthPass.mergeGroup, dBufferPass.mergeGroup);
+                }
+            }
+            finally { graph.Dispose(); }
+        }
+
         [Test]
         public void SubResourceColorAttachment_BindsOutsideNativeGroups_AndRejectsNegativeIndices()
         {

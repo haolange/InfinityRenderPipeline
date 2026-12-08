@@ -6,9 +6,9 @@
 |---|---|
 | Cascade Shadow Map Resolution | Atlas of the shadowed directional light (2 × 2 cascades). |
 | Cascade Count (1–4), Cascade Split Ratios, Cascade Blend Width | Splits as fractions of Shadow Distance; the last split ends at Shadow Distance. Pixels within Blend Width of a cascade's end blend into the next one. |
-| Shadow Distance | Directional shadows end here (also the culling shadow distance). |
+| Shadow Distance | Directional shadows end here and fade over its last 10% by the receiver's view depth; 0 turns realtime shadows off. A local light uses it unless its own **Shadow Distance** (Light → Shadows, `InfinityAdditionalLightData.shadowDistance`) is set: the light's shadow fades over the last 10% of that distance, by the receiver's view depth and by the light's nearest point (distance minus range), and is gone beyond it. A local distance may exceed this one; culling then reaches the longest local distance in use, which also widens the directional light's caster bounds. |
 | Local Shadow Map Resolution | Shared power-of-two quadtree atlas of local lights (`minTile`–`maxTile`, e.g., `128`–`1024` at `2048`). |
-| Max Shadowed Local Lights | Light-count budget; high-priority lights keep requested screen-size tiers while lower-priority lights downgrade by power-of-two tiers under contention before dropping. |
+| Max Shadowed Local Lights | Light-count budget. Every candidate first gets the smallest tile in priority order, so a light is dropped only when the count or the atlas cannot hold another smallest tile; the area left then upgrades lights in priority order toward their screen-size tiers. |
 | Cached Shadow Atlas Width | Variable-resolution persistent atlas (`ShadowAtlasLayout`) for OnEnable / OnDemand lights. |
 | Shadow Filter Quality | Low / Medium / High / Ultra presets or Custom (PCF radius, PCSS blocker / filter samples and maximum penumbra, EVSM exponent, light-bleeding reduction, moment blur). |
 
@@ -25,7 +25,7 @@
 
 Volumetric fog and volumetric clouds always evaluate shadows in O(1) per sample via `SampleCascadeShadowVolumetric` / `SampleLocalShadowVolumetric`: lights using `VSM` or `EVSM` read the 1-tap moment atlas, while `Hard` / `PCF` / `PCSS` lights use a single tile-clamped `GatherRed` 2×2 bilinear depth lookup so high-step raymarching never executes multi-tap surface PCF / PCSS loops.
 
-Every shape casts shadows: point, sphere, line and tube lights render six cube faces (capped at `atlasRes / 4` per face); cone, pyramid, disk-cone and box spots, rect and disk lights one tile (`SpotBox` orthographic, rect / disk from behind the emitter with a 120° field of view, `DiskCone` from its rim apex). Screen-space resolution tiers use 1.25× / 0.75× hysteresis and an 8-frame cooldown to avoid camera-jitter thrashing.
+Every shape casts shadows: point, sphere, line and tube lights render six cube faces (capped at `atlasRes / 4` per face); cone, pyramid, disk-cone and box spots, rect and disk lights one tile (`SpotBox` orthographic, rect / disk from behind the emitter with a 120° field of view, `DiskCone` from its rim apex). A spot's screen-size tier follows its projection: past a 90° cone the wanted tile grows with the tangent of the half angle, so a wide cone asks for the texels its wider projection spreads out. Screen-space resolution tiers are kept per camera and use 1.25× / 0.75× hysteresis and a 0.25 s cooldown (real time, also in Edit mode) to avoid camera-jitter thrashing. A light that held a tile in that camera's previous frame ranks 1.25× higher, and after its tile changes it waits 0.25 s before taking a larger one.
 
 **Shadow Update Mode** (local lights): Every Frame; On Enable (re-renders when enabled or when shadow/pose parameters or tile resolution tier change); On Demand (re-renders on first use and after `InfinityAdditionalLightData.RequestShadowMapRendering()`, or when downgraded by contention). Resolution changes relocate cached tiles cleanly without sampling stale texels. Cached tiles hold static casters as of their last render.
 
@@ -43,4 +43,4 @@ Forward surfaces use them; volumetrics do not. Quality presets set the step coun
 
 ## Debugging
 
-Rendering Debugger → Infinity Lighting: Cascade / Local / Cached Shadow Atlas, Shadow Moments, Contact Shadows views, local atlas occupancy, tile resolution tier counts, downgraded/dropped light counts, and cached shadow render/eviction/relocation counters. Fixtures: Window → Infinity → Create Shadows Fixture and Window → Infinity → Create Shape Shadows Fixture.
+Rendering Debugger → Infinity Lighting: Cascade / Local / Cached Shadow Atlas, Shadow Moments, Contact Shadows views, local atlas occupancy, tile resolution tier counts, downgraded (packed below the desired tier, including a cooldown-held upgrade) and dropped (no tile) light counts, and cached shadow render/eviction/relocation counters. Fixtures: Window → Infinity → Create Shadows Fixture and Window → Infinity → Create Shape Shadows Fixture.

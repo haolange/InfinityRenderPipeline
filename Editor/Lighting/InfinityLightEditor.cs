@@ -745,6 +745,7 @@ namespace InfinityTech.Component.Editor
                     EditorGUILayout.HelpBox(pcssZeroSizeMessage, MessageType.Info);
                 if (allLocal)
                 {
+                    EditField(additionalOwner, "m_ShadowDistance", "Shadow Distance", clampMinimum: 0f);
                     SerializedProperty updateMode = GetProperty(additionalOwner, "m_ShadowUpdateMode");
                     EditProperty(updateMode, "Update Mode", false);
                     if (!updateMode.hasMultipleDifferentValues && updateMode.enumValueIndex != (int)EShadowUpdateMode.EveryFrame)

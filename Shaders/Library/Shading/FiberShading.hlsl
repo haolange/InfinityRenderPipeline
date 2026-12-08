@@ -54,12 +54,6 @@ ShadingData PrepareShading(SurfaceData surface, float3 V)
     return shading;
 }
 
-// A strand is lit from every side: its shadow lookup offsets toward the light.
-float3 ShadowNormal(ShadingData shading, float3 L)
-{
-    return dot(shading.N, L) < 0 ? -shading.N : shading.N;
-}
-
 // The scattering function carries its own cosine, so it multiplies the irradiance on a receiver facing the emitter.
 LightingResult EvaluateDirectLight(ShadingData shading, LightSample light)
 {

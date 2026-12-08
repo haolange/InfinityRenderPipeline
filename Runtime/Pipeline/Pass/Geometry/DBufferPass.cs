@@ -267,12 +267,14 @@ namespace InfinityTech.Rendering.Pipeline
                 ref DBufferPassData passData = ref passHandle.GetPassData();
                 {
                     passData.rendererListHandle = passHandle.UseRendererList(dBufferRendererListHandle);
-                    passData.depthTextureHandle = depthTextureHandle;
+                    // Decals sample the stored depth, so the graph must order the depth store before this pass: the
+                    // sampled declaration keeps it out of the depth pass's native group.
+                    passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
                 }
 
                 passHandle.SetExecuteFunc((in DBufferPassData passData, in RGRasterEncoder cmdEncoder) =>
                 {
-                    cmdEncoder.SetGlobalTexture(InfinityShaderIDs.DepthBuffer, passData.depthTextureHandle);
+                    cmdEncoder.SetGlobalTexture(InfinityShaderIDs.DepthBuffer, passData.depthTextureHandle, RenderTextureSubElement.Depth);
                     cmdEncoder.DrawRendererList(passData.rendererListHandle);
                 });
             }

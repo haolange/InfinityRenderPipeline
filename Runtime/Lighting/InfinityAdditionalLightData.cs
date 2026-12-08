@@ -23,6 +23,7 @@ namespace InfinityTech.Component
         internal const float DefaultDistanceFade = 1;
         internal const string MaximumDistanceTooltip = "Lights farther than this from the camera are not rendered (meters).";
         internal const string DistanceFadeTooltip = "Distance over which the light fades out before Maximum Distance (meters).";
+        internal const string ShadowDistanceTooltip = "Realtime shadow range of this local light (meters): its shadow fades out over the last 10% as the light's nearest point moves this far from the camera. 0 uses the pipeline asset's Shadow Distance; a larger value outranges it.";
         internal const string IESTooltip = "IES profile from an imported .ies file: the Cube texture applies to every local light by direction, the 2D texture to Cone, Pyramid, and Disk + Cone lights. The cookie is the Light's own Cookie.";
 
         Light m_UnityLight;
@@ -50,6 +51,9 @@ namespace InfinityTech.Component
         [SerializeField] ELightIntensityEditMode m_IntensityEditMode = ELightIntensityEditMode.PhysicallyBased;
         [SerializeField] EShadowFilter m_ShadowFilter = EShadowFilter.PCF;
         [SerializeField] EShadowUpdateMode m_ShadowUpdateMode = EShadowUpdateMode.EveryFrame;
+        // Commit a typed distance once so one Undo restores its previous value.
+        [Delayed, Tooltip(ShadowDistanceTooltip)]
+        [SerializeField] float m_ShadowDistance;
         int m_ShadowRequestCount;
         int m_EnableGeneration;
 
@@ -76,6 +80,58 @@ namespace InfinityTech.Component
             set => m_ShadowUpdateMode = value;
         }
 
+        // 0 follows the pipeline asset's Shadow Distance; a negative or non-finite value is stored as 0. Only local lights
+        // read it. Not animatable: an animated field would bypass the culling distance below.
+        public float shadowDistance
+        {
+            get => m_ShadowDistance;
+            set
+            {
+                m_ShadowDistance = IsOwnShadowDistance(value) ? value : 0.0f;
+                s_LongestShadowDistanceDirty = true;
+            }
+        }
+
+        // A stored value is a distance of the light's own only when positive and finite; anything else (0, or a negative
+        // or NaN written past the setter by serialization) follows the asset.
+        static bool IsOwnShadowDistance(float value) => value > 0.0f && !float.IsInfinity(value);
+
+        // The shadow distance a local light uses: its own when set, otherwise the asset's.
+        internal static float ResolveShadowDistance(InfinityAdditionalLightData data, float assetShadowDistance)
+            => data != null && IsOwnShadowDistance(data.m_ShadowDistance) ? data.m_ShadowDistance : assetShadowDistance;
+
+        static float s_LongestShadowDistance;
+        static bool s_LongestShadowDistanceDirty = true;
+
+        // The longest shadow distance an enabled local light sets, 0 when none sets one. Culling reaches it so a light that
+        // outranges the asset's Shadow Distance keeps its casters. Rebuilt only after an enable, disable or edit (a light's
+        // kind changes through a shape edit, which marks it too).
+        internal static float ResolveLongestShadowDistance()
+        {
+            if (s_LongestShadowDistanceDirty)
+            {
+                float longest = 0.0f;
+                foreach (InfinityAdditionalLightData data in s_Registry.components)
+                {
+                    if (IsOwnShadowDistance(data.m_ShadowDistance) && data.shape.kind == ELightKind.Local)
+                    {
+                        longest = Mathf.Max(longest, data.m_ShadowDistance);
+                    }
+                }
+                s_LongestShadowDistance = longest;
+                s_LongestShadowDistanceDirty = false;
+            }
+            return s_LongestShadowDistance;
+        }
+
+#if UNITY_EDITOR
+        // Inspector and Undo edits write the serialized field directly.
+        void OnValidate()
+        {
+            s_LongestShadowDistanceDirty = true;
+        }
+#endif
+
         // OnDemand lights re-render their cached shadow tiles on the next frame that draws them.
         public void RequestShadowMapRendering()
         {
@@ -91,6 +147,7 @@ namespace InfinityTech.Component
         {
             m_Shape = value;
             m_ShapeAuthored = true;
+            s_LongestShadowDistanceDirty = true;
             LightShapeUtility.ApplyToUnityLight(attachedLight, m_Shape);
         }
 
@@ -115,6 +172,7 @@ namespace InfinityTech.Component
         {
             m_Shape = LightShapeUtility.FromUnityLight(attachedLight);
             m_ShapeAuthored = true;
+            s_LongestShadowDistanceDirty = true;
         }
 
         // Adopts the native shape when the component is added, so adding it never changes how the light renders.
@@ -156,11 +214,13 @@ namespace InfinityTech.Component
             m_UnityLight = GetComponent<Light>();
             m_RegisteredLightId = UnityEntityId.ToUInt64(m_UnityLight);
             s_Registry.Register(m_RegisteredLightId, this);
+            s_LongestShadowDistanceDirty = true;
         }
 
         protected override void UnRegister()
         {
             s_Registry.Unregister(m_RegisteredLightId);
+            s_LongestShadowDistanceDirty = true;
         }
     }
 }

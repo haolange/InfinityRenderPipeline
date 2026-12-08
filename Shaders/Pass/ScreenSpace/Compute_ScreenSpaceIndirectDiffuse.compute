@@ -99,12 +99,13 @@ uint2 FullToTracePixel(uint2 pixel)
 
 float2 FullToTraceHistoryUV(float2 fullHistoryUV)
 {
-    if (SSGI_TraceScale <= 1)
+    float2 traceHistoryUV = fullHistoryUV;
+    if (SSGI_TraceScale > 1)
     {
-        return fullHistoryUV;
+        uint2 offset = TraceToFullPixel(uint2(0, 0), SSGI_TraceScale, SSGI_PreviousFrameIndex, (uint2)SSGI_Resolution.xy);
+        traceHistoryUV = ((fullHistoryUV * SSGI_Resolution.xy - offset - 0.5) / SSGI_TraceScale + 0.5) * SSGI_TraceResolution.zw;
     }
-    uint2 offset = TraceToFullPixel(uint2(0, 0), SSGI_TraceScale, SSGI_PreviousFrameIndex, (uint2)SSGI_Resolution.xy);
-    return ((fullHistoryUV * SSGI_Resolution.xy - offset - 0.5) / SSGI_TraceScale + 0.5) * SSGI_TraceResolution.zw;
+    return traceHistoryUV;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -466,56 +467,32 @@ void SSGISpatial(uint3 id : SV_DispatchThreadID)
     UAV_Variance[pixel] = storedVar;
 }
 
+// One trace-resolution neighbour of a pixel: its position minus the center's and its eye depth; a neighbour clamped onto
+// the pixel or without a surface is missing (zero offset, eye depth 1e9: ScreenSpaceAxisTangent).
+void LoadMacroNeighbour(uint2 pixel, int2 direction, int2 maxPixel, SSGISurface center, out float3 offset, out float eyeDepth)
+{
+    int2 neighbour = clamp(int2(pixel) + direction, 0, maxPixel);
+    offset = 0;
+    eyeDepth = 1e9;
+    SSGISurface surface;
+    if (any(neighbour != int2(pixel)) && LoadSurface(TraceToFullPixel((uint2)neighbour), surface))
+    {
+        offset = surface.positionWS - center.positionWS;
+        eyeDepth = ScreenSpaceLinearEyeDepth(surface.rawDepth);
+    }
+}
+
 float3 ReconstructMacroNormalWS(uint2 pixel, int2 maxPixel, SSGISurface center)
 {
+    float3 left, right, down, up;
+    float leftEye, rightEye, downEye, upEye;
+    LoadMacroNeighbour(pixel, int2(-1, 0), maxPixel, center, left, leftEye);
+    LoadMacroNeighbour(pixel, int2(1, 0), maxPixel, center, right, rightEye);
+    LoadMacroNeighbour(pixel, int2(0, -1), maxPixel, center, down, downEye);
+    LoadMacroNeighbour(pixel, int2(0, 1), maxPixel, center, up, upEye);
     float centerEye = ScreenSpaceLinearEyeDepth(center.rawDepth);
-    float3 dX = 0;
-    float bestDx = 1e9;
-    [unroll]
-    for (int sx = -1; sx <= 1; sx += 2)
-    {
-        int2 px = clamp(int2(pixel) + int2(sx, 0), 0, maxPixel);
-        SSGISurface s;
-        if (px.x != (int)pixel.x && LoadSurface(TraceToFullPixel((uint2)px), s))
-        {
-            float err = abs(ScreenSpaceLinearEyeDepth(s.rawDepth) - centerEye);
-            if (err < bestDx)
-            {
-                bestDx = err;
-                dX = (s.positionWS - center.positionWS) * (float)sx;
-            }
-        }
-    }
-    float3 dY = 0;
-    float bestDy = 1e9;
-    [unroll]
-    for (int sy = -1; sy <= 1; sy += 2)
-    {
-        int2 py = clamp(int2(pixel) + int2(0, sy), 0, maxPixel);
-        SSGISurface s;
-        if (py.y != (int)pixel.y && LoadSurface(TraceToFullPixel((uint2)py), s))
-        {
-            float err = abs(ScreenSpaceLinearEyeDepth(s.rawDepth) - centerEye);
-            if (err < bestDy)
-            {
-                bestDy = err;
-                dY = (s.positionWS - center.positionWS) * (float)sy;
-            }
-        }
-    }
-    float3 outNormal = center.normalWS;
-    float3 geoN = cross(dX, dY);
-    float lenSq = dot(geoN, geoN);
-    if (lenSq > 1e-10)
-    {
-        geoN *= rsqrt(lenSq);
-        if (dot(geoN, center.normalWS) < 0.0)
-        {
-            geoN = -geoN;
-        }
-        outNormal = geoN;
-    }
-    return outNormal;
+    return FacetNormalWS(ScreenSpaceAxisTangent(left, leftEye, right, rightEye, centerEye),
+        ScreenSpaceAxisTangent(down, downEye, up, upEye, centerEye), center.normalWS);
 }
 
 // World-space macro tangent-plane golden-angle Poisson filter for TwoPhase mode (Wide 6m -> Narrow 3m).

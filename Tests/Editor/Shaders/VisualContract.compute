@@ -3,6 +3,7 @@
 #pragma kernel EnergyContract
 #pragma kernel ReceiverPlaneContract
 #pragma kernel MeshNormalContract
+#pragma kernel FacetNormalContract
 #include "../../../Shaders/Library/GPUScene.hlsl"
 #include "../../../Shaders/Library/RayTracing/ScreenSpaceRayTrace/SSRTRayCast.hlsl"
 #include "../../../Shaders/Library/ShadowSampling.hlsl"
@@ -13,6 +14,7 @@ Texture2D<float> ShadowRamp;
 float4x4 Projection;
 float4 Origin, Direction;
 float ShadowStrength;
+float ShadowDistanceFade;
 RWStructuredBuffer<float4> Results;
 [numthreads(1, 1, 1)]
 void TraceContract(uint3 id : SV_DispatchThreadID)
@@ -24,11 +26,18 @@ void TraceContract(uint3 id : SV_DispatchThreadID)
 [numthreads(1, 1, 1)]
 void MixedShadowContract(uint3 id : SV_DispatchThreadID)
 {
+    // Threads 0..11: a mixed directional light (misc.y 1 in production, varied here to pin the formula) faded against the
+    // asset's distance (100). Threads 12..23: a local light, which reads no shadowmask, with its own shadow distance in
+    // misc.w: 100 (equal to the asset's) for 12..17, 200 for 18..23.
     LightRecord light = (LightRecord)0;
-    light.flags = LIGHT_FLAG_SHADOWMASK;
+    bool directional = id.x < 12;
+    light.flags = directional ? LIGHT_FLAG_SHADOWMASK | LIGHT_FLAG_DIRECTIONAL : 0;
     light.misc.x = ShadowStrength;
-    light.bakedVisibilitySlot = id.x % 2;
-    float distance = id.x < 4 ? 50 : id.x < 8 ? 95 : 100;
+    light.misc.y = ShadowDistanceFade;
+    light.misc.w = directional ? 0 : id.x < 18 ? 100 : 200;
+    light.bakedVisibilitySlot = directional ? (int)(id.x % 2) : -1;
+    uint band = directional ? id.x / 4 : ((id.x - 12) % 6) / 2;
+    float distance = band == 0 ? 50 : band == 1 ? 95 : 100;
     Results[id.x] = MixBakedAndRealtimeShadow(light, 0.6, float2(0.1, 0.2), distance);
 }
 [numthreads(1, 1, 1)]
@@ -71,4 +80,23 @@ float4x4 ObjectToWorld;
 void MeshNormalContract(uint3 id : SV_DispatchThreadID)
 {
     Results[0] = float4(MeshNormalToWorld(ObjectToWorld, normalize(float3(1, 2, 3))), MeshTransformSign(ObjectToWorld));
+}
+// Threads 0-3: FacetNormalWS of 0.1 mm tangents facing the fallback, the same with the fallback flipped, parallel tangents and a
+// missing tangent. Threads 4-6: ScreenSpaceAxisTangent picks the neighbour closer in eye depth, the -1 side on a tie, and never
+// a missing neighbour.
+[numthreads(1, 1, 1)]
+void FacetNormalContract(uint3 id : SV_DispatchThreadID)
+{
+    float3 fallback = normalize(float3(0.2, 1, 0.1));
+    float3 tangentX = float3(1e-4, 5e-5, 0);
+    float3 tangentY = float3(0, 5e-5, 1e-4);
+    float3 result = 0;
+    if (id.x == 0) result = FacetNormalWS(tangentX, tangentY, fallback);
+    else if (id.x == 1) result = FacetNormalWS(tangentX, tangentY, -fallback);
+    else if (id.x == 2) result = FacetNormalWS(tangentX, 2 * tangentX, fallback);
+    else if (id.x == 3) result = FacetNormalWS(tangentX, 0, fallback);
+    else if (id.x == 4) result = ScreenSpaceAxisTangent(float3(-1, 0, 0), 10.5, float3(1, 0, 0.5), 10.1, 10);
+    else if (id.x == 5) result = ScreenSpaceAxisTangent(float3(-1, 0, 0), 10.2, float3(1, 0, 1), 9.8, 10);
+    else result = ScreenSpaceAxisTangent(0, 1e9, float3(1, 0, 0.2), 50, 10);
+    Results[id.x] = float4(result, 0);
 }

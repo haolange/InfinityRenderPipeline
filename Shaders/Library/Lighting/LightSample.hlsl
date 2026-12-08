@@ -62,18 +62,20 @@ LightLobe SampleLightLobe(LightSample sample, float3 N, float3 V, float perceptu
         lobe.specularL = SunDiskSpecularL(sample.light, reflect(-V, N), perceptualRoughness, energy);
         lobe.diffuse = saturate(dot(N, sample.L)) * LightDiffuseWeight(sample.light);
         lobe.specular = saturate(dot(N, lobe.specularL)) * energy * LightSpecularWeight(sample.light);
-        return lobe;
     }
-    LightSourceShapeSample shape = EvaluateLocalLightSourceShape(sample.light, sample.positionWS, N, V, perceptualRoughness);
-    lobe.specularL = shape.specularL;
-    lobe.diffuse = shape.diffuseIrradiance * LightDiffuseWeight(sample.light);
-    lobe.specular = shape.specularNoL * shape.specularFalloff * shape.specularEnergy * LightSpecularWeight(sample.light);
-    if (LightHasCookie(sample.light))
+    else
     {
-        float3 planarDiffuse, planarSpecular;
-        LightPlanarCookie(sample.light, shape.emitterUV, perceptualRoughness, planarDiffuse, planarSpecular);
-        lobe.diffuse *= planarDiffuse;
-        lobe.specular *= planarSpecular;
+        LightSourceShapeSample shape = EvaluateLocalLightSourceShape(sample.light, sample.positionWS, N, V, perceptualRoughness);
+        lobe.specularL = shape.specularL;
+        lobe.diffuse = shape.diffuseIrradiance * LightDiffuseWeight(sample.light);
+        lobe.specular = shape.specularNoL * shape.specularFalloff * shape.specularEnergy * LightSpecularWeight(sample.light);
+        if (LightHasCookie(sample.light))
+        {
+            float3 planarDiffuse, planarSpecular;
+            LightPlanarCookie(sample.light, shape.emitterUV, perceptualRoughness, planarDiffuse, planarSpecular);
+            lobe.diffuse *= planarDiffuse;
+            lobe.specular *= planarSpecular;
+        }
     }
     return lobe;
 }

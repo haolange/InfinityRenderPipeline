@@ -17,6 +17,35 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             ETemporalReconstructionMode.NativeAA, ETemporalQuality.Quality,
             size, size, 1.0f, 0.0f, 0.35f, 8, 1.0f, true, true, true, true, false, false, false);
 
+        [Test]
+        public void EditorOverlayView_UsesUnjitteredProjectionWithoutChangingCameraState()
+        {
+            var go = new GameObject("EditorOverlayView");
+            try
+            {
+                var camera = go.AddComponent<Camera>();
+                camera.transform.SetPositionAndRotation(new Vector3(1, 2, 3), Quaternion.Euler(12, 31, 0));
+                var size = new Unity.Mathematics.int2(640, 480);
+                var uniform = new CameraUniform();
+                uniform.UpdateCurrFrameData(camera, size, EHistoryReset.None, ActiveNativeReq(size), 1.0);
+                ViewUniform normal = uniform.CreateViewUniform();
+                ViewUniform overlay = uniform.CreateViewUniform(unjittered: true);
+
+                Assert.AreNotEqual(Vector2.zero, uniform.currentJitterUV);
+                Assert.AreEqual(uniform.matrix_ViewJitterProj, normal.matrix_ViewJitterProj);
+                Assert.AreEqual(uniform.matrix_Proj * uniform.matrix_WorldToView, overlay.matrix_ViewJitterProj);
+                Assert.AreEqual(uniform.matrix_ViewFlipYProj, overlay.matrix_ViewFlipYJitterProj);
+                Assert.AreEqual(uniform.matrix_InvViewFlipYProj, overlay.matrix_InvViewFlipYJitterProj);
+                Assert.AreEqual(0, overlay.view_JitterUV.x);
+                Assert.AreEqual(0, overlay.view_JitterUV.y);
+                Assert.AreEqual(normal.matrix_ViewJitterProj, uniform.CreateViewUniform().matrix_ViewJitterProj);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
         [TestCase(CameraType.Preview)]
         [TestCase(CameraType.Reflection)]
         public void HistoryReset_NonTemporalCamerasResetEveryFrameAndNeverJitter(CameraType type)
@@ -38,7 +67,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 {
                     EHistoryReset reset = state.ResolveHistoryReset(camera, CameraRenderPolicy.For(type), frame == 0, frame - 1, frame, dimensions);
                     Assert.AreEqual(EHistoryReset.NotTemporal, reset);
-                    state.cameraUniform.UpdateCurrFrameData(camera, Size(camera), reset, in disabledReq, 1f / 60f);
+                    state.cameraUniform.UpdateCurrFrameData(camera, Size(camera), reset, in disabledReq, frame / 60.0);
                     Assert.AreEqual(Unity.Mathematics.float2.zero, state.cameraUniform.jitter);
                     Assert.AreEqual(state.cameraUniform.matrix_Proj * state.cameraUniform.matrix_WorldToView, state.cameraUniform.matrix_ViewJitterProj);
                     Assert.AreEqual(state.cameraUniform.matrix_FlipYProj, state.cameraUniform.matrix_FlipYJitterProj);
@@ -74,7 +103,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(EHistoryReset.NewCamera, state.ResolveHistoryReset(camera, policy, true, 0, 1, dimensions));
                 Assert.AreEqual(EHistoryReset.NewCamera, state.ResolveHistoryReset(camera, policy, false, 1, 2, dimensions),
                     "A preparation is not a committed frame.");
-                state.cameraUniform.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.NewCamera, in req, 1f / 60f);
+                state.cameraUniform.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.NewCamera, in req, 0.0);
                 state.preparedDimensions = dimensions;
                 state.cameraUniform.Commit();
 
@@ -107,7 +136,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 camera.transform.SetPositionAndRotation(new Vector3(2, 4, -8), Quaternion.Euler(13, 27, 0));
                 TemporalFrameRequirements req = ActiveNativeReq(Size(camera));
                 var data = new CameraUniform();
-                data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.NewCamera, in req, 1f / 60f);
+                data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.NewCamera, in req, 0.0);
                 Assert.AreEqual(Unity.Mathematics.float2.zero, data.jitter);
                 Assert.AreEqual(data.matrix_ViewFlipYProj, data.matrix_LastViewFlipYProj);
                 Assert.AreEqual(data.matrix_ViewFlipYJitterProj, data.matrix_LastViewFlipYJitterProj);
@@ -115,11 +144,41 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 data.Commit();
                 Assert.IsTrue(data.hasCommittedView);
                 Assert.IsFalse(data.IsCut(camera));
-                data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.None, in req, 1f / 60f);
+                data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.None, in req, 1.0 / 60.0);
                 Assert.AreNotEqual(Unity.Mathematics.float2.zero, data.jitter);
-                data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.CameraCut, in req, 1f / 60f);
+                data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.CameraCut, in req, 2.0 / 60.0);
                 Assert.AreEqual(Unity.Mathematics.float2.zero, data.jitter);
                 Assert.AreEqual(data.matrix_ViewFlipYProj, data.matrix_LastViewFlipYProj);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        // deltaTime is this camera's own interval: the realtime between its committed frames. A prepared frame that is
+        // rolled back (never committed) folds into the next interval, and the first frame has the nominal interval.
+        [Test]
+        public void CameraUniform_DeltaTimeIsTheIntervalSinceTheLastCommittedFrame()
+        {
+            var go = new GameObject("PerCameraClock");
+            try
+            {
+                var camera = go.AddComponent<Camera>();
+                TemporalFrameRequirements req = ActiveNativeReq(Size(camera));
+                var data = new CameraUniform();
+                data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.NewCamera, in req, 10.0);
+                Assert.That(data.deltaTime, Is.EqualTo(1.0f / 60.0f).Within(1e-6f), "A camera's first frame has no committed frame to measure from.");
+                data.Commit();
+
+                data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.None, in req, 10.5);
+                Assert.That(data.deltaTime, Is.EqualTo(0.5f).Within(1e-5f), "An intermittently drawn view sees its own interval.");
+                Assert.That(data.lastDeltaTime, Is.EqualTo(1.0f / 60.0f).Within(1e-6f));
+                // Rolled back: not committed, so the clock does not advance.
+
+                data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.RolledBack, in req, 10.75);
+                Assert.That(data.deltaTime, Is.EqualTo(0.75f).Within(1e-5f), "A rolled-back frame folds into the next interval.");
+                data.Commit();
+
+                data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.None, in req, 10.75);
+                Assert.That(data.deltaTime, Is.EqualTo(1e-4f).Within(1e-7f), "Two frames at one instant keep a positive interval.");
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }
         }

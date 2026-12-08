@@ -66,7 +66,7 @@ namespace InfinityTech.Rendering.Pipeline
         RasterGizmos,
         RasterUIOverlay,
         RasterOutputCopy,
-        RasterUpscaleDepthForEditorOverlays,
+        RasterEditorOverlayDepth,
         RasterFinalOutput,
         Max,
     }

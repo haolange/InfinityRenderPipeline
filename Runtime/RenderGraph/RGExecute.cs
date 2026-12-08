@@ -11,16 +11,17 @@ namespace InfinityTech.Rendering.RenderGraph
     public partial class RGBuilder
     {
         static readonly GlobalKeyword s_InputAttachmentFetchKeyword = GlobalKeyword.Create("INFINITY_INPUT_ATTACHMENT_FETCH");
+        // Unity reserves _UnityFBInput* for render-pass fallback; these are ordinary graph-owned sampled textures.
         static readonly int[] s_FallbackInputTextureIDs =
         {
-            Shader.PropertyToID("_UnityFBInput0"),
-            Shader.PropertyToID("_UnityFBInput1"),
-            Shader.PropertyToID("_UnityFBInput2"),
-            Shader.PropertyToID("_UnityFBInput3"),
-            Shader.PropertyToID("_UnityFBInput4"),
-            Shader.PropertyToID("_UnityFBInput5"),
-            Shader.PropertyToID("_UnityFBInput6"),
-            Shader.PropertyToID("_UnityFBInput7"),
+            Shader.PropertyToID("SRV_InputAttachment0"),
+            Shader.PropertyToID("SRV_InputAttachment1"),
+            Shader.PropertyToID("SRV_InputAttachment2"),
+            Shader.PropertyToID("SRV_InputAttachment3"),
+            Shader.PropertyToID("SRV_InputAttachment4"),
+            Shader.PropertyToID("SRV_InputAttachment5"),
+            Shader.PropertyToID("SRV_InputAttachment6"),
+            Shader.PropertyToID("SRV_InputAttachment7"),
         };
 
         void QueueGraphics(ScriptableRenderContext context, CommandBuffer commands)
@@ -614,7 +615,13 @@ namespace InfinityTech.Rendering.RenderGraph
                                 passScopeOpen = true;
                             }
                         }
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        m_Resources.executingPass = info.pass;
+#endif
                         info.pass.Execute(ref graphContext);
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        m_Resources.executingPass = null;
+#endif
                         if (nativeGrouped)
                         {
                             if (passScopeOpen)
@@ -636,6 +643,9 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                     finally
                     {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        m_Resources.executingPass = null;
+#endif
                         if (passScopeOpen)
                         {
                             passScope.Dispose();

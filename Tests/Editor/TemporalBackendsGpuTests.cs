@@ -207,7 +207,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     new int2(1920, 1080), new int2(1280, 720), 1.0f / 1.5f, -0.5849625f,
                     0.35f, 12, 1.0f, true, true, true, true, true, false, false);
                 var cmd = new CommandBuffer();
-                frameState.cameraUniform.UpdateCurrFrameData(camera, req.renderSize, EHistoryReset.None, in req, 1.0f / 60.0f);
+                frameState.cameraUniform.UpdateCurrFrameData(camera, req.renderSize, EHistoryReset.None, in req, 0.0);
                 frameState.cameraUniform.SetUniformData(cmd, req.renderSize, frameState.viewUniform);
                 cmd.Release();
 
@@ -239,11 +239,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 TemporalFrameRequirements requirements = system.PlanFrame(
                     new TemporalPlanInput(new int2(1920, 1080), true, true, ETemporalCameraOverride.FollowPipeline, in settings, false), out _);
                 var uniform = new CameraUniform();
-                uniform.UpdateCurrFrameData(camera, requirements.renderSize, EHistoryReset.NewCamera, in requirements, 1f / 60f);
+                uniform.UpdateCurrFrameData(camera, requirements.renderSize, EHistoryReset.NewCamera, in requirements, 0.0);
                 TemporalStpParameters reset = StpTemporalBackend.BuildParameters(camera, uniform, in requirements, 16, false);
                 Assert.That(reset.setupConstants1, Is.EqualTo(Vector4.zero));
                 uniform.Commit();
-                uniform.UpdateCurrFrameData(camera, requirements.renderSize, EHistoryReset.None, in requirements, 1f / 60f);
+                uniform.UpdateCurrFrameData(camera, requirements.renderSize, EHistoryReset.None, in requirements, 1.0 / 60.0);
                 TemporalStpParameters next = StpTemporalBackend.BuildParameters(camera, uniform, in requirements, 16, true);
                 Assert.That(next.setupConstants1.x, Is.EqualTo(-uniform.currentJitterUV.x).Within(1e-7f));
                 Assert.That(next.setupConstants1.y, Is.EqualTo(-uniform.currentJitterUV.y).Within(1e-7f));
@@ -271,15 +271,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 var uniform = new CameraUniform();
                 camera.projectionMatrix = Matrix4x4.Ortho(-2.6f, 3.4f, -1.8f, 2.2f, 0.1f, 100f);
                 camera.transform.SetPositionAndRotation(new Vector3(-0.3f, 0.1f, 0), Quaternion.Euler(-3, 4, 1));
-                uniform.UpdateCurrFrameData(camera, requirements.renderSize, EHistoryReset.NewCamera, in requirements, 1f / 60f);
+                uniform.UpdateCurrFrameData(camera, requirements.renderSize, EHistoryReset.NewCamera, in requirements, 0.0);
                 uniform.Commit();
                 camera.projectionMatrix = Matrix4x4.Ortho(-3f, 3.5f, -1.6f, 2.4f, 0.1f, 100f);
                 camera.transform.SetPositionAndRotation(new Vector3(0.2f, 0.1f, 0.1f), Quaternion.Euler(1, 5, 0));
-                uniform.UpdateCurrFrameData(camera, requirements.renderSize, EHistoryReset.None, in requirements, 1f / 60f);
+                uniform.UpdateCurrFrameData(camera, requirements.renderSize, EHistoryReset.None, in requirements, 1.0 / 60.0);
                 uniform.Commit();
                 camera.projectionMatrix = Matrix4x4.Ortho(-3.2f, 3.2f, -2.1f, 1.9f, 0.1f, 100f);
                 camera.transform.SetPositionAndRotation(new Vector3(0.8f, 0.2f, 0.3f), Quaternion.Euler(3, 7, 1));
-                uniform.UpdateCurrFrameData(camera, requirements.renderSize, EHistoryReset.None, in requirements, 1f / 60f);
+                uniform.UpdateCurrFrameData(camera, requirements.renderSize, EHistoryReset.None, in requirements, 2.0 / 60.0);
                 TemporalStpParameters k = StpTemporalBackend.BuildParameters(camera, uniform, in requirements, 16, true);
                 Assert.That(k.commonConstant.w, Is.EqualTo(1));
                 Vector4 world = new Vector4(0.3f, 0.4f, 8f, 1f);

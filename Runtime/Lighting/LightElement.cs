@@ -50,7 +50,9 @@ namespace InfinityTech.Rendering.LightPipeline
         public Vector4 area;
         // x = diffuse weight, y = specular weight, z = volumetric intensity, w = volumetric shadow weight.
         public Vector4 weights;
-        // x = shadow strength, y = reserved, z = contact shadow bit, w = reserved.
+        // x = shadow strength, y = shadow distance fade of a local shadow (ShadowAllocator.ShadowDistanceFade; 1 otherwise),
+        // z = contact shadow bit, w = a packed local shadow's shadow distance (InfinityAdditionalLightData.ResolveShadowDistance;
+        // 0 otherwise, where the shader reads the asset's distance).
         public Vector4 misc;
         public Vector4 shadowAtlasRect;
         public int lightLayer;
@@ -211,7 +213,7 @@ namespace InfinityTech.Rendering.LightPipeline
             }
 
             record.weights = new Vector4(diffuse, specular, volIntensity, volOcclusion);
-            record.misc = new Vector4(Mathf.Clamp01(light.shadowStrength), 0, 0, 0);
+            record.misc = new Vector4(Mathf.Clamp01(light.shadowStrength), 1, 0, 0);
             record.lightLayer = (int)RenderingLayerUtility.Validate((uint)layer);
 
             var baking = light.bakingOutput;

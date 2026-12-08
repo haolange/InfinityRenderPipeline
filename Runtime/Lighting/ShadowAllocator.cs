@@ -204,7 +204,7 @@ namespace InfinityTech.Rendering.LightPipeline
             in CullingResults cullingResults,
             InfinityAdditionalLightData[] additionalData,
             Camera camera,
-            in ShadowAllocatorSettings settings, MeshWorld meshWorld, MeshPassId shadowPass, int frame, LocalShadowCache shadowCache = null)
+            in ShadowAllocatorSettings settings, MeshWorld meshWorld, MeshPassId shadowPass, int frame, double realtime, LocalShadowCache shadowCache = null)
         {
             if (camera == null)
             {
@@ -226,6 +226,9 @@ namespace InfinityTech.Rendering.LightPipeline
             int maxLocalLights = math.max(1, settings.maxLocalLights);
             Vector3 cameraPosition = camera != null ? camera.transform.position : Vector3.zero;
             ActiveCascadeCount = settings.cascadeCount > 0 ? math.clamp(settings.cascadeCount, 1, CascadeCount) : 0;
+            // Opened before any early return: a frame that grants no local tile still ends what this camera's lights held.
+            ulong cameraId = UnityEntityId.ToUInt64(camera);
+            ShadowResolutionHistory.Allocation allocation = m_ResolutionHistory.BeginAllocation(cameraId, frame);
 
             if (settings.shadowDistance <= 0)
             {
@@ -243,13 +246,14 @@ namespace InfinityTech.Rendering.LightPipeline
             }
             using (LightCpuMarkers.s_AllocateLocal.Auto())
             {
-                AllocateLocal(records, cullingResults, additionalData, camera, cameraPosition, settings, localRes, minTileResolution, maxTileResolution, maxLocalLights, frame, shadowCache);
+                AllocateLocal(records, cullingResults, additionalData, camera, cameraId, allocation, cameraPosition, settings, localRes, minTileResolution, maxTileResolution, maxLocalLights, frame, realtime, shadowCache);
             }
         }
 
-        // Local shadow budget: candidates in descending score (record order on ties) are accepted while both the light
-        // count and the atlas area budget allow. High-priority candidates step down by power-of-two tiers down to
-        // minTileResolution under contention before any light is dropped.
+        // Local shadow budget, in descending score (record order on ties). Admission first: each candidate takes a
+        // minTileResolution tile while the light count and the atlas area allow, so a light is dropped only when even the
+        // smallest tiles do not fit. Then upgrades: each admitted light takes the largest power-of-two tier up to its
+        // desired one whose extra area still fits; a light that cannot reach its tier does not stop later ones.
         readonly struct ShadowBudgetComparer : System.Collections.Generic.IComparer<int>
         {
             readonly NativeArray<float> m_Scores;
@@ -323,69 +327,81 @@ namespace InfinityTech.Rendering.LightPipeline
                 writableOrder[i] = i;
             order.Sort(new ShadowBudgetComparer(scores, recordIndices));
 
+            using var admitted = new NativeArray<int>(math.min(count, acceptedRecords.Length), Allocator.Temp);
+            var writableAdmitted = admitted;
+            long minTileTexels = (long)minTileResolution * minTileResolution;
             long remaining = totalAtlasTexels;
             int accepted = 0;
             for (int o = 0; o < count; ++o)
             {
                 int candidate = order[o];
-                int faces = math.max(1, faceCounts[candidate]);
-                if (accepted >= maxLocalLights || accepted >= acceptedRecords.Length)
+                long cost = math.max(1, faceCounts[candidate]) * minTileTexels;
+                if (accepted >= maxLocalLights || accepted >= admitted.Length || cost > remaining)
                 {
                     dropped++;
                     continue;
                 }
+                writableAdmitted[accepted++] = candidate;
+                remaining -= cost;
+            }
 
+            for (int a = 0; a < accepted; ++a)
+            {
+                int candidate = admitted[a];
+                int faces = math.max(1, faceCounts[candidate]);
                 int desired = math.max(minTileResolution, desiredResolutions[candidate]);
                 int assigned = desired;
-                while (assigned > minTileResolution && (long)faces * assigned * assigned > remaining)
+                while (assigned > minTileResolution && faces * ((long)assigned * assigned - minTileTexels) > remaining)
                     assigned >>= 1;
-
-                long cost = (long)faces * assigned * assigned;
-                if (cost > remaining)
-                {
-                    dropped++;
-                    continue;
-                }
-
                 if (assigned < desired)
                     downgraded++;
 
-                acceptedRecords[accepted] = recordIndices[candidate];
-                acceptedResolutions[accepted] = assigned;
-                accepted++;
-                remaining -= cost;
-                texelsUsed += cost;
+                remaining -= faces * ((long)assigned * assigned - minTileTexels);
+                acceptedRecords[a] = recordIndices[candidate];
+                acceptedResolutions[a] = assigned;
             }
+            texelsUsed = totalAtlasTexels - remaining;
             return accepted;
         }
 
-        static float ComputeProjectedPixels(in LightRecord record, Light light, Camera camera, float distance, int minTileResolution, int localRes)
+        // cos(45°): the half angle past which a spot's reference plane stops approaching the light.
+        const float ReferenceCosine = 0.70710678f;
+
+        // The world-space half extent a local shadow tile must resolve. A spot's perspective tile spans 2·h·tan(half angle) at
+        // axial distance h, so the reference plane sits at range·cos(half angle) up to 45° (the cone's end cap, where the
+        // half width is range·sin) and stays at range·cos(45°) beyond: wider cones then grow with tan, as their projection
+        // does over a receiver at a fixed distance, instead of with sin, which undercounts them by 1/cos(half angle).
+        internal static float ProjectedExtent(in LightRecord record)
         {
             float range = math.max(record.positionRange.w, 0.1f);
-            float extent = range;
             int flags = record.flags;
             if ((flags & LightRecordFlags.SpotBox) != 0)
             {
-                extent = math.max(0.25f, math.max(record.area.x, record.area.y));
+                return math.max(0.25f, math.max(record.area.x, record.area.y));
             }
-            else if ((flags & LightRecordFlags.SpotCone) != 0)
+            if ((flags & LightRecordFlags.SpotCone) != 0)
             {
-                float cosOuter = Mathf.Clamp(record.forward.w, 0f, 0.9999f);
-                float sinOuter = Mathf.Sqrt(Mathf.Max(0f, 1f - cosOuter * cosOuter));
-                extent = math.max(0.25f, range * sinOuter);
+                float cosineHalfAngle = math.clamp(record.forward.w, 1e-4f, 0.9999f);
+                float tangentHalfAngle = math.sqrt(1f - cosineHalfAngle * cosineHalfAngle) / cosineHalfAngle;
+                return math.max(0.25f, range * math.max(cosineHalfAngle, ReferenceCosine) * tangentHalfAngle);
             }
-            else if ((flags & LightRecordFlags.SpotPyramid) != 0)
+            if ((flags & LightRecordFlags.SpotPyramid) != 0)
             {
-                float tanMax = math.max(record.area.x, record.area.y);
-                float sinApprox = tanMax / math.sqrt(1f + tanMax * tanMax);
-                extent = math.max(0.25f, range * sinApprox);
+                float tangentHalfAngle = math.max(record.area.x, record.area.y);
+                float cosineHalfAngle = math.rsqrt(1f + tangentHalfAngle * tangentHalfAngle);
+                return math.max(0.25f, range * math.max(cosineHalfAngle, ReferenceCosine) * tangentHalfAngle);
             }
-            else if ((flags & LightRecordFlags.Planar) != 0)
+            if ((flags & LightRecordFlags.Planar) != 0)
             {
                 float emitterSize = record.area.x > 0 && record.area.y > 0 ? math.max(record.area.x, record.area.y) : record.shape.x * 2f;
-                extent = math.max(emitterSize, range * 0.75f);
+                return math.max(emitterSize, range * 0.75f);
             }
+            return range;
+        }
 
+        static float ComputeProjectedPixels(in LightRecord record, Camera camera, float distance, int minTileResolution, int localRes)
+        {
+            float extent = ProjectedExtent(record);
             float screenHeight = camera != null ? math.max(1f, camera.pixelHeight) : 1080f;
             float projScale = 1.7320508f;
             float coverage = 1f;
@@ -412,12 +428,12 @@ namespace InfinityTech.Rendering.LightPipeline
             NativeList<LightRecord> records,
             in CullingResults cullingResults,
             InfinityAdditionalLightData[] additionalData,
-            Camera camera, Vector3 cameraPosition,
+            Camera camera, ulong cameraId, in ShadowResolutionHistory.Allocation allocation, Vector3 cameraPosition,
             in ShadowAllocatorSettings settings,
             int localRes,
             int minTileResolution,
             int maxTileResolution,
-            int maxLocalLights, int frame, LocalShadowCache shadowCache)
+            int maxLocalLights, int frame, double realtime, LocalShadowCache shadowCache)
         {
             // A cached record's sampling occupies up to six entries at recordIndex * MaxLocalFaces; cachedFaces holds their
             // count, 0 when the record is not served from the cache. Both live until this call returns (AGENTS R17).
@@ -433,23 +449,29 @@ namespace InfinityTech.Rendering.LightPipeline
                         continue;
                     }
                     Light light = cullingResults.visibleLights[record.visibleLightIndex].light;
-                    InfinityAdditionalLightData ext = additionalData[record.visibleLightIndex];
+                    InfinityAdditionalLightData additionalLightData = additionalData[record.visibleLightIndex];
                     if (light != null && light.shadows != LightShadows.None
-                        && ext != null
-                        && ext.shadowUpdateMode != EShadowUpdateMode.EveryFrame)
-                        cachedFaces[i] = shadowCache.ResolveSampling(UnityEntityId.ToUInt64(light), sceneMask, ext.shadowCacheVersion, frame,
+                        && additionalLightData != null
+                        && additionalLightData.shadowUpdateMode != EShadowUpdateMode.EveryFrame)
+                        cachedFaces[i] = shadowCache.ResolveSampling(UnityEntityId.ToUInt64(light), sceneMask, additionalLightData.shadowCacheVersion, frame,
                             cachedSampling.AsSpan().Slice(i * MaxLocalFaces, MaxLocalFaces));
                 }
 
+            // A candidate's shadow distance and distance fade (fade 0 for a record that is not a candidate). Live until this
+            // call returns.
+            var candidateDistances = new NativeArray<float>(math.max(1, records.Length), Allocator.Temp);
+            var candidateFades = new NativeArray<float>(math.max(1, records.Length), Allocator.Temp);
             int candidateCount = 0;
             for (int i = 0; i < records.Length; ++i)
             {
-                if (!IsWithinShadowDistance(records[i], cameraPosition, settings.shadowDistance))
+                LightRecord record = records[i];
+                InfinityAdditionalLightData additionalLightData = record.visibleLightIndex >= 0 ? additionalData[record.visibleLightIndex] : null;
+                float shadowDistance = InfinityAdditionalLightData.ResolveShadowDistance(additionalLightData, settings.shadowDistance);
+                float fade = ShadowDistanceFade(record, cameraPosition, shadowDistance);
+                if (fade > 0.0f && (cachedFaces[i] != 0 || IsLocalShadowCandidate(record, cullingResults, camera, minTileResolution, settings.filterGuardTexels)))
                 {
-                    continue;
-                }
-                if (cachedFaces[i] != 0 || IsLocalShadowCandidate(records[i], cullingResults, camera, minTileResolution, settings.filterGuardTexels))
-                {
+                    candidateDistances[i] = shadowDistance;
+                    candidateFades[i] = fade;
                     candidateCount++;
                 }
             }
@@ -457,24 +479,25 @@ namespace InfinityTech.Rendering.LightPipeline
             var scores = new NativeArray<float>(math.max(1, candidateCount), Allocator.Temp);
             var recordIndices = new NativeArray<int>(math.max(1, candidateCount), Allocator.Temp);
             var desiredResolutions = new NativeArray<int>(math.max(1, candidateCount), Allocator.Temp);
+            var requestedResolutions = new NativeArray<int>(math.max(1, candidateCount), Allocator.Temp);
             var faceCounts = new NativeArray<int>(math.max(1, candidateCount), Allocator.Temp);
+            var lightIds = new NativeArray<ulong>(math.max(1, candidateCount), Allocator.Temp);
             int write = 0;
             for (int i = 0; i < records.Length; ++i)
             {
-                LightRecord record = records[i];
-                if (!IsWithinShadowDistance(record, cameraPosition, settings.shadowDistance))
-                {
-                    continue;
-                }
-                if (cachedFaces[i] == 0 && !IsLocalShadowCandidate(record, cullingResults, camera, minTileResolution, settings.filterGuardTexels))
+                float fade = candidateFades[i];
+                if (fade <= 0.0f)
                 {
                     continue;
                 }
 
+                LightRecord record = records[i];
                 VisibleLight visible = cullingResults.visibleLights[record.visibleLightIndex];
+                ulong lightId = UnityEntityId.ToUInt64(visible.light);
                 Vector3 lightPosition = visible.localToWorldMatrix.GetColumn(3);
                 float distance = math.max(0.01f, Vector3.Distance(cameraPosition, lightPosition));
-                // Luminance-aware visual priority over distance; single-tile shapes win ties against six-face shapes.
+                // Luminance-aware visual priority over distance, faded with the shadow; single-tile shapes win ties
+                // against six-face shapes.
                 int faces = FaceCount(cachedFaces[i], record);
                 float luminance = math.max(0.1f, visible.finalColor.r * 0.2126f + visible.finalColor.g * 0.7152f + visible.finalColor.b * 0.0722f);
                 float score = visible.light.shadowStrength * math.sqrt(luminance) / distance;
@@ -493,15 +516,18 @@ namespace InfinityTech.Rendering.LightPipeline
                 }
                 else
                 {
-                    float projectedPixels = ComputeProjectedPixels(record, visible.light, camera, distance, minTileResolution, localRes);
-                    desiredRes = m_ResolutionHistory.Resolve(UnityEntityId.ToUInt64(visible.light), sceneMask, projectedPixels, faces,
-                        minTileResolution, maxTileResolution, localRes, frame);
+                    float projectedPixels = ComputeProjectedPixels(record, camera, distance, minTileResolution, localRes);
+                    desiredRes = m_ResolutionHistory.Resolve(lightId, cameraId, projectedPixels, faces,
+                        minTileResolution, maxTileResolution, localRes, realtime, frame);
                 }
+                requestedResolutions[write] = desiredRes;
+                desiredRes = m_ResolutionHistory.CapUpgrade(lightId, cameraId, allocation, desiredRes, realtime, out bool incumbent);
 
-                scores[write] = score;
+                scores[write] = score * fade * (incumbent ? ShadowResolutionHistory.IncumbentScoreBias : 1.0f);
                 recordIndices[write] = i;
                 faceCounts[write] = faces;
                 desiredResolutions[write] = desiredRes;
+                lightIds[write] = lightId;
                 write++;
             }
 
@@ -509,9 +535,10 @@ namespace InfinityTech.Rendering.LightPipeline
             var acceptedRecords = new NativeArray<int>(acceptedCapacity, Allocator.Temp);
             var acceptedResolutions = new NativeArray<int>(acceptedCapacity, Allocator.Temp);
             int accepted = SelectWithinVariableBudget(scores, recordIndices, faceCounts, desiredResolutions, maxLocalLights, m_FrameLayout.TotalTexels,
-                minTileResolution, acceptedRecords, acceptedResolutions, write, out _, out int downgradedLights, out int droppedLights);
-            LocalDowngradedLightCount = downgradedLights;
+                minTileResolution, acceptedRecords, acceptedResolutions, write, out _, out _, out int droppedLights);
             LocalDroppedLightCount = droppedLights;
+            // The tile each record finally packed at, 0 when it got none.
+            var packedResolutions = new NativeArray<int>(math.max(1, records.Length), Allocator.Temp);
 
             // Pack descending by assigned tile resolution so power-of-two quadtree packing incurs zero fragmentation.
             using var packOrder = new NativeArray<int>(math.max(1, accepted), Allocator.Temp);
@@ -581,6 +608,7 @@ namespace InfinityTech.Rendering.LightPipeline
                     LocalDroppedLightCount++;
                     continue;
                 }
+                packedResolutions[recordIndex] = tileResolution;
 
                 int firstSlice = nextSlice;
                 if (useCached)
@@ -663,19 +691,39 @@ namespace InfinityTech.Rendering.LightPipeline
                 record.shadowAtlasRect = LocalSlices[firstSlice].atlasUVRect;
                 record.shadowMatrixIndex = firstSlice;
                 record.shadowSliceCount = faces;
+                record.misc.y = candidateFades[recordIndex];
+                record.misc.w = candidateDistances[recordIndex];
                 record.flags |= LightRecordFlags.EnableShadow;
                 records[recordIndex] = record;
                 nextSlice += faces;
             }
+
+            // Count against the desired tier before the temporary upgrade cap; a light with no packed tile is dropped.
+            int downgradedLights = 0;
+            for (int c = 0; c < write; ++c)
+            {
+                int packed = packedResolutions[recordIndices[c]];
+                if (IsPackedBelowDesiredTier(packed, requestedResolutions[c]))
+                {
+                    downgradedLights++;
+                }
+                m_ResolutionHistory.CommitAssigned(lightIds[c], cameraId, allocation, packed, realtime, frame);
+            }
+            LocalDowngradedLightCount = downgradedLights;
 
             LocalSliceCount = nextSlice;
             LocalAtlasOccupancy = m_FrameLayout.Occupancy;
             scores.Dispose();
             recordIndices.Dispose();
             desiredResolutions.Dispose();
+            requestedResolutions.Dispose();
             faceCounts.Dispose();
+            lightIds.Dispose();
             acceptedRecords.Dispose();
             acceptedResolutions.Dispose();
+            packedResolutions.Dispose();
+            candidateFades.Dispose();
+            candidateDistances.Dispose();
             cachedFaces.Dispose();
             cachedSampling.Dispose();
         }
@@ -685,15 +733,22 @@ namespace InfinityTech.Rendering.LightPipeline
         static int FaceCount(int cachedFaceCount, in LightRecord record)
             => cachedFaceCount != 0 ? cachedFaceCount : LightRecordPack.LocalShadowSliceCount(record);
 
-        static bool IsWithinShadowDistance(in LightRecord record, Vector3 cameraPosition, float shadowDistance)
+        internal static bool IsPackedBelowDesiredTier(int packedResolution, int desiredResolution)
+            => packedResolution > 0 && packedResolution < desiredResolution;
+
+        // 1 while the light's nearest point is within 90% of its shadow distance (InfinityAdditionalLightData.ResolveShadowDistance),
+        // falling linearly to 0 at the distance, so a light leaving it fades instead of popping. MixBakedAndRealtimeShadow joins
+        // it with the receiver's view-depth fade against the same distance (LightRecord.misc.w). 0 excludes the light.
+        // Without a shadow distance there is nothing to fade by.
+        internal static float ShadowDistanceFade(in LightRecord record, Vector3 cameraPosition, float shadowDistance)
         {
             if (shadowDistance <= 0.0f)
             {
-                return true;
+                return 1.0f;
             }
             Vector3 lightPosition = new Vector3(record.positionRange.x, record.positionRange.y, record.positionRange.z);
-            float range = math.max(0.0f, record.positionRange.w);
-            return Vector3.Distance(cameraPosition, lightPosition) - range <= shadowDistance;
+            float nearest = Vector3.Distance(cameraPosition, lightPosition) - math.max(0.0f, record.positionRange.w);
+            return math.saturate((shadowDistance - nearest) / (0.1f * shadowDistance));
         }
 
         bool IsLocalShadowCandidate(in LightRecord record, in CullingResults cullingResults, Camera camera, int tileResolution, float guardTexels)

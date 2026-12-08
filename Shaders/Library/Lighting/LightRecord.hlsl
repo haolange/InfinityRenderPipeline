@@ -60,6 +60,13 @@ float3 LightUp(LightRecord light) { return cross(light.forward.xyz, light.right.
 float LightDiffuseWeight(LightRecord light) { return light.weights.x; }
 float LightSpecularWeight(LightRecord light) { return light.weights.y; }
 float LightShadowStrength(LightRecord light) { return light.misc.x; }
+// 1 inside a local light's shadow distance (its own, or the asset's), falling to 0 as the light's nearest point reaches it
+// (ShadowAllocator.ShadowDistanceFade); 1 for directional lights.
+// It fades the realtime shadow, never the authored LightShadowStrength: toward baked visibility on surfaces (1 for a
+// local light, which reads no shadowmask), toward unshadowed in volumes.
+float LightShadowDistanceFade(LightRecord light) { return light.misc.y; }
+// A packed local shadow's shadow distance (InfinityAdditionalLightData.ResolveShadowDistance); 0 for other records.
+float LightShadowDistance(LightRecord light) { return light.misc.w; }
 
 // Contact (screen-space traced) shadows of local lights: record.misc.z is the light's bit in the contact mask, -1
 // without one. The mask holds 24 light bits and the occlusion strength in bits 24..31 (ContactShadowAllocation.cs).
