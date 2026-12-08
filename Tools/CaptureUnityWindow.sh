@@ -23,8 +23,8 @@ PYTHON
 )"
 fi
 WINDOW_ARGUMENTS=("$PROJECT_NAME" "$WINDOW_PID")
-mkdir -p "$PROJECT_PATH/intermediate"
-MODULE_CACHE="$(mktemp -d "$PROJECT_PATH/intermediate/window-capture.XXXXXX")"
+mkdir -p "$(dirname "$OUT_PATH")"
+MODULE_CACHE="$(mktemp -d "$(dirname "$OUT_PATH")/.window-capture.XXXXXX")"
 trap 'rm -rf -- "$MODULE_CACHE"' EXIT
 UNITY_WINDOW_ID="$(/usr/bin/swift -module-cache-path "$MODULE_CACHE" "$SCRIPT_DIR/UnityWindowId.swift" "${WINDOW_ARGUMENTS[@]}")"
 if [[ ! "$UNITY_WINDOW_ID" =~ ^[1-9][0-9]*$ ]]; then
@@ -32,7 +32,6 @@ if [[ ! "$UNITY_WINDOW_ID" =~ ^[1-9][0-9]*$ ]]; then
   exit 1
 fi
 
-mkdir -p "$(dirname "$OUT_PATH")"
 if [[ -e "$OUT_PATH" ]]; then
   echo "Capture output already exists; choose a new run filename: $OUT_PATH" >&2
   exit 1
