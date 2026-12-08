@@ -462,8 +462,10 @@ namespace InfinityTech.Rendering.LightPipeline
             int candidateCount = 0;
             for (int i = 0; i < records.Length; ++i)
             {
-                float fade = ShadowDistanceFade(records[i], cameraPosition, settings.shadowDistance);
-                if (fade > 0.0f && (cachedFaces[i] != 0 || IsLocalShadowCandidate(records[i], cullingResults, camera, minTileResolution, settings.filterGuardTexels)))
+                LightRecord record = records[i];
+                InfinityAdditionalLightData ext = record.visibleLightIndex >= 0 ? additionalData[record.visibleLightIndex] : null;
+                float fade = ShadowDistanceFade(record, cameraPosition, InfinityAdditionalLightData.ResolveShadowDistance(ext, settings.shadowDistance));
+                if (fade > 0.0f && (cachedFaces[i] != 0 || IsLocalShadowCandidate(record, cullingResults, camera, minTileResolution, settings.filterGuardTexels)))
                 {
                     candidateFades[i] = fade;
                     candidateCount++;
@@ -728,9 +730,9 @@ namespace InfinityTech.Rendering.LightPipeline
         internal static bool IsPackedBelowDesiredTier(int packedResolution, int desiredResolution)
             => packedResolution > 0 && packedResolution < desiredResolution;
 
-        // 1 while the light's nearest point is within 90% of the shadow distance, falling linearly to 0 at the distance. It is
-        // the light-level half of the fade the shader applies by receiver view depth over the same span
-        // (MixBakedAndRealtimeShadow), so a light leaving the distance fades instead of popping. 0 excludes the light.
+        // 1 while the light's nearest point is within 90% of its shadow distance (InfinityAdditionalLightData.ResolveShadowDistance),
+        // falling linearly to 0 at the distance, so a light leaving it fades instead of popping. It is a local light's whole
+        // distance fade: MixBakedAndRealtimeShadow fades only directional shadows by receiver view depth. 0 excludes the light.
         // Without a shadow distance there is nothing to fade by.
         internal static float ShadowDistanceFade(in LightRecord record, Vector3 cameraPosition, float shadowDistance)
         {

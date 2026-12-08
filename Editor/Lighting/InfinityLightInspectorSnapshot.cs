@@ -10,6 +10,8 @@ namespace InfinityTech.Component.Editor
         [SerializeField] LightSourceShape m_Shape;
         [SerializeField] EShadowFilter m_ShadowFilter;
         [SerializeField] EShadowUpdateMode m_ShadowUpdateMode;
+        [Tooltip(InfinityAdditionalLightData.ShadowDistanceTooltip)]
+        [SerializeField] float m_ShadowDistance;
         [SerializeField] ELightIntensityEditMode m_IntensityEditMode = ELightIntensityEditMode.PhysicallyBased;
 
         public ERenderingLayer lightLayer;
@@ -33,6 +35,7 @@ namespace InfinityTech.Component.Editor
             m_Shape = data ? data.shape : LightShapeUtility.FromUnityLight(light);
             m_ShadowFilter = data ? data.shadowFilter : EShadowFilter.PCF;
             m_ShadowUpdateMode = data ? data.shadowUpdateMode : EShadowUpdateMode.EveryFrame;
+            m_ShadowDistance = data ? data.shadowDistance : 0f;
             m_IntensityEditMode = data ? data.intensityEditMode : ELightIntensityEditMode.PhysicallyBased;
             lightLayer = data ? data.lightLayer : ERenderingLayer.LightLayerDefault;
             diffuse = data ? data.diffuse : InfinityAdditionalLightData.DefaultDiffuse;

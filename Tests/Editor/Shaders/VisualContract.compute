@@ -26,12 +26,16 @@ void TraceContract(uint3 id : SV_DispatchThreadID)
 [numthreads(1, 1, 1)]
 void MixedShadowContract(uint3 id : SV_DispatchThreadID)
 {
+    // Threads 0..11: a mixed directional light (misc.y 1 in production, varied here to pin the formula); 12..15: a
+    // local light, which reads no shadowmask and no receiver fade.
     LightRecord light = (LightRecord)0;
-    light.flags = LIGHT_FLAG_SHADOWMASK;
+    bool directional = id.x < 12;
+    light.flags = directional ? LIGHT_FLAG_SHADOWMASK | LIGHT_FLAG_DIRECTIONAL : 0;
     light.misc.x = ShadowStrength;
     light.misc.y = ShadowDistanceFade;
-    light.bakedVisibilitySlot = id.x % 2;
-    float distance = id.x < 4 ? 50 : id.x < 8 ? 95 : 100;
+    light.bakedVisibilitySlot = directional ? (int)(id.x % 2) : -1;
+    uint band = directional ? id.x : id.x - 12;
+    float distance = band < 4 ? 50 : band < 8 ? 95 : 100;
     Results[id.x] = MixBakedAndRealtimeShadow(light, 0.6, float2(0.1, 0.2), distance);
 }
 [numthreads(1, 1, 1)]

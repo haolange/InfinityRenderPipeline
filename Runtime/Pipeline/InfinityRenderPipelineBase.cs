@@ -671,7 +671,9 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     camera.TryGetCullingParameters(out ScriptableCullingParameters cullingParameters);
                     bool castShadows = setup.policy.shadows;
-                    cullingParameters.shadowDistance = castShadows ? m_Settings.shadowDistance : 0f;
+                    // A local light may outrange the asset's Shadow Distance; casters are culled to the longest one in use.
+                    cullingParameters.shadowDistance = castShadows && m_Settings.shadowDistance > 0f
+                        ? Mathf.Max(m_Settings.shadowDistance, InfinityAdditionalLightData.ResolveLongestShadowDistance()) : 0f;
                     CullingOptions shadowCullingOption = castShadows ? CullingOptions.ShadowCasters : CullingOptions.None;
                     cullingParameters.cullingOptions = shadowCullingOption | CullingOptions.NeedsLighting |
                         CullingOptions.NeedsReflectionProbes | CullingOptions.DisablePerObjectCulling;

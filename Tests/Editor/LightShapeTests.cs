@@ -451,6 +451,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(bare.shadowFilter, before.FindProperty("m_ShadowFilter").enumValueIndex);
                 Assert.AreEqual((int)EShadowFilter.PCF, bare.shadowFilter);
                 Assert.AreEqual(0f, beforeSnapshot.maxDrawDistance);
+                Assert.AreEqual(0f, before.FindProperty("m_ShadowDistance").floatValue, "A bare light follows the asset's shadow distance.");
 
                 after.FindProperty("maxDrawDistanceFade").floatValue = 2;
                 after.ApplyModifiedPropertiesWithoutUndo();
@@ -464,6 +465,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(bare.lightLayer, prepared.lightLayer);
                 Assert.AreEqual(bare.shadowFilter, prepared.shadowFilter);
                 Assert.AreEqual(EShadowFilter.PCF, data.shadowFilter);
+                Assert.AreEqual(0f, data.shadowDistance);
                 Assert.AreEqual(bare.radiance, prepared.radiance);
             }
         }

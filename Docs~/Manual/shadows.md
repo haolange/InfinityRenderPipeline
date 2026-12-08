@@ -6,7 +6,7 @@
 |---|---|
 | Cascade Shadow Map Resolution | Atlas of the shadowed directional light (2 × 2 cascades). |
 | Cascade Count (1–4), Cascade Split Ratios, Cascade Blend Width | Splits as fractions of Shadow Distance; the last split ends at Shadow Distance. Pixels within Blend Width of a cascade's end blend into the next one. |
-| Shadow Distance | Directional shadows end here (also the culling shadow distance). Realtime shadows fade over its last 10%, by the receiver's view depth and, for a local light, by the light's nearest point; a local light whose nearest point (distance minus range) is beyond it casts no realtime shadow. |
+| Shadow Distance | Directional shadows end here and fade over its last 10% by the receiver's view depth; 0 turns realtime shadows off. A local light uses it unless its own **Shadow Distance** (Light → Shadows, `InfinityAdditionalLightData.shadowDistance`) is set: the light's shadow fades over the last 10% of that distance by the light's nearest point (distance minus range) and is gone beyond it. A local distance may exceed this one; culling then reaches the longest local distance in use, which also widens the directional light's caster bounds. |
 | Local Shadow Map Resolution | Shared power-of-two quadtree atlas of local lights (`minTile`–`maxTile`, e.g., `128`–`1024` at `2048`). |
 | Max Shadowed Local Lights | Light-count budget. Every candidate first gets the smallest tile in priority order, so a light is dropped only when the count or the atlas cannot hold another smallest tile; the area left then upgrades lights in priority order toward their screen-size tiers. |
 | Cached Shadow Atlas Width | Variable-resolution persistent atlas (`ShadowAtlasLayout`) for OnEnable / OnDemand lights. |

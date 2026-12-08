@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using Unity.Collections;
+using InfinityTech.Component;
 using InfinityTech.Rendering.LightPipeline;
 
 namespace InfinityTech.Rendering.Pipeline.Tests
@@ -204,6 +205,68 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 };
                 Assert.AreEqual(ShadowAllocator.ProjectedExtent(ConeSpot(10f, halfAngle)), ShadowAllocator.ProjectedExtent(pyramid), 1e-3f, $"half angle {halfAngle}");
             }
+        }
+
+        [Test]
+        public void LightShadowDistance_OverridesTheAssetOnlyWhenSet()
+        {
+            var go = new UnityEngine.GameObject("ShadowDistanceLight", typeof(UnityEngine.Light));
+            try
+            {
+                var data = go.AddComponent<InfinityAdditionalLightData>();
+                Assert.AreEqual(30f, InfinityAdditionalLightData.ResolveShadowDistance(null, 30f), "A bare light uses the asset's distance.");
+                Assert.AreEqual(30f, InfinityAdditionalLightData.ResolveShadowDistance(data, 30f), "0 follows the asset.");
+                data.shadowDistance = 50f;
+                Assert.AreEqual(50f, InfinityAdditionalLightData.ResolveShadowDistance(data, 30f), "A light may outrange the asset.");
+                data.shadowDistance = 10f;
+                Assert.AreEqual(10f, InfinityAdditionalLightData.ResolveShadowDistance(data, 30f));
+                data.shadowDistance = -5f;
+                Assert.AreEqual(0f, data.shadowDistance);
+                Assert.AreEqual(30f, InfinityAdditionalLightData.ResolveShadowDistance(data, 30f));
+
+                // The light's own distance moves its fade: nearest point at 45 m is inside 50 m but past 30 m.
+                var record = new LightRecord { positionRange = new UnityEngine.Vector4(0, 0, 50, 5) };
+                data.shadowDistance = 50f;
+                Assert.AreEqual(1f, ShadowAllocator.ShadowDistanceFade(record, UnityEngine.Vector3.zero,
+                    InfinityAdditionalLightData.ResolveShadowDistance(data, 30f)), 1e-5f);
+                data.shadowDistance = 0f;
+                Assert.AreEqual(0f, ShadowAllocator.ShadowDistanceFade(record, UnityEngine.Vector3.zero,
+                    InfinityAdditionalLightData.ResolveShadowDistance(data, 30f)), 1e-5f);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void LongestShadowDistance_FollowsEditsEnablesAndDisables()
+        {
+            float before = InfinityAdditionalLightData.ResolveLongestShadowDistance();
+            float longer = before + 1000f;
+            var go = new UnityEngine.GameObject("LongestShadowDistanceLight", typeof(UnityEngine.Light));
+            try
+            {
+                var data = go.AddComponent<InfinityAdditionalLightData>();
+                Assert.AreEqual(before, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "0 adds no distance.");
+                data.shadowDistance = longer;
+                Assert.AreEqual(longer, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "An edit is seen.");
+                data.enabled = false;
+                Assert.AreEqual(before, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "A disabled light stops counting.");
+                data.enabled = true;
+                Assert.AreEqual(longer, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "A re-enabled light counts again.");
+                using (var serialized = new UnityEditor.SerializedObject(data))
+                {
+                    serialized.FindProperty("m_ShadowDistance").floatValue = longer + 1f;
+                    serialized.ApplyModifiedPropertiesWithoutUndo();
+                }
+                Assert.AreEqual(longer + 1f, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "An inspector edit is seen.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+            Assert.AreEqual(before, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "A destroyed light stops counting.");
         }
     }
 }

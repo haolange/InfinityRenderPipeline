@@ -78,8 +78,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally { Shader.SetGlobalVector("_ZBufferParams", oldZ); Shader.SetGlobalVector("_ProjectionParams", oldProjection); UnityEngine.Object.DestroyImmediate(shader); UnityEngine.Object.DestroyImmediate(depth); UnityEngine.Object.DestroyImmediate(closest); }
         }
-        // lightFade is the light's shadow distance fade (record misc.y); it and the receiver's view-depth fade are one
-        // realtime-to-baked transition, so a fading light keeps its baked shadow.
+        // lightFade is the light's shadow distance fade (record misc.y). For the directional light it and the receiver's
+        // view-depth fade are one realtime-to-baked transition; a local light fades by its own distance only, so receivers past
+        // the asset's distance keep a light's shadow when the light outranges it.
         [TestCase(0, 0f, 1f)]
         [TestCase(0, 0.5f, 1f)]
         [TestCase(0, 1f, 1f)]
@@ -97,14 +98,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 shader.SetFloat("ShadowStrength", strength);
                 shader.SetFloat("ShadowDistanceFade", lightFade);
                 using var shadow = new UniformBinding<ShadowUniform>(new ShadowUniform { shadowmaskMode = mode, shadowDistance = 100 });
-                Vector4[] values = Run(shader, "MixedShadowContract", 12);
-                for (int i = 0; i < values.Length; i++)
+                Vector4[] values = Run(shader, "MixedShadowContract", 16);
+                for (int i = 0; i < 12; i++)
                 {
                     float baked = 0.1f * (1 + i % 2);
                     float receiverFade = i < 4 ? 0 : i < 8 ? 0.5f : 1;
                     float fade = 1 - (1 - receiverFade) * lightFade;
                     float expected = mode == 0 ? baked : Mathf.Lerp(0.6f, baked, fade);
-                    Assert.That(values[i].x, Is.EqualTo(Mathf.Lerp(1, expected, strength)).Within(1e-5f));
+                    Assert.That(values[i].x, Is.EqualTo(Mathf.Lerp(1, expected, strength)).Within(1e-5f), $"directional thread {i}");
+                }
+                for (int i = 12; i < 16; i++)
+                {
+                    float expected = Mathf.Lerp(0.6f, 1, 1 - lightFade);
+                    Assert.That(values[i].x, Is.EqualTo(Mathf.Lerp(1, expected, strength)).Within(1e-5f), $"local thread {i}");
                 }
             }
             finally { UnityEngine.Object.DestroyImmediate(shader); }
