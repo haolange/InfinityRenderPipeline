@@ -462,6 +462,7 @@ namespace InfinityTech.Rendering.LightPipeline
             var scores = new NativeArray<float>(math.max(1, candidateCount), Allocator.Temp);
             var recordIndices = new NativeArray<int>(math.max(1, candidateCount), Allocator.Temp);
             var desiredResolutions = new NativeArray<int>(math.max(1, candidateCount), Allocator.Temp);
+            var requestedResolutions = new NativeArray<int>(math.max(1, candidateCount), Allocator.Temp);
             var faceCounts = new NativeArray<int>(math.max(1, candidateCount), Allocator.Temp);
             var lightIds = new NativeArray<ulong>(math.max(1, candidateCount), Allocator.Temp);
             int write = 0;
@@ -502,6 +503,7 @@ namespace InfinityTech.Rendering.LightPipeline
                     desiredRes = m_ResolutionHistory.Resolve(lightId, cameraId, projectedPixels, faces,
                         minTileResolution, maxTileResolution, localRes, realtime, frame);
                 }
+                requestedResolutions[write] = desiredRes;
                 desiredRes = m_ResolutionHistory.CapUpgrade(lightId, cameraId, allocation, desiredRes, realtime, out bool incumbent);
 
                 scores[write] = score * fade * (incumbent ? ShadowResolutionHistory.IncumbentScoreBias : 1.0f);
@@ -678,12 +680,12 @@ namespace InfinityTech.Rendering.LightPipeline
                 nextSlice += faces;
             }
 
-            // A packed light is downgraded when its tile is below the tier it could take; one that did not pack is dropped.
+            // Count against the desired tier before the temporary upgrade cap; a light with no packed tile is dropped.
             int downgradedLights = 0;
             for (int c = 0; c < write; ++c)
             {
                 int packed = packedResolutions[recordIndices[c]];
-                if (packed > 0 && packed < desiredResolutions[c])
+                if (IsPackedBelowDesiredTier(packed, requestedResolutions[c]))
                 {
                     downgradedLights++;
                 }
@@ -696,6 +698,7 @@ namespace InfinityTech.Rendering.LightPipeline
             scores.Dispose();
             recordIndices.Dispose();
             desiredResolutions.Dispose();
+            requestedResolutions.Dispose();
             faceCounts.Dispose();
             lightIds.Dispose();
             acceptedRecords.Dispose();
@@ -710,6 +713,9 @@ namespace InfinityTech.Rendering.LightPipeline
 
         static int FaceCount(int cachedFaceCount, in LightRecord record)
             => cachedFaceCount != 0 ? cachedFaceCount : LightRecordPack.LocalShadowSliceCount(record);
+
+        internal static bool IsPackedBelowDesiredTier(int packedResolution, int desiredResolution)
+            => packedResolution > 0 && packedResolution < desiredResolution;
 
         // 1 while the light's nearest point is within 90% of the shadow distance, falling linearly to 0 at the distance. It is
         // the light-level half of the fade the shader applies by receiver view depth over the same span

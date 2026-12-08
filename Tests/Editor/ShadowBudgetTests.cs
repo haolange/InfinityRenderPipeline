@@ -122,6 +122,31 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void Downgraded_UsesDesiredTierBeforeTheUpgradeCooldownCap()
+        {
+            const ulong camera = 1;
+            const ulong light = 7;
+            var history = new ShadowResolutionHistory();
+            ShadowResolutionHistory.Allocation allocation = history.BeginAllocation(camera, 1);
+            int desired = history.Resolve(light, camera, 2000f, 1, 128, 1024, 2048, 0.0, 1);
+            Assert.AreEqual(1024, desired);
+            history.CommitAssigned(light, camera, allocation, 256, 0.0, 1);
+
+            allocation = history.BeginAllocation(camera, 2);
+            desired = history.Resolve(light, camera, 2000f, 1, 128, 1024, 2048, 0.1, 2);
+            int allowed = history.CapUpgrade(light, camera, allocation, desired, 0.1, out bool incumbent);
+            Assert.IsTrue(incumbent);
+            Assert.AreEqual(256, allowed);
+            int count = SelectVariable(new[] { 1f }, new[] { 1 }, new[] { allowed }, 1, 1024L * 1024L, 128,
+                out _, out int[] packed, out _, out _, out int dropped);
+
+            Assert.AreEqual(1, count);
+            Assert.AreEqual(0, dropped);
+            Assert.IsTrue(ShadowAllocator.IsPackedBelowDesiredTier(packed[0], desired), "The held tile is below the light's wanted tier.");
+            Assert.IsFalse(ShadowAllocator.IsPackedBelowDesiredTier(0, desired), "An unpacked light belongs only in dropped.");
+        }
+
+        [Test]
         public void ShadowDistanceFade_FallsOverTheLastTenthOfTheDistance()
         {
             // Light 5 m in range; the camera is at the origin and the shadow distance is 100 m.
