@@ -99,12 +99,13 @@ uint2 FullToTracePixel(uint2 pixel)
 
 float2 FullToTraceHistoryUV(float2 fullHistoryUV)
 {
-    if (SSGI_TraceScale <= 1)
+    float2 traceHistoryUV = fullHistoryUV;
+    if (SSGI_TraceScale > 1)
     {
-        return fullHistoryUV;
+        uint2 offset = TraceToFullPixel(uint2(0, 0), SSGI_TraceScale, SSGI_PreviousFrameIndex, (uint2)SSGI_Resolution.xy);
+        traceHistoryUV = ((fullHistoryUV * SSGI_Resolution.xy - offset - 0.5) / SSGI_TraceScale + 0.5) * SSGI_TraceResolution.zw;
     }
-    uint2 offset = TraceToFullPixel(uint2(0, 0), SSGI_TraceScale, SSGI_PreviousFrameIndex, (uint2)SSGI_Resolution.xy);
-    return ((fullHistoryUV * SSGI_Resolution.xy - offset - 0.5) / SSGI_TraceScale + 0.5) * SSGI_TraceResolution.zw;
+    return traceHistoryUV;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

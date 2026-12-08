@@ -292,12 +292,17 @@ bool RefineTraceCrossing(ScreenSpaceRay ray, float t0, float t1, uint binaryStep
 // grandparent cell after consecutive empty advances so long open rays converge at low step budgets without grid bands.
 int NextHiZLevelAfterAdvance(int level, uint2 cell, uint2 nextCell, int maxLevel, uint consecutiveEmpty)
 {
+    int nextLevel;
     if (consecutiveEmpty >= 2u && any((cell >> 2) != (nextCell >> 2)))
     {
-        return min(level + 2, maxLevel);
+        nextLevel = min(level + 2, maxLevel);
     }
-    bool crossedParent = any((cell >> 1) != (nextCell >> 1));
-    return crossedParent ? min(level + 1, maxLevel) : level;
+    else
+    {
+        bool crossedParent = any((cell >> 1) != (nextCell >> 1));
+        nextLevel = crossedParent ? min(level + 1, maxLevel) : level;
+    }
+    return nextLevel;
 }
 
 // Geometric mip floor: keeps level 0 near the ray origin and scales minimum cell width with traveled L1
@@ -308,11 +313,16 @@ int ComputeHiZMinLevel(float traveledL1, float log2TotalL1, uint remainingIterat
     float effectiveSteps = max(1.0, (float)remainingIterations - 1.0);
     float growth = exp2(max(0.0, log2TotalL1 - log2(clampedTraveled)) / effectiveSteps) - 1.0;
     float requiredCell = clampedTraveled * growth;
+    int minLevel;
     if (requiredCell <= 1.0)
     {
-        return 0;
+        minLevel = 0;
     }
-    return min(maxLevel, (int)ceil(log2(requiredCell)));
+    else
+    {
+        minLevel = min(maxLevel, (int)ceil(log2(requiredCell)));
+    }
+    return minLevel;
 }
 
 void AdvanceHiZCell(ScreenSpaceRay ray, uint2 cell, uint2 fullSize, float nextT, int maxLevel, uint consecutiveEmpty,

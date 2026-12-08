@@ -83,9 +83,11 @@ uint PackFloat11(float value)
     uint bits = asuint(max(value, 0));
     uint exponent = (bits >> 23) & 0xFF;
     uint mantissa = bits & 0x7FFFFF;
-    if (exponent <= 112) return 0;
-    if (exponent >= 143) return 0x7C0;
-    return ((exponent - 112) << 6) | (mantissa >> 17);
+    uint packed;
+    if (exponent <= 112) packed = 0;
+    else if (exponent >= 143) packed = 0x7C0;
+    else packed = ((exponent - 112) << 6) | (mantissa >> 17);
+    return packed;
 }
 
 uint PackFloat10(float value)
@@ -93,25 +95,25 @@ uint PackFloat10(float value)
     uint bits = asuint(max(value, 0));
     uint exponent = (bits >> 23) & 0xFF;
     uint mantissa = bits & 0x7FFFFF;
-    if (exponent <= 112) return 0;
-    if (exponent >= 143) return 0x3E0;
-    return ((exponent - 112) << 5) | (mantissa >> 18);
+    uint packed;
+    if (exponent <= 112) packed = 0;
+    else if (exponent >= 143) packed = 0x3E0;
+    else packed = ((exponent - 112) << 5) | (mantissa >> 18);
+    return packed;
 }
 
 float UnpackFloat11(uint packed)
 {
-    if (packed == 0) return 0;
     uint exponent = (packed >> 6) & 0x1F;
     uint mantissa = packed & 0x3F;
-    return asfloat(((exponent + 112) << 23) | (mantissa << 17));
+    return packed == 0 ? 0.0 : asfloat(((exponent + 112) << 23) | (mantissa << 17));
 }
 
 float UnpackFloat10(uint packed)
 {
-    if (packed == 0) return 0;
     uint exponent = (packed >> 5) & 0x1F;
     uint mantissa = packed & 0x1F;
-    return asfloat(((exponent + 112) << 23) | (mantissa << 18));
+    return packed == 0 ? 0.0 : asfloat(((exponent + 112) << 23) | (mantissa << 18));
 }
 
 uint PackReflectionRgb(float3 rgb)
@@ -266,11 +268,16 @@ uint ReflectionLinearPixel(uint2 pixel)
 uint ReflectionSampleIndex(uint2 pixel, uint sampleIndex)
 {
     uint pixelIndex = ReflectionLinearPixel(pixel);
+    uint index;
     if (SSR_Adaptive != 0)
     {
-        return SRV_RayOffset[pixelIndex] + sampleIndex;
+        index = SRV_RayOffset[pixelIndex] + sampleIndex;
     }
-    return pixelIndex * SSR_SampleStride + sampleIndex;
+    else
+    {
+        index = pixelIndex * SSR_SampleStride + sampleIndex;
+    }
+    return index;
 }
 
 uint ReflectionSourceCount(uint2 pixel)
@@ -627,19 +634,20 @@ float ReceiverReflectionWeight(float3 N, float3 V, float3 L, float roughness, fl
 {
     float ndotl = saturate(dot(N, L));
     float ndotv = max(saturate(dot(N, V)), 1e-4);
-    if (ndotl <= 0 || sourcePdf <= 1e-8)
+    float weight = 0.0;
+    if (!(ndotl <= 0 || sourcePdf <= 1e-8))
     {
-        return 0;
+        float3 H = normalize(V + L);
+        float ndoth = saturate(dot(N, H));
+        float clampedRoughness = max(roughness, 0.02);
+        float a = clampedRoughness * clampedRoughness;
+        float a2 = a * a;
+        float distribution = D_GGX(ndoth, a2);
+        float gSmithV = (2.0 * ndotv) / (ndotv + sqrt(ndotv * (ndotv - ndotv * a2) + a2));
+        float targetPdf = gSmithV * distribution / (4.0 * ndotv);
+        weight = min(targetPdf / sourcePdf, 4.0);
     }
-    float3 H = normalize(V + L);
-    float ndoth = saturate(dot(N, H));
-    float clampedRoughness = max(roughness, 0.02);
-    float a = clampedRoughness * clampedRoughness;
-    float a2 = a * a;
-    float distribution = D_GGX(ndoth, a2);
-    float gSmithV = (2.0 * ndotv) / (ndotv + sqrt(ndotv * (ndotv - ndotv * a2) + a2));
-    float targetPdf = gSmithV * distribution / (4.0 * ndotv);
-    return min(targetPdf / sourcePdf, 4.0);
+    return weight;
 }
 
 void AccumulateReflectionRecord(ReflectionSample record, uint2 tracePixel, SSRSurface surface, float3 N, float3 V, uint sourceCount,

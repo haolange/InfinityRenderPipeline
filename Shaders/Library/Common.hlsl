@@ -574,12 +574,17 @@ float3 FacetNormalWS(float3 tangentX, float3 tangentY, float3 fallbackNormal)
 {
     float3 normal = cross(tangentX, tangentY);
     float lengthSquared = dot(normal, normal);
+    float3 result;
     if (!(lengthSquared > 1e-6 * dot(tangentX, tangentX) * dot(tangentY, tangentY)))
     {
-        return fallbackNormal;
+        result = fallbackNormal;
     }
-    normal *= rsqrt(lengthSquared);
-    return dot(normal, fallbackNormal) < 0 ? -normal : normal;
+    else
+    {
+        normal *= rsqrt(lengthSquared);
+        result = dot(normal, fallbackNormal) < 0 ? -normal : normal;
+    }
+    return result;
 }
 
 float3 GetViewDir(float3 worldPos, float3 viewPivot)
