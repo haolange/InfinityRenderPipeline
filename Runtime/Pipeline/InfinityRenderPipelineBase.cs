@@ -80,6 +80,10 @@ namespace InfinityTech.Rendering.Pipeline
         private Matrix4x4 m_PreparedProjection, m_LastProjection;
         private int2 m_PreparedRenderSize;
         private float m_PreparedDeltaTime;
+        private double m_PreparedRealtime;
+        private double m_CommittedRealtime;
+        // The interval of a camera's first frame, which has no committed frame to measure from.
+        private const float NominalFrameSeconds = 1.0f / 60.0f;
         private int m_CommittedFrames;
         private bool m_HasPreparedView;
 
@@ -99,7 +103,9 @@ namespace InfinityTech.Rendering.Pipeline
                 || camera.projectionMatrix != m_LastProjection;
         }
 
-        internal void UpdateCurrFrameData(Camera camera, int2 renderSize, EHistoryReset historyReset, in TemporalFrameRequirements temporalRequirements, float frameDeltaTime)
+        // realtime is FrameContext.realtime. deltaTime is the time since this camera's last committed frame, so a view
+        // that is drawn intermittently (an occluded Scene view) sees its own interval, not the Editor tick's.
+        internal void UpdateCurrFrameData(Camera camera, int2 renderSize, EHistoryReset historyReset, in TemporalFrameRequirements temporalRequirements, double realtime)
         {
             bool resetHistory = historyReset != EHistoryReset.None;
             m_HasPreparedView = true;
@@ -107,7 +113,8 @@ namespace InfinityTech.Rendering.Pipeline
             m_PreparedRotation = camera.transform.rotation;
             m_PreparedProjection = camera.projectionMatrix;
             m_PreparedRenderSize = math.max(renderSize, new int2(1, 1));
-            m_PreparedDeltaTime = math.max(frameDeltaTime, 1e-4f);
+            m_PreparedRealtime = realtime;
+            m_PreparedDeltaTime = m_HasCommittedView ? (float)math.max(realtime - m_CommittedRealtime, 1e-4) : NominalFrameSeconds;
             int phaseCount = math.max(1, temporalRequirements.jitterPhaseCount);
             rawFrameIndex = m_CommittedFrames;
             frameIndex = rawFrameIndex % phaseCount;
@@ -180,6 +187,7 @@ namespace InfinityTech.Rendering.Pipeline
             lastWorldPos = preparedWorldPos;
             priorRenderSize = m_PreparedRenderSize;
             lastDeltaTime = m_PreparedDeltaTime;
+            m_CommittedRealtime = m_PreparedRealtime;
             matrix_LastViewFlipYProj = matrix_ViewFlipYProj;
             matrix_LastViewFlipYJitterProj = matrix_ViewFlipYJitterProj;
             m_LastCameraPosition = m_PreparedPosition;
@@ -554,7 +562,7 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 skyLight = SkyLightState.FromComponent(activeSkyLight);
             }
-            state.cameraUniform.UpdateCurrFrameData(camera, dimensions.internalSize, historyReset, in temporalRequirements, Time.unscaledDeltaTime);
+            state.cameraUniform.UpdateCurrFrameData(camera, dimensions.internalSize, historyReset, in temporalRequirements, frameContext.realtime);
             state.cameraUniform.SetSkyLight(in skyLight);
 
             FeatureSupportContext featureSupport = ResolveFeatureSupport(policy, frameSettings, volumes);

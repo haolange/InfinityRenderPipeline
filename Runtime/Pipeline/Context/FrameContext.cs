@@ -10,12 +10,16 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ScriptableRenderContext scriptableRenderContext;
         // Time.frameCount for this call: camera recycling, atlas residency, temporal sequences and capture evidence.
         internal readonly int frame;
+        // Time.realtimeSinceStartupAsDouble for this call: the one clock per-camera frame intervals and shadow-tier
+        // cooldowns are measured against. It advances in Edit mode and ignores time scale.
+        internal readonly double realtime;
         internal readonly ShadowmaskMode shadowmaskMode;
 
         internal FrameContext(ScriptableRenderContext scriptableRenderContext)
         {
             this.scriptableRenderContext = scriptableRenderContext;
             frame = Time.frameCount;
+            realtime = Time.realtimeSinceStartupAsDouble;
             shadowmaskMode = QualitySettings.shadowmaskMode;
         }
     }

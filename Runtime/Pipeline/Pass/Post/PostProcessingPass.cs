@@ -312,7 +312,8 @@ namespace InfinityTech.Rendering.Pipeline
             histogramDsc.name = PostProcessingPassUtilityData.ExposureHistogramName;
             RGBufferHandle histogramHandle = m_RGBuilder.CreateBuffer(histogramDsc);
 
-            float dt = math.max(Time.unscaledDeltaTime, 1.0f / 120.0f);
+            // This camera's own interval since its last committed frame, so adaptation runs at its real rate.
+            float dt = context.cameraUniform.deltaTime;
             float adapt = 1.0f - math.exp(-volumes.adaptSpeed * dt);
 
             {
