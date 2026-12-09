@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -101,6 +102,189 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
             }
             finally { env.Dispose(); Object.DestroyImmediate(go); Object.DestroyImmediate(mesh); }
+        }
+
+        // The compute backend XORs every instance handle with a random value drawn from UnityEngine.Random when the
+        // acceleration structure is created, so roughly half of all seeds produce negative handles. Each seed below
+        // creates its own structure; the tracked instances and the structure's own instances must agree after every sync.
+        static readonly int[] s_HandleSeeds = { 1, 2, 3, 4, 5, 6, 7, 8 };
+
+        static int AccelInstanceCount(InfinityRayTracingEnvironment env, out bool anyNegativeHandle)
+        {
+            FieldInfo field = env.Accel.GetType().GetField("m_RadeonInstances", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(field, "CoreRP ComputeRayTracingAccelStruct no longer stores its instances in m_RadeonInstances.");
+            var instances = (IDictionary)field.GetValue(env.Accel);
+            anyNegativeHandle = false;
+            foreach (object key in instances.Keys)
+            {
+                anyNegativeHandle |= (int)key < 0;
+            }
+            return instances.Count;
+        }
+
+        static void AssertAccelMatchesTracking(InfinityRayTracingEnvironment env, ref bool sawNegativeHandle, string step)
+        {
+            Assert.AreEqual(env.InstanceCount, AccelInstanceCount(env, out bool anyNegative), step);
+            sawNegativeHandle |= anyNegative;
+        }
+
+        static InfinityRayTracingEnvironment CreateComputeEnvironment(int seed)
+        {
+            UnityEngine.Random.State previous = UnityEngine.Random.state;
+            UnityEngine.Random.InitState(seed);
+            var env = new InfinityRayTracingEnvironment();
+            try { env.TryInitialize(RayTracingBackend.Compute); }
+            finally { UnityEngine.Random.state = previous; }
+            if (!env.IsReady)
+            {
+                string reason = env.BlockReason;
+                env.Dispose();
+                Assert.Ignore("The UnifiedRayTracing compute backend is unavailable: " + reason);
+            }
+            return env;
+        }
+
+        static Mesh CreateTriangle(string name) => new Mesh { name = name, vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
+
+        static GameObject CreateNative(string name, Mesh mesh)
+        {
+            var go = new GameObject(name);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>();
+            return go;
+        }
+
+        [Test]
+        public void ComputeBackendRemovesNativeInstancesWhoseMeshWasDestroyed()
+        {
+            bool sawNegativeHandle = false;
+            foreach (int seed in s_HandleSeeds)
+            {
+                Mesh destroyedMesh = CreateTriangle("DestroyedNativeMesh");
+                Mesh replacementMesh = CreateTriangle("ReplacementNativeMesh");
+                GameObject first = CreateNative("NativeWithDestroyedMesh", destroyedMesh);
+                GameObject second = null;
+                InfinityRayTracingEnvironment env = null;
+                try
+                {
+                    env = CreateComputeEnvironment(seed);
+                    using (var fixture = new MeshWorldFixture())
+                    {
+                        env.CollectGeometry(fixture.world);
+                        Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == destroyedMesh));
+                        AssertAccelMatchesTracking(env, ref sawNegativeHandle, "Initial native registration, seed " + seed);
+
+                        Object.DestroyImmediate(destroyedMesh);
+                        second = CreateNative("NativeAfterDestroyedMesh", replacementMesh);
+                        env.CollectGeometry(fixture.world);
+                        Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == replacementMesh));
+                        Assert.IsFalse(env.Geometry.Any(x => x.native && x.owner == UnityEntityId.ToUInt64(first.GetComponent<MeshRenderer>())));
+                        AssertAccelMatchesTracking(env, ref sawNegativeHandle, "Destroyed mesh left the structure, seed " + seed);
+                    }
+                }
+                finally
+                {
+                    env?.Dispose();
+                    Object.DestroyImmediate(first);
+                    if (second != null) Object.DestroyImmediate(second);
+                    if (destroyedMesh != null) Object.DestroyImmediate(destroyedMesh);
+                    Object.DestroyImmediate(replacementMesh);
+                }
+            }
+            Assert.IsTrue(sawNegativeHandle, "No seed produced a negative compute handle; the test did not cover the obfuscated range.");
+        }
+
+        [Test]
+        public void ComputeBackendRemovesSharedNativeMeshBeforeCustomInstanceIsAdded()
+        {
+            bool sawNegativeHandle = false;
+            foreach (int seed in s_HandleSeeds)
+            {
+                Mesh sharedMesh = CreateTriangle("SharedNativeMesh");
+                Mesh customMesh = CreateTriangle("CustomMesh");
+                GameObject a = CreateNative("SharedNativeA", sharedMesh);
+                GameObject b = CreateNative("SharedNativeB", sharedMesh);
+                InfinityRayTracingEnvironment env = null;
+                try
+                {
+                    env = CreateComputeEnvironment(seed);
+                    using (var fixture = new MeshWorldFixture())
+                    {
+                        MeshWorld world = fixture.world;
+                        env.CollectGeometry(world);
+                        Assert.AreEqual(2, env.Geometry.Count(x => x.mesh == sharedMesh));
+                        AssertAccelMatchesTracking(env, ref sawNegativeHandle, "Shared native registration, seed " + seed);
+
+                        Object.DestroyImmediate(sharedMesh);
+                        using (MeshWorldUpdate update = world.BeginUpdate())
+                        {
+                            MeshEntityId entity = MeshTestUtility.CreateEntity(update, float3.zero);
+                            MeshTestUtility.SetSingleElement(update, entity, UnityEntityId.ToUInt64(customMesh), 0, 0, default);
+                            update.Commit();
+                        }
+                        env.CollectGeometry(world);
+                        Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == customMesh && !x.native));
+                        AssertAccelMatchesTracking(env, ref sawNegativeHandle, "Shared mesh left the structure, seed " + seed);
+                    }
+                }
+                finally
+                {
+                    env?.Dispose();
+                    Object.DestroyImmediate(a);
+                    Object.DestroyImmediate(b);
+                    if (sharedMesh != null) Object.DestroyImmediate(sharedMesh);
+                    Object.DestroyImmediate(customMesh);
+                }
+            }
+            Assert.IsTrue(sawNegativeHandle, "No seed produced a negative compute handle; the test did not cover the obfuscated range.");
+        }
+
+        [Test]
+        public void MeshImportReregistersEveryInstance()
+        {
+            Mesh mesh = CreateTriangle("ImportedMesh");
+            GameObject go = CreateNative("NativeWithImportedMesh", mesh);
+            InfinityRayTracingEnvironment env = null;
+            try
+            {
+                env = CreateComputeEnvironment(s_HandleSeeds[0]);
+                using (var fixture = new MeshWorldFixture())
+                {
+                    MeshWorld world = fixture.world;
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        MeshEntityId entity = MeshTestUtility.CreateEntity(update, float3.zero);
+                        MeshTestUtility.SetSingleElement(update, entity, UnityEntityId.ToUInt64(mesh), 0, 0, default);
+                        update.Commit();
+                    }
+                    env.CollectGeometry(world);
+                    int registered = env.InstanceCount;
+                    Assert.AreEqual(0, env.ClearCount);
+
+                    env.CollectGeometry(world);
+                    Assert.AreEqual(0, env.IncrementalAddCount, "An idle sync registers nothing again.");
+
+                    InfinityRayTracingEnvironment.NotifyMeshesImported();
+                    env.CollectGeometry(world);
+                    Assert.AreEqual(1, env.ClearCount, "An import releases every instance once.");
+                    Assert.AreEqual(registered, env.IncrementalAddCount, "Every instance is registered again from the imported mesh.");
+                    Assert.AreEqual(registered, env.InstanceCount);
+                    Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == mesh && x.native));
+                    Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == mesh && !x.native));
+                    bool unused = false;
+                    AssertAccelMatchesTracking(env, ref unused, "Reregistered after import");
+
+                    env.CollectGeometry(world);
+                    Assert.AreEqual(1, env.ClearCount, "One import releases once.");
+                    Assert.AreEqual(0, env.IncrementalAddCount);
+                }
+            }
+            finally
+            {
+                env?.Dispose();
+                Object.DestroyImmediate(go);
+                Object.DestroyImmediate(mesh);
+            }
         }
 
         [Test]

@@ -2,6 +2,15 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Ray-tracing instance handles and mesh import — static gate only, 2026-12-09 (no Editor)
+
+`InfinityRayTracingEnvironment` no longer treats `handle >= 0` as validity: CoreRP's compute backend XORs every handle with a random value, so negative handles were never removed or moved. A model or mesh import now clears the acceleration structure once and registers every instance again (`MeshImportNotifier`). Static check passed; no Editor ran here.
+
+- `TODO(UNVERIFIED)`: `RayTracingInputContractTests` compute-backend cases (seeded negative handles; destroyed native mesh; shared native mesh destroyed before a custom instance; mesh import re-registration) compile and pass on Metal and D3D12.
+- `TODO(UNVERIFIED)`: on the compute backend, RTAO occlusion leaves with a destroyed object and an unloaded scene and follows a moved object.
+- `TODO(UNVERIFIED)`: editing and reimporting an FBX changes the RTAO occlusion shape; reimporting a texture does not clear the structure.
+- `TODO(UNVERIFIED)`: the host project's Windows Graphics APIs list, which decides whether the `Compute_PyramidDepth` nine-UAV diagnostic (Direct3D 11 feature level 11.0) appears; D3D11 is not a supported API.
+
 ### Wide spot shadow resolution and per-light shadow distance — local Metal acceptance, 2026-12-09
 
 Compared `b6a827a2` with `e6d9953` plus the Inspector Undo fix `903c8b5d` in Unity 6000.6.11f1 on Apple M3 Max / Metal, using the sole Editor, PID 45748. The task's local intermediate directory was deleted after acceptance; the names below identify the records used for the checks.
