@@ -2,15 +2,15 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
-### Scene view wireframe — static gate only, 2026-12-09 (no Editor)
+### Scene view wireframe — local Metal acceptance, 2026-12-10
 
 The 2026-12-09 macOS acceptance run reported Wireframe mode as a black image with large gray triangles and Shaded Wireframe with missing lines. `Render` now switches Unity's `GL.wireframe` off for the frame and back on after submission, and the pipeline draws the wireframe from its own opaque depth lists (`MeshComponent` included), composited onto the display color.
 
-- `TODO(UNVERIFIED)`: `OutputConvergenceTests.LinearConsumers_RequireOwnedIntermediate` compiles and passes; the `RasterSceneWireComposite` pass compiles on Metal, D3D12 and Vulkan.
-- `TODO(UNVERIFIED)`: Wireframe mode shows lines of every opaque object, `MeshComponent` and Renderer, over the camera background, with no gray triangles; Shaded Wireframe shows the visible lines over the shaded image and hides occluded ones; both hold with upscaling on and off.
+- **Compilation and tests (`4337c4e`, Scene view Shaded):** compilation passed; 1,233 EditMode tests passed, 0 failed, 1 skipped (includes `OutputConvergenceTests.LinearConsumers_RequireOwnedIntermediate`). `RasterSceneWireComposite` compiled on Metal; D3D12 and Vulkan remain `TODO(UNVERIFIED)`.
+- **Image (`4337c4e`):** Wireframe mode showed black lines on the gray background in Scene_Showroom; Shaded Wireframe showed lines with upscaling on and off (`275fa6d`).
 - 2026-12-10 Metal (`275fa6d`): compilation and EditMode passed (1,233 passed, 0 failed, 1 skipped); Shaded Wireframe showed lines with upscaling on and off; Shaded Scene and Game views restored; the old asset matched `c6ed5cc`. Wireframe mode showed only the background with the command-stream state switch, also with opaque lines (`625c31c`). With the frame-wide `GL.wireframe` suspension (`e898728`) Wireframe mode showed black lines on the background and Shaded Wireframe and Shaded switched correctly; `DecalTextureCopyGpuTests.CopyIntoMipOneOfSliceOne_KeepsTheWholePicture` passed three times with the Scene view Shaded and failed once in Wireframe mode (red quadrant 0, expected 255): its copy, recorded in `beginContextRendering`, still rasterized as lines. The render graph now starts every raster pass filled.
-- `TODO(UNVERIFIED)`: that test passes with the Scene view in Wireframe mode, and Wireframe mode still shows its lines.
-- `TODO(UNVERIFIED)`: after leaving Wireframe mode, the Scene view and the Game view render filled (the camera restores `GL.wireframe`).
+- **Engine state (`4337c4e`):** `DecalTextureCopyGpuTests.CopyIntoMipOneOfSliceOne_KeepsTheWholePicture` passed with the Scene view in Wireframe mode.
+- **Mode switch (`e898728`):** after Wireframe, Shaded Wireframe showed lines and Shaded showed none; the Game view rendered filled.
 
 ### Scene view super resolution and rectangular local shadow atlas — local Metal acceptance, 2026-12-09
 
