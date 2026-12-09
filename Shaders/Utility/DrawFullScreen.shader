@@ -263,7 +263,8 @@
                 if (_InfinitySceneWireBackground.w > 0)
                 {
                     float3 background = _InfinitySceneWireBackground.rgb;
-                    return float4(onLine ? lerp(background, _InfinitySceneWireColor.rgb, _InfinitySceneWireColor.a) : background, 1);
+                    // With nothing shaded beneath, the half-transparent overlay color has too little contrast: lines are opaque.
+                    return float4(onLine ? _InfinitySceneWireColor.rgb : background, 1);
                 }
                 float sceneEyeDepth = ScreenSpaceLinearEyeDepth(SRV_DisplayDepthTexture.Load(pixel));
                 if (!onLine || ScreenSpaceLinearEyeDepth(wireDepth) > sceneEyeDepth * (1 + SceneWireDepthTolerance))
