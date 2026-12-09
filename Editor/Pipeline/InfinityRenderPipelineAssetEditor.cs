@@ -355,7 +355,8 @@ namespace InfinityTech.Rendering.Pipeline.Editor
                     double cRes = Mathf.Max(0, m_CascadeShadowMapResolution.intValue);
                     ShadowAllocator.ResolveLocalAtlasSize(m_LocalShadowMapResolution.intValue, m_LocalShadowMapHeight.intValue, out int localWidth, out int localHeight);
                     double cachedW = Mathf.Max(0, m_CachedShadowAtlasWidth.intValue);
-                    double shadowMiB = (cRes * cRes + (double)localWidth * localHeight + cachedW * localHeight) * 4.0 * bytesToMiB;
+                    // The cascade atlas holds 2 x 2 tiles of the cascade resolution.
+                    double shadowMiB = (4.0 * cRes * cRes + (double)localWidth * localHeight + cachedW * localHeight) * 4.0 * bytesToMiB;
                     InfinityInspectorGUI.DrawMemoryReadout("Estimated Shadow Atlas VRAM", shadowMiB, "D32F");
                 }
 

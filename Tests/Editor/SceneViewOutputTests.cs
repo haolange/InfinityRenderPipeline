@@ -2,7 +2,6 @@ using System.Collections;
 using UnityEngine.TestTools;
 using UnityEngine.Rendering;
 using UnityEditor;
-using InfinityTech.Component;
 using InfinityTech.Rendering.Temporal;
 using NUnit.Framework;
 using Unity.Mathematics;

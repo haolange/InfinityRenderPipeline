@@ -28,8 +28,8 @@ namespace InfinityTech.Rendering.Pipeline
         // Jitter, TAA/SR and every feature that accumulates history (SSR, SSGI, GTAO, volumetric fog/cloud).
         public bool temporal => renderClass == ECameraRenderClass.Full;
 
-        // This camera's temporal plan request. Every temporal camera, Scene view included, may upscale at the asset's
-        // render scale; the Editor overlays read display-resolution depth redrawn for them (RasterEditorOverlayDepth).
+        // This camera's temporal plan request. Every temporal camera, Scene view included, may upscale at the quality-preset
+        // render scale of the resolved backend; the Editor overlays read display-resolution depth redrawn for them (RasterEditorOverlayDepth).
         internal TemporalPlanInput TemporalInput(int2 displaySize, bool temporalRecorded, ETemporalCameraOverride cameraOverride,
             in TemporalSettings settings, bool forceHistoryReset)
         {
