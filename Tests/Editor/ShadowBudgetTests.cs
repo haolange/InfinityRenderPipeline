@@ -8,6 +8,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class ShadowBudgetTests
     {
+        [TestCase(8192, 4096, 224.0)]
+        [TestCase(4096, 8192, 256.0)]
+        [TestCase(4096, 0, 160.0)]
+        public void InspectorMemory_UsesTheEntireCascadeAndRectangularAtlases(int width, int height, double expectedMiB)
+        {
+            Assert.AreEqual(expectedMiB, Editor.InfinityRenderPipelineAssetEditor.EstimateShadowAtlasMiB(2048, width, height, 2048));
+        }
+
         static int Select(float[] scores, int[] records, int[] faces, int maxLights, int tileBudget, out int[] accepted, out int tiles, out int dropped)
         {
             using var scoreArray = new NativeArray<float>(scores, Allocator.Temp);
