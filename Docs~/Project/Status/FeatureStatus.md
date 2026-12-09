@@ -38,7 +38,7 @@ The 2026-12-09 analysis held that the nine-UAV `HiZ_Generation` kernel hit only 
 
 - 2026-12-10 Windows Direct3D 12 (`1452de8`): no new UAV diagnostic after the refresh (the console still held the one from before it). `HiZGpuTests.EveryMipMatchesQuadExtrema_AndIgnoresPadding` failed in seven cases with mip 3 unwritten: the test's own dispatch loop still bound four mips per dispatch, and `_HiZFurthest3` / `_HiZClosest3` no longer exist. The test now takes `PyramidMipBatch.HiZMipsPerDispatch`.
 - 2026-12-10 Windows Direct3D 12 (`b9cdf60`): a cleared console showed no UAV diagnostic after a refresh; 1,235 EditMode tests, 1,232 passed, 3 failed — the known Direct3D 12 numeric failures (`ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite`, `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` ×2), with the Editor in the foreground throughout.
-- `TODO(UNVERIFIED)`: `HiZGpuTests` on Metal after the three-mip batch.
+- 2026-12-10 macOS Metal (`9a13e95`): 1,234 EditMode tests passed, 0 failed, 1 skipped, including `HiZGpuTests` with the three-mip batch.
 
 ### Windows Direct3D 12 acceptance of the Scene view work — 2026-12-10
 
