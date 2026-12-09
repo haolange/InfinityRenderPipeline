@@ -324,6 +324,9 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly int copyShadowDepthTile;
         internal readonly int subsurfaceExtract;
         internal readonly int subsurfaceScatter;
+#if UNITY_EDITOR
+        internal readonly int sceneWireComposite;
+#endif
 
         internal BlitShaderPasses(Material material)
         {
@@ -333,6 +336,9 @@ namespace InfinityTech.Rendering.Pipeline
             copyShadowDepthTile = Find(material, "RasterCopyShadowDepthTile");
             subsurfaceExtract = Find(material, "RasterSubsurfaceExtract");
             subsurfaceScatter = Find(material, "RasterSubsurfaceScatter");
+#if UNITY_EDITOR
+            sceneWireComposite = Find(material, "RasterSceneWireComposite");
+#endif
         }
 
         static int Find(Material material, string name)

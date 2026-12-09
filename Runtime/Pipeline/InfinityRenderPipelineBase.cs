@@ -464,6 +464,15 @@ namespace InfinityTech.Rendering.Pipeline
             RGBuilder graph = renderContext.graph;
             camera.TryGetComponent(out InfinityAdditionalCameraData cameraData);
             CameraFrameState state = BeginCameraState(frameContext.frame, camera, out bool newlyCreated, out int previousSeenFrame);
+#if UNITY_EDITOR
+            // The Scene view's Wireframe draw mode turns GL.wireframe on around this render, which would rasterize every
+            // full-screen and shading draw as lines. The frame renders filled; the wire passes enable lines themselves.
+            bool engineWireframe = camera.cameraType == CameraType.SceneView && GL.wireframe;
+            if (engineWireframe)
+            {
+                cmdBuffer.SetWireframe(false);
+            }
+#endif
             using (new ProfilingScope(cmdBuffer, renderContext.cameras.GetSampler(camera, cameraData)))
             {
                 BeginCameraRendering(scriptableRenderContext, camera);
@@ -514,6 +523,12 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     // If recording aborted before Execute, still free DrawList visibility / GPU payloads.
                     graph.ClearRecordedGraph();
+#if UNITY_EDITOR
+                    if (engineWireframe)
+                    {
+                        cmdBuffer.SetWireframe(true);
+                    }
+#endif
                 }
                 EndCameraRendering(scriptableRenderContext, camera);
             }

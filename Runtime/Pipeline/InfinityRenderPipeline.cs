@@ -124,7 +124,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_FinalOutputPass = new FinalOutputPass(graph, resources);
                 m_PostProcessingPass = new PostProcessingPass(graph, resources, m_FinalOutputPass);
                 m_UIOverlayPass = new UIOverlayPass(graph);
-                m_UtilityPass = new UtilityPass(graph, m_PostProcessingPass, m_UIOverlayPass, m_FinalOutputPass
+                m_UtilityPass = new UtilityPass(graph, resources, m_PostProcessingPass, m_UIOverlayPass, m_FinalOutputPass
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_DebugViewPass, m_RenderCapturePass
 #endif

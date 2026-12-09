@@ -62,7 +62,8 @@ namespace InfinityTech.Rendering.Pipeline
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         ComputeDebugView,
 #endif
-        RasterWireOverlay,
+        RasterSceneWireDepth,
+        RasterSceneWireComposite,
         RasterGizmos,
         RasterUIOverlay,
         RasterOutputCopy,

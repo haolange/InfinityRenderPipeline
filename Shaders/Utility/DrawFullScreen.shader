@@ -229,6 +229,51 @@
             }
             ENDHLSL
         }
+        // Scene view wireframe: the line depth of DepthPass.RasterEditorDisplayDepth(wireframe) composited onto the display color.
+        // Overlay keeps a line whose eye depth lies within a relative tolerance of the shaded surface; Only paints every pixel.
+        Pass
+        {
+            Name "RasterSceneWireComposite"
+            ZTest Always ZWrite Off Blend SrcAlpha OneMinusSrcAlpha Cull Off
+            HLSLPROGRAM
+            #include "Packages/com.infinity.render-pipeline/Shaders/Library/TextureView.hlsl"
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "../Library/ScreenSpaceDepth.hlsl"
+            #include "../Library/FullScreenTriangle.hlsl"
+            static const float SceneWireDepthTolerance = 0.005;
+            Texture2D<float> SRV_SceneWireDepthTexture;
+            Texture2D<float> SRV_DisplayDepthTexture;
+            float4 _InfinitySceneWireColor;
+            // rgb: linear background of the Only mode; w: 1 Only, 0 Overlay.
+            float4 _InfinitySceneWireBackground;
+            struct Varyings { float4 position : SV_POSITION; };
+            Varyings vert(uint vertexID : SV_VertexID)
+            {
+                Varyings o;
+                o.position = FullScreenTrianglePosition(vertexID);
+                return o;
+            }
+            float4 frag(Varyings i) : SV_Target
+            {
+                int3 pixel = int3(int2(i.position.xy), 0);
+                float wireDepth = SRV_SceneWireDepthTexture.Load(pixel);
+                bool onLine = !ScreenSpaceIsFarDepth(wireDepth);
+                if (_InfinitySceneWireBackground.w > 0)
+                {
+                    float3 background = _InfinitySceneWireBackground.rgb;
+                    return float4(onLine ? lerp(background, _InfinitySceneWireColor.rgb, _InfinitySceneWireColor.a) : background, 1);
+                }
+                float sceneEyeDepth = ScreenSpaceLinearEyeDepth(SRV_DisplayDepthTexture.Load(pixel));
+                if (!onLine || ScreenSpaceLinearEyeDepth(wireDepth) > sceneEyeDepth * (1 + SceneWireDepthTolerance))
+                {
+                    discard;
+                }
+                return _InfinitySceneWireColor;
+            }
+            ENDHLSL
+        }
     }
 	Fallback Off
 }

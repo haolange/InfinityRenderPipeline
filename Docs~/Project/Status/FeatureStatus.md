@@ -2,6 +2,14 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Scene view wireframe — static gate only, 2026-12-09 (no Editor)
+
+The 2026-12-09 macOS acceptance run reported Wireframe mode as a black image with large gray triangles and Shaded Wireframe with missing lines. `RenderCamera` now switches Unity's `GL.wireframe` off in the camera's command stream, and the pipeline draws the wireframe from its own opaque depth lists (`MeshComponent` included), composited onto the display color.
+
+- `TODO(UNVERIFIED)`: `OutputConvergenceTests.LinearConsumers_RequireOwnedIntermediate` compiles and passes; the `RasterSceneWireComposite` pass compiles on Metal, D3D12 and Vulkan.
+- `TODO(UNVERIFIED)`: Wireframe mode shows lines of every opaque object, `MeshComponent` and Renderer, over the camera background, with no gray triangles; Shaded Wireframe shows the visible lines over the shaded image and hides occluded ones; both hold with upscaling on and off.
+- `TODO(UNVERIFIED)`: after leaving Wireframe mode, the Scene view and the Game view render filled (the camera restores `GL.wireframe`).
+
 ### Scene view super resolution and rectangular local shadow atlas — static gate only, 2026-12-09 (no Editor)
 
 The Scene view now plans its temporal frame with the same `CameraRenderPolicy.TemporalInput` as Game cameras and renders at the quality-preset render scale of the resolved backend. The pipeline asset's new Local Shadow Atlas Height (`localShadowMapHeight`, 0 = square) makes the per-frame local atlas rectangular, with tile tiers from the shorter side. Static check passed; no Editor ran here.
