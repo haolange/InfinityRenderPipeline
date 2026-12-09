@@ -4,10 +4,11 @@ The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTim
 
 ### Scene view wireframe — static gate only, 2026-12-09 (no Editor)
 
-The 2026-12-09 macOS acceptance run reported Wireframe mode as a black image with large gray triangles and Shaded Wireframe with missing lines. `RenderCamera` now switches Unity's `GL.wireframe` off in the camera's command stream, and the pipeline draws the wireframe from its own opaque depth lists (`MeshComponent` included), composited onto the display color.
+The 2026-12-09 macOS acceptance run reported Wireframe mode as a black image with large gray triangles and Shaded Wireframe with missing lines. `Render` now switches Unity's `GL.wireframe` off for the frame and back on after submission, and the pipeline draws the wireframe from its own opaque depth lists (`MeshComponent` included), composited onto the display color.
 
 - `TODO(UNVERIFIED)`: `OutputConvergenceTests.LinearConsumers_RequireOwnedIntermediate` compiles and passes; the `RasterSceneWireComposite` pass compiles on Metal, D3D12 and Vulkan.
 - `TODO(UNVERIFIED)`: Wireframe mode shows lines of every opaque object, `MeshComponent` and Renderer, over the camera background, with no gray triangles; Shaded Wireframe shows the visible lines over the shaded image and hides occluded ones; both hold with upscaling on and off.
+- 2026-12-10 Metal (`275fa6d`): compilation and EditMode passed (1,233 passed, 0 failed, 1 skipped); Shaded Wireframe showed lines with upscaling on and off; Shaded Scene and Game views restored; the old asset matched `c6ed5cc`. Wireframe mode showed only the background with the command-stream state switch, also with opaque lines (`625c31c`).
 - `TODO(UNVERIFIED)`: after leaving Wireframe mode, the Scene view and the Game view render filled (the camera restores `GL.wireframe`).
 
 ### Scene view super resolution and rectangular local shadow atlas — local Metal acceptance, 2026-12-09

@@ -327,6 +327,33 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
+#if UNITY_EDITOR
+        // Unity turns GL.wireframe on around a Wireframe-mode Scene view render, which would rasterize every full-screen
+        // and shading draw as lines. The frame is recorded and submitted with it off, so every draw sees the state of a
+        // shaded view; the Scene view wire passes rasterize their own lines (RGRasterEncoder.SetWireframe).
+        readonly struct EngineWireframeSuspension : IDisposable
+        {
+            readonly bool m_EngineWireframe;
+
+            internal EngineWireframeSuspension(bool engineWireframe)
+            {
+                m_EngineWireframe = engineWireframe;
+                if (engineWireframe)
+                {
+                    GL.wireframe = false;
+                }
+            }
+
+            public void Dispose()
+            {
+                if (m_EngineWireframe)
+                {
+                    GL.wireframe = true;
+                }
+            }
+        }
+#endif
+
         // The frame belongs to the base; a derived pipeline contributes only its RecordCamera.
         protected sealed override void Render(ScriptableRenderContext scriptableRenderContext, List<Camera> cameras)
         {
@@ -338,6 +365,9 @@ namespace InfinityTech.Rendering.Pipeline
             bool submitted = false;
             bool frameValid = false;
 
+#if UNITY_EDITOR
+            using (new EngineWireframeSuspension(GL.wireframe))
+#endif
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             using (new PipelineFrameMeasurement.Scope(false, PipelineFrameMeasurement.enabled ? PipelineFrameMeasurement.CameraTypesOf(cameras) : 0))
 #endif
@@ -464,18 +494,6 @@ namespace InfinityTech.Rendering.Pipeline
             RGBuilder graph = renderContext.graph;
             camera.TryGetComponent(out InfinityAdditionalCameraData cameraData);
             CameraFrameState state = BeginCameraState(frameContext.frame, camera, out bool newlyCreated, out int previousSeenFrame);
-#if UNITY_EDITOR
-            // The Scene view's Wireframe draw mode turns GL.wireframe on around this render, which would rasterize every
-            // full-screen and shading draw as lines. The frame renders filled; the wire passes enable lines themselves.
-            bool engineWireframe = camera.cameraType == CameraType.SceneView && GL.wireframe;
-            if (engineWireframe)
-            {
-                // Queued before BeginCameraRendering, so callback draws are filled too.
-                cmdBuffer.SetWireframe(false);
-                scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
-                cmdBuffer.Clear();
-            }
-#endif
             using (new ProfilingScope(cmdBuffer, renderContext.cameras.GetSampler(camera, cameraData)))
             {
                 BeginCameraRendering(scriptableRenderContext, camera);
@@ -526,12 +544,6 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     // If recording aborted before Execute, still free DrawList visibility / GPU payloads.
                     graph.ClearRecordedGraph();
-#if UNITY_EDITOR
-                    if (engineWireframe)
-                    {
-                        cmdBuffer.SetWireframe(true);
-                    }
-#endif
                 }
                 EndCameraRendering(scriptableRenderContext, camera);
             }
