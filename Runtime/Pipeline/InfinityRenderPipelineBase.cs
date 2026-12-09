@@ -327,6 +327,33 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
+#if UNITY_EDITOR
+        // Unity turns GL.wireframe on around a Wireframe-mode Scene view render, which would rasterize every full-screen
+        // and shading draw as lines. The frame is recorded and submitted with it off, so every draw sees the state of a
+        // shaded view; the Scene view wire passes rasterize their own lines (RGRasterEncoder.SetWireframe).
+        readonly struct EngineWireframeSuspension : IDisposable
+        {
+            readonly bool m_EngineWireframe;
+
+            internal EngineWireframeSuspension(bool engineWireframe)
+            {
+                m_EngineWireframe = engineWireframe;
+                if (engineWireframe)
+                {
+                    GL.wireframe = false;
+                }
+            }
+
+            public void Dispose()
+            {
+                if (m_EngineWireframe)
+                {
+                    GL.wireframe = true;
+                }
+            }
+        }
+#endif
+
         // The frame belongs to the base; a derived pipeline contributes only its RecordCamera.
         protected sealed override void Render(ScriptableRenderContext scriptableRenderContext, List<Camera> cameras)
         {
@@ -338,6 +365,9 @@ namespace InfinityTech.Rendering.Pipeline
             bool submitted = false;
             bool frameValid = false;
 
+#if UNITY_EDITOR
+            using (new EngineWireframeSuspension(GL.wireframe))
+#endif
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             using (new PipelineFrameMeasurement.Scope(false, PipelineFrameMeasurement.enabled ? PipelineFrameMeasurement.CameraTypesOf(cameras) : 0))
 #endif
@@ -542,11 +572,9 @@ namespace InfinityTech.Rendering.Pipeline
                 cameraData != null ? cameraData.frameSettings : default);
             // Select TRC backend & declare FrameRequirements BEFORE CameraDimensionDescriptor and resource production (PRD §9.3).
             ETemporalCameraOverride cameraOverride = cameraData != null ? cameraData.temporalOverride : ETemporalCameraOverride.FollowPipeline;
-            bool allowTemporal = policy.temporal && m_Capabilities.Records(EFrameFeature.TemporalReconstruction);
-            bool allowUpscaling = allowTemporal && camera.cameraType == CameraType.Game;
             int2 displaySize = new int2(math.max(1, camera.pixelWidth), math.max(1, camera.pixelHeight));
             TemporalFrameRequirements temporalRequirements = resources.temporalPlanner.PlanFrame(
-                new TemporalPlanInput(displaySize, allowTemporal, allowUpscaling, cameraOverride, m_Settings.temporal, newlyCreated),
+                policy.TemporalInput(displaySize, m_Capabilities.Records(EFrameFeature.TemporalReconstruction), cameraOverride, m_Settings.temporal, newlyCreated),
                 out _);
             CameraDimensionDescriptor dimensions = new CameraDimensionDescriptor(in temporalRequirements, camera.pixelRect);
             TemporalCameraState temporalState = state.GetTemporalState();
@@ -692,7 +720,8 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     ShadowAllocatorSettings shadowSettings;
                     shadowSettings.cascadeMapResolution = m_Settings.cascadeShadowMapResolution;
-                    shadowSettings.localMapResolution = m_Settings.localShadowMapResolution;
+                    shadowSettings.localAtlasWidth = m_Settings.localShadowAtlasWidth;
+                    shadowSettings.localAtlasHeight = m_Settings.localShadowAtlasHeight;
                     shadowSettings.shadowDistance = setup.policy.shadows ? m_Settings.shadowDistance : 0f;
                     shadowSettings.cascadeRatios = m_Settings.cascadeSplitRatios;
                     shadowSettings.maxLocalLights = m_Settings.maxShadowedLocalLights;
@@ -703,10 +732,9 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         using (PipelineCpuMarkers.s_ProcessLightShadowCache.Auto())
                         {
-                            int localAtlasRes = ShadowAllocator.ResolveLocalAtlasResolution(m_Settings.localShadowMapResolution);
-                            ShadowAllocator.ResolveLocalResolutionBounds(localAtlasRes, out int minCacheTile, out int maxCacheTile);
+                            ShadowAllocator.ResolveLocalTileBounds(m_Settings.localShadowAtlasWidth, m_Settings.localShadowAtlasHeight, out int minCacheTile, out int maxCacheTile);
                             sceneWorld.lights.shadowCache.Configure(m_Settings.cachedShadowAtlasWidth,
-                                localAtlasRes, minCacheTile, maxCacheTile);
+                                m_Settings.localShadowAtlasHeight, minCacheTile, maxCacheTile);
                             if (sceneWorld.lights.shadowCache.SlotCount > 0)
                             {
                                 sceneWorld.lights.shadowCache.GetAtlas();

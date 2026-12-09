@@ -201,6 +201,11 @@ namespace InfinityTech.Rendering.RenderGraph
             m_Core.commands.SetGlobalDepthBias(bias, slopeBias);
         }
 
+        public void SetWireframe(bool enable)
+        {
+            m_Core.commands.SetWireframe(enable);
+        }
+
         public void SetInvertCulling(in bool invertCulling)
         {
             m_Core.commands.SetInvertCulling(invertCulling);

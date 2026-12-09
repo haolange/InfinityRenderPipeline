@@ -13,7 +13,9 @@ namespace InfinityTech.Rendering.LightPipeline
     internal struct ShadowAllocatorSettings
     {
         public int cascadeMapResolution;
-        public int localMapResolution;
+        // The resolved per-frame local atlas (ShadowAllocator.ResolveLocalAtlasSize).
+        public int localAtlasWidth;
+        public int localAtlasHeight;
         public float shadowDistance;
         public Vector3 cascadeRatios;
         public int maxLocalLights;
@@ -143,7 +145,6 @@ namespace InfinityTech.Rendering.LightPipeline
             get;
             private set;
         }
-        public int LocalAtlasResolution { get; private set; }
         public int LocalMinTileResolution { get; private set; }
         public int LocalMaxTileResolution { get; private set; }
         public float LocalAtlasOccupancy { get; private set; }
@@ -186,14 +187,17 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        internal static int ResolveLocalAtlasResolution(int requestedResolution)
+        // Each dimension snaps down to a power of two of at least 64; a height of 0 makes the atlas square.
+        internal static void ResolveLocalAtlasSize(int requestedWidth, int requestedHeight, out int width, out int height)
         {
-            return ShadowAtlasLayout.PreviousPowerOfTwo(math.max(64, requestedResolution));
+            width = ShadowAtlasLayout.PreviousPowerOfTwo(math.max(64, requestedWidth));
+            height = requestedHeight > 0 ? ShadowAtlasLayout.PreviousPowerOfTwo(math.max(64, requestedHeight)) : width;
         }
 
-        internal static void ResolveLocalResolutionBounds(int localRes, out int minTileResolution, out int maxTileResolution)
+        // Tile tiers follow the shorter side, so a 2:1 atlas holds twice the tiles of its square side at the same tiers.
+        internal static void ResolveLocalTileBounds(int atlasWidth, int atlasHeight, out int minTileResolution, out int maxTileResolution)
         {
-            int clampedAtlas = ResolveLocalAtlasResolution(localRes);
+            int clampedAtlas = math.min(atlasWidth, atlasHeight);
             int floorBound = Mathf.Min(64, clampedAtlas);
             minTileResolution = ShadowAtlasLayout.ClampPowerOfTwo(Mathf.Max(floorBound, clampedAtlas / 16), floorBound, Mathf.Max(floorBound, clampedAtlas / 4));
             maxTileResolution = ShadowAtlasLayout.ClampPowerOfTwo(Mathf.Max(minTileResolution, clampedAtlas / 2), minTileResolution, clampedAtlas);
@@ -217,12 +221,12 @@ namespace InfinityTech.Rendering.LightPipeline
             Reset();
 
             int cascadeRes = math.max(1, settings.cascadeMapResolution);
-            int localRes = ResolveLocalAtlasResolution(settings.localMapResolution);
-            ResolveLocalResolutionBounds(localRes, out int minTileResolution, out int maxTileResolution);
-            LocalAtlasResolution = localRes;
+            int atlasWidth = settings.localAtlasWidth;
+            int atlasHeight = settings.localAtlasHeight;
+            ResolveLocalTileBounds(atlasWidth, atlasHeight, out int minTileResolution, out int maxTileResolution);
             LocalMinTileResolution = minTileResolution;
             LocalMaxTileResolution = maxTileResolution;
-            m_FrameLayout.Configure(localRes, localRes, minTileResolution, maxTileResolution);
+            m_FrameLayout.Configure(atlasWidth, atlasHeight, minTileResolution, maxTileResolution);
             int maxLocalLights = math.max(1, settings.maxLocalLights);
             Vector3 cameraPosition = camera != null ? camera.transform.position : Vector3.zero;
             ActiveCascadeCount = settings.cascadeCount > 0 ? math.clamp(settings.cascadeCount, 1, CascadeCount) : 0;
@@ -246,7 +250,7 @@ namespace InfinityTech.Rendering.LightPipeline
             }
             using (LightCpuMarkers.s_AllocateLocal.Auto())
             {
-                AllocateLocal(records, cullingResults, additionalData, camera, cameraId, allocation, cameraPosition, settings, localRes, minTileResolution, maxTileResolution, maxLocalLights, frame, realtime, shadowCache);
+                AllocateLocal(records, cullingResults, additionalData, camera, cameraId, allocation, cameraPosition, settings, atlasWidth, atlasHeight, minTileResolution, maxTileResolution, maxLocalLights, frame, realtime, shadowCache);
             }
         }
 
@@ -430,7 +434,8 @@ namespace InfinityTech.Rendering.LightPipeline
             InfinityAdditionalLightData[] additionalData,
             Camera camera, ulong cameraId, in ShadowResolutionHistory.Allocation allocation, Vector3 cameraPosition,
             in ShadowAllocatorSettings settings,
-            int localRes,
+            int atlasWidth,
+            int atlasHeight,
             int minTileResolution,
             int maxTileResolution,
             int maxLocalLights, int frame, double realtime, LocalShadowCache shadowCache)
@@ -439,6 +444,8 @@ namespace InfinityTech.Rendering.LightPipeline
             // count, 0 when the record is not served from the cache. Both live until this call returns (AGENTS R17).
             var cachedSampling = new NativeArray<LocalShadowCache.SamplingState>(math.max(1, records.Length * MaxLocalFaces), Allocator.Temp, NativeArrayOptions.UninitializedMemory);
             var cachedFaces = new NativeArray<int>(math.max(1, records.Length), Allocator.Temp);
+            // Tile tiers and the cube cap read the shorter side; atlas UVs read each dimension.
+            int localRes = math.min(atlasWidth, atlasHeight);
             ulong sceneMask = CameraSceneCulling.Mask(camera);
             if (shadowCache != null)
                 for (int i = 0; i < records.Length; ++i)
@@ -627,7 +634,7 @@ namespace InfinityTech.Rendering.LightPipeline
                     local.skipCacheSave = isOnDemand && cachedFaces[recordIndex] != 0 && !useCached;
                     local.shadowFilter = record.shadowFilter;
                     local.atlasPixelRect = pixelRect;
-                    local.atlasUVRect = new Vector4(pixelRect.x / localRes, pixelRect.y / localRes, pixelRect.z / localRes, pixelRect.w / localRes);
+                    local.atlasUVRect = new Vector4(pixelRect.x / atlasWidth, pixelRect.y / atlasHeight, pixelRect.z / atlasWidth, pixelRect.w / atlasHeight);
 
                     LocalShadowViewProjection frustum = LocalShadowFrustum(record, light, face, tileResolution, guard);
                     local.projectionType = frustum.orthographic ? BatchCullingProjectionType.Orthographic : BatchCullingProjectionType.Perspective;

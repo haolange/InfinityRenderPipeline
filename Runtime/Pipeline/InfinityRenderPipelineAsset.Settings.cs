@@ -22,7 +22,9 @@ namespace InfinityTech.Rendering.Pipeline
             internal readonly bool hasDiffusionProfiles;
             internal readonly EOutputMode outputMode;
             internal readonly EHDREncoding hdrEncoding;
-            internal readonly int cascadeShadowMapResolution, localShadowMapResolution;
+            internal readonly int cascadeShadowMapResolution;
+            // The per-frame local shadow atlas, power-of-two in each dimension.
+            internal readonly int localShadowAtlasWidth, localShadowAtlasHeight;
             internal readonly float shadowDistance;
             internal readonly Vector3 cascadeSplitRatios;
             internal readonly int maxShadowedLocalLights, cachedShadowAtlasWidth, cascadeCount;
@@ -57,7 +59,7 @@ namespace InfinityTech.Rendering.Pipeline
                 outputMode = asset.outputMode;
                 hdrEncoding = asset.hdrEncoding;
                 cascadeShadowMapResolution = asset.cascadeShadowMapResolution;
-                localShadowMapResolution = asset.localShadowMapResolution;
+                ShadowAllocator.ResolveLocalAtlasSize(asset.localShadowMapResolution, asset.localShadowMapHeight, out localShadowAtlasWidth, out localShadowAtlasHeight);
                 shadowDistance = Mathf.Max(0.0f, asset.shadowDistance);
                 cascadeSplitRatios = ShadowAllocator.ValidateCascadeRatios(asset.cascadeSplitRatios);
                 maxShadowedLocalLights = Mathf.Clamp(asset.maxShadowedLocalLights, 1, 128);

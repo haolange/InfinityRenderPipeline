@@ -84,28 +84,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void TemporalUpscaling_AppliesRequirementsAndGameOnlyResolution()
-        {
-            var cameraObject = new GameObject("ScaleCam");
-            try
-            {
-                Camera camera = cameraObject.AddComponent<Camera>();
-                camera.cameraType = CameraType.Game;
-                CameraDimensionDescriptor game = CameraDimensionDescriptor.FromCamera(camera, true, 1.0f / 1.5f, null);
-                Assert.IsTrue(game.upscaling);
-                Assert.Less(game.internalSize.x, game.displaySize.x);
-                camera.cameraType = CameraType.SceneView;
-                CameraDimensionDescriptor scene = CameraDimensionDescriptor.FromCamera(camera, true, 1.0f / 1.5f, null);
-                Assert.IsFalse(scene.upscaling);
-                Assert.AreEqual(scene.displaySize, scene.internalSize);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(cameraObject);
-            }
-        }
-
-        [Test]
         public void AdditionalCameraData_GetOrCreateIsIdempotent()
         {
             var cameraObject = new GameObject("AddCam");

@@ -262,18 +262,19 @@ void DebugViewShadow(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    // Letterbox: the atlas fills the largest centered square; the rest is mid gray.
-    float side = min(DV_Resolution.x, DV_Resolution.y);
-    float2 origin = 0.5 * (DV_Resolution.xy - side);
-    float2 uv = (id.xy + 0.5 - origin) / side;
+    // Letterbox: the atlas keeps its aspect in the largest centered rectangle; the rest is mid gray.
+    uint width, height;
+    InfinityGetDimensions(SRV_ShadowAtlasTexture, width, height);
+    float scale = min(DV_Resolution.x / width, DV_Resolution.y / height);
+    float2 size = float2(width, height) * scale;
+    float2 origin = 0.5 * (DV_Resolution.xy - size);
+    float2 uv = (id.xy + 0.5 - origin) / size;
     if (any(uv < 0.0) || any(uv > 1.0))
     {
         UAV_PostProcessTexture[id.xy] = float4(0.18, 0.18, 0.18, 1.0);
         return;
     }
 
-    uint width, height;
-    InfinityGetDimensions(SRV_ShadowAtlasTexture, width, height);
     uint2 inputPixel = min((uint2)(uv * float2(width, height)), uint2(width, height) - 1);
     float value = SRV_ShadowAtlasTexture[inputPixel].r;
     float3 color;

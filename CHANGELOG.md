@@ -125,6 +125,8 @@ Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/
 - Target development refresh/capture tools by explicit project/process. Refresh invokes public AssetDatabase through Unity CLI, with no cross-session UI fallback; temporary native capture compiler caches are cleaned on exit.
 
 ### Added
+- Local Shadow Atlas Height on the pipeline asset: the per-frame local shadow atlas may be rectangular (e.g., `8192 × 4096`). Tile tiers follow the shorter side. The default, `Same As Width`, keeps existing assets square and renders them unchanged. Width now offers 8192.
+- The Scene view renders at the super-resolution render scale like Game cameras; gizmos and wireframe stay at display resolution.
 - Per-light shadow distance: `InfinityAdditionalLightData.shadowDistance` (Light → Shadows, Lighting Explorer column). 0 follows the asset's Shadow Distance; a local light may set a shorter or longer one, and its shadow fades over the last 10% of it. Culling reaches the longest local distance in use.
 - `InfinityPipeline/Surface` features: anisotropy, coating, sheen, screen-space or pre-integrated subsurface, thin transmission, a second specular lobe and iridescence, with presets Standard, Skin, Skin Pre-integrated, Cloth, Silk, Brushed Metal, Coated and Glass; `InfinityPipeline/LayeredSurface` (two to four layers, vertex color or mask, height blend) and `InfinityPipeline/Hair` (Fiber model).
 - `InfinityMaterialGUI` (schema-driven, presets derived from keywords) and `InfinityTerrainLitGUI`.
@@ -253,6 +255,9 @@ Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/
 - The `redundantparam` static check: a pass receives its dependencies in its constructor.
 
 ### Fixed
+- `HiZ_Generation` bound nine UAVs, over the eight Unity allows a compute kernel on Direct3D 12 as well; the Hi-Z pyramid now generates three mips per dispatch (seven UAVs).
+- Scene view Wireframe mode drew a black image with large gray triangles, and Shaded Wireframe missed the lines of `MeshComponent` entities. Unity's `GL.wireframe` rasterized every full-screen and shading draw as lines, and Unity's wire overlay sees only Renderers. The camera now renders filled, and the pipeline draws the wireframe itself from the frame's own opaque depth lists (`RasterSceneWireDepth`, `RasterSceneWireComposite`); Unity's wire overlay renderer list is no longer drawn.
+- The shadow atlas debug views stretched a non-square atlas into a square (already the default 2:1 cached atlas); they now letterbox by the atlas aspect. The asset Inspector's shadow VRAM estimate counted the cascade atlas at a quarter of its 2 × 2 tile size.
 - Ray-traced occlusion on the compute backend removes and moves instances whose handle is negative. The backend obfuscates handles, so in about half of all sessions no instance ever left the acceleration structure: destroyed objects and unloaded scenes kept occluding and moved objects stayed in place.
 - Reimporting a model (ModelImporter) or a Mesh asset rebuilds its ray-tracing geometry. Tracking compared Mesh references and the backend caches BLAS by mesh EntityId, so an import that updates the Mesh in place could leave the pre-import triangles.
 - DBuffer decals sampled depth they only attached read-only, so the graph merged `RasterDBuffer` into the depth prepass native group and, on tile-based GPUs, decals read the previous frame's depth and were clipped while the camera moved. The pass declares the depth sample with `ReadTexture` and forms its own group. Editor and checks builds reject any graph handle an executing pass binds without declaring it.

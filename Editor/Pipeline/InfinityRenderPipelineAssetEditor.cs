@@ -14,12 +14,31 @@ namespace InfinityTech.Rendering.Pipeline.Editor
     {
         const string FoldoutPrefix = "InfinityRP.Asset.Foldout.";
 
+        internal static double EstimateShadowAtlasMiB(int cascadeTileResolution, int localWidth, int localHeight, int cachedWidth)
+        {
+            // CascadeShadowPass allocates four tiles: the physical atlas has twice the configured resolution on each axis.
+            double cascadeAtlas = 2.0 * Mathf.Max(0, cascadeTileResolution);
+            ShadowAllocator.ResolveLocalAtlasSize(localWidth, localHeight, out int width, out int height);
+            return (cascadeAtlas * cascadeAtlas + (double)width * height + (double)Mathf.Max(0, cachedWidth) * height)
+                * 4.0 / (1024.0 * 1024.0);
+        }
+
         static readonly int[] s_ShadowResolutionValues = { 512, 1024, 2048, 4096 };
         static readonly GUIContent[] s_ShadowResolutionLabels =
         {
             new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px")
         };
 
+        static readonly int[] s_LocalShadowAtlasValues = { 512, 1024, 2048, 4096, 8192 };
+        static readonly GUIContent[] s_LocalShadowAtlasLabels =
+        {
+            new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px"), new GUIContent("8192 px")
+        };
+        static readonly int[] s_LocalShadowHeightValues = { 0, 512, 1024, 2048, 4096, 8192 };
+        static readonly GUIContent[] s_LocalShadowHeightLabels =
+        {
+            new GUIContent("Same As Width"), new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px"), new GUIContent("8192 px")
+        };
         static readonly int[] s_CachedShadowWidthValues = { 0, 1024, 2048, 4096, 8192 };
         static readonly GUIContent[] s_CachedShadowWidthLabels =
         {
@@ -60,6 +79,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
         SerializedProperty m_HDREncoding;
         SerializedProperty m_CascadeShadowMapResolution;
         SerializedProperty m_LocalShadowMapResolution;
+        SerializedProperty m_LocalShadowMapHeight;
         SerializedProperty m_ShadowDistance;
         SerializedProperty m_CascadeSplitRatios;
         SerializedProperty m_MaxShadowedLocalLights;
@@ -112,6 +132,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             m_HDREncoding = serializedObject.FindProperty("hdrEncoding");
             m_CascadeShadowMapResolution = serializedObject.FindProperty("cascadeShadowMapResolution");
             m_LocalShadowMapResolution = serializedObject.FindProperty("localShadowMapResolution");
+            m_LocalShadowMapHeight = serializedObject.FindProperty("localShadowMapHeight");
             m_ShadowDistance = serializedObject.FindProperty("shadowDistance");
             m_CascadeSplitRatios = serializedObject.FindProperty("cascadeSplitRatios");
             m_MaxShadowedLocalLights = serializedObject.FindProperty("maxShadowedLocalLights");
@@ -314,7 +335,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
 
                 InfinityInspectorGUI.DrawSectionSubheader("Directional Shadows");
                 InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_CascadeShadowMapResolution,
-                    new GUIContent("Cascade Shadow Map Resolution", "2x2 directional cascade atlas resolution (D32F)."),
+                    new GUIContent("Cascade Shadow Map Resolution", "Resolution of each directional cascade tile; the atlas is 2x2 (D32F)."),
                     s_ShadowResolutionValues, s_ShadowResolutionLabels);
                 InfinityInspectorGUI.DrawFloatFieldWithUnit(m_ShadowDistance,
                     new GUIContent("Shadow Distance", "Directional shadows end here, and local lights without their own Shadow Distance fade out by it (meters). 0 turns realtime shadows off."), "m", 0.0f);
@@ -326,20 +347,21 @@ namespace InfinityTech.Rendering.Pipeline.Editor
 
                 InfinityInspectorGUI.DrawSectionSubheader("Local Shadows & Caching");
                 InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_LocalShadowMapResolution,
-                    new GUIContent("Local Shadow Map Resolution", "Per-frame local shadow atlas resolution (D32F)."),
-                    s_ShadowResolutionValues, s_ShadowResolutionLabels);
+                    new GUIContent("Local Shadow Atlas Width", "Width of the per-frame local shadow atlas (D32F)."),
+                    s_LocalShadowAtlasValues, s_LocalShadowAtlasLabels);
+                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_LocalShadowMapHeight,
+                    new GUIContent("Local Shadow Atlas Height", "Height of the per-frame local shadow atlas. Tile tiers follow the shorter side, so 8192 x 4096 holds twice the tiles of 4096 x 4096 at the same tiers, for half the memory of 8192 x 8192."),
+                    s_LocalShadowHeightValues, s_LocalShadowHeightLabels);
                 EditorGUILayout.PropertyField(m_MaxShadowedLocalLights, new GUIContent("Max Shadowed Local Lights"));
                 InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_CachedShadowAtlasWidth,
-                    new GUIContent("Cached Shadow Atlas Width", "Atlas for local lights whose Shadow Update Mode is OnEnable or OnDemand; height equals Local Shadow Map Resolution."),
+                    new GUIContent("Cached Shadow Atlas Width", "Atlas for local lights whose Shadow Update Mode is OnEnable or OnDemand; height equals Local Shadow Atlas Height."),
                     s_CachedShadowWidthValues, s_CachedShadowWidthLabels);
 
-                if (!m_CascadeShadowMapResolution.hasMultipleDifferentValues && !m_LocalShadowMapResolution.hasMultipleDifferentValues && !m_CachedShadowAtlasWidth.hasMultipleDifferentValues)
+                if (!m_CascadeShadowMapResolution.hasMultipleDifferentValues && !m_LocalShadowMapResolution.hasMultipleDifferentValues
+                    && !m_LocalShadowMapHeight.hasMultipleDifferentValues && !m_CachedShadowAtlasWidth.hasMultipleDifferentValues)
                 {
-                    const double bytesToMiB = 1.0 / (1024.0 * 1024.0);
-                    double cRes = Mathf.Max(0, m_CascadeShadowMapResolution.intValue);
-                    double lRes = Mathf.Max(0, m_LocalShadowMapResolution.intValue);
-                    double cachedW = Mathf.Max(0, m_CachedShadowAtlasWidth.intValue);
-                    double shadowMiB = (cRes * cRes + lRes * lRes + cachedW * lRes) * 4.0 * bytesToMiB;
+                    double shadowMiB = EstimateShadowAtlasMiB(m_CascadeShadowMapResolution.intValue,
+                        m_LocalShadowMapResolution.intValue, m_LocalShadowMapHeight.intValue, m_CachedShadowAtlasWidth.intValue);
                     InfinityInspectorGUI.DrawMemoryReadout("Estimated Shadow Atlas VRAM", shadowMiB, "D32F");
                 }
 

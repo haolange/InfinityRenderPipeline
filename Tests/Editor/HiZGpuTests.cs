@@ -52,14 +52,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Graphics.CopyTexture(seed, closest); Graphics.CopyTexture(seed, furthest);
                 int count = PyramidMipBatch.MipCount(bw, bh);
                 int kernel = shader.FindKernel(farOnly ? "HiZ_FurthestGeneration" : "HiZ_Generation");
-                for (int first = 0; first < count; first += 4)
+                for (int first = 0; first < count; first += PyramidMipBatch.HiZMipsPerDispatch)
                 {
                     bool fromRaw = first == 0;
                     int srcMip = fromRaw ? 0 : first - 1;
                     int sourceWidth = fromRaw ? width : Math.Max(1, bw >> srcMip);
                     int sourceHeight = fromRaw ? height : Math.Max(1, bh >> srcMip);
                     int dw = Math.Max(1, bw >> first), dh = Math.Max(1, bh >> first);
-                    int writes = Math.Min(4, count - first);
+                    int writes = Math.Min(PyramidMipBatch.HiZMipsPerDispatch, count - first);
                     commands.SetComputeIntParam(shader, "_HiZRawSource", fromRaw ? 1 : 0);
                     commands.SetComputeIntParam(shader, "_HiZSourceMip", srcMip);
                     commands.SetComputeIntParam(shader, "_HiZMipWriteCount", writes);
@@ -68,7 +68,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     commands.SetComputeTextureParam(shader, kernel, "_HiZRawDepth", source);
                     commands.SetComputeTextureParam(shader, kernel, "_HiZSourceFurthest", fromRaw ? (Texture)source : furthest);
                     if (!farOnly) commands.SetComputeTextureParam(shader, kernel, "_HiZSourceClosest", fromRaw ? (Texture)source : closest);
-                    for (int i = 0; i < 4; ++i)
+                    for (int i = 0; i < PyramidMipBatch.HiZMipsPerDispatch; ++i)
                     {
                         int mip = first + Math.Min(i, writes - 1);
                         commands.SetComputeTextureParam(shader, kernel, "_HiZFurthest" + i, furthest, mip);

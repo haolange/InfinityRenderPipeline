@@ -30,7 +30,10 @@ namespace InfinityTech.Rendering.Pipeline
         [SerializeField] EHDREncoding hdrEncoding = EHDREncoding.PQ_Rec2020;
 
         [SerializeField] int cascadeShadowMapResolution = 2048;
+        // Width of the per-frame local shadow atlas; its height is localShadowMapHeight, or this width when that is 0.
         [SerializeField] int localShadowMapResolution = 2048;
+        [Min(0)]
+        [SerializeField] int localShadowMapHeight;
         [Min(0.0f)]
         [SerializeField] float shadowDistance = 128;
         // Cascade split positions as fractions of shadowDistance (the last cascade ends at shadowDistance).
@@ -39,7 +42,7 @@ namespace InfinityTech.Rendering.Pipeline
         [Range(1, 128)]
         [SerializeField] int maxShadowedLocalLights = 16;
         // Width of the cached shadow atlas for OnEnable / OnDemand local lights (its height is the local atlas
-        // resolution); 0 disables caching and every light renders every frame.
+        // height); 0 disables caching and every light renders every frame.
         [Min(0)]
         [SerializeField] int cachedShadowAtlasWidth = 4096;
         // Light probe system: Light Probe Groups (+ Light Probe Proxy Volumes) or Adaptive Probe Volumes.

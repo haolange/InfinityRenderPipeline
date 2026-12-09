@@ -1,6 +1,5 @@
 using UnityEngine;
 using Unity.Mathematics;
-using InfinityTech.Component;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.Temporal;
 
@@ -52,15 +51,5 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal CameraDimensionDescriptor WithCapacity(int2 internalCapacity, int2 displayCapacity)
             => new CameraDimensionDescriptor(this, internalCapacity, displayCapacity);
-
-        public static CameraDimensionDescriptor FromCamera(Camera camera, bool upscaling, float renderScale, InfinityAdditionalCameraData additional)
-        {
-            bool enableUpscaling = upscaling && camera.cameraType == CameraType.Game;
-            if (additional != null && additional.temporalOverride != ETemporalCameraOverride.FollowPipeline)
-            {
-                enableUpscaling = false;
-            }
-            return new CameraDimensionDescriptor(new int2(camera.pixelWidth, camera.pixelHeight), renderScale, enableUpscaling, camera.pixelRect);
-        }
     }
 }

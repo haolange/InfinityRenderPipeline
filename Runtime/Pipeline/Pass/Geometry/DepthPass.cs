@@ -76,24 +76,27 @@ namespace InfinityTech.Rendering.Pipeline
             public RGConstantsHandle unjitteredViewHandle;
             public UniformBuffer<ViewUniform> cameraView;
             public Vector4 displayScreenParams, renderScreenParams;
+            public bool wireframe;
         }
 
         // A resampled jittered depth cannot recover a stable silhouette from a single frame. Draw the same opaque
         // geometry on the display grid using the unjittered view, then restore the camera's normal global constants.
-        internal void RasterEditorOverlayDepth(in ViewContext context, in RGMeshDrawListHandle depthDrawListHandle,
-            in RGMeshDrawListHandle recoveryDrawListHandle)
+        // With wireframe the same lists rasterize as lines: the depth of the Scene view wireframe, for every surface the
+        // frame draws, mesh components included (Unity's wire overlay sees only Renderers).
+        internal RGTextureHandle RasterEditorDisplayDepth(in ViewContext context, in RGMeshDrawListHandle depthDrawListHandle,
+            in RGMeshDrawListHandle recoveryDrawListHandle, bool wireframe)
         {
             var size = context.dimensions.displaySize;
             var renderSize = context.dimensions.internalSize;
-            var descriptor = TextureDescriptor.CreateDepthStencil("DisplayDepthTexture", size.x, size.y,
+            var descriptor = TextureDescriptor.CreateDepthStencil(wireframe ? "SceneWireDepthTexture" : "DisplayDepthTexture", size.x, size.y,
                 m_Settings.config.depthStencilFormat, ETextureSizingDomain.Display);
-            RGTextureHandle depthHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.DisplayDepthBuffer, descriptor);
+            RGTextureHandle depthHandle = m_RGBuilder.CreateTexture(descriptor);
             RGRendererListHandle rendererHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera,
                 InfinityPassIDs.RasterDepthPass, new RenderQueueRange(0, 2999), SortingCriteria.QuantizedFrontToBack,
                 PerObjectData.None, m_Settings.enableInstanceBatch));
 
             RGRasterPassHandle<EditorOverlayDepthPassData> passHandle = m_RGBuilder.AddRasterPass<EditorOverlayDepthPassData>(
-                ProfilingSampler.Get(CustomSamplerId.RasterEditorOverlayDepth));
+                ProfilingSampler.Get(wireframe ? CustomSamplerId.RasterSceneWireDepth : CustomSamplerId.RasterEditorOverlayDepth));
             passHandle.EnableNativeRenderPass(false);
             passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
             ref EditorOverlayDepthPassData data = ref passHandle.GetPassData();
@@ -104,10 +107,12 @@ namespace InfinityTech.Rendering.Pipeline
             data.cameraView = context.state.viewUniform;
             data.displayScreenParams = new Vector4(size.x, size.y, 1f + 1f / size.x, 1f + 1f / size.y);
             data.renderScreenParams = new Vector4(renderSize.x, renderSize.y, 1f + 1f / renderSize.x, 1f + 1f / renderSize.y);
+            data.wireframe = wireframe;
             passHandle.SetExecuteFunc((in EditorOverlayDepthPassData passData, in RGRasterEncoder commands) =>
             {
                 commands.SetGlobalConstantBuffer(s_ViewUniformId, passData.unjitteredViewHandle);
                 commands.SetGlobalVector(PassShaderIDs.ScreenParams, passData.displayScreenParams);
+                commands.SetWireframe(passData.wireframe);
                 try
                 {
                     commands.SubmitMeshDrawList(passData.meshDrawListHandle);
@@ -117,10 +122,12 @@ namespace InfinityTech.Rendering.Pipeline
                 }
                 finally
                 {
+                    commands.SetWireframe(false);
                     passData.cameraView.Bind(commands);
                     commands.SetGlobalVector(PassShaderIDs.ScreenParams, passData.renderScreenParams);
                 }
             });
+            return depthHandle;
         }
 #endif
     }

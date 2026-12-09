@@ -107,7 +107,7 @@ namespace InfinityTech.Rendering.Pipeline
                 }
                 int atlasSize = math.max(1, m_Settings.cascadeShadowMapResolution);
                 AddShadowMomentPass(InfinityShaderIDs.CascadeShadowMap, InfinityShaderIDs.CascadeShadowMoments, ShadowMomentPassUtilityData.CascadeTextureName,
-                    ShadowMomentPassUtilityData.CascadeBlurTextureName, atlasSize, count, rects, depthParams, momentParams);
+                    ShadowMomentPassUtilityData.CascadeBlurTextureName, atlasSize, atlasSize, count, rects, depthParams, momentParams);
             }
 
             if (allocator.LocalMomentSliceCount > 0)
@@ -130,18 +130,18 @@ namespace InfinityTech.Rendering.Pipeline
                     momentParams[count] = new Vector4(ShadowMomentPassUtilityData.Mode(slice.shadowFilter), filter.evsmExponent, gpu.momentParams.x, filter.momentBlurRadius);
                     count++;
                 }
-                int atlasSize = math.max(1, ShadowAllocator.ResolveLocalAtlasResolution(m_Settings.localShadowMapResolution) / 2);
                 AddShadowMomentPass(InfinityShaderIDs.LocalShadowMap, InfinityShaderIDs.LocalShadowMoments, ShadowMomentPassUtilityData.LocalTextureName,
-                    ShadowMomentPassUtilityData.LocalBlurTextureName, atlasSize, count, rects, depthParams, momentParams);
+                    ShadowMomentPassUtilityData.LocalBlurTextureName, math.max(1, m_Settings.localShadowAtlasWidth / 2), math.max(1, m_Settings.localShadowAtlasHeight / 2),
+                    count, rects, depthParams, momentParams);
             }
 
             context.features.MarkProduced(EFrameFeature.ShadowMoments);
         }
 
-        void AddShadowMomentPass(RGResourceKey depthKey, RGResourceKey momentKey, string name, string blurName, int atlasSize, int sliceCount,
+        void AddShadowMomentPass(RGResourceKey depthKey, RGResourceKey momentKey, string name, string blurName, int atlasWidth, int atlasHeight, int sliceCount,
             Vector4[] rects, Vector4[] depthParams, Vector4[] momentParams)
         {
-            var descriptor = new TextureDescriptor(atlasSize, atlasSize)
+            var descriptor = new TextureDescriptor(atlasWidth, atlasHeight)
             {
                 name = name,
                 dimension = TextureDimension.Tex2D,

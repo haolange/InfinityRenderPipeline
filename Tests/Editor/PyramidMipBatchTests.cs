@@ -14,12 +14,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void HiZBatchCount_IsCeilMipCountDiv4()
+        public void HiZBatchCount_IsCeilMipCountDiv3()
         {
             Assert.AreEqual(1, PyramidMipBatch.HiZBatchCount(1));
-            Assert.AreEqual(1, PyramidMipBatch.HiZBatchCount(4));
-            Assert.AreEqual(2, PyramidMipBatch.HiZBatchCount(5));
-            Assert.AreEqual(3, PyramidMipBatch.HiZBatchCount(11));
+            Assert.AreEqual(1, PyramidMipBatch.HiZBatchCount(3));
+            Assert.AreEqual(2, PyramidMipBatch.HiZBatchCount(4));
+            Assert.AreEqual(4, PyramidMipBatch.HiZBatchCount(11));
         }
 
         [Test]

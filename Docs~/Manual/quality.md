@@ -14,7 +14,7 @@ settings, so changing a preset is a one-line code change.
 ## Pipeline Asset
 
 - **Shadow Filter Quality**: the same four presets or Custom for the shadow filters (see [Shadows](shadows.md)).
-- **Render Scale** (Game cameras, fixed-ratio super resolution), shadow resolutions and budgets, reflection probe
+- **Render Scale** (Game cameras and the Scene view, fixed-ratio super resolution), shadow resolutions and budgets, reflection probe
   resolution and count, cookie atlas size.
 - **Frame Settings**: which features cameras and reflection probe captures render (see [Editor tools](editor.md)).
 

@@ -17,6 +17,9 @@ namespace InfinityTech.Rendering.Pipeline
     internal sealed class UtilityPass
     {
         readonly RGBuilder m_RGBuilder;
+#if UNITY_EDITOR
+        readonly InfinityRenderPipelineResources m_Resources;
+#endif
         readonly PostProcessingPass m_PostProcessingPass;
         readonly UIOverlayPass m_UIOverlayPass;
         readonly FinalOutputPass m_FinalOutputPass;
@@ -25,7 +28,7 @@ namespace InfinityTech.Rendering.Pipeline
         readonly RenderCapturePass m_RenderCapturePass;
 #endif
 
-        internal UtilityPass(RGBuilder graph, PostProcessingPass postProcessingPass, UIOverlayPass uiOverlayPass,
+        internal UtilityPass(RGBuilder graph, InfinityRenderPipelineResources resources, PostProcessingPass postProcessingPass, UIOverlayPass uiOverlayPass,
             FinalOutputPass finalOutputPass
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , DebugViewPass debugViewPass, RenderCapturePass renderCapturePass
@@ -33,6 +36,9 @@ namespace InfinityTech.Rendering.Pipeline
             )
         {
             m_RGBuilder = graph;
+#if UNITY_EDITOR
+            m_Resources = resources;
+#endif
             m_PostProcessingPass = postProcessingPass;
             m_UIOverlayPass = uiOverlayPass;
             m_FinalOutputPass = finalOutputPass;
@@ -54,45 +60,51 @@ namespace InfinityTech.Rendering.Pipeline
                 m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.DisplayDepthBuffer, sourceHandle);
                 return;
             }
-            depthPass.RasterEditorOverlayDepth(context, depthDrawListHandle, recoveryDrawListHandle);
+            m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.DisplayDepthBuffer,
+                depthPass.RasterEditorDisplayDepth(context, depthDrawListHandle, recoveryDrawListHandle, false));
         }
 
-        // WireOverlay Graph
-        struct WireOverlayPassData
+        // SceneWire Graph
+        // Unity's default Scene view wireframe color (Preferences > Colors > Scene > Wireframe).
+        static readonly Color s_SceneWireColor = new Color(0f, 0f, 0f, 0.5f);
+        static readonly int s_SceneWireDepthTextureID = Shader.PropertyToID("SRV_SceneWireDepthTexture");
+        static readonly int s_DisplayDepthTextureID = Shader.PropertyToID("SRV_DisplayDepthTexture");
+        static readonly int s_SceneWireColorID = Shader.PropertyToID("_InfinitySceneWireColor");
+        static readonly int s_SceneWireBackgroundID = Shader.PropertyToID("_InfinitySceneWireBackground");
+
+        struct SceneWirePassData
         {
-            public RendererList rendererList;
-            public Vector4 screenParams;
+            public RGTextureHandle wireDepthHandle;
+            public RGTextureHandle sceneDepthHandle;
+            public Vector4 background;
+            public int shaderPass;
         }
-        
-        void RasterWireOverlay(in ViewContext context)
+
+        // The wire line depth composited onto the display color. Overlay tests the lines against the shaded display depth;
+        // Only replaces the image with the background and the lines.
+        void RasterSceneWire(in ViewContext context, ESceneWireMode mode, RGTextureHandle wireDepthHandle, int shaderPass)
         {
-            RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DisplayDepthBuffer);
             RGTextureHandle colorTextureHandle = m_RGBuilder.scoper.QueryTexture(context.sceneColor.display);
-
-            RendererList wireOverlayRendererList = context.scriptableRenderContext.CreateWireOverlayRendererList(context.camera);
-
+            RGRasterPassHandle<SceneWirePassData> passHandle = m_RGBuilder.AddRasterPass<SceneWirePassData>(ProfilingSampler.Get(CustomSamplerId.RasterSceneWireComposite));
+            passHandle.SetColorAttachment(colorTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+            ref SceneWirePassData passData = ref passHandle.GetPassData();
+            passData.wireDepthHandle = passHandle.ReadTexture(wireDepthHandle);
+            passData.sceneDepthHandle = mode == ESceneWireMode.Overlay
+                ? passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DisplayDepthBuffer))
+                : passData.wireDepthHandle;
+            Color background = context.camera.backgroundColor.linear;
+            passData.background = new Vector4(background.r, background.g, background.b, mode == ESceneWireMode.Only ? 1f : 0f);
+            passData.shaderPass = shaderPass;
+            passHandle.SetExecuteFunc((in SceneWirePassData passData, in RGRasterEncoder commands) =>
             {
-                RGRasterPassHandle<WireOverlayPassData> passHandle = m_RGBuilder.AddRasterPass<WireOverlayPassData>(ProfilingSampler.Get(CustomSamplerId.RasterWireOverlay));
-                // Unity forbids drawing gizmos / wire overlay inside BeginRenderPass.
-                passHandle.EnableNativeRenderPass(false);
-                passHandle.SetColorAttachment(colorTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
-                passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
-
-                ref WireOverlayPassData passData = ref passHandle.GetPassData();
-                {
-                    passData.rendererList = wireOverlayRendererList;
-                    var size = context.dimensions.displaySize;
-                    passData.screenParams = new Vector4(size.x, size.y, 1f + 1f / size.x, 1f + 1f / size.y);
-                }
-
-                passHandle.SetExecuteFunc((in WireOverlayPassData passData, in RGRasterEncoder cmdEncoder) =>
-                {
-                    cmdEncoder.SetGlobalVector(PassShaderIDs.ScreenParams, passData.screenParams);
-                    cmdEncoder.DrawRendererList(passData.rendererList);
-                });
-            }
+                commands.SetGlobalTexture(s_SceneWireDepthTextureID, passData.wireDepthHandle, RenderTextureSubElement.Depth);
+                commands.SetGlobalTexture(s_DisplayDepthTextureID, passData.sceneDepthHandle, RenderTextureSubElement.Depth);
+                commands.SetGlobalVector(s_SceneWireColorID, s_SceneWireColor);
+                commands.SetGlobalVector(s_SceneWireBackgroundID, passData.background);
+                commands.DrawProcedural(Matrix4x4.identity, GraphicsUtility.BlitMaterial, passData.shaderPass, MeshTopology.Triangles, 3);
+            });
         }
-        
+
         // Gizmos Graph
         struct GizmosPassData
         {
@@ -136,7 +148,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal void RecordCameraOutput(in ViewContext context, in RGMeshDrawListHandle depthDrawListHandle,
             in RGMeshDrawListHandle recoveryDrawListHandle, DepthPass depthPass)
         {
-            bool wire = false, gizmos = false;
+            ESceneWireMode wire = ESceneWireMode.None;
+            bool gizmos = false;
 #if UNITY_EDITOR
             if (context.policy.editorOverlays)
             {
@@ -148,7 +161,9 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         continue;
                     }
-                    wire = view.cameraMode.drawMode == DrawCameraMode.TexturedWire || view.cameraMode.drawMode == DrawCameraMode.Wireframe;
+                    DrawCameraMode drawMode = view.cameraMode.drawMode;
+                    wire = drawMode == DrawCameraMode.Wireframe ? ESceneWireMode.Only
+                        : drawMode == DrawCameraMode.TexturedWire ? ESceneWireMode.Overlay : ESceneWireMode.None;
                     break;
                 }
             }
@@ -170,13 +185,26 @@ namespace InfinityTech.Rendering.Pipeline
                 m_DebugViewPass.ComputeDebugView(context);
 #endif
 #if UNITY_EDITOR
-                if (plan.editorDepth)
+                if (plan.wire == ESceneWireMode.None)
                 {
-                    PrepareEditorOverlayDepth(context, depthDrawListHandle, recoveryDrawListHandle, depthPass);
+                    if (plan.gizmos)
+                    {
+                        PrepareEditorOverlayDepth(context, depthDrawListHandle, recoveryDrawListHandle, depthPass);
+                    }
                 }
-                if (plan.wireOverlay)
+                else
                 {
-                    RasterWireOverlay(context);
+                    RGTextureHandle wireDepthHandle = depthPass.RasterEditorDisplayDepth(context, depthDrawListHandle, recoveryDrawListHandle, true);
+                    if (plan.wire == ESceneWireMode.Overlay)
+                    {
+                        PrepareEditorOverlayDepth(context, depthDrawListHandle, recoveryDrawListHandle, depthPass);
+                    }
+                    else
+                    {
+                        // The wireframe alone hides the shaded surfaces: gizmos are occluded by the lines only.
+                        m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.DisplayDepthBuffer, wireDepthHandle);
+                    }
+                    RasterSceneWire(context, plan.wire, wireDepthHandle, m_Resources.blitPasses.sceneWireComposite);
                 }
                 if (plan.gizmos)
                 {
