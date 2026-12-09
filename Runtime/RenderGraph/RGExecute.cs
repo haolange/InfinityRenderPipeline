@@ -433,6 +433,12 @@ namespace InfinityTech.Rendering.RenderGraph
 
             if (passCompileInfo.pass.passType == EPassType.Raster)
             {
+                // Raster passes start filled. Engine wireframe state (Unity's Scene view Wireframe mode) does not reach
+                // graph draws; a pass that draws lines enables them in its own execute.
+                if (!inNativeRenderPass)
+                {
+                    graphContext.cmdBuffer.SetWireframe(false);
+                }
                 BindRasterTarget(ref graphContext, passCompileInfo, ref inNativeRenderPass);
                 BindInputAttachments(ref graphContext, passCompileInfo);
             }
