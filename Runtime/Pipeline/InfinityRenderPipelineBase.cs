@@ -470,7 +470,10 @@ namespace InfinityTech.Rendering.Pipeline
             bool engineWireframe = camera.cameraType == CameraType.SceneView && GL.wireframe;
             if (engineWireframe)
             {
+                // Queued before BeginCameraRendering, so callback draws are filled too.
                 cmdBuffer.SetWireframe(false);
+                scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
+                cmdBuffer.Clear();
             }
 #endif
             using (new ProfilingScope(cmdBuffer, renderContext.cameras.GetSampler(camera, cameraData)))
