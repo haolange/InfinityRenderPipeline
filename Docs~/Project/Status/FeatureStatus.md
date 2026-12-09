@@ -2,22 +2,24 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
-### Scene view super resolution and rectangular local shadow atlas — static gate only, 2026-12-09 (no Editor)
+### Scene view super resolution and rectangular local shadow atlas — local Metal acceptance, 2026-12-09
 
-The Scene view now plans its temporal frame with the same `CameraRenderPolicy.TemporalInput` as Game cameras and renders at the quality-preset render scale of the resolved backend. The pipeline asset's new Local Shadow Atlas Height (`localShadowMapHeight`, 0 = square) makes the per-frame local atlas rectangular, with tile tiers from the shorter side. Static check passed; no Editor ran here.
+Unity 6000.6.11f1, Apple M3 Max / Metal. The runtime image and atlas checks below used `49d1943a`; the full EditMode and shader sweep were repeated after `6415990c` and the cascade-estimate tests.
 
-- `TODO(UNVERIFIED)`: `SceneViewOutputTests` (temporal cameras upscale, non-temporal cameras stay native, camera overrides disable SR) and the two new `ShadowBudgetTests` atlas cases compile and pass.
-- `TODO(UNVERIFIED)`: with Upscaling resolved, the Scene view's internal size is the render scale of its display size; gizmo occlusion along silhouettes, the selection outline and click picking align with the image; resizing the Scene view resets history without a flood.
-- `TODO(UNVERIFIED)`: a still Scene view converges to an acceptable image at the Performance scale; it repaints on demand and its history is never recycled, so without Always Refresh it may hold few jitter samples. The hidden Scene view camera has no per-camera override; disabling super resolution is global.
-- `TODO(UNVERIFIED)`: an existing asset loads with `localShadowMapHeight = 0` and renders pixel-identically; at `8192 × 4096`, local tiles stay within the atlas, sample correctly in both halves, cached OnEnable / OnDemand tiles copy correctly, EVSM moments match, and the Showroom pendants receive more texels than at `4096 × 4096`.
+- **Metal compilation and tests:** 1,232 EditMode tests passed, zero failed and one skipped (unsupported async compute). This includes all 13 `SceneViewOutputTests` and 22 `ShadowBudgetTests`. The shader sweep compiled 81 shader passes and 153 compute kernels without errors (`recovery-full/results.xml`, `recovery-shader-sweep.json`).
+- **Scene view scale and still image:** FSR Performance rendered the Scene view at 820 × 873 for a 1639 × 1746 display, and the Game view at 1565 × 880 for 3129 × 1760; both reported mip bias -2. At the still showroom view, FSR at half scale was visibly softer than native TAA with Always Refresh off; enabling Always Refresh improved the image (`scene-temporal-debug.json`, `game-temporal-debug.json`, `scene-all-comparison.png`).
+- **Atlas sizes and tiers:** 8192 × 4096 produced a 4096 × 2048 EVSM moment atlas and a 2048 × 4096 cache; 4096 × 8192 produced 2048 × 4096 moments and a 2048 × 8192 cache. At the same camera position, three 120° pendant tiles changed from 512 each at 4096² to 1024, 1024 and 2048 at 8192 × 4096. The used OnEnable and OnDemand cache tiles copied bit-identically to the main atlas (`atlas-*-tiers.json`, `atlas-*-evsm-textures.json`, `atlas-evsm-capture/`, `atlas-vertical-capture/`).
+- **Asset and estimate:** the existing asset loaded with height 0. The authorised two-field edit was saved twice with identical bytes and restored byte-for-byte. The VRAM estimate counts the four cascade tiles, local atlas and cache; tests cover 224 MiB for 8192 × 4096, 256 MiB for 4096 × 8192, and 160 MiB for 4096² (`rp-restored-reimport.json`, `ShadowBudgetTests`).
+- **Asset state:** all 3,227 files under Assets remained byte-identical and no open scene or the RP Asset was dirty. The Editor reported 90 dirty imported Mesh subassets from Core compute ray tracing, the previously documented buffer-target issue (see the wide-spot acceptance below); the strict no-dirty-assets check therefore did not pass (`current-asset-state.json`).
+- `TODO(UNVERIFIED)`: full jitter-cycle gizmo occlusion, selection, picking, wireframe, continuous resize, independent histories and Preview; matched-view Scene/Game mip-bias appearance.
+- `TODO(UNVERIFIED)`: old-asset pixel comparison against baseline and direct sampling verification across both atlas halves.
 
-### Ray-tracing instance handles and mesh import — static gate only, 2026-12-09 (no Editor)
+### Ray-tracing instance handles and mesh import — local Metal acceptance, 2026-12-09
 
-`InfinityRayTracingEnvironment` no longer treats `handle >= 0` as validity: CoreRP's compute backend XORs every handle with a random value, so negative handles were never removed or moved. Importing a ModelImporter asset or a Mesh main asset now clears the acceleration structure once and registers every instance again (`MeshImportNotifier`). Static check passed; no Editor ran here.
-
-- `TODO(UNVERIFIED)`: `RayTracingInputContractTests` compute-backend cases (seeded negative handles with removal and transform update; destroyed native mesh; destroyed shared native mesh while a custom instance is added; mesh import rebuilds every BLAS) compile and pass on Metal and D3D12.
-- `TODO(UNVERIFIED)`: on the compute backend, RTAO occlusion leaves with a destroyed object and an unloaded scene and follows a moved object.
-- `TODO(UNVERIFIED)`: editing and reimporting an FBX (ModelImporter) changes the RTAO occlusion shape; reimporting a texture does not clear the structure.
+- **Metal tests:** all seven `RayTracingInputContractTests` passed, including all three compute cases without skips (`recovery-full/results.xml`).
+- **Compute backend:** two Editor sessions produced negative handles. Moving and destroying an object updated and removed a negative instance handle; RTAO followed the moved blocker and disappeared after destruction and after unloading its scene (`handles-session-1.json`, `handles-session-2.json`, `handle3-transform.json`, `handle3-removed.json`, `rtao-scene-*/`).
+- **Imports:** editing and reimporting an FBX moved its RTAO occlusion and advanced the acceleration-structure clear count once. Importing a texture did not advance it. Reimporting a mesh subasset whose main asset was not a ModelImporter or Mesh did not clear the structure, consistent with the stated scope (`rtao-fbx-*/`, `texture-clear-after.json`, `submesh-clear-after.json`). Runtime checks used `49d1943a`.
+- `TODO(UNVERIFIED)`: D3D12 hardware-backend tests and runtime regression check.
 
 ### Depth pyramid UAV count — analysis only, 2026-12-09
 
