@@ -4,12 +4,17 @@ The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTim
 
 ### Ray-tracing instance handles and mesh import — static gate only, 2026-12-09 (no Editor)
 
-`InfinityRayTracingEnvironment` no longer treats `handle >= 0` as validity: CoreRP's compute backend XORs every handle with a random value, so negative handles were never removed or moved. A model or mesh import now clears the acceleration structure once and registers every instance again (`MeshImportNotifier`). Static check passed; no Editor ran here.
+`InfinityRayTracingEnvironment` no longer treats `handle >= 0` as validity: CoreRP's compute backend XORs every handle with a random value, so negative handles were never removed or moved. Importing a ModelImporter asset or a Mesh main asset now clears the acceleration structure once and registers every instance again (`MeshImportNotifier`). Static check passed; no Editor ran here.
 
-- `TODO(UNVERIFIED)`: `RayTracingInputContractTests` compute-backend cases (seeded negative handles; destroyed native mesh; shared native mesh destroyed before a custom instance; mesh import re-registration) compile and pass on Metal and D3D12.
+- `TODO(UNVERIFIED)`: `RayTracingInputContractTests` compute-backend cases (seeded negative handles with removal and transform update; destroyed native mesh; destroyed shared native mesh while a custom instance is added; mesh import rebuilds every BLAS) compile and pass on Metal and D3D12.
 - `TODO(UNVERIFIED)`: on the compute backend, RTAO occlusion leaves with a destroyed object and an unloaded scene and follows a moved object.
-- `TODO(UNVERIFIED)`: editing and reimporting an FBX changes the RTAO occlusion shape; reimporting a texture does not clear the structure.
-- `TODO(UNVERIFIED)`: the host project's Windows Graphics APIs list, which decides whether the `Compute_PyramidDepth` nine-UAV diagnostic (Direct3D 11 feature level 11.0) appears; D3D11 is not a supported API.
+- `TODO(UNVERIFIED)`: editing and reimporting an FBX (ModelImporter) changes the RTAO occlusion shape; reimporting a texture does not clear the structure.
+
+### Depth pyramid UAV count — analysis only, 2026-12-09
+
+`HiZ_Generation` in `Compute_PyramidDepth.compute` binds nine UAVs (history depth and four closest and four furthest levels). Eight is the Direct3D 11 feature level 11.0 limit; Direct3D 11 is not a supported API. A host-project import reported the diagnostic; D3D12 readbacks on an RTX 5090 were correct.
+
+- `TODO(UNVERIFIED)`: the graphics API named by the diagnostic, and whether the host project's Windows Graphics APIs list still contains Direct3D 11.
 
 ### Wide spot shadow resolution and per-light shadow distance — local Metal acceptance, 2026-12-09
 

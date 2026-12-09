@@ -1,11 +1,13 @@
+using System;
 using UnityEditor;
 using UnityEngine;
 
 namespace InfinityTech.Rendering.Pipeline.Editor
 {
     /// <summary>
-    /// A model or mesh asset import rewrites its Mesh objects in place. The ray-tracing environment registers its instances
-    /// again in the next sync so the acceleration structure rebuilds their geometry; no asset is changed.
+    /// Importing a ModelImporter asset, or an asset whose main object is a Mesh, updates its Mesh objects in place. The
+    /// ray-tracing environment registers its instances again in the next sync so the acceleration structure rebuilds their
+    /// geometry; no asset is changed. Meshes from other importers, or stored as subassets of other assets, are not detected.
     /// </summary>
     sealed class MeshImportNotifier : AssetPostprocessor
     {
@@ -13,7 +15,8 @@ namespace InfinityTech.Rendering.Pipeline.Editor
         {
             foreach (string path in importedAssets)
             {
-                if (AssetImporter.GetAtPath(path) is ModelImporter || AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(Mesh))
+                Type mainType = AssetDatabase.GetMainAssetTypeAtPath(path);
+                if (mainType == typeof(Mesh) || (mainType == typeof(GameObject) && AssetImporter.GetAtPath(path) is ModelImporter))
                 {
                     InfinityRayTracingEnvironment.NotifyMeshesImported();
                     return;

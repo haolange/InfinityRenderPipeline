@@ -224,27 +224,11 @@ namespace InfinityTech.Rendering.Pipeline
 
         public void TryInitialize()
         {
-            if (m_Disposed || IsReady || !LoadResources())
-            {
-                return;
-            }
-
-            if (RayTracingContext.IsBackendSupported(RayTracingBackend.Hardware))
-            {
-                CreateContext(RayTracingBackend.Hardware);
-            }
-            else if (RayTracingContext.IsBackendSupported(RayTracingBackend.Compute))
-            {
-                CreateContext(RayTracingBackend.Compute);
-            }
-            else
-            {
-                BackendKind = ERayTracingBackend.Unavailable;
-                BlockReason = "No UnifiedRayTracing backend is supported on this GPU.";
-            }
+            RayTracingBackend backend = RayTracingContext.IsBackendSupported(RayTracingBackend.Hardware) ? RayTracingBackend.Hardware : RayTracingBackend.Compute;
+            TryInitialize(backend);
         }
 
-        // Initializes on one named backend, so a device that prefers hardware can still exercise the compute backend.
+        // Initializes on one named backend; tests name the compute backend on a device that prefers hardware.
         internal void TryInitialize(RayTracingBackend backend)
         {
             if (m_Disposed || IsReady || !LoadResources())
@@ -255,7 +239,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (!RayTracingContext.IsBackendSupported(backend))
             {
                 BackendKind = ERayTracingBackend.Unavailable;
-                BlockReason = "UnifiedRayTracing backend " + backend + " is not supported on this GPU.";
+                BlockReason = "No UnifiedRayTracing backend is supported on this GPU.";
                 return;
             }
             CreateContext(backend);

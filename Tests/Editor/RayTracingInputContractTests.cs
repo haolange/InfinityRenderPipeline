@@ -111,15 +111,32 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         static int AccelInstanceCount(InfinityRayTracingEnvironment env, out bool anyNegativeHandle)
         {
-            FieldInfo field = env.Accel.GetType().GetField("m_RadeonInstances", BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.IsNotNull(field, "CoreRP ComputeRayTracingAccelStruct no longer stores its instances in m_RadeonInstances.");
-            var instances = (IDictionary)field.GetValue(env.Accel);
+            IDictionary instances = AccelDictionary(env, "m_RadeonInstances");
             anyNegativeHandle = false;
             foreach (object key in instances.Keys)
             {
                 anyNegativeHandle |= (int)key < 0;
             }
             return instances.Count;
+        }
+
+        static IDictionary AccelDictionary(InfinityRayTracingEnvironment env, string fieldName)
+        {
+            FieldInfo field = env.Accel.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(field, "CoreRP ComputeRayTracingAccelStruct no longer has " + fieldName + ".");
+            return (IDictionary)field.GetValue(env.Accel);
+        }
+
+        static List<object> AccelInstanceValues(InfinityRayTracingEnvironment env, string instanceFieldName)
+        {
+            var values = new List<object>();
+            foreach (object instance in AccelDictionary(env, "m_RadeonInstances").Values)
+            {
+                FieldInfo field = instance.GetType().GetField(instanceFieldName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                Assert.IsNotNull(field, "CoreRP RadeonRaysInstance no longer has " + instanceFieldName + ".");
+                values.Add(field.GetValue(instance));
+            }
+            return values;
         }
 
         static void AssertAccelMatchesTracking(InfinityRayTracingEnvironment env, ref bool sawNegativeHandle, string step)
@@ -180,6 +197,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == replacementMesh));
                         Assert.IsFalse(env.Geometry.Any(x => x.native && x.owner == UnityEntityId.ToUInt64(first.GetComponent<MeshRenderer>())));
                         AssertAccelMatchesTracking(env, ref sawNegativeHandle, "Destroyed mesh left the structure, seed " + seed);
+
+                        List<object> transformsBeforeMove = AccelInstanceValues(env, "localToWorldTransform");
+                        second.transform.position = new Vector3(2, 0, 0);
+                        env.CollectGeometry(fixture.world);
+                        List<object> transformsAfterMove = AccelInstanceValues(env, "localToWorldTransform");
+                        Assert.IsTrue(transformsAfterMove.Any(after => !transformsBeforeMove.Any(before => before.Equals(after))),
+                            "A moved native instance updates its transform in the structure, seed " + seed);
                     }
                 }
                 finally
@@ -195,7 +219,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void ComputeBackendRemovesSharedNativeMeshBeforeCustomInstanceIsAdded()
+        public void ComputeBackendRemovesNativeInstancesOfADestroyedSharedMeshWhileAddingACustomInstance()
         {
             bool sawNegativeHandle = false;
             foreach (int seed in s_HandleSeeds)
@@ -264,8 +288,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     env.CollectGeometry(world);
                     Assert.AreEqual(0, env.IncrementalAddCount, "An idle sync registers nothing again.");
 
+                    var blasBeforeImport = new List<object>();
+                    foreach (object blas in AccelDictionary(env, "m_MeshBlases").Values) blasBeforeImport.Add(blas);
+
                     InfinityRayTracingEnvironment.NotifyMeshesImported();
                     env.CollectGeometry(world);
+                    foreach (object blas in AccelDictionary(env, "m_MeshBlases").Values)
+                        Assert.IsFalse(blasBeforeImport.Any(before => ReferenceEquals(before, blas)), "Every BLAS is rebuilt from the imported mesh.");
                     Assert.AreEqual(1, env.ClearCount, "An import releases every instance once.");
                     Assert.AreEqual(registered, env.IncrementalAddCount, "Every instance is registered again from the imported mesh.");
                     Assert.AreEqual(registered, env.InstanceCount);
