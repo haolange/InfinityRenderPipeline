@@ -2,6 +2,25 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Ray-tracing instance handles and mesh import — Windows D3D12 verification, 2026-12-09
+
+`InfinityRayTracingEnvironment` no longer treats `handle >= 0` as validity: CoreRP's compute backend XORs every handle with a random value, so negative handles were never removed or moved. Importing a ModelImporter asset or a Mesh main asset now clears the acceleration structure once and registers every instance again (`MeshImportNotifier`).
+
+- Unity 6000.6.11f1, Windows Direct3D 12, NVIDIA GeForce RTX 5090, Editor PID 42120: refresh reported `ASSEMBLIES_CURRENT=1` and `REFRESH_STABLE=1`. All 7 `RayTracingInputContractTests` passed, none skipped. The three compute cases exercised negative handles, destroyed native and shared meshes, transform updates, and re-registration after mesh-import notification.
+- A temporary FBX was edited and reimported with a compute environment holding 14 instances: the imported mesh center moved 0.5 world units, the clear count advanced from 1 to 2, and 14 instances were registered afterwards. Reimporting a temporary texture left the import epoch, clear count and all 14 instances unchanged. The first generated FBX was malformed and produced one out-of-range mesh-index diagnostic; the corrected fixture imported successfully. The temporary assets were deleted.
+- Full EditMode across all assemblies: 1,216 passed, 7 failed, 0 skipped (1,223 total). Failures: `ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite` (tolerance), `ProductionPresent_GrayTransferAndBoundary(1)` and `(2)` (readback timeouts), both `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` cases (numeric mismatch), `SceneViewOutputTests.Present_GrayCard_EncodesSdrOnce_AndPreservesLinearTargets` (readback timeout), and `SubsurfaceGpuTests.RasterScatter_ConservesUnscatteredColorAndKeepsProfilesApart(NoStencilBit)` (readback timeout). No baseline comparison was made for these failures.
+- The new Editor log window contained no `accel struct does not contain instanceHandle` message and no InfinityRP log flood. Test XML and logs were recorded under `intermediate/rt-handle-fix/20261209/` and removed after acceptance as requested.
+- `TODO(UNVERIFIED)`: repeat `RayTracingInputContractTests` and full EditMode on Mac/Metal; no Mac was available for this run.
+- `TODO(UNVERIFIED)`: on the compute backend, RTAO occlusion leaves with a destroyed object and an unloaded scene and follows a moved object.
+- `TODO(UNVERIFIED)`: visually verify the RTAO occlusion shape after changing and reimporting an FBX.
+
+### Depth pyramid UAV count — analysis only, 2026-12-09
+
+`HiZ_Generation` in `Compute_PyramidDepth.compute` binds nine UAVs (history depth and four closest and four furthest levels). Eight is the Direct3D 11 feature level 11.0 limit; Direct3D 11 is not a supported API. A host-project import reported the diagnostic; D3D12 readbacks on an RTX 5090 were correct.
+
+- Windows host settings on 2026-12-09: automatic Graphics API selection was off and the list contained only Direct3D 12. `ShaderUtil.GetComputeShaderMessages` returned no messages for the depth pyramid shader in this run.
+- `TODO(UNVERIFIED)`: the graphics API named by the earlier diagnostic; it did not recur in the new log window.
+
 ### Wide spot shadow resolution and per-light shadow distance — local Metal acceptance, 2026-12-09
 
 Compared `b6a827a2` with `e6d9953` plus the Inspector Undo fix `903c8b5d` in Unity 6000.6.11f1 on Apple M3 Max / Metal, using the sole Editor, PID 45748. The task's local intermediate directory was deleted after acceptance; the names below identify the records used for the checks.

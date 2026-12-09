@@ -81,6 +81,8 @@ namespace InfinityTech.Rendering.Pipeline
             public override int GetHashCode() => HashCode.Combine(entityHandle, elementIndex);
         }
 
+        // A Unified Ray Tracing instance handle is opaque: the compute backend obfuscates it, so any int value, negative
+        // included, can be valid. A custom instance always holds one; a native instance holds one only while active.
         struct TrackedCustomInstance
         {
             public int accelHandle;
@@ -159,6 +161,10 @@ namespace InfinityTech.Rendering.Pipeline
         ulong m_SyncedTransform = ulong.MaxValue;
         int m_SyncedSceneRootCount = -1;
         int m_NextFakeHandle = 1;
+#if UNITY_EDITOR
+        static int s_MeshImportEpoch;
+        int m_SyncedMeshImportEpoch;
+#endif
         bool m_NativeStructureDirty = true;
         int m_InstanceCount;
         bool m_NeedsBuild;
@@ -194,6 +200,7 @@ namespace InfinityTech.Rendering.Pipeline
             SceneManager.sceneUnloaded += OnSceneUnloaded;
 #if UNITY_EDITOR
             ObjectChangeEvents.changesPublished += OnObjectChangesPublished;
+            m_SyncedMeshImportEpoch = s_MeshImportEpoch;
 #endif
         }
 
@@ -217,11 +224,29 @@ namespace InfinityTech.Rendering.Pipeline
 
         public void TryInitialize()
         {
-            if (m_Disposed || IsReady)
+            RayTracingBackend backend = RayTracingContext.IsBackendSupported(RayTracingBackend.Hardware) ? RayTracingBackend.Hardware : RayTracingBackend.Compute;
+            TryInitialize(backend);
+        }
+
+        // Initializes on one named backend; tests name the compute backend on a device that prefers hardware.
+        internal void TryInitialize(RayTracingBackend backend)
+        {
+            if (m_Disposed || IsReady || !LoadResources())
             {
                 return;
             }
 
+            if (!RayTracingContext.IsBackendSupported(backend))
+            {
+                BackendKind = ERayTracingBackend.Unavailable;
+                BlockReason = "No UnifiedRayTracing backend is supported on this GPU.";
+                return;
+            }
+            CreateContext(backend);
+        }
+
+        bool LoadResources()
+        {
             m_Resources = new RayTracingResources();
             bool loaded = m_Resources.LoadFromRenderPipelineResources();
 #if UNITY_EDITOR
@@ -235,27 +260,13 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 BlockReason = "UnifiedRayTracing resources are missing (RayTracingRenderPipelineResources / CoreRP kernels).";
                 BackendKind = ERayTracingBackend.Unavailable;
-                return;
             }
+            return loaded;
+        }
 
-            RayTracingBackend backend;
-            if (RayTracingContext.IsBackendSupported(RayTracingBackend.Hardware))
-            {
-                backend = RayTracingBackend.Hardware;
-                BackendKind = ERayTracingBackend.Hardware;
-            }
-            else if (RayTracingContext.IsBackendSupported(RayTracingBackend.Compute))
-            {
-                backend = RayTracingBackend.Compute;
-                BackendKind = ERayTracingBackend.Compute;
-            }
-            else
-            {
-                BackendKind = ERayTracingBackend.Unavailable;
-                BlockReason = "No UnifiedRayTracing backend is supported on this GPU.";
-                return;
-            }
-
+        void CreateContext(RayTracingBackend backend)
+        {
+            BackendKind = backend == RayTracingBackend.Hardware ? ERayTracingBackend.Hardware : ERayTracingBackend.Compute;
             try
             {
                 m_Context = new RayTracingContext(backend, m_Resources);
@@ -335,7 +346,15 @@ namespace InfinityTech.Rendering.Pipeline
             IncrementalUpdateCount = 0;
             IncrementalRemoveCount = 0;
 
-            bool anyMutation = SyncCustomInstances(world);
+            bool anyMutation = false;
+#if UNITY_EDITOR
+            if (m_SyncedMeshImportEpoch != s_MeshImportEpoch)
+            {
+                anyMutation = ReleaseInstancesAfterMeshImport();
+                m_SyncedMeshImportEpoch = s_MeshImportEpoch;
+            }
+#endif
+            anyMutation |= SyncCustomInstances(world);
             anyMutation |= SyncNativeInstances();
 
             int activeNative = 0;
@@ -363,6 +382,35 @@ namespace InfinityTech.Rendering.Pipeline
                 BlockReason = string.Empty;
             }
         }
+
+#if UNITY_EDITOR
+        // A mesh import updates the Mesh object in place: its reference and EntityId stay, so neither tracking nor the
+        // backend's BLAS cache (keyed by EntityId) sees new geometry. Every instance leaves the acceleration structure,
+        // which frees every BLAS, before this sync registers the scene again from the imported data.
+        internal static void NotifyMeshesImported()
+        {
+            unchecked
+            {
+                ++s_MeshImportEpoch;
+            }
+        }
+
+        bool ReleaseInstancesAfterMeshImport()
+        {
+            if (m_CustomInstances.Count == 0 && m_NativeInstances.Count == 0)
+            {
+                return false;
+            }
+            m_Accel?.ClearInstances();
+            ClearCount++;
+            m_CustomInstances.Clear();
+            m_NativeInstances.Clear();
+            m_SyncedStructural = -1;
+            m_SyncedTransform = ulong.MaxValue;
+            m_NativeStructureDirty = true;
+            return true;
+        }
+#endif
 
         bool SyncCustomInstances(MeshWorld world)
         {
@@ -586,7 +634,6 @@ namespace InfinityTech.Rendering.Pipeline
                         if (inst.active)
                         {
                             RemoveAccelInstance(inst.accelHandle);
-                            inst.accelHandle = -1;
                             inst.active = false;
                             IncrementalRemoveCount++;
                         }
@@ -707,7 +754,7 @@ namespace InfinityTech.Rendering.Pipeline
                                     IncrementalRemoveCount++;
                                     changed = true;
                                 }
-                                int handle = isActiveAndVisible ? AddAccelInstance(mesh, section, in matrix) : -1;
+                                int handle = isActiveAndVisible ? AddAccelInstance(mesh, section, in matrix) : 0;
                                 if (isActiveAndVisible)
                                 {
                                     IncrementalAddCount++;
@@ -736,7 +783,6 @@ namespace InfinityTech.Rendering.Pipeline
                                 else
                                 {
                                     RemoveAccelInstance(existing.accelHandle);
-                                    existing.accelHandle = -1;
                                     existing.active = false;
                                     IncrementalRemoveCount++;
                                 }
@@ -756,7 +802,7 @@ namespace InfinityTech.Rendering.Pipeline
                         }
                         else
                         {
-                            int handle = isActiveAndVisible ? AddAccelInstance(mesh, section, in matrix) : -1;
+                            int handle = isActiveAndVisible ? AddAccelInstance(mesh, section, in matrix) : 0;
                             if (isActiveAndVisible)
                             {
                                 IncrementalAddCount++;
@@ -828,7 +874,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         void UpdateAccelTransform(int handle, in Matrix4x4 matrix)
         {
-            if (m_Accel != null && handle >= 0)
+            if (m_Accel != null)
             {
                 m_Accel.UpdateInstanceTransform(handle, matrix);
             }
@@ -836,7 +882,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         void RemoveAccelInstance(int handle)
         {
-            if (m_Accel != null && handle >= 0)
+            if (m_Accel != null)
             {
                 m_Accel.RemoveInstance(handle);
             }
