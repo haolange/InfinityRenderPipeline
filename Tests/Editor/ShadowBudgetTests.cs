@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using UnityEngine;
 using Unity.Collections;
 using InfinityTech.Component;
 using InfinityTech.Rendering.LightPipeline;
@@ -145,6 +146,48 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(0, dropped);
             Assert.IsTrue(ShadowAllocator.IsPackedBelowDesiredTier(packed[0], desired), "The held tile is below the light's wanted tier.");
             Assert.IsFalse(ShadowAllocator.IsPackedBelowDesiredTier(0, desired), "An unpacked light belongs only in dropped.");
+        }
+
+        [TestCase(2048, 0, 2048, 2048)]
+        [TestCase(8192, 4096, 8192, 4096)]
+        [TestCase(4096, 8192, 4096, 8192)]
+        [TestCase(3000, 1500, 2048, 1024)]
+        [TestCase(16, 0, 64, 64)]
+        public void LocalAtlasSize_SnapsEachDimensionAndAZeroHeightIsSquare(int width, int height, int expectedWidth, int expectedHeight)
+        {
+            ShadowAllocator.ResolveLocalAtlasSize(width, height, out int resolvedWidth, out int resolvedHeight);
+            Assert.AreEqual(expectedWidth, resolvedWidth);
+            Assert.AreEqual(expectedHeight, resolvedHeight);
+        }
+
+        [Test]
+        public void RectangularAtlas_KeepsTheTiersOfItsShorterSideAndDoublesItsCapacity()
+        {
+            ShadowAllocator.ResolveLocalTileBounds(4096, 4096, out int squareMin, out int squareMax);
+            ShadowAllocator.ResolveLocalTileBounds(8192, 4096, out int wideMin, out int wideMax);
+            ShadowAllocator.ResolveLocalTileBounds(4096, 8192, out int tallMin, out int tallMax);
+            Assert.AreEqual(squareMin, wideMin);
+            Assert.AreEqual(squareMax, wideMax);
+            Assert.AreEqual(squareMin, tallMin);
+            Assert.AreEqual(squareMax, tallMax);
+
+            var square = new ShadowAtlasLayout();
+            var wide = new ShadowAtlasLayout();
+            square.Configure(4096, 4096, squareMin, squareMax);
+            wide.Configure(8192, 4096, wideMin, wideMax);
+            Assert.AreEqual(2 * square.TotalTexels, wide.TotalTexels);
+            Assert.AreEqual(2 * square.MaxMinTileCapacity, wide.MaxMinTileCapacity);
+
+            int squareTiles = 0;
+            while (square.TryAllocate(squareMax, out _, out _)) squareTiles++;
+            int wideTiles = 0;
+            while (wide.TryAllocate(wideMax, out _, out Vector4 rect))
+            {
+                Assert.LessOrEqual(rect.x + rect.z, 8192);
+                Assert.LessOrEqual(rect.y + rect.w, 4096);
+                wideTiles++;
+            }
+            Assert.AreEqual(2 * squareTiles, wideTiles);
         }
 
         [Test]

@@ -125,6 +125,8 @@ Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/
 - Target development refresh/capture tools by explicit project/process. Refresh invokes public AssetDatabase through Unity CLI, with no cross-session UI fallback; temporary native capture compiler caches are cleaned on exit.
 
 ### Added
+- Local Shadow Atlas Height on the pipeline asset: the per-frame local shadow atlas may be rectangular (e.g., `8192 × 4096`). Tile tiers follow the shorter side. The default, `Same As Width`, keeps existing assets square and unchanged. Width now offers 8192.
+- The Scene view renders at the super-resolution render scale like Game cameras; gizmos and wireframe stay at display resolution.
 - Per-light shadow distance: `InfinityAdditionalLightData.shadowDistance` (Light → Shadows, Lighting Explorer column). 0 follows the asset's Shadow Distance; a local light may set a shorter or longer one, and its shadow fades over the last 10% of it. Culling reaches the longest local distance in use.
 - `InfinityPipeline/Surface` features: anisotropy, coating, sheen, screen-space or pre-integrated subsurface, thin transmission, a second specular lobe and iridescence, with presets Standard, Skin, Skin Pre-integrated, Cloth, Silk, Brushed Metal, Coated and Glass; `InfinityPipeline/LayeredSurface` (two to four layers, vertex color or mask, height blend) and `InfinityPipeline/Hair` (Fiber model).
 - `InfinityMaterialGUI` (schema-driven, presets derived from keywords) and `InfinityTerrainLitGUI`.

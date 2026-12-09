@@ -124,7 +124,8 @@ namespace InfinityTech.Rendering.Pipeline
             ShadowFilterSettings filter = settings.shadowFilter;
             // The cascade atlas holds 2x2 tiles of cascadeShadowMapResolution.
             float cascadeSize = settings.cascadeShadowMapResolution * 2;
-            float localSize = ShadowAllocator.ResolveLocalAtlasResolution(settings.localShadowMapResolution);
+            float localWidth = settings.localShadowAtlasWidth;
+            float localHeight = settings.localShadowAtlasHeight;
             Matrix4x4[] matrices = allocator.CascadeMatrices;
             Vector4[] spheres = allocator.CascadeSpheres;
             Vector4[] cascades = allocator.CascadeParams;
@@ -135,7 +136,7 @@ namespace InfinityTech.Rendering.Pipeline
                 cascadeParameters0 = cascades[0], cascadeParameters1 = cascades[1], cascadeParameters2 = cascades[2], cascadeParameters3 = cascades[3],
                 cascadeSplitDistances = allocator.CascadeSplitDistances,
                 cascadeMapSize = new Vector4(cascadeSize, cascadeSize, 1 / cascadeSize, 1 / cascadeSize),
-                localMapSize = new Vector4(localSize, localSize, 1 / localSize, 1 / localSize),
+                localMapSize = new Vector4(localWidth, localHeight, 1 / localWidth, 1 / localHeight),
                 filterParameters = CascadeShadowPassUtilityData.FilterParams(filter),
                 momentParameters = ShadowMomentPassUtilityData.SamplingParams(filter),
                 cascadeCount = allocator.CascadeAllocatedCount,

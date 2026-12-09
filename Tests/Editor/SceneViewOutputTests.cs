@@ -3,6 +3,7 @@ using UnityEngine.TestTools;
 using UnityEngine.Rendering;
 using UnityEditor;
 using InfinityTech.Component;
+using InfinityTech.Rendering.Temporal;
 using NUnit.Framework;
 using Unity.Mathematics;
 using UnityEngine;
@@ -118,51 +119,47 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(scale < 1, dimensions.downscaled);
         }
 
-        [TestCase(CameraType.SceneView)]
-        [TestCase(CameraType.Preview)]
-        public void EditorCameras_IgnoreGameScale(CameraType type)
+        static readonly TemporalSettings s_HalfScaleUpscaling =
+            new TemporalSettings(ETemporalBackend.FSR, ETemporalReconstructionMode.Upscaling, ETemporalQuality.Performance, 0.35f);
+
+        static CameraDimensionDescriptor PlanDimensions(CameraType cameraType, ETemporalCameraOverride cameraOverride, Rect viewport)
         {
-            var go = new GameObject("DimensionCamera");
-            var target = new RenderTexture(641, 479, 0);
-            try
-            {
-                var camera = go.AddComponent<Camera>();
-                camera.enabled = false;
-                camera.targetTexture = target;
-                camera.cameraType = type;
-                var dimensions = CameraDimensionDescriptor.FromCamera(camera, true, 0.5f, null);
-                Assert.IsFalse(dimensions.upscaling);
-                Assert.AreEqual(dimensions.displaySize, dimensions.internalSize);
-            }
-            finally
-            {
-                Object.DestroyImmediate(go);
-                Object.DestroyImmediate(target);
-            }
+            var planner = new TemporalReconstructionSystem(TemporalDeviceCapabilities.AllCrossPlatformSupported);
+            CameraRenderPolicy policy = CameraRenderPolicy.For(cameraType);
+            var displaySize = new int2((int)viewport.width, (int)viewport.height);
+            TemporalFrameRequirements requirements = planner.PlanFrame(
+                policy.TemporalInput(displaySize, true, cameraOverride, in s_HalfScaleUpscaling, false), out _);
+            return new CameraDimensionDescriptor(in requirements, viewport);
         }
 
-        [Test]
-        public void CameraOff_DisablesSRWithoutChangingOutputViewport()
+        [TestCase(CameraType.Game)]
+        [TestCase(CameraType.SceneView)]
+        public void TemporalCameras_RenderAtTheUpscalingScale(CameraType type)
         {
-            var go = new GameObject("DimensionCamera");
-            var target = new RenderTexture(641, 479, 0);
-            try
-            {
-                var camera = go.AddComponent<Camera>();
-                camera.enabled = false;
-                camera.targetTexture = target;
-                var additional = go.AddComponent<InfinityAdditionalCameraData>();
-                additional.temporalOverride = InfinityTech.Rendering.Temporal.ETemporalCameraOverride.Off;
-                var dimensions = CameraDimensionDescriptor.FromCamera(camera, true, 0.5f, additional);
-                Assert.IsFalse(dimensions.upscaling);
-                Assert.AreEqual(dimensions.displaySize, dimensions.internalSize);
-                Assert.AreEqual(camera.pixelRect, dimensions.outputViewport);
-            }
-            finally
-            {
-                Object.DestroyImmediate(go);
-                Object.DestroyImmediate(target);
-            }
+            CameraDimensionDescriptor dimensions = PlanDimensions(type, ETemporalCameraOverride.FollowPipeline, new Rect(0, 0, 641, 479));
+            Assert.IsTrue(dimensions.upscaling);
+            Assert.AreEqual(new int2(321, 240), dimensions.internalSize);
+            Assert.AreEqual(new int2(641, 479), dimensions.displaySize);
+        }
+
+        [TestCase(CameraType.Preview)]
+        [TestCase(CameraType.Reflection)]
+        public void NonTemporalCameras_RenderAtDisplayResolution(CameraType type)
+        {
+            CameraDimensionDescriptor dimensions = PlanDimensions(type, ETemporalCameraOverride.FollowPipeline, new Rect(0, 0, 641, 479));
+            Assert.IsFalse(dimensions.upscaling);
+            Assert.AreEqual(dimensions.displaySize, dimensions.internalSize);
+        }
+
+        [TestCase(ETemporalCameraOverride.Off)]
+        [TestCase(ETemporalCameraOverride.ForceNativeAA)]
+        public void CameraOverride_DisablesSRWithoutChangingOutputViewport(ETemporalCameraOverride cameraOverride)
+        {
+            var viewport = new Rect(13, 27, 641, 479);
+            CameraDimensionDescriptor dimensions = PlanDimensions(CameraType.Game, cameraOverride, viewport);
+            Assert.IsFalse(dimensions.upscaling);
+            Assert.AreEqual(dimensions.displaySize, dimensions.internalSize);
+            Assert.AreEqual(viewport, dimensions.outputViewport);
         }
 
         [TestCase(GraphicsFormat.R16G16B16A16_SFloat, EOutputEncodePolicy.LinearTarget)]

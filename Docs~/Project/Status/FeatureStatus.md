@@ -2,6 +2,14 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Scene view super resolution and rectangular local shadow atlas — static gate only, 2026-12-09 (no Editor)
+
+The Scene view now plans its temporal frame with the same `CameraRenderPolicy.TemporalInput` as Game cameras and renders at the asset's render scale. The pipeline asset's new Local Shadow Atlas Height (`localShadowMapHeight`, 0 = square) makes the per-frame local atlas rectangular, with tile tiers from the shorter side. Static check passed; no Editor ran here.
+
+- `TODO(UNVERIFIED)`: `SceneViewOutputTests` (temporal cameras upscale, non-temporal cameras stay native, camera overrides disable SR) and the two new `ShadowBudgetTests` atlas cases compile and pass.
+- `TODO(UNVERIFIED)`: with Upscaling resolved, the Scene view's internal size is the render scale of its display size; gizmo occlusion along silhouettes, the selection outline and click picking align with the image; resizing the Scene view resets history without a flood.
+- `TODO(UNVERIFIED)`: an existing asset loads with `localShadowMapHeight = 0` and renders pixel-identically; at `8192 × 4096`, local tiles stay within the atlas, sample correctly in both halves, cached OnEnable / OnDemand tiles copy correctly, EVSM moments match, and the Showroom pendants receive more texels than at `4096 × 4096`.
+
 ### Ray-tracing instance handles and mesh import — static gate only, 2026-12-09 (no Editor)
 
 `InfinityRayTracingEnvironment` no longer treats `handle >= 0` as validity: CoreRP's compute backend XORs every handle with a random value, so negative handles were never removed or moved. Importing a ModelImporter asset or a Mesh main asset now clears the acceleration structure once and registers every instance again (`MeshImportNotifier`). Static check passed; no Editor ran here.

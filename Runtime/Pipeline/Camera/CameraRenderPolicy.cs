@@ -1,4 +1,6 @@
+using Unity.Mathematics;
 using UnityEngine;
+using InfinityTech.Rendering.Temporal;
 
 namespace InfinityTech.Rendering.Pipeline
 {
@@ -25,6 +27,15 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Jitter, TAA/SR and every feature that accumulates history (SSR, SSGI, GTAO, volumetric fog/cloud).
         public bool temporal => renderClass == ECameraRenderClass.Full;
+
+        // This camera's temporal plan request. Every temporal camera, Scene view included, may upscale at the asset's
+        // render scale; the Editor overlays read display-resolution depth redrawn for them (RasterEditorOverlayDepth).
+        internal TemporalPlanInput TemporalInput(int2 displaySize, bool temporalRecorded, ETemporalCameraOverride cameraOverride,
+            in TemporalSettings settings, bool forceHistoryReset)
+        {
+            bool allowed = temporal && temporalRecorded;
+            return new TemporalPlanInput(displaySize, allowed, allowed, cameraOverride, settings, forceHistoryReset);
+        }
 
         // Exposure, bloom, ACES/grading LUT, vignette and grain. Capture cameras store radiance, not display values.
         public bool postProcessing => renderClass != ECameraRenderClass.Capture;

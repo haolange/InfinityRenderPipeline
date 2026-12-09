@@ -129,10 +129,9 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
 
-            int shadowMapResolution = ShadowAllocator.ResolveLocalAtlasResolution(m_Settings.localShadowMapResolution);
             int matrixCount = sliceCount;
 
-            TextureDescriptor shadowMapDsc = new TextureDescriptor(shadowMapResolution, shadowMapResolution);
+            TextureDescriptor shadowMapDsc = new TextureDescriptor(m_Settings.localShadowAtlasWidth, m_Settings.localShadowAtlasHeight);
             {
                 shadowMapDsc.name = LocalShadowPassUtilityData.TextureName;
                 shadowMapDsc.dimension = TextureDimension.Tex2D;
