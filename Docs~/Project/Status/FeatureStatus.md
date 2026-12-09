@@ -32,12 +32,13 @@ Unity 6000.6.11f1, Apple M3 Max / Metal. The runtime image and atlas checks belo
 - **Imports:** editing and reimporting an FBX moved its RTAO occlusion and advanced the acceleration-structure clear count once. Importing a texture did not advance it. Reimporting a mesh subasset whose main asset was not a ModelImporter or Mesh did not clear the structure, consistent with the stated scope (`rtao-fbx-*/`, `texture-clear-after.json`, `submesh-clear-after.json`). Runtime checks used `49d1943a`.
 - `TODO(UNVERIFIED)`: D3D12 hardware-backend tests and runtime regression check.
 
-### Depth pyramid UAV count — static gate only, 2026-12-10 (no Editor)
+### Depth pyramid UAV count — Windows Direct3D 12 acceptance, 2026-12-10
 
 The 2026-12-09 analysis held that the nine-UAV `HiZ_Generation` kernel hit only the Direct3D 11 limit. The 2026-12-10 Windows run refuted it: with `Direct3D12` the only Windows Graphics API, the console reported `There are more uavs (9) than the maximum supported (8) in ComputeShader 'Compute_PyramidDepth' kernel 'HiZ_Generation'.` Unity compiles compute shaders to eight UAVs on Direct3D 12 too. `PyramidMipBatch.HiZMipsPerDispatch` is now 3, so the kernel binds seven (history depth, closest and furthest for three mips); a 1080p pyramid takes four dispatches instead of three.
 
 - 2026-12-10 Windows Direct3D 12 (`1452de8`): no new UAV diagnostic after the refresh (the console still held the one from before it). `HiZGpuTests.EveryMipMatchesQuadExtrema_AndIgnoresPadding` failed in seven cases with mip 3 unwritten: the test's own dispatch loop still bound four mips per dispatch, and `_HiZFurthest3` / `_HiZClosest3` no longer exist. The test now takes `PyramidMipBatch.HiZMipsPerDispatch`.
-- `TODO(UNVERIFIED)`: `HiZGpuTests` and `PyramidMipBatchTests` pass on Direct3D 12 and Metal; a cleared console shows no UAV diagnostic after a refresh.
+- 2026-12-10 Windows Direct3D 12 (`b9cdf60`): a cleared console showed no UAV diagnostic after a refresh; 1,235 EditMode tests, 1,232 passed, 3 failed — the known Direct3D 12 numeric failures (`ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite`, `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` ×2), with the Editor in the foreground throughout.
+- `TODO(UNVERIFIED)`: `HiZGpuTests` on Metal after the three-mip batch.
 
 ### Windows Direct3D 12 acceptance of the Scene view work — 2026-12-10
 
