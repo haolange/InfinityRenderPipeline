@@ -28,7 +28,8 @@ namespace InfinityTech.Rendering.Pipeline
             this.wire = wire;
             this.gizmos = gizmos;
             this.debugOutput = debugOutput;
-            linearIntermediate = debugOutput || linearCapture || editorDepth ||
+            // A struct constructor cannot read a property of this before every field is assigned.
+            linearIntermediate = debugOutput || linearCapture || wire != ESceneWireMode.None || gizmos ||
                 (uiOverlay && policy != EOutputEncodePolicy.HardwareSRGB);
         }
 
