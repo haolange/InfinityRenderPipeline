@@ -4,7 +4,9 @@ namespace InfinityTech.Rendering.Pipeline
 {
     public static class PyramidMipBatch
     {
-        public const int HiZMipsPerDispatch = 4;
+        // The closest kernel binds history depth plus closest and furthest per mip: 1 + 2 * 3 = 7 UAVs. Unity compiles
+        // compute shaders to an 8-UAV limit on Direct3D 12 as well.
+        public const int HiZMipsPerDispatch = 3;
         public const int ColorPyramidMipsPerDispatch = 2;
 
         public static int MipCount(int width, int height)

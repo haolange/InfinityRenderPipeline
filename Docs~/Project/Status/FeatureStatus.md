@@ -32,11 +32,19 @@ Unity 6000.6.11f1, Apple M3 Max / Metal. The runtime image and atlas checks belo
 - **Imports:** editing and reimporting an FBX moved its RTAO occlusion and advanced the acceleration-structure clear count once. Importing a texture did not advance it. Reimporting a mesh subasset whose main asset was not a ModelImporter or Mesh did not clear the structure, consistent with the stated scope (`rtao-fbx-*/`, `texture-clear-after.json`, `submesh-clear-after.json`). Runtime checks used `49d1943a`.
 - `TODO(UNVERIFIED)`: D3D12 hardware-backend tests and runtime regression check.
 
-### Depth pyramid UAV count — analysis only, 2026-12-09
+### Depth pyramid UAV count — static gate only, 2026-12-10 (no Editor)
 
-`HiZ_Generation` in `Compute_PyramidDepth.compute` binds nine UAVs (history depth and four closest and four furthest levels). Eight is the Direct3D 11 feature level 11.0 limit; Direct3D 11 is not a supported API. A host-project import reported the diagnostic; D3D12 readbacks on an RTX 5090 were correct.
+The 2026-12-09 analysis held that the nine-UAV `HiZ_Generation` kernel hit only the Direct3D 11 limit. The 2026-12-10 Windows run refuted it: with `Direct3D12` the only Windows Graphics API, the console reported `There are more uavs (9) than the maximum supported (8) in ComputeShader 'Compute_PyramidDepth' kernel 'HiZ_Generation'.` Unity compiles compute shaders to eight UAVs on Direct3D 12 too. `PyramidMipBatch.HiZMipsPerDispatch` is now 3, so the kernel binds seven (history depth, closest and furthest for three mips); a 1080p pyramid takes four dispatches instead of three.
 
-- `TODO(UNVERIFIED)`: the graphics API named by the diagnostic, and whether the host project's Windows Graphics APIs list still contains Direct3D 11.
+- `TODO(UNVERIFIED)`: the diagnostic is gone on Direct3D 12; `PyramidMipBatchTests` and the Hi-Z consumers (occlusion, SSR, SSGI) pass on Direct3D 12 and Metal.
+
+### Windows Direct3D 12 acceptance of the Scene view work — 2026-12-10
+
+Unity CLI against the Windows Example project, Direct3D 12, branch `0bbbf1e`.
+
+- **Tests:** 1,235 EditMode tests, 1,229 passed, 6 failed. The runner attributed three failures to log messages produced by its own Editor queries and three to numeric assertions; `RayTracingInputContractTests` passed 7 of 7. `TODO(UNVERIFIED)`: the names and messages of the six failures.
+- **Wireframe:** `DecalTextureCopyGpuTests.CopyIntoMipOneOfSliceOne_KeepsTheWholePicture` passed with the Scene view in Wireframe mode. Scene_Showroom Wireframe showed black lines on the gray background; Shaded Wireframe showed lines with upscaling on and off; Shaded Scene and Game views rendered normally (Scene view camera rendered offscreen by the CLI).
+- `TODO(UNVERIFIED)`: gizmo alignment and click picking with upscaling (the CLI's synthetic mouse events did not select reliably; its picking call raised `Handles.GetClosestPickingID called outside an editor OnGUI`), and local shadow shapes in both halves of a rectangular atlas (both halves held valid slices at 2048 × 1024; the screenshot could not show each light's shape). The asset was restored to height 0 with its original hash.
 
 ### Wide spot shadow resolution and per-light shadow distance — local Metal acceptance, 2026-12-09
 

@@ -22,8 +22,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int WriteCount = Shader.PropertyToID("_HiZMipWriteCount");
         internal static readonly int HistoryDepth = Shader.PropertyToID("_HiZHistoryDepth");
         internal static readonly int WriteHistoryDepth = Shader.PropertyToID("_HiZWriteHistoryDepth");
-        internal static readonly int[] Closest = { Shader.PropertyToID("_HiZClosest0"), Shader.PropertyToID("_HiZClosest1"), Shader.PropertyToID("_HiZClosest2"), Shader.PropertyToID("_HiZClosest3") };
-        internal static readonly int[] Furthest = { Shader.PropertyToID("_HiZFurthest0"), Shader.PropertyToID("_HiZFurthest1"), Shader.PropertyToID("_HiZFurthest2"), Shader.PropertyToID("_HiZFurthest3") };
+        internal static readonly int[] Closest = { Shader.PropertyToID("_HiZClosest0"), Shader.PropertyToID("_HiZClosest1"), Shader.PropertyToID("_HiZClosest2") };
+        internal static readonly int[] Furthest = { Shader.PropertyToID("_HiZFurthest0"), Shader.PropertyToID("_HiZFurthest1"), Shader.PropertyToID("_HiZFurthest2") };
     }
 
     internal sealed class HiZPass
