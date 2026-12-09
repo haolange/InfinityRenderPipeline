@@ -255,6 +255,7 @@ Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/
 - The `redundantparam` static check: a pass receives its dependencies in its constructor.
 
 ### Fixed
+- `HiZ_Generation` bound nine UAVs, over the eight Unity allows a compute kernel on Direct3D 12 as well; the Hi-Z pyramid now generates three mips per dispatch (seven UAVs).
 - Scene view Wireframe mode drew a black image with large gray triangles, and Shaded Wireframe missed the lines of `MeshComponent` entities. Unity's `GL.wireframe` rasterized every full-screen and shading draw as lines, and Unity's wire overlay sees only Renderers. The camera now renders filled, and the pipeline draws the wireframe itself from the frame's own opaque depth lists (`RasterSceneWireDepth`, `RasterSceneWireComposite`); Unity's wire overlay renderer list is no longer drawn.
 - The shadow atlas debug views stretched a non-square atlas into a square (already the default 2:1 cached atlas); they now letterbox by the atlas aspect. The asset Inspector's shadow VRAM estimate counted the cascade atlas at a quarter of its 2 × 2 tile size.
 - Ray-traced occlusion on the compute backend removes and moves instances whose handle is negative. The backend obfuscates handles, so in about half of all sessions no instance ever left the acceleration structure: destroyed objects and unloaded scenes kept occluding and moved objects stayed in place.
