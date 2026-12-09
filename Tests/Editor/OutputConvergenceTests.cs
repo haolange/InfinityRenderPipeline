@@ -23,13 +23,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsFalse(new OutputPlan(false, policy, false, false, ESceneWireMode.None, false).linearIntermediate);
         }
 
-        [TestCase(true, false, ESceneWireMode.None, false)]
-        [TestCase(false, true, ESceneWireMode.None, false)]
-        [TestCase(false, false, ESceneWireMode.Overlay, false)]
-        [TestCase(false, false, ESceneWireMode.Only, false)]
-        [TestCase(false, false, ESceneWireMode.None, true)]
-        public void LinearConsumers_RequireOwnedIntermediate(bool debug, bool capture, ESceneWireMode wire, bool gizmos)
+        // ESceneWireMode is internal, so a public test method takes it as int.
+        [TestCase(true, false, (int)ESceneWireMode.None, false)]
+        [TestCase(false, true, (int)ESceneWireMode.None, false)]
+        [TestCase(false, false, (int)ESceneWireMode.Overlay, false)]
+        [TestCase(false, false, (int)ESceneWireMode.Only, false)]
+        [TestCase(false, false, (int)ESceneWireMode.None, true)]
+        public void LinearConsumers_RequireOwnedIntermediate(bool debug, bool capture, int wireMode, bool gizmos)
         {
+            var wire = (ESceneWireMode)wireMode;
             var plan = new OutputPlan(false, EOutputEncodePolicy.HardwareSRGB, debug, capture, wire, gizmos);
             Assert.IsTrue(plan.linearIntermediate);
             Assert.AreEqual(wire != ESceneWireMode.None || gizmos, plan.editorDepth);
