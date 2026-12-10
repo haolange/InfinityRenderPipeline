@@ -1,0 +1,29 @@
+# Global Illumination
+
+Global Illumination is the pipeline's own world-space light field: the surfaces of a baked volume are relit every frame from the current Infinity lights, the sky and their own bounces, and every surface without a lightmap samples the result in place of Adaptive Probe Volumes. Lights may change color, intensity and enable state and the sky may change without a bake; moving a light, changing static geometry or editing a material needs either a refresh producer (below) or a new bake.
+
+## Setup
+
+1. On the RP Asset, set **Light Probe System** to **Global Illumination** and pick the **Profile** under it. The profile fixes the probe spacing, the gather directions and the resident capacities; scene assets are baked per profile.
+   | Profile | Finest probe spacing | Gather directions | Shading pages around the camera |
+   |---|---|---|---|
+   | Mobile | 1 m | 32 | 4 |
+   | Standard | 1 m | 64 | 9 |
+   | High | 0.5 m | 64 | 27 |
+2. Add **InfinityRenderer → Global Illumination Volume** to an empty GameObject and set its **Size** to cover the playable space (pages are 32 m cubes).
+3. Press **Bake** on the volume, or **Window → Infinity → Lighting → Bake Global Illumination** for every volume. The bake runs in the background (cancel from the progress bar); it writes `<Scene>_GlobalIllumination/<Volume>_<Profile>.bytes` and `.asset` next to the scene and assigns them to the volume. Save the scene to keep the assignment.
+
+The bake reads static casters within the volume grown by twice its transport distance: static Mesh Components with **Affect Indirect Lighting**, and MeshRenderers that are static shadow casters. Albedo is the material's **Base Color** (texture detail is not baked) and emission its **Emission** color. Every enabled Infinity light is a cooked light.
+
+## Runtime behavior
+
+- **Residency.** Pages near the camera shade; their neighbors relight. A page starts shading one frame after it and the pages it reads have been relit, so new pages fade in over the first frames.
+- **Visibility backend** (RP Asset → Global Illumination → Visibility Backend). **Automatic** uses shadow rays when the asset enables ray tracing on hardware, otherwise **Shadow Map**. **Ray** without hardware ray tracing is an error. The rays per frame budget refreshes moved or new lights; with a budget of 0 the field is pure cook. The Shadow Map producer is not implemented yet: on that backend moved or new lights contribute nothing to the field until a bake.
+- **Falling back.** A position outside the shading pages continues with the Light Probe Proxy Volume, the light probes and the sky, as in [Baked lighting](baked-gi.md).
+- **Bare lights.** Only lights with Infinity Light Data are relit or cooked ([Lights](lights.md)).
+
+## Limits
+
+Material edits need a bake. There is no runtime transport refresh (moved static geometry keeps its cooked gather sources), no relit reflection probes, no second-order probes, and volumetric fog and clouds keep the sky ambient. The solver ignores the Sky Light's rotation and intensity scale. Ambient occlusion radius is a Volume setting; a larger GTAO radius suits the field's soft contact.
+
+Runtime results, images and the Unity Test Runner are unverified on this build; see [Feature status](../Project/Status/FeatureStatus.md).

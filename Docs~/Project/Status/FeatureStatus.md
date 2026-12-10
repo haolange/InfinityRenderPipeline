@@ -2,6 +2,14 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Global illumination bake runner — static gate, 2026-12-10
+
+`GlobalIlluminationBakeRunner` (volume Inspector **Bake**, **Window → Infinity → Lighting → Bake Global Illumination**) extracts static casters, materials and Infinity lights on the main thread (light hashes through `LightRecordPack.ResolveVisibilityHash`, the runtime's function), bakes on a worker thread with the BVH caster, writes the payload and asset next to the scene and assigns them with the cooked lights; the runtime rebuilds its directory on `GlobalIlluminationComponent.s_ContentRevision`. Cooked directional visibility traces across the scene like the runtime producer.
+
+- **Static check — PASS** (0 errors, 0 warnings; Roslyn parse 0 errors). **Full shader suite — PASS** (455 of 455 with DXC).
+- `TODO(UNVERIFIED)`: compilation; `Mesh.AcquireReadOnlyMeshData` on non-readable imported meshes in the Editor; bake time and memory of a production scene on the worker thread; the assignment's undo and scene dirtiness; that a baked volume lights the Game view.
+- Not implemented: debug views and counters in the Rendering Debugger, validation scenarios (furnace, backend parity, pure cook, path-traced reference), the build processor that keeps only the target profile's asset, the Unified Ray Tracing caster for faster bakes.
+
 ### Global illumination receivers — shader compile and static gate, 2026-12-10
 
 Surfaces sample the field in `FetchBakedLighting` under `GLOBAL_ILLUMINATION_L1` (page table with coordinate check, page index, brick atlas; Fast cells trilinear, Boundary cells weighted by validity, directional depth and normal facing). GBuffer, Forward and Translucent bind it through `GlobalIlluminationInputs`; the stripper drops the variant when no asset selects Global Illumination.

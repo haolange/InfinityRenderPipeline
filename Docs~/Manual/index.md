@@ -13,6 +13,7 @@ Editor windows use Unity Editor styles. This manual describes their behavior. It
 - [Lights](lights.md)
 - [Shadows](shadows.md)
 - [Baked lighting](baked-gi.md)
+- [Global Illumination](global-illumination.md)
 - [Reflection probes](reflection-probes.md)
 - [Mesh content](mesh.md)
 - [Screen-space effects](screen-space.md)

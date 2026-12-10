@@ -41,6 +41,7 @@ namespace InfinityTech.Rendering.SceneModules
         GlobalIlluminationDirectory m_Directory = GlobalIlluminationDirectory.Empty;
         List<int>[] m_PageRuns = Array.Empty<List<int>>();
         int m_DirectoryRevision = -1;
+        int m_DirectoryContentRevision = -1;
         bool m_Staged;
         bool m_ReseedPending;
         int m_StaticCasterRevision;
@@ -130,10 +131,11 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 return;
             }
-            if (m_DirectoryRevision != table.revision)
+            if (m_DirectoryRevision != table.revision || m_DirectoryContentRevision != GlobalIlluminationComponent.s_ContentRevision)
             {
                 RebuildDirectory();
                 m_DirectoryRevision = table.revision;
+                m_DirectoryContentRevision = GlobalIlluminationComponent.s_ContentRevision;
             }
             m_StaticCasterRevision = meshes.staticGridRevision + s_StaticCasterEditRevision;
             m_InterestPoints[0] = interestPoint;

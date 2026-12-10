@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using InfinityTech.Component;
+using InfinityTech.Rendering.Pipeline;
+using Object = UnityEngine.Object;
+
+namespace InfinityTech.Rendering.GlobalIllumination.Editor
+{
+    /// <summary>
+    /// Bakes global illumination volumes on request: the scene is extracted on the main thread, the engine-free baker runs on
+    /// a worker thread, and the result is written on the main thread as a payload (.bytes, a TextAsset) and a
+    /// GlobalIlluminationAsset next to the scene, then assigned to the volume with its cooked lights (undoable; the scene is
+    /// marked dirty, never saved). Cancelling abandons the running bake's result. One bake runs at a time; the others wait.
+    /// </summary>
+    internal static class GlobalIlluminationBakeRunner
+    {
+        sealed class Job
+        {
+            public GlobalIlluminationComponent volume;
+            public EGlobalIlluminationProfile profile;
+            public InfinityAdditionalLightData[] cookedLights;
+            public Task<BakeResult> task;
+            public double startTime;
+        }
+
+        static readonly Queue<(GlobalIlluminationComponent volume, EGlobalIlluminationProfile profile)> s_Queue = new Queue<(GlobalIlluminationComponent, EGlobalIlluminationProfile)>();
+        static Job s_Job;
+
+        internal static bool isBaking => s_Job != null;
+
+        [MenuItem("Window/Infinity/Lighting/Bake Global Illumination")]
+        static void BakeAllVolumes()
+        {
+            EGlobalIlluminationProfile profile = ResolveActiveProfile();
+            foreach (GlobalIlluminationComponent volume in Object.FindObjectsByType<GlobalIlluminationComponent>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID))
+            {
+                Enqueue(volume, profile);
+            }
+        }
+
+        // The profile the active pipeline asset reads; Standard when the active pipeline is not Infinity.
+        internal static EGlobalIlluminationProfile ResolveActiveProfile()
+        {
+            return GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset asset
+                ? asset.ResolveSettings().globalIllumination.profile
+                : EGlobalIlluminationProfile.Standard;
+        }
+
+        internal static void Enqueue(GlobalIlluminationComponent volume, EGlobalIlluminationProfile profile)
+        {
+            s_Queue.Enqueue((volume, profile));
+            if (s_Job == null)
+            {
+                StartNext();
+            }
+        }
+
+        static void StartNext()
+        {
+            while (s_Queue.Count > 0)
+            {
+                (GlobalIlluminationComponent volume, EGlobalIlluminationProfile profile) = s_Queue.Dequeue();
+                if (volume == null)
+                {
+                    continue;
+                }
+                BakeScene scene = GlobalIlluminationSceneExtraction.Extract(volume, out InfinityAdditionalLightData[] cookedLights);
+                BakeSettings settings = BakeSettings.Default(profile);
+                settings.transportDistance = Mathf.Min(volume.transportDistance, PageAddress.PageSize);
+                s_Job = new Job
+                {
+                    volume = volume,
+                    profile = profile,
+                    cookedLights = cookedLights,
+                    startTime = EditorApplication.timeSinceStartup,
+                    task = Task.Run(() => GlobalIlluminationBaker.Bake(scene, new BvhRayCaster(scene), settings)),
+                };
+                EditorApplication.update += Poll;
+                return;
+            }
+        }
+
+        static void Poll()
+        {
+            Job job = s_Job;
+            double elapsed = EditorApplication.timeSinceStartup - job.startTime;
+            string name = job.volume != null ? job.volume.name : "a removed volume";
+            if (!job.task.IsCompleted)
+            {
+                if (EditorUtility.DisplayCancelableProgressBar("Global Illumination", $"Baking {name} ({job.profile}), {elapsed:F0} s", 0.5f))
+                {
+                    Finish();
+                    s_Queue.Clear();
+                    Debug.Log($"InfinityRP: the global illumination bake of {name} was cancelled; its result is discarded.");
+                }
+                return;
+            }
+            Finish();
+            if (job.task.IsFaulted)
+            {
+                Debug.LogException(job.task.Exception.GetBaseException(), job.volume);
+            }
+            else if (job.volume != null)
+            {
+                Write(job, job.task.Result);
+            }
+            StartNext();
+        }
+
+        static void Finish()
+        {
+            EditorUtility.ClearProgressBar();
+            EditorApplication.update -= Poll;
+            s_Job = null;
+        }
+
+        static void Write(Job job, BakeResult result)
+        {
+            GlobalIlluminationComponent volume = job.volume;
+            string scenePath = volume.gameObject.scene.path;
+            string parent = string.IsNullOrEmpty(scenePath) ? "Assets" : Path.GetDirectoryName(scenePath).Replace('\\', '/');
+            string folderName = (string.IsNullOrEmpty(scenePath) ? "Untitled" : Path.GetFileNameWithoutExtension(scenePath)) + "_GlobalIllumination";
+            string folder = parent + "/" + folderName;
+            if (!AssetDatabase.IsValidFolder(folder))
+            {
+                AssetDatabase.CreateFolder(parent, folderName);
+            }
+            string stem = $"{folder}/{volume.name}_{job.profile}";
+            File.WriteAllBytes(stem + ".bytes", result.payload);
+            AssetDatabase.ImportAsset(stem + ".bytes", ImportAssetOptions.ForceSynchronousImport);
+            TextAsset payload = AssetDatabase.LoadAssetAtPath<TextAsset>(stem + ".bytes");
+
+            GlobalIlluminationAsset asset = AssetDatabase.LoadAssetAtPath<GlobalIlluminationAsset>(stem + ".asset");
+            if (asset == null)
+            {
+                asset = ScriptableObject.CreateInstance<GlobalIlluminationAsset>();
+                asset.Assign(job.profile, payload);
+                AssetDatabase.CreateAsset(asset, stem + ".asset");
+            }
+            else
+            {
+                asset.Assign(job.profile, payload);
+                EditorUtility.SetDirty(asset);
+            }
+            AssetDatabase.SaveAssetIfDirty(asset);
+
+            Undo.RecordObject(volume, "Bake Global Illumination");
+            volume.AssignCook(job.profile, asset, job.cookedLights);
+            EditorUtility.SetDirty(volume);
+            EditorSceneManager.MarkSceneDirty(volume.gameObject.scene);
+            BakeReport report = result.report;
+            Debug.Log($"InfinityRP: baked global illumination of {volume.name} ({job.profile}): {report.pageCount} pages, {report.probeCount} probes, " +
+                $"{report.surfelCount} surfels, {result.payload.Length / 1048576.0:F1} MiB.", volume);
+        }
+    }
+}

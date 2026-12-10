@@ -12,6 +12,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     public static class VisibilityBake
     {
+        const float DirectionalShadowDistance = 1e5f;
+
         public static void Bake(BakeScene scene, List<BakePage> pages, IRayCaster caster, in BakeSettings settings)
         {
             foreach (BakePage page in pages)
@@ -37,7 +39,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                             if (light.kind == EBakeLightKind.Directional)
                             {
                                 Vector3 toLight = Vector3.Normalize(-light.direction + jitter);
-                                lit += caster.TraceAny(origin, toLight, settings.transportDistance) ? 0 : 1;
+                                // A directional shadow reaches across the whole scene, like the runtime ray producer's.
+                                lit += caster.TraceAny(origin, toLight, DirectionalShadowDistance) ? 0 : 1;
                             }
                             else
                             {
