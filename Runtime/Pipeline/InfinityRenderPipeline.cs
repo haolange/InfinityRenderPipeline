@@ -151,6 +151,12 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
+        // The frame's camera-independent pass list, run once before the cameras. Order is derived from the declared reads
+        // and writes (R18).
+        private protected override void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer)
+        {
+        }
+
         // The camera's pass list in submission order. Each record call has its own CPU marker.
         private protected override void RecordCamera(in ViewContext context, CommandBuffer cmdBuffer)
         {

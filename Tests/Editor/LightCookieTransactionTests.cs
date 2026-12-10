@@ -52,7 +52,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // The camera fails before its pass reaches the queue.
-        void FailCamera() => m_Atlas.CameraFailed(false);
+        void FailCamera() => m_Atlas.GraphFailed(false);
 
         [Test]
         public void FailedCamera_RequeuesConsumedUnacceptedUploadInSameFrame()
@@ -150,7 +150,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             // Queue failure may occur after the GPU write is accepted but before OnQueued.
             // The camera catch must retain pending state instead of discarding this uncertain write.
             Assert.AreEqual(1, RecordUploads());
-            m_Atlas.CameraFailed(true);
+            m_Atlas.GraphFailed(true);
             if (submitted) m_Atlas.CommitFrame();
             else m_Atlas.RollbackPending();
             Assert.IsFalse(m_Atlas.IsValid(Key));

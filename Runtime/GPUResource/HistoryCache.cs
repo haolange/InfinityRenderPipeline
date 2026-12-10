@@ -225,6 +225,13 @@ namespace InfinityTech.Rendering.GPUResource
             return texture != null && texture.rt != null;
         }
 
+        // The committed buffer of a slot without creating or resizing it (frame-scope readers use the last frame's result).
+        public bool TryGetCommittedBuffer(int id, out BufferHandle bufferHandle)
+        {
+            bufferHandle = m_Buffers.TryGetValue(id, out BufferSlot slot) ? slot.committedHandle : default;
+            return bufferHandle.buffer != null;
+        }
+
         public void DiscardPending(int id)
         {
             if (m_Textures.TryGetValue(id, out TextureSlot texture))
@@ -283,7 +290,7 @@ namespace InfinityTech.Rendering.GPUResource
         }
 
         // A camera-owned history holds only that camera's writes, so a failed camera discards all of them.
-        public void CameraFailed(bool queueUncertain) => RollbackPending();
+        public void GraphFailed(bool queueUncertain) => RollbackPending();
 
         // Returns every retired acquisition to the pool. The pool reuses or destroys it only after the fence and its own
         // recorded GPU uses complete.

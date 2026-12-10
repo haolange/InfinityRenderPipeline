@@ -48,7 +48,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsFalse(hit);
             Assert.AreNotSame(first.texture, second.texture);
             Assert.IsTrue(first.texture.rt.IsCreated());
-            m_Shared.CameraFailed(false);
+            m_Shared.GraphFailed(false);
             m_Shared.CommitFrame();
             m_Shared.BeginFrame();
             m_Shared.ResolveShared(b, trans, multi, out _, out _, out hit);
@@ -311,6 +311,38 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 aerialPerspectiveDistance = 32000.0f,
                 cubemapSize = 16
             };
+        }
+
+        // The frame-scope graph reads the sky SH before any camera: only a committed result, never this frame's pending one.
+        [Test]
+        public void CommittedSkySH_IsTheLastCommittedResultNeverThePending()
+        {
+            AtmosphereParameter parameter = ValidParameter();
+            AtmosphereIBLKey key = AtmosphereIBLKey.Create(parameter, Vector3.up, Vector3.one);
+            TextureDescriptor cubemap = MakeCubemap(16, "Cube", false);
+            TextureDescriptor prefilter = MakeCubemap(16, "Prefilter", true);
+            BufferDescriptor sh = new BufferDescriptor(9, 16, GraphicsBuffer.Target.Structured);
+
+            Assert.IsFalse(m_Shared.TryGetCommittedSkySH(false, out _), "Nothing has committed yet.");
+            m_Shared.BeginFrame();
+            m_Shared.ResolveIBL(key, cubemap, prefilter, sh, out _, out _, out BufferHandle pendingHandle, out _);
+            m_Shared.MarkIBLProduced();
+            Assert.IsFalse(m_Shared.TryGetCommittedSkySH(false, out _), "A pending production is not readable before its commit.");
+            m_Shared.CommitFrame();
+            Assert.IsTrue(m_Shared.TryGetCommittedSkySH(false, out BufferHandle committedHandle));
+            Assert.AreSame(pendingHandle.buffer, committedHandle.buffer, "The commit publishes the produced buffer.");
+            Assert.IsFalse(m_Shared.TryGetCommittedSkySH(true, out _), "The custom sky source has not committed.");
+
+            AtmosphereParameter brighter = parameter; brighter.brightness += 1;
+            m_Shared.BeginFrame();
+            m_Shared.ResolveIBL(AtmosphereIBLKey.Create(brighter, Vector3.up, Vector3.one), cubemap, prefilter, sh, out _, out _, out BufferHandle nextHandle, out _);
+            m_Shared.MarkIBLProduced();
+            Assert.IsTrue(m_Shared.TryGetCommittedSkySH(false, out BufferHandle stillCommittedHandle));
+            Assert.AreSame(committedHandle.buffer, stillCommittedHandle.buffer, "This frame's production stays pending until it commits.");
+            Assert.AreNotSame(nextHandle.buffer, stillCommittedHandle.buffer);
+            m_Shared.RollbackPending();
+            Assert.IsTrue(m_Shared.TryGetCommittedSkySH(false, out BufferHandle afterRollbackHandle));
+            Assert.AreSame(committedHandle.buffer, afterRollbackHandle.buffer, "A rolled-back production leaves the committed result.");
         }
 
         static TextureDescriptor MakeLut(int width, int height, string name)

@@ -210,7 +210,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         public void BeginFrame() { }
 
-        public void CameraFailed(bool queueUncertain) { }
+        public void GraphFailed(bool queueUncertain) { }
 
         // A submitted frame's wind becomes the previous wind of the next frame.
         public void CommitFrame()

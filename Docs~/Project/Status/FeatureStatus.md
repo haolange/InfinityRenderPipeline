@@ -2,6 +2,14 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Frame-scope graph and energy-exact sky SH — static gate and DXC, 2026-12-10
+
+The frame-scope graph runs once per Render call before the cameras (`RecordFrame(in FrameScopeContext, CommandBuffer)`); its failure reaches every frame transaction as `GraphFailed` (renamed from `CameraFailed`). The sky SH projection weights each cube texel by its exact solid angle, normalizes the total to 4π and stores irradiance over π: the sky ambient of every scene drops to about 1/2.61 of its previous value. `AtmosphereSharedCache.TryGetCommittedSkySH` gives frame-scope readers the last committed sky SH.
+
+- **Static check — PASS** (0 errors, 0 warnings; Roslyn parse 0 errors). **DXC — PASS:** `shader_check.py` compiled the 12 kernels of `Compute_AtmosphericLUT.compute` against the Core RP 17.6.0 sources with 0 failures.
+- **Numeric check — PASS.** The discrete solid-angle sum of a 32² cube face set is 4π × 1.00024 (16²: 1.00096; 128²: 1.000015) before the normalization makes it exact; under a uniform sky of radiance L the stored coefficients give E/π = 0.282095² × 4π × L = L.
+- `TODO(UNVERIFIED)`: compilation; `AtmosphereSkySHGpuTests` (white furnace at 26 normals within 0.5 %, upper-hemisphere lobe), `AtmosphereCacheTests.CommittedSkySH_IsTheLastCommittedResultNeverThePending`; a zero-camera Render call and a throwing frame-scope pass; every image baseline that contains sky ambient is to be recorded again.
+
 ### Light authority on InfinityAdditionalLightData — static gate only, 2026-12-10
 
 The light's shape and physical values moved from the native `Light` to `InfinityAdditionalLightData`, which mirrors them into the native Light through `ApplyToNative`; a Light without the component is not rendered, and the lightmapper bakes nothing for it. Records pack from the component (`LightRecordPack.TryPack(in VisibleLight, InfinityAdditionalLightData, ...)` reads only the transform from the culling snapshot). `LightShapeBuildProcessor` and the inspector snapshot are deleted; the rows below that cite records packed from `VisibleLight` and shapes frozen by `LightShapeBuildProcessor` describe the code before this change. Existing projects move with `Tools/AssetUpgrade~` (Capture / Apply of every Light, animation curves retargeted). No Editor was available.

@@ -83,6 +83,7 @@ float3 EvaluateSH2(float3 direction, StructuredBuffer<float4> coefficients)
     return max(result, 0);
 }
 
+// Irradiance over pi (E / pi) of coefficients that already carry the clamped-cosine band factors (AtmosphereSHReduce).
 float3 EvaluateSH2Irradiance(float3 normal, StructuredBuffer<float4> coefficients)
 {
     return EvaluateSH2(normal, coefficients);
