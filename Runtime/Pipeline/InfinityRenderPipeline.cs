@@ -38,6 +38,7 @@ namespace InfinityTech.Rendering.Pipeline
         readonly DebugViewPass m_DebugViewPass;
 #endif
         readonly RayTracingScenePass m_RayTracingScenePass;
+        readonly GlobalIlluminationPass m_GlobalIlluminationPass;
         // Null when the asset disables ray tracing.
         readonly InfinityRayTracingEnvironment m_RayTracing;
         readonly RTAOPass m_RTAOPass;
@@ -93,6 +94,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
                 m_RayTracing = renderContext.rayTracing;
                 m_RayTracingScenePass = new RayTracingScenePass(graph, renderContext.rayTracing);
+                m_GlobalIlluminationPass = new GlobalIlluminationPass(graph, resources, renderContext.rayTracing, renderContext.atmosphereCache);
                 m_RTAOPass = new RTAOPass(graph, resources, renderContext.rayTracing
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_RenderCapturePass
@@ -161,8 +163,10 @@ namespace InfinityTech.Rendering.Pipeline
         private protected override void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer)
         {
             m_RayTracingScenePass.BuildScene(context);
-            bool hardwareRayTracingReady = m_RayTracing != null && m_RayTracing.IsReady && m_RayTracing.BackendKind == ERayTracingBackend.Hardware;
+            bool hardwareRayTracingReady = m_RayTracing != null && m_RayTracing.IsReady && m_RayTracing.BackendKind == ERayTracingBackend.Hardware
+                && m_RayTracing.GlobalIlluminationVisibilityShader != null;
             context.sceneWorld.globalIllumination.StageFrame(context.cameraCount > 0, context.interestPoint, context.sceneWorld.lights, context.sceneWorld.meshes, hardwareRayTracingReady);
+            m_GlobalIlluminationPass.Record(context);
         }
 
         // The camera's pass list in submission order. Each record call has its own CPU marker.

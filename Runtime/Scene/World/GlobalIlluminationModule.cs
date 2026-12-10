@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.SceneModules
     /// A failed frame rolls the residency and this frame's productions back; an uncertain queue invalidates every produced run
     /// and reseeds the resident pages from their cooked data.
     /// </summary>
-    internal sealed class GlobalIlluminationModule : IFrameTransaction, IDisposable
+    internal sealed partial class GlobalIlluminationModule : IFrameTransaction, IDisposable
     {
         public readonly SceneTable<GlobalIlluminationComponent> table = new SceneTable<GlobalIlluminationComponent>();
         public readonly bool enabled;
@@ -46,6 +46,11 @@ namespace InfinityTech.Rendering.SceneModules
         int m_StaticCasterRevision;
         EVisibilityBackend m_VisibilityBackend = EVisibilityBackend.ShadowMap;
         GlobalIlluminationCounters m_Counters;
+        readonly ResourcePool m_ResourcePool;
+        GlobalIlluminationPools m_Pools;
+        string m_UnsupportedFormat;
+        // Pending cooked runs this frame's upload wrote (the first ones of the list).
+        int m_UploadedCookedRuns;
 
         // Editor edits of static native casters (GlobalIlluminationCasterWatcher); the mesh world counts its own static edits.
         static int s_StaticCasterEditRevision;
@@ -58,6 +63,9 @@ namespace InfinityTech.Rendering.SceneModules
 
         public PageResidency residency => m_Residency;
 
+        // Null until the first staged frame of an enabled module on a device with every format.
+        public GlobalIlluminationPools pools => m_Pools;
+
         public VisibilityRunTable runs => m_Runs;
 
         public int staticCasterRevision => m_StaticCasterRevision;
@@ -67,13 +75,15 @@ namespace InfinityTech.Rendering.SceneModules
 
         public List<(int run, int source, int valueFirst)> pendingCookedRuns => m_PendingCookedRuns;
 
-        public GlobalIlluminationModule(in GlobalIlluminationSettings settings, bool enabled)
+        /// <param name="resourcePool">The pool the field's GPU resources come from; they are created at the first staged frame.</param>
+        public GlobalIlluminationModule(in GlobalIlluminationSettings settings, bool enabled, ResourcePool resourcePool)
         {
             this.enabled = enabled;
             this.settings = settings.Normalize();
             profile = GlobalIlluminationProfile.Create(this.settings.profile);
             m_Residency = new PageResidency(profile);
             m_Runs = new VisibilityRunTable(profile.visibilityValueCapacity);
+            m_ResourcePool = resourcePool;
         }
 
         public void Prepare() => table.Prepare(GlobalIlluminationComponent.s_Registry);
@@ -104,8 +114,10 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         /// <summary>Whether a stale run keeps weight 1 while the backend refreshes it.</summary>
+        // TODO: the ShadowMap producer is not implemented (GlobalIlluminationModule.Frame.cs TryRefreshRun); until it is, the
+        // ShadowMap backend refreshes nothing and its stale runs weigh 0.
         public static bool ResolveRefreshing(EVisibilityBackend backend, in GlobalIlluminationSettings settings) =>
-            backend == EVisibilityBackend.Ray ? settings.visibilityRaysPerFrame > 0 : settings.visibilityMapFacesPerFrame > 0;
+            backend == EVisibilityBackend.Ray && settings.visibilityRaysPerFrame > 0;
 
         /// <summary>
         /// Stages this frame: the directory when the volume table changed, the residency around the interest point (kept when
@@ -114,7 +126,7 @@ namespace InfinityTech.Rendering.SceneModules
         /// <param name="hardwareRayTracingReady">The pipeline's ray tracing environment is ready on a hardware backend.</param>
         public void StageFrame(bool hasInterestPoint, Vector3 interestPoint, LightModule lights, MeshWorld meshes, bool hardwareRayTracingReady)
         {
-            if (!enabled)
+            if (!enabled || !EnsurePools())
             {
                 return;
             }
@@ -154,15 +166,19 @@ namespace InfinityTech.Rendering.SceneModules
             m_Counters.pagesWaitingDependencies = m_Residency.pagesWaitingDependencies;
             m_Counters.pagesMissingDependencies = m_Residency.pagesMissingDependencies;
             m_Counters.residencyAllocationFailures = m_Residency.allocationFailures;
+            BuildFrame(lights, refreshing, ConsumeReseed());
         }
 
         public void BeginFrame()
         {
             m_Staged = false;
+            m_FrameBuilt = false;
+            m_Pools?.BeginFrame();
         }
 
         public void GraphFailed(bool queueUncertain)
         {
+            m_Pools?.GraphFailed(queueUncertain);
             if (!queueUncertain)
             {
                 return;
@@ -197,6 +213,17 @@ namespace InfinityTech.Rendering.SceneModules
             }
             m_Residency.Commit();
             m_Runs.Commit();
+            m_Pools?.CommitFrame();
+            // Every transport page relit this frame (entered ones after their upload in the same queue) may feed shading.
+            for (int page = 0; page < m_Directory.pageCount; ++page)
+            {
+                if (m_Residency.Level(page) != EPageResidency.None)
+                {
+                    m_Residency.MarkReady(page);
+                }
+            }
+            m_PendingCookedRuns.RemoveRange(0, m_UploadedCookedRuns);
+            m_UploadedCookedRuns = 0;
         }
 
         public void RollbackPending()
@@ -208,6 +235,8 @@ namespace InfinityTech.Rendering.SceneModules
             m_Staged = false;
             m_Residency.Rollback();
             m_Runs.Rollback();
+            m_Pools?.RollbackPending();
+            m_UploadedCookedRuns = 0;
         }
 
         public void FlushRetired(ResourceReuseFence fence)
@@ -222,6 +251,7 @@ namespace InfinityTech.Rendering.SceneModules
                 }
             }
             m_RetireTickets.Add((m_Residency.CloseRetireBatch(), m_Runs.CloseRetireBatch(), fence));
+            m_Pools?.FlushRetired(fence);
         }
 
         /// <summary>A page whose transport upload and first relight committed may feed shading pages.</summary>
@@ -230,6 +260,34 @@ namespace InfinityTech.Rendering.SceneModules
         public void Dispose()
         {
             m_PendingCookedRuns.Clear();
+            DisposeFrame();
+            m_Pools?.Dispose();
+        }
+
+        // The field's GPU resources, created at the first staged frame on a device with every format. A missing format
+        // keeps the feature off (FetchBakedLighting goes on in its order), reported once.
+        bool EnsurePools()
+        {
+            if (m_Pools != null)
+            {
+                return true;
+            }
+            if (m_UnsupportedFormat == null)
+            {
+                m_UnsupportedFormat = GlobalIlluminationPools.ResolveUnsupportedFormat() ?? string.Empty;
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                if (m_UnsupportedFormat.Length > 0)
+                {
+                    Debug.LogError($"InfinityRP: global illumination is off: the device does not sample and write {m_UnsupportedFormat} in compute.");
+                }
+#endif
+            }
+            if (m_UnsupportedFormat.Length > 0)
+            {
+                return false;
+            }
+            m_Pools = new GlobalIlluminationPools(m_ResourcePool, profile);
+            return true;
         }
 
         void RebuildDirectory()

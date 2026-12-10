@@ -21,6 +21,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             var depth = new List<byte>();
             var surfels = new List<SurfelRecord>();
             var captureRecords = new List<SurfelCaptureRecord>();
+            var surfelAlbedo = new List<uint>();
+            var surfelEmission = new List<uint>();
             var cellRanges = new List<uint>();
             var runs = new List<PayloadVisibilityRun>();
             var values = new List<byte>();
@@ -66,6 +68,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 {
                     surfels.Add(PackSurfel(surfel, page.coord));
                     captureRecords.Add(default);
+                    surfelAlbedo.Add(PackAlbedo(surfel.albedo));
+                    surfelEmission.Add(PackedRadiance.Encode(surfel.emission));
                 }
                 for (int light = 0; light < page.visibility.Count; ++light)
                 {
@@ -119,6 +123,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 (EPayloadSection.ProbeDepth, depth.ToArray(), 16),
                 Section(EPayloadSection.Surfels, surfels),
                 Section(EPayloadSection.SurfelCaptures, captureRecords),
+                Section(EPayloadSection.SurfelAlbedo, surfelAlbedo),
+                Section(EPayloadSection.SurfelEmission, surfelEmission),
                 Section(EPayloadSection.SurfelCellRanges, cellRanges),
                 Section(EPayloadSection.VisibilityRuns, runs),
                 (EPayloadSection.VisibilityValues, values.ToArray(), 1),
@@ -165,6 +171,18 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         {
             T[] array = items.ToArray();
             return (section, MemoryMarshal.AsBytes(array.AsSpan()).ToArray(), Marshal.SizeOf<T>());
+        }
+
+        // sRGB-encoded RGBA8 of the albedo clamped to 0.95 (the capture's bound, so every bounce loses at least 5 %).
+        internal static uint PackAlbedo(System.Numerics.Vector3 albedo)
+        {
+            uint Channel(float linear)
+            {
+                float value = Math.Clamp(linear, 0.0f, 0.95f);
+                float encoded = value <= 0.0031308f ? value * 12.92f : 1.055f * MathF.Pow(value, 1.0f / 2.4f) - 0.055f;
+                return (uint)Math.Clamp((int)MathF.Round(encoded * 255.0f), 0, 255);
+            }
+            return Channel(albedo.X) | Channel(albedo.Y) << 8 | Channel(albedo.Z) << 16 | 255u << 24;
         }
 
         static uint PackStatic(System.Numerics.Vector3 offsetOverSpacing, bool valid)

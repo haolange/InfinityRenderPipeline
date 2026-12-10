@@ -1,0 +1,529 @@
+using Unity.Collections;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.UnifiedRayTracing;
+using InfinityTech.Component;
+using InfinityTech.Rendering.GPUResource;
+using InfinityTech.Rendering.GlobalIllumination;
+using InfinityTech.Rendering.LightPipeline;
+using InfinityTech.Rendering.RenderGraph;
+using InfinityTech.Rendering.SceneModules;
+
+namespace InfinityTech.Rendering.Pipeline
+{
+    internal static class GlobalIlluminationPassUtilityData
+    {
+        internal static readonly int CBV_GlobalIlluminationUniformID = Shader.PropertyToID("CBV_GlobalIlluminationUniform");
+        internal static readonly int UploadCountID = Shader.PropertyToID("GlobalIlluminationUploadCount");
+        internal static readonly int FrameIndexID = Shader.PropertyToID("GlobalIlluminationFrameIndex");
+        internal static readonly int SRV_WorkListID = Shader.PropertyToID("SRV_GlobalIlluminationWorkList");
+        internal static readonly int SRV_PagesID = Shader.PropertyToID("SRV_GlobalIlluminationPages");
+        internal static readonly int SRV_BricksID = Shader.PropertyToID("SRV_GlobalIlluminationBricks");
+        internal static readonly int SRV_SourcesID = Shader.PropertyToID("SRV_GlobalIlluminationSources");
+        internal static readonly int SRV_DependenciesID = Shader.PropertyToID("SRV_GlobalIlluminationDependencies");
+        internal static readonly int SRV_SurfelsID = Shader.PropertyToID("SRV_GlobalIlluminationSurfels");
+        internal static readonly int SRV_RunsID = Shader.PropertyToID("SRV_GlobalIlluminationRuns");
+        internal static readonly int SRV_SeamsID = Shader.PropertyToID("SRV_GlobalIlluminationSeams");
+        internal static readonly int SRV_LightsID = Shader.PropertyToID("SRV_GlobalIlluminationLights");
+        internal static readonly int SRV_SkySHID = Shader.PropertyToID("SRV_GlobalIlluminationSkySH");
+        internal static readonly int SRV_UploadPairsID = Shader.PropertyToID("SRV_GlobalIlluminationUploadPairs");
+        internal static readonly int SRV_UploadWordsID = Shader.PropertyToID("SRV_GlobalIlluminationUploadWords");
+        internal static readonly int SRV_UploadQuadsID = Shader.PropertyToID("SRV_GlobalIlluminationUploadQuads");
+        internal static readonly int SRV_VisibilityWorkID = Shader.PropertyToID("SRV_GlobalIlluminationVisibilityWork");
+        internal static readonly int UAV_SeamValuesID = Shader.PropertyToID("UAV_GlobalIlluminationSeamValues");
+        internal static readonly int UAV_PageTableID = Shader.PropertyToID("UAV_GlobalIlluminationPageTable");
+        // Pool texture bindings in EGlobalIlluminationTexture order (the page table binds as UAV_GlobalIlluminationPageTable).
+        internal static readonly int[] SRV_TextureIDs =
+        {
+            Shader.PropertyToID("SRV_PageTable"),
+            Shader.PropertyToID("SRV_ProbeL0"),
+            Shader.PropertyToID("SRV_ProbeL1X"),
+            Shader.PropertyToID("SRV_ProbeL1Y"),
+            Shader.PropertyToID("SRV_ProbeL1Z"),
+            Shader.PropertyToID("SRV_ProbeStatic"),
+            Shader.PropertyToID("SRV_ProbeDepth"),
+            Shader.PropertyToID("SRV_SurfelIncoming"),
+            Shader.PropertyToID("SRV_SurfelAlbedo"),
+            Shader.PropertyToID("SRV_SurfelEmissive"),
+            Shader.PropertyToID("SRV_VisibilityCache"),
+        };
+        internal static readonly int[] UAV_TextureIDs =
+        {
+            Shader.PropertyToID("UAV_PageTable"),
+            Shader.PropertyToID("UAV_ProbeL0"),
+            Shader.PropertyToID("UAV_ProbeL1X"),
+            Shader.PropertyToID("UAV_ProbeL1Y"),
+            Shader.PropertyToID("UAV_ProbeL1Z"),
+            Shader.PropertyToID("UAV_ProbeStatic"),
+            Shader.PropertyToID("UAV_ProbeDepth"),
+            Shader.PropertyToID("UAV_SurfelIncoming"),
+            Shader.PropertyToID("UAV_SurfelAlbedo"),
+            Shader.PropertyToID("UAV_SurfelEmissive"),
+            Shader.PropertyToID("UAV_VisibilityCache"),
+        };
+    }
+
+    /// <summary>
+    /// The global illumination solver of one frame, in the frame-scope graph after the ray tracing scene: uploads of the
+    /// staged residency and runs, the texture scatters, the Ray visibility refresh, the surfel relight, the probe gather and
+    /// the seam fix-up. The order follows the declared reads and writes (R18). Records nothing until the module staged a
+    /// frame and the sky SH has been committed once (the first frame of a pipeline).
+    /// </summary>
+    internal sealed class GlobalIlluminationPass
+    {
+        readonly RGBuilder m_RGBuilder;
+        readonly InfinityRenderPipelineResources m_Resources;
+        readonly InfinityRayTracingEnvironment m_RayTracing;
+        readonly AtmosphereSharedCache m_Atmosphere;
+
+        internal GlobalIlluminationPass(RGBuilder graph, InfinityRenderPipelineResources resources, InfinityRayTracingEnvironment rayTracing, AtmosphereSharedCache atmosphere)
+        {
+            m_RGBuilder = graph;
+            m_Resources = resources;
+            m_RayTracing = rayTracing;
+            m_Atmosphere = atmosphere;
+        }
+
+        struct GlobalIlluminationUploadPassData
+        {
+            public GlobalIlluminationModule module;
+            public GraphicsBuffer pages, dependencies, runs, lights, surfels, index, bricks, sources, seams;
+            public GraphicsBuffer uploadPairs, uploadWords, uploadQuads, uploadSurfelQuads, uploadVisibilityQuads, uploadBrickSlots;
+            public GraphicsBuffer workPages, workBricks, workSeams, visibilityWork;
+        }
+
+        struct GlobalIlluminationComputePassData
+        {
+            public RGConstantsHandle uniformHandle;
+            public ComputeKernel kernel;
+            // The scatter pass's kernels.
+            public ComputeKernel uploadPageTable, uploadProbeStatic, uploadSurfelState, uploadVisibility;
+            public int dispatchX, dispatchY, count;
+            public bool resolve;
+            public RGBufferHandle workListHandle, pagesHandle, bricksHandle, sourcesHandle, dependenciesHandle, surfelsHandle, runsHandle, seamsHandle, lightsHandle, skyHandle;
+            public RGBufferHandle uploadPairsHandle, uploadWordsHandle, uploadQuadsHandle, uploadSurfelQuadsHandle, uploadVisibilityQuadsHandle, seamValuesHandle;
+            public int pairCount, brickUploadCount, surfelUploadCount, visibilityUploadCount;
+            public RGTextureHandle pageTableHandle, probeL0Handle, probeL1XHandle, probeL1YHandle, probeL1ZHandle, probeStaticHandle, probeDepthHandle;
+            public RGTextureHandle surfelIncomingHandle, surfelAlbedoHandle, surfelEmissiveHandle, visibilityCacheHandle;
+        }
+
+        struct GlobalIlluminationVisibilityPassData
+        {
+            public IRayTracingShader shader;
+            public IRayTracingAccelStruct accel;
+            public GraphicsBuffer traceScratch;
+            public RGConstantsHandle uniformHandle;
+            public RGBufferHandle pagesHandle, surfelsHandle, lightsHandle, workHandle, instancesHandle;
+            public RGTextureHandle visibilityCacheHandle;
+            public int width, height, frameIndex;
+        }
+
+        internal void Record(in FrameScopeContext context)
+        {
+            GlobalIlluminationModule module = context.sceneWorld.globalIllumination;
+            if (!module.frameBuilt || module.relightPages.Length == 0)
+            {
+                return;
+            }
+            bool customSky = context.sceneWorld.skyLights.ResolveActive(out SkyLight skyLight) && skyLight.sourceMode == ESkyLightSource.Cubemap;
+            if (!m_Atmosphere.TryGetCommittedSkySH(customSky, out BufferHandle skyBufferHandle))
+            {
+                return;
+            }
+            GlobalIlluminationPools pools = module.pools;
+            GlobalIlluminationUniform uniform = module.ResolveUniform(true, context.frame);
+
+            RGBufferHandle Import(EGlobalIlluminationBuffer buffer, out GraphicsBuffer graphicsBuffer)
+            {
+                BufferHandle handle = pools.AcquireBuffer(buffer);
+                graphicsBuffer = handle.buffer;
+                return m_RGBuilder.ImportBuffer(handle);
+            }
+            RGBufferHandle ImportSized(EGlobalIlluminationBuffer buffer, int count, int stride, out GraphicsBuffer graphicsBuffer)
+            {
+                BufferHandle handle = pools.AcquireBuffer(buffer, count, stride);
+                graphicsBuffer = handle.buffer;
+                return m_RGBuilder.ImportBuffer(handle);
+            }
+            RGTextureHandle ImportTexture(EGlobalIlluminationTexture texture) => m_RGBuilder.ImportTexture(pools.AcquireTexture(texture, out _));
+
+            RGBufferHandle pagesHandle = Import(EGlobalIlluminationBuffer.Pages, out GraphicsBuffer pages);
+            RGBufferHandle indexHandle = Import(EGlobalIlluminationBuffer.Index, out GraphicsBuffer index);
+            RGBufferHandle bricksHandle = Import(EGlobalIlluminationBuffer.Bricks, out GraphicsBuffer bricks);
+            RGBufferHandle sourcesHandle = Import(EGlobalIlluminationBuffer.Sources, out GraphicsBuffer sources);
+            RGBufferHandle dependenciesHandle = Import(EGlobalIlluminationBuffer.Dependencies, out GraphicsBuffer dependencies);
+            RGBufferHandle surfelsHandle = Import(EGlobalIlluminationBuffer.Surfels, out GraphicsBuffer surfels);
+            RGBufferHandle runsHandle = Import(EGlobalIlluminationBuffer.Runs, out GraphicsBuffer runs);
+            RGBufferHandle seamsHandle = Import(EGlobalIlluminationBuffer.Seams, out GraphicsBuffer seams);
+            RGBufferHandle lightsHandle = ImportSized(EGlobalIlluminationBuffer.Lights, module.lightRecords.Length, UnsafeStride<LightRecord>(), out GraphicsBuffer lights);
+            RGBufferHandle uploadPairsHandle = ImportSized(EGlobalIlluminationBuffer.UploadPairs, module.pageTablePairs.Length, 8, out GraphicsBuffer uploadPairs);
+            RGBufferHandle uploadWordsHandle = ImportSized(EGlobalIlluminationBuffer.UploadWords, module.probeStaticWords.Length, 4, out GraphicsBuffer uploadWords);
+            RGBufferHandle uploadQuadsHandle = ImportSized(EGlobalIlluminationBuffer.UploadQuads, module.probeDepthQuads.Length, 16, out GraphicsBuffer uploadQuads);
+            RGBufferHandle uploadSurfelQuadsHandle = ImportSized(EGlobalIlluminationBuffer.UploadSurfelQuads, module.surfelStateQuads.Length, 16, out GraphicsBuffer uploadSurfelQuads);
+            RGBufferHandle uploadVisibilityQuadsHandle = ImportSized(EGlobalIlluminationBuffer.UploadVisibilityQuads, module.visibilityQuads.Length, 16, out GraphicsBuffer uploadVisibilityQuads);
+            RGBufferHandle uploadBrickSlotsHandle = ImportSized(EGlobalIlluminationBuffer.UploadBrickSlots, module.brickUploadSlots.Length, 4, out GraphicsBuffer uploadBrickSlots);
+            RGBufferHandle workPagesHandle = ImportSized(EGlobalIlluminationBuffer.WorkPages, module.relightPages.Length, 4, out GraphicsBuffer workPages);
+            RGBufferHandle workBricksHandle = ImportSized(EGlobalIlluminationBuffer.WorkBricks, module.gatherBricks.Length, 4, out GraphicsBuffer workBricks);
+            RGBufferHandle workSeamsHandle = ImportSized(EGlobalIlluminationBuffer.WorkSeams, module.seamIndices.Length, 4, out GraphicsBuffer workSeams);
+            RGBufferHandle visibilityWorkHandle = ImportSized(EGlobalIlluminationBuffer.VisibilityWork, module.visibilityWork.Length, 16, out GraphicsBuffer visibilityWork);
+            RGBufferHandle seamValuesHandle = ImportSized(EGlobalIlluminationBuffer.SeamValues, module.seamIndices.Length * 4, 16, out _);
+            RGBufferHandle skyHandle = m_RGBuilder.ImportBuffer(skyBufferHandle);
+
+            RGTextureHandle pageTableHandle = ImportTexture(EGlobalIlluminationTexture.PageTable);
+            RGTextureHandle probeL0Handle = ImportTexture(EGlobalIlluminationTexture.ProbeL0);
+            RGTextureHandle probeL1XHandle = ImportTexture(EGlobalIlluminationTexture.ProbeL1X);
+            RGTextureHandle probeL1YHandle = ImportTexture(EGlobalIlluminationTexture.ProbeL1Y);
+            RGTextureHandle probeL1ZHandle = ImportTexture(EGlobalIlluminationTexture.ProbeL1Z);
+            RGTextureHandle probeStaticHandle = ImportTexture(EGlobalIlluminationTexture.ProbeStatic);
+            RGTextureHandle probeDepthHandle = ImportTexture(EGlobalIlluminationTexture.ProbeDepth);
+            RGTextureHandle surfelIncomingHandle = ImportTexture(EGlobalIlluminationTexture.SurfelIncoming);
+            RGTextureHandle surfelAlbedoHandle = ImportTexture(EGlobalIlluminationTexture.SurfelAlbedo);
+            RGTextureHandle surfelEmissiveHandle = ImportTexture(EGlobalIlluminationTexture.SurfelEmissive);
+            RGTextureHandle visibilityCacheHandle = ImportTexture(EGlobalIlluminationTexture.VisibilityCache);
+
+            // 1. Uploads.
+            {
+                RGTransferPassHandle<GlobalIlluminationUploadPassData> passHandle = m_RGBuilder.AddTransferPass<GlobalIlluminationUploadPassData>(ProfilingSampler.Get(CustomSamplerId.UploadGlobalIllumination));
+                ref GlobalIlluminationUploadPassData passData = ref passHandle.GetPassData();
+                passData = new GlobalIlluminationUploadPassData
+                {
+                    module = module, pages = pages, dependencies = dependencies, runs = runs, lights = lights, surfels = surfels, index = index, bricks = bricks,
+                    sources = sources, seams = seams, uploadPairs = uploadPairs, uploadWords = uploadWords, uploadQuads = uploadQuads, uploadSurfelQuads = uploadSurfelQuads,
+                    uploadVisibilityQuads = uploadVisibilityQuads, uploadBrickSlots = uploadBrickSlots, workPages = workPages, workBricks = workBricks,
+                    workSeams = workSeams, visibilityWork = visibilityWork,
+                };
+                pagesHandle = passHandle.WriteBuffer(pagesHandle);
+                indexHandle = passHandle.WriteBuffer(indexHandle);
+                bricksHandle = passHandle.WriteBuffer(bricksHandle);
+                sourcesHandle = passHandle.WriteBuffer(sourcesHandle);
+                dependenciesHandle = passHandle.WriteBuffer(dependenciesHandle);
+                surfelsHandle = passHandle.WriteBuffer(surfelsHandle);
+                runsHandle = passHandle.WriteBuffer(runsHandle);
+                seamsHandle = passHandle.WriteBuffer(seamsHandle);
+                lightsHandle = passHandle.WriteBuffer(lightsHandle);
+                uploadPairsHandle = passHandle.WriteBuffer(uploadPairsHandle);
+                uploadWordsHandle = passHandle.WriteBuffer(uploadWordsHandle);
+                uploadQuadsHandle = passHandle.WriteBuffer(uploadQuadsHandle);
+                uploadSurfelQuadsHandle = passHandle.WriteBuffer(uploadSurfelQuadsHandle);
+                uploadVisibilityQuadsHandle = passHandle.WriteBuffer(uploadVisibilityQuadsHandle);
+                uploadBrickSlotsHandle = passHandle.WriteBuffer(uploadBrickSlotsHandle);
+                workPagesHandle = passHandle.WriteBuffer(workPagesHandle);
+                workBricksHandle = passHandle.WriteBuffer(workBricksHandle);
+                workSeamsHandle = passHandle.WriteBuffer(workSeamsHandle);
+                visibilityWorkHandle = passHandle.WriteBuffer(visibilityWorkHandle);
+                passHandle.EnablePassCulling(false);
+                passHandle.SetExecuteFunc((in GlobalIlluminationUploadPassData data, in RGTransferEncoder commands) =>
+                {
+                    GlobalIlluminationModule source = data.module;
+                    commands.SetBufferData(data.pages, source.pageRecords);
+                    commands.SetBufferData(data.dependencies, source.dependencySlots);
+                    commands.SetBufferData(data.runs, source.runRecords);
+                    SetIfAny(commands, data.lights, source.lightRecords);
+                    SetRanges(commands, data.surfels, source.surfelUploads, source.surfelRanges);
+                    SetRanges(commands, data.index, source.indexUploads, source.indexRanges);
+                    SetRanges(commands, data.bricks, source.brickUploads, source.brickRanges);
+                    SetRanges(commands, data.sources, source.sourceUploads, source.sourceRanges);
+                    SetRanges(commands, data.seams, source.seamUploads, source.seamRanges);
+                    SetIfAny(commands, data.uploadPairs, source.pageTablePairs);
+                    SetIfAny(commands, data.uploadWords, source.probeStaticWords);
+                    SetIfAny(commands, data.uploadQuads, source.probeDepthQuads);
+                    SetIfAny(commands, data.uploadSurfelQuads, source.surfelStateQuads);
+                    SetIfAny(commands, data.uploadVisibilityQuads, source.visibilityQuads);
+                    SetIfAny(commands, data.uploadBrickSlots, source.brickUploadSlots);
+                    SetIfAny(commands, data.workPages, source.relightPages);
+                    SetIfAny(commands, data.workBricks, source.gatherBricks);
+                    SetIfAny(commands, data.workSeams, source.seamIndices);
+                    SetIfAny(commands, data.visibilityWork, source.visibilityWork);
+                });
+            }
+
+            PipelineKernels kernels = m_Resources.kernels;
+
+            // 2. Texture scatters: page table, new bricks' statics, entered surfels' state, cooked visibility values.
+            {
+                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.ScatterGlobalIllumination));
+                ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
+                passData.uniformHandle = passHandle.WriteConstants(uniform);
+                passData.pairCount = module.pageTablePairs.Length;
+                passData.brickUploadCount = module.brickUploadSlots.Length;
+                passData.surfelUploadCount = module.surfelStateQuads.Length;
+                passData.visibilityUploadCount = module.visibilityQuads.Length;
+                passData.uploadPairsHandle = passHandle.ReadBuffer(uploadPairsHandle);
+                passData.uploadWordsHandle = passHandle.ReadBuffer(uploadWordsHandle);
+                passData.uploadQuadsHandle = passHandle.ReadBuffer(uploadQuadsHandle);
+                passData.uploadSurfelQuadsHandle = passHandle.ReadBuffer(uploadSurfelQuadsHandle);
+                passData.uploadVisibilityQuadsHandle = passHandle.ReadBuffer(uploadVisibilityQuadsHandle);
+                passData.workListHandle = passHandle.ReadBuffer(uploadBrickSlotsHandle);
+                passData.pageTableHandle = pageTableHandle = passHandle.WriteTexture(pageTableHandle);
+                passData.probeStaticHandle = probeStaticHandle = passHandle.WriteTexture(probeStaticHandle);
+                passData.probeDepthHandle = probeDepthHandle = passHandle.WriteTexture(probeDepthHandle);
+                passData.probeL0Handle = probeL0Handle = passHandle.WriteTexture(probeL0Handle);
+                passData.probeL1XHandle = probeL1XHandle = passHandle.WriteTexture(probeL1XHandle);
+                passData.probeL1YHandle = probeL1YHandle = passHandle.WriteTexture(probeL1YHandle);
+                passData.probeL1ZHandle = probeL1ZHandle = passHandle.WriteTexture(probeL1ZHandle);
+                passData.surfelIncomingHandle = surfelIncomingHandle = passHandle.WriteTexture(surfelIncomingHandle);
+                passData.surfelAlbedoHandle = surfelAlbedoHandle = passHandle.WriteTexture(surfelAlbedoHandle);
+                passData.surfelEmissiveHandle = surfelEmissiveHandle = passHandle.WriteTexture(surfelEmissiveHandle);
+                passData.visibilityCacheHandle = visibilityCacheHandle = passHandle.WriteTexture(visibilityCacheHandle);
+                passData.kernel = kernels.globalIlluminationUploadPageTable;
+                passData.uploadPageTable = kernels.globalIlluminationUploadPageTable;
+                passData.uploadProbeStatic = kernels.globalIlluminationUploadProbeStatic;
+                passData.uploadSurfelState = kernels.globalIlluminationUploadSurfelState;
+                passData.uploadVisibility = kernels.globalIlluminationUploadVisibility;
+                passHandle.EnablePassCulling(false);
+                passHandle.SetExecuteFunc((in GlobalIlluminationComputePassData data, in RGComputeEncoder commands) =>
+                {
+                    ComputeShader shader = data.kernel.shader;
+                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.CBV_GlobalIlluminationUniformID, data.uniformHandle);
+                    if (data.pairCount > 0)
+                    {
+                        ComputeKernel kernel = data.uploadPageTable;
+                        commands.SetComputeIntParam(shader, GlobalIlluminationPassUtilityData.UploadCountID, data.pairCount);
+                        commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_UploadPairsID, data.uploadPairsHandle);
+                        commands.SetComputeTextureParam(shader, kernel.index, GlobalIlluminationPassUtilityData.UAV_PageTableID, data.pageTableHandle);
+                        commands.DispatchCompute(shader, kernel.index, kernel.GroupsX(data.pairCount), 1, 1);
+                    }
+                    if (data.brickUploadCount > 0)
+                    {
+                        ComputeKernel kernel = data.uploadProbeStatic;
+                        commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_WorkListID, data.workListHandle);
+                        commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_UploadWordsID, data.uploadWordsHandle);
+                        commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_UploadQuadsID, data.uploadQuadsHandle);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeStatic, data.probeStaticHandle, true);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeDepth, data.probeDepthHandle, true);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL0, data.probeL0Handle, true);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1X, data.probeL1XHandle, true);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Y, data.probeL1YHandle, true);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Z, data.probeL1ZHandle, true);
+                        commands.DispatchCompute(shader, kernel.index, data.brickUploadCount, 1, 1);
+                    }
+                    if (data.surfelUploadCount > 0)
+                    {
+                        ComputeKernel kernel = data.uploadSurfelState;
+                        commands.SetComputeIntParam(shader, GlobalIlluminationPassUtilityData.UploadCountID, data.surfelUploadCount);
+                        commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_UploadQuadsID, data.uploadSurfelQuadsHandle);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelAlbedo, data.surfelAlbedoHandle, true);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelEmissive, data.surfelEmissiveHandle, true);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelIncoming, data.surfelIncomingHandle, true);
+                        commands.DispatchCompute(shader, kernel.index, kernel.GroupsX(data.surfelUploadCount), 1, 1);
+                    }
+                    if (data.visibilityUploadCount > 0)
+                    {
+                        ComputeKernel kernel = data.uploadVisibility;
+                        commands.SetComputeIntParam(shader, GlobalIlluminationPassUtilityData.UploadCountID, data.visibilityUploadCount);
+                        commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_UploadQuadsID, data.uploadVisibilityQuadsHandle);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.VisibilityCache, data.visibilityCacheHandle, true);
+                        commands.DispatchCompute(shader, kernel.index, kernel.GroupsX(data.visibilityUploadCount), 1, 1);
+                    }
+                });
+            }
+
+            // 3. Ray visibility refresh.
+            InfinityRayTracingEnvironment environment = m_RayTracing;
+            if (module.visibilityWork.Length > 0 && environment != null && environment.IsReady && environment.GlobalIlluminationVisibilityShader != null)
+            {
+                RGRayTracingPassHandle<GlobalIlluminationVisibilityPassData> passHandle = m_RGBuilder.AddRayTracingPass<GlobalIlluminationVisibilityPassData>(ProfilingSampler.Get(CustomSamplerId.TraceGlobalIlluminationVisibility));
+                ref GlobalIlluminationVisibilityPassData passData = ref passHandle.GetPassData();
+                passData.shader = environment.GlobalIlluminationVisibilityShader;
+                passData.accel = environment.Accel;
+                passData.width = module.maxVisibilitySurfels;
+                passData.height = module.visibilityWork.Length / 2;
+                passData.traceScratch = environment.PrepareGlobalIlluminationTraceScratch((uint)passData.width, (uint)passData.height);
+                passData.frameIndex = context.frame;
+                passData.uniformHandle = passHandle.WriteConstants(uniform);
+                passData.pagesHandle = passHandle.ReadBuffer(pagesHandle);
+                passData.surfelsHandle = passHandle.ReadBuffer(surfelsHandle);
+                passData.lightsHandle = passHandle.ReadBuffer(lightsHandle);
+                passData.workHandle = passHandle.ReadBuffer(visibilityWorkHandle);
+                passData.instancesHandle = passHandle.ReadBuffer(m_RGBuilder.scoper.QueryBuffer(RayTracingSceneShaderIDs.SRV_RayTracingInstances));
+                passData.visibilityCacheHandle = visibilityCacheHandle = passHandle.WriteTexture(visibilityCacheHandle);
+                passHandle.EnablePassCulling(false);
+                passHandle.SetExecuteFunc((in GlobalIlluminationVisibilityPassData data, in RGRaytracingEncoder commands) =>
+                {
+                    commands.SetUnifiedAccelerationStructure(data.shader, "g_SceneAccelStruct", data.accel);
+                    commands.SetUnifiedConstantBuffer(data.shader, GlobalIlluminationPassUtilityData.CBV_GlobalIlluminationUniformID, data.uniformHandle);
+                    commands.SetUnifiedInt(data.shader, GlobalIlluminationPassUtilityData.FrameIndexID, data.frameIndex);
+                    commands.SetUnifiedBuffer(data.shader, GlobalIlluminationPassUtilityData.SRV_PagesID, data.pagesHandle);
+                    commands.SetUnifiedBuffer(data.shader, GlobalIlluminationPassUtilityData.SRV_SurfelsID, data.surfelsHandle);
+                    commands.SetUnifiedBuffer(data.shader, GlobalIlluminationPassUtilityData.SRV_LightsID, data.lightsHandle);
+                    commands.SetUnifiedBuffer(data.shader, GlobalIlluminationPassUtilityData.SRV_VisibilityWorkID, data.workHandle);
+                    commands.SetUnifiedBuffer(data.shader, RayTracingSceneShaderIDs.SRV_RayTracingInstances, data.instancesHandle);
+                    commands.SetUnifiedTexture(data.shader, GlobalIlluminationPassUtilityData.UAV_TextureIDs[(int)EGlobalIlluminationTexture.VisibilityCache], data.visibilityCacheHandle);
+                    commands.DispatchUnified(data.shader, data.traceScratch, (uint)data.width, (uint)data.height, 1u);
+                });
+            }
+
+            // 4. Relight: every transport page's surfels from the world lights, the probes or the sky transfer.
+            {
+                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.RelightGlobalIlluminationSurfels));
+                ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
+                passData.kernel = kernels.globalIlluminationSurfelRelight;
+                passData.dispatchX = passData.kernel.GroupsX(module.maxRelightSurfels);
+                passData.dispatchY = module.relightPages.Length;
+                passData.uniformHandle = passHandle.WriteConstants(uniform);
+                passData.workListHandle = passHandle.ReadBuffer(workPagesHandle);
+                passData.pagesHandle = passHandle.ReadBuffer(pagesHandle);
+                passData.surfelsHandle = passHandle.ReadBuffer(surfelsHandle);
+                passData.runsHandle = passHandle.ReadBuffer(runsHandle);
+                passData.lightsHandle = passHandle.ReadBuffer(lightsHandle);
+                passData.skyHandle = passHandle.ReadBuffer(skyHandle);
+                passData.probeL0Handle = passHandle.ReadTexture(probeL0Handle);
+                passData.probeL1XHandle = passHandle.ReadTexture(probeL1XHandle);
+                passData.probeL1YHandle = passHandle.ReadTexture(probeL1YHandle);
+                passData.probeL1ZHandle = passHandle.ReadTexture(probeL1ZHandle);
+                passData.visibilityCacheHandle = passHandle.ReadTexture(visibilityCacheHandle);
+                passData.surfelIncomingHandle = surfelIncomingHandle = passHandle.WriteTexture(surfelIncomingHandle);
+                passHandle.EnablePassCulling(false);
+                passHandle.SetExecuteFunc((in GlobalIlluminationComputePassData data, in RGComputeEncoder commands) =>
+                {
+                    ComputeKernel kernel = data.kernel;
+                    ComputeShader shader = kernel.shader;
+                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.CBV_GlobalIlluminationUniformID, data.uniformHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_WorkListID, data.workListHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_PagesID, data.pagesHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SurfelsID, data.surfelsHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_RunsID, data.runsHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_LightsID, data.lightsHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SkySHID, data.skyHandle);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL0, data.probeL0Handle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1X, data.probeL1XHandle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Y, data.probeL1YHandle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Z, data.probeL1ZHandle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.VisibilityCache, data.visibilityCacheHandle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelIncoming, data.surfelIncomingHandle, true);
+                    commands.DispatchCompute(shader, kernel.index, data.dispatchX, data.dispatchY, 1);
+                });
+            }
+
+            // 5. Gather: the budgeted bricks of the shading pages.
+            if (module.gatherBricks.Length > 0)
+            {
+                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.GatherGlobalIlluminationProbes));
+                ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
+                passData.kernel = kernels.globalIlluminationProbeGather;
+                passData.dispatchX = module.gatherBricks.Length;
+                passData.uniformHandle = passHandle.WriteConstants(uniform);
+                passData.workListHandle = passHandle.ReadBuffer(workBricksHandle);
+                passData.pagesHandle = passHandle.ReadBuffer(pagesHandle);
+                passData.bricksHandle = passHandle.ReadBuffer(bricksHandle);
+                passData.sourcesHandle = passHandle.ReadBuffer(sourcesHandle);
+                passData.dependenciesHandle = passHandle.ReadBuffer(dependenciesHandle);
+                passData.skyHandle = passHandle.ReadBuffer(skyHandle);
+                passData.surfelIncomingHandle = passHandle.ReadTexture(surfelIncomingHandle);
+                passData.surfelAlbedoHandle = passHandle.ReadTexture(surfelAlbedoHandle);
+                passData.surfelEmissiveHandle = passHandle.ReadTexture(surfelEmissiveHandle);
+                passData.probeL0Handle = probeL0Handle = passHandle.WriteTexture(probeL0Handle);
+                passData.probeL1XHandle = probeL1XHandle = passHandle.WriteTexture(probeL1XHandle);
+                passData.probeL1YHandle = probeL1YHandle = passHandle.WriteTexture(probeL1YHandle);
+                passData.probeL1ZHandle = probeL1ZHandle = passHandle.WriteTexture(probeL1ZHandle);
+                passHandle.EnablePassCulling(false);
+                passHandle.SetExecuteFunc((in GlobalIlluminationComputePassData data, in RGComputeEncoder commands) =>
+                {
+                    ComputeKernel kernel = data.kernel;
+                    ComputeShader shader = kernel.shader;
+                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.CBV_GlobalIlluminationUniformID, data.uniformHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_WorkListID, data.workListHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_PagesID, data.pagesHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_BricksID, data.bricksHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SourcesID, data.sourcesHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_DependenciesID, data.dependenciesHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SkySHID, data.skyHandle);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelIncoming, data.surfelIncomingHandle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelAlbedo, data.surfelAlbedoHandle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelEmissive, data.surfelEmissiveHandle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL0, data.probeL0Handle, true);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1X, data.probeL1XHandle, true);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Y, data.probeL1YHandle, true);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Z, data.probeL1ZHandle, true);
+                    commands.DispatchCompute(shader, kernel.index, data.dispatchX, 1, 1);
+                });
+            }
+
+            // 6. Seams: resolve into a transient buffer, then apply.
+            if (module.seamIndices.Length > 0)
+            {
+                RecordSeams(module.seamIndices.Length, uniform, workSeamsHandle, seamsHandle, seamValuesHandle,
+                    ref probeL0Handle, ref probeL1XHandle, ref probeL1YHandle, ref probeL1ZHandle, kernels);
+            }
+        }
+
+        void RecordSeams(int seamCount, in GlobalIlluminationUniform uniform, RGBufferHandle workSeamsHandle, RGBufferHandle seamsHandle, RGBufferHandle seamValuesHandle,
+            ref RGTextureHandle probeL0Handle, ref RGTextureHandle probeL1XHandle, ref RGTextureHandle probeL1YHandle, ref RGTextureHandle probeL1ZHandle, PipelineKernels kernels)
+        {
+            for (int step = 0; step < 2; ++step)
+            {
+                bool resolve = step == 0;
+                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.ResolveGlobalIlluminationSeams));
+                ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
+                passData.kernel = resolve ? kernels.globalIlluminationSeamResolve : kernels.globalIlluminationSeamApply;
+                passData.resolve = resolve;
+                passData.count = seamCount;
+                passData.uniformHandle = passHandle.WriteConstants(uniform);
+                passData.workListHandle = passHandle.ReadBuffer(workSeamsHandle);
+                passData.seamsHandle = passHandle.ReadBuffer(seamsHandle);
+                if (resolve)
+                {
+                    passData.probeL0Handle = passHandle.ReadTexture(probeL0Handle);
+                    passData.probeL1XHandle = passHandle.ReadTexture(probeL1XHandle);
+                    passData.probeL1YHandle = passHandle.ReadTexture(probeL1YHandle);
+                    passData.probeL1ZHandle = passHandle.ReadTexture(probeL1ZHandle);
+                    passData.seamValuesHandle = seamValuesHandle = passHandle.WriteBuffer(seamValuesHandle);
+                }
+                else
+                {
+                    passData.seamValuesHandle = seamValuesHandle = passHandle.WriteBuffer(seamValuesHandle);
+                    passData.probeL0Handle = probeL0Handle = passHandle.WriteTexture(probeL0Handle);
+                    passData.probeL1XHandle = probeL1XHandle = passHandle.WriteTexture(probeL1XHandle);
+                    passData.probeL1YHandle = probeL1YHandle = passHandle.WriteTexture(probeL1YHandle);
+                    passData.probeL1ZHandle = probeL1ZHandle = passHandle.WriteTexture(probeL1ZHandle);
+                }
+                passHandle.EnablePassCulling(false);
+                passHandle.SetExecuteFunc((in GlobalIlluminationComputePassData data, in RGComputeEncoder commands) =>
+                {
+                    ComputeKernel kernel = data.kernel;
+                    ComputeShader shader = kernel.shader;
+                    bool resolving = data.resolve;
+                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.CBV_GlobalIlluminationUniformID, data.uniformHandle);
+                    commands.SetComputeIntParam(shader, GlobalIlluminationPassUtilityData.UploadCountID, data.count);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_WorkListID, data.workListHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SeamsID, data.seamsHandle);
+                    commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.UAV_SeamValuesID, data.seamValuesHandle);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL0, data.probeL0Handle, !resolving);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1X, data.probeL1XHandle, !resolving);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Y, data.probeL1YHandle, !resolving);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Z, data.probeL1ZHandle, !resolving);
+                    commands.DispatchCompute(shader, kernel.index, kernel.GroupsX(data.count), 1, 1);
+                });
+            }
+        }
+
+        static void BindTexture(in RGComputeEncoder commands, ComputeShader shader, int kernel, EGlobalIlluminationTexture texture, RGTextureHandle textureHandle, bool write)
+        {
+            int id = write ? GlobalIlluminationPassUtilityData.UAV_TextureIDs[(int)texture] : GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)texture];
+            commands.SetComputeTextureParam(shader, kernel, id, textureHandle);
+        }
+
+        static void SetIfAny<T>(in RGTransferEncoder commands, GraphicsBuffer buffer, NativeArray<T> data) where T : struct
+        {
+            if (data.Length > 0)
+            {
+                commands.SetBufferData(buffer, data, 0, 0, data.Length);
+            }
+        }
+
+        static void SetRanges<T>(in RGTransferEncoder commands, GraphicsBuffer buffer, NativeArray<T> data, NativeArray<GlobalIlluminationUploadRange> ranges) where T : struct
+        {
+            for (int i = 0; i < ranges.Length; ++i)
+            {
+                GlobalIlluminationUploadRange range = ranges[i];
+                if (range.count > 0)
+                {
+                    commands.SetBufferData(buffer, data, range.sourceStart, range.destinationStart, range.count);
+                }
+            }
+        }
+
+        static int UnsafeStride<T>() where T : struct => Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf<T>();
+    }
+}

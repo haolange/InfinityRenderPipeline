@@ -58,6 +58,8 @@ namespace InfinityTech.Rendering.LightPipeline
         public int worldSunIndex => m_WorldSunIndex;
         // LightRecordPack.ResolveVisibilityHash of each world light at this frame's pose.
         public IReadOnlyList<ulong> worldVisibilityHashes => m_WorldVisibilityHashes;
+        // The native culling mask of each world light, read at repack.
+        public IReadOnlyList<int> worldCullingMasks => m_WorldCullingMasks;
 
         public LightModule(ResourcePool resourcePool, MeshPassId shadowCasterPass)
         {

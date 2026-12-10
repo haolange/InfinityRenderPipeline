@@ -1,0 +1,177 @@
+using System;
+using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
+using InfinityTech.Rendering.GPUResource;
+
+namespace InfinityTech.Rendering.GlobalIllumination
+{
+    public enum EGlobalIlluminationBuffer
+    {
+        Pages, Index, Bricks, Sources, Dependencies, Surfels, Runs, Seams, Lights, SeamValues,
+        // Upload streams, grown to the next power of two of their use.
+        UploadPairs, UploadWords, UploadQuads, UploadSurfelQuads, UploadVisibilityQuads, UploadBrickSlots, WorkPages, WorkBricks, WorkSeams, VisibilityWork,
+    }
+
+    public enum EGlobalIlluminationTexture
+    {
+        PageTable, ProbeL0, ProbeL1X, ProbeL1Y, ProbeL1Z, ProbeStatic, ProbeDepth, SurfelIncoming, SurfelAlbedo, SurfelEmissive, VisibilityCache,
+    }
+
+    /// <summary>
+    /// The persistent GPU resources of the global illumination field, sized by the profile and owned through one history
+    /// cache (its frame transaction retires replaced resources after the reuse fence). A texture created again lost its
+    /// content: <see cref="AcquireTexture"/> reports it and the module reseeds from cooked data.
+    /// </summary>
+    internal sealed class GlobalIlluminationPools : IFrameTransaction, IDisposable
+    {
+        // History IDs in enum order.
+        static readonly int[] s_BufferIDs =
+        {
+            Shader.PropertyToID("GlobalIlluminationBufferPages"),
+            Shader.PropertyToID("GlobalIlluminationBufferIndex"),
+            Shader.PropertyToID("GlobalIlluminationBufferBricks"),
+            Shader.PropertyToID("GlobalIlluminationBufferSources"),
+            Shader.PropertyToID("GlobalIlluminationBufferDependencies"),
+            Shader.PropertyToID("GlobalIlluminationBufferSurfels"),
+            Shader.PropertyToID("GlobalIlluminationBufferRuns"),
+            Shader.PropertyToID("GlobalIlluminationBufferSeams"),
+            Shader.PropertyToID("GlobalIlluminationBufferLights"),
+            Shader.PropertyToID("GlobalIlluminationBufferSeamValues"),
+            Shader.PropertyToID("GlobalIlluminationBufferUploadPairs"),
+            Shader.PropertyToID("GlobalIlluminationBufferUploadWords"),
+            Shader.PropertyToID("GlobalIlluminationBufferUploadQuads"),
+            Shader.PropertyToID("GlobalIlluminationBufferUploadSurfelQuads"),
+            Shader.PropertyToID("GlobalIlluminationBufferUploadVisibilityQuads"),
+            Shader.PropertyToID("GlobalIlluminationBufferUploadBrickSlots"),
+            Shader.PropertyToID("GlobalIlluminationBufferWorkPages"),
+            Shader.PropertyToID("GlobalIlluminationBufferWorkBricks"),
+            Shader.PropertyToID("GlobalIlluminationBufferWorkSeams"),
+            Shader.PropertyToID("GlobalIlluminationBufferVisibilityWork"),
+        };
+        static readonly int[] s_TextureIDs =
+        {
+            Shader.PropertyToID("GlobalIlluminationTexturePageTable"),
+            Shader.PropertyToID("GlobalIlluminationTextureProbeL0"),
+            Shader.PropertyToID("GlobalIlluminationTextureProbeL1X"),
+            Shader.PropertyToID("GlobalIlluminationTextureProbeL1Y"),
+            Shader.PropertyToID("GlobalIlluminationTextureProbeL1Z"),
+            Shader.PropertyToID("GlobalIlluminationTextureProbeStatic"),
+            Shader.PropertyToID("GlobalIlluminationTextureProbeDepth"),
+            Shader.PropertyToID("GlobalIlluminationTextureSurfelIncoming"),
+            Shader.PropertyToID("GlobalIlluminationTextureSurfelAlbedo"),
+            Shader.PropertyToID("GlobalIlluminationTextureSurfelEmissive"),
+            Shader.PropertyToID("GlobalIlluminationTextureVisibilityCache"),
+        };
+
+        readonly HistoryCache m_History;
+        readonly GlobalIlluminationProfile m_Profile;
+
+        public GlobalIlluminationPools(ResourcePool pool, in GlobalIlluminationProfile profile)
+        {
+            m_History = new HistoryCache(pool);
+            m_Profile = profile;
+        }
+
+        /// <summary>
+        /// The formats of the field: B10G11R11 and RGBA8 (UNorm and SNorm) in 3D and 2D, R8 and R32_UInt, each sampled and
+        /// written by compute on every graphics API. Null when all are supported, else the first missing one.
+        /// </summary>
+        public static string ResolveUnsupportedFormat()
+        {
+            GraphicsFormat[] formats = { GraphicsFormat.B10G11R11_UFloatPack32, GraphicsFormat.R8G8B8A8_UNorm, GraphicsFormat.R8G8B8A8_SNorm, GraphicsFormat.R8_UNorm, GraphicsFormat.R32_UInt };
+            foreach (GraphicsFormat format in formats)
+            {
+                if (!SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.LoadStore) || !SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.Sample))
+                {
+                    return format.ToString();
+                }
+            }
+            return null;
+        }
+
+        public BufferHandle AcquireBuffer(EGlobalIlluminationBuffer buffer)
+        {
+            int transport = m_Profile.transportPageCapacity;
+            int indexCells = m_Profile.indexResolution * m_Profile.indexResolution * m_Profile.indexResolution;
+            BufferDescriptor descriptor = buffer switch
+            {
+                EGlobalIlluminationBuffer.Pages => new BufferDescriptor(transport, 48),
+                EGlobalIlluminationBuffer.Index => new BufferDescriptor(transport * indexCells, 4),
+                EGlobalIlluminationBuffer.Bricks => new BufferDescriptor(m_Profile.atlasBrickCount, 16),
+                EGlobalIlluminationBuffer.Sources => new BufferDescriptor(m_Profile.atlasBrickCount * BrickLayout.ProbesPerBrick * m_Profile.gatherDirectionCount, 4),
+                EGlobalIlluminationBuffer.Dependencies => new BufferDescriptor(transport * (PayloadFormat.MaxDependencies + 1), 4),
+                EGlobalIlluminationBuffer.Surfels => new BufferDescriptor(m_Profile.surfelCapacity, 40),
+                EGlobalIlluminationBuffer.Runs => new BufferDescriptor(transport * VisibilityRunTable.MaxRunsPerPage, 16),
+                EGlobalIlluminationBuffer.Seams => new BufferDescriptor(Math.Max(1, m_Profile.seamCapacity), 8),
+                _ => throw new ArgumentOutOfRangeException(nameof(buffer), buffer, "Not a fixed global illumination buffer."),
+            };
+            descriptor.name = buffer.ToString();
+            return m_History.GetBuffer(s_BufferIDs[(int)buffer], descriptor);
+        }
+
+        /// <summary>A buffer whose size follows its use (upload streams, work lists, lights): grown to a power of two.</summary>
+        public BufferHandle AcquireBuffer(EGlobalIlluminationBuffer buffer, int count, int stride)
+        {
+            var descriptor = new BufferDescriptor(Mathf.NextPowerOfTwo(Math.Max(64, count)), stride) { name = buffer.ToString() };
+            return m_History.GetBuffer(s_BufferIDs[(int)buffer], descriptor);
+        }
+
+        public TextureHandle AcquireTexture(EGlobalIlluminationTexture texture, out bool created)
+        {
+            int atlasX = m_Profile.atlasBricksX * BrickLayout.ProbesPerAxis;
+            int atlasY = m_Profile.atlasBricksY * BrickLayout.ProbesPerAxis;
+            int atlasZ = m_Profile.atlasBricksZ * BrickLayout.ProbesPerAxis;
+            int surfelRows = m_Profile.surfelCapacity / GlobalIlluminationProfile.SurfelStateWidth;
+            int probeRows = (m_Profile.atlasBrickCount * BrickLayout.ProbesPerBrick + 1023) / 1024;
+            TextureDescriptor descriptor = texture switch
+            {
+                EGlobalIlluminationTexture.PageTable => Volume(PageAddress.TableSizeX, PageAddress.TableSizeY, PageAddress.TableSizeZ, GraphicsFormat.R32_UInt, FilterMode.Point),
+                EGlobalIlluminationTexture.ProbeL0 => Volume(atlasX, atlasY, atlasZ, GraphicsFormat.B10G11R11_UFloatPack32, FilterMode.Bilinear),
+                EGlobalIlluminationTexture.ProbeL1X or EGlobalIlluminationTexture.ProbeL1Y or EGlobalIlluminationTexture.ProbeL1Z
+                    => Volume(atlasX, atlasY, atlasZ, GraphicsFormat.R8G8B8A8_UNorm, FilterMode.Bilinear),
+                EGlobalIlluminationTexture.ProbeStatic => Volume(atlasX, atlasY, atlasZ, GraphicsFormat.R8G8B8A8_SNorm, FilterMode.Point),
+                EGlobalIlluminationTexture.ProbeDepth => Plane(4096, probeRows * 4, GraphicsFormat.R8_UNorm),
+                EGlobalIlluminationTexture.SurfelIncoming or EGlobalIlluminationTexture.SurfelEmissive
+                    => Plane(GlobalIlluminationProfile.SurfelStateWidth, surfelRows, GraphicsFormat.B10G11R11_UFloatPack32),
+                EGlobalIlluminationTexture.SurfelAlbedo => Plane(GlobalIlluminationProfile.SurfelStateWidth, surfelRows, GraphicsFormat.R8G8B8A8_UNorm),
+                EGlobalIlluminationTexture.VisibilityCache => Plane(GlobalIlluminationProfile.SurfelStateWidth, m_Profile.visibilityValueCapacity / GlobalIlluminationProfile.SurfelStateWidth, GraphicsFormat.R8_UNorm),
+                _ => throw new ArgumentOutOfRangeException(nameof(texture), texture, "Unknown global illumination texture."),
+            };
+            descriptor.name = texture.ToString();
+            return m_History.GetTexture(s_TextureIDs[(int)texture], descriptor, out created);
+        }
+
+        static TextureDescriptor Volume(int width, int height, int depth, GraphicsFormat format, FilterMode filter) => new TextureDescriptor(width, height, depth)
+        {
+            dimension = TextureDimension.Tex3D,
+            colorFormat = format,
+            depthStencilFormat = GraphicsFormat.None,
+            enableRandomWrite = true,
+            filterMode = filter,
+            wrapMode = TextureWrapMode.Clamp,
+        };
+
+        static TextureDescriptor Plane(int width, int height, GraphicsFormat format) => new TextureDescriptor(width, Math.Max(1, height))
+        {
+            dimension = TextureDimension.Tex2D,
+            colorFormat = format,
+            depthStencilFormat = GraphicsFormat.None,
+            enableRandomWrite = true,
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp,
+        };
+
+        public void BeginFrame() => m_History.BeginFrame();
+
+        public void GraphFailed(bool queueUncertain) => m_History.GraphFailed(queueUncertain);
+
+        public void CommitFrame() => m_History.CommitFrame();
+
+        public void RollbackPending() => m_History.RollbackPending();
+
+        public void FlushRetired(ResourceReuseFence fence) => m_History.FlushRetired(fence);
+
+        public void Dispose() => m_History.Dispose();
+    }
+}

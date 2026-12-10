@@ -13,8 +13,6 @@ namespace InfinityTech.Rendering.GlobalIllumination
     {
         [Tooltip("The cook profile scene assets are read at: probe spacing, gather directions and resident capacities.")]
         public EGlobalIlluminationProfile profile;
-        [Tooltip("Second-order probes (L2) in addition to first order (L1).")]
-        public bool secondOrder;
         [Tooltip("The producer of light visibility: shadow rays (hardware ray tracing) or transient shadow maps.")]
         public EVisibilityBackend visibilityBackend;
         [Tooltip("Shadow map faces rendered per frame to refresh light visibility (0, or at least 6 so a point light refreshes in one frame).")]

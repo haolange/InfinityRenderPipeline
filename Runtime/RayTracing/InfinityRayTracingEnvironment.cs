@@ -146,6 +146,10 @@ namespace InfinityTech.Rendering.Pipeline
         RayTracingResources m_Resources;
         IRayTracingAccelStruct m_Accel;
         IRayTracingShader m_Shader;
+        // The global illumination Ray visibility producer; null when its shader is missing (that backend is then not ready).
+        IRayTracingShader m_GlobalIlluminationVisibilityShader;
+        BufferHandle m_GlobalIlluminationTraceScratchHandle;
+        GraphicsBuffer m_FallbackGlobalIlluminationTraceScratch;
 
         BufferHandle m_BuildScratchBufferHandle;
         BufferHandle m_TraceScratchBufferHandle;
@@ -210,6 +214,8 @@ namespace InfinityTech.Rendering.Pipeline
 
         public IRayTracingAccelStruct Accel => m_Accel;
         public IRayTracingShader Shader => m_Shader;
+
+        public IRayTracingShader GlobalIlluminationVisibilityShader => m_GlobalIlluminationVisibilityShader;
         public int InstanceCount => m_InstanceCount;
         public bool IsReady => !m_Disposed && m_Context != null && m_Accel != null && m_Shader != null;
 
@@ -313,6 +319,13 @@ namespace InfinityTech.Rendering.Pipeline
                 if (shaderAsset != null)
                 {
                     m_Shader = m_Context.CreateRayTracingShader(shaderAsset);
+                }
+                UnityEngine.Object visibilityAsset = rtShaders == null ? null : backend == RayTracingBackend.Hardware
+                    ? (UnityEngine.Object)rtShaders.globalIlluminationVisibilityRayTracingShader
+                    : rtShaders.globalIlluminationVisibilityComputeShader;
+                if (visibilityAsset != null)
+                {
+                    m_GlobalIlluminationVisibilityShader = m_Context.CreateRayTracingShader(visibilityAsset);
                 }
 #if UNITY_EDITOR
                 else
@@ -1098,6 +1111,12 @@ namespace InfinityTech.Rendering.Pipeline
             return AcquireScratchBuffer(ref m_TraceScratchBufferHandle, ref m_FallbackTraceScratch, "URTTraceScratch", bytes);
         }
 
+        public GraphicsBuffer PrepareGlobalIlluminationTraceScratch(uint width, uint height)
+        {
+            ulong bytes = m_GlobalIlluminationVisibilityShader.GetTraceScratchBufferRequiredSizeInBytes(width, height, 1);
+            return AcquireScratchBuffer(ref m_GlobalIlluminationTraceScratchHandle, ref m_FallbackGlobalIlluminationTraceScratch, "URTGlobalIlluminationTraceScratch", bytes);
+        }
+
         GraphicsBuffer AcquireScratchBuffer(ref BufferHandle bufferHandle, ref GraphicsBuffer fallbackBuffer, string bufferName, ulong bytes)
         {
             int requiredCount = Mathf.Max(1, Mathf.CeilToInt(bytes / 4.0f));
@@ -1196,6 +1215,7 @@ namespace InfinityTech.Rendering.Pipeline
         void DisposeContextOnly()
         {
             m_Shader = null;
+            m_GlobalIlluminationVisibilityShader = null;
             m_Accel?.Dispose();
             m_Accel = null;
             m_Context?.Dispose();
@@ -1213,12 +1233,19 @@ namespace InfinityTech.Rendering.Pipeline
                     m_ResourcePool.ReleaseBuffer(m_TraceScratchBufferHandle, default);
                     m_TraceScratchBufferHandle = default;
                 }
+                if (m_GlobalIlluminationTraceScratchHandle.buffer != null)
+                {
+                    m_ResourcePool.ReleaseBuffer(m_GlobalIlluminationTraceScratchHandle, default);
+                    m_GlobalIlluminationTraceScratchHandle = default;
+                }
                 FlushRetired(default);
             }
             m_FallbackBuildScratch?.Release();
             m_FallbackBuildScratch = null;
             m_FallbackTraceScratch?.Release();
             m_FallbackTraceScratch = null;
+            m_FallbackGlobalIlluminationTraceScratch?.Release();
+            m_FallbackGlobalIlluminationTraceScratch = null;
         }
     }
 }

@@ -24,6 +24,15 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel preIntegratedSkin;
 
         internal readonly ComputeKernel contactShadow;
+
+        internal readonly ComputeKernel globalIlluminationUploadPageTable;
+        internal readonly ComputeKernel globalIlluminationUploadProbeStatic;
+        internal readonly ComputeKernel globalIlluminationUploadSurfelState;
+        internal readonly ComputeKernel globalIlluminationUploadVisibility;
+        internal readonly ComputeKernel globalIlluminationSurfelRelight;
+        internal readonly ComputeKernel globalIlluminationProbeGather;
+        internal readonly ComputeKernel globalIlluminationSeamResolve;
+        internal readonly ComputeKernel globalIlluminationSeamApply;
         internal readonly ComputeKernel momentFromDepth;
         internal readonly ComputeKernel momentBlurH;
         internal readonly ComputeKernel momentBlurV;
@@ -155,6 +164,15 @@ namespace InfinityTech.Rendering.Pipeline
             preIntegratedSkin = ComputeKernel.Resolve(shaders.shadingLookupShader, shadingLookupSource, "PreIntegratedSkin");
 
             contactShadow = ComputeKernel.Resolve(shaders.contactShadowShader, Source + nameof(InfinityRenderPipelineRuntimeShaders.contactShadowShader), "ContactShadowCS");
+            const string solve = Source + nameof(InfinityRenderPipelineRuntimeShaders.globalIlluminationSolveShader);
+            globalIlluminationUploadPageTable = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "UploadPageTable");
+            globalIlluminationUploadProbeStatic = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "UploadProbeStatic");
+            globalIlluminationUploadSurfelState = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "UploadSurfelState");
+            globalIlluminationUploadVisibility = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "UploadVisibility");
+            globalIlluminationSurfelRelight = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "SurfelRelight");
+            globalIlluminationProbeGather = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "ProbeGather");
+            globalIlluminationSeamResolve = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "SeamResolve");
+            globalIlluminationSeamApply = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "SeamApply");
             const string moment = Source + nameof(InfinityRenderPipelineRuntimeShaders.shadowMomentShader);
             momentFromDepth = ComputeKernel.Resolve(shaders.shadowMomentShader, moment, "MomentFromDepth");
             momentBlurH = ComputeKernel.Resolve(shaders.shadowMomentShader, moment, "MomentBlurH");

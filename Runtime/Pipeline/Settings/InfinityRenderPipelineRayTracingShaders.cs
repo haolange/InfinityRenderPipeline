@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.Pipeline
     [SupportedOnRenderPipeline(typeof(InfinityRenderPipelineAsset))]
     public sealed class InfinityRenderPipelineRayTracingShaders : IRenderPipelineResources, IRenderPipelineGraphicsSettings
     {
-        [SerializeField] int m_Version = 1;
+        [SerializeField] int m_Version = 2;
         public int version => m_Version;
         public bool isAvailableInPlayerBuild => true;
 
@@ -21,5 +21,13 @@ namespace InfinityTech.Rendering.Pipeline
 
         [ResourcePath(VisibilityRTAOPath)]
         public RayTracingShader visibilityRTAORayTracingShader;
+
+        internal const string GlobalIlluminationVisibilityPath = "Shaders/RayTracing/GlobalIlluminationVisibility.urtshader";
+
+        [ResourcePath(GlobalIlluminationVisibilityPath)]
+        public ComputeShader globalIlluminationVisibilityComputeShader;
+
+        [ResourcePath(GlobalIlluminationVisibilityPath)]
+        public RayTracingShader globalIlluminationVisibilityRayTracingShader;
     }
 }

@@ -50,7 +50,7 @@ namespace InfinityTech.Rendering.SceneModules
             skyLights = new SkyLightModule();
             terrains = new TerrainModule();
             wind = new WindModule();
-            globalIllumination = new GlobalIlluminationModule(globalIlluminationSettings, globalIlluminationEnabled);
+            globalIllumination = new GlobalIlluminationModule(globalIlluminationSettings, globalIlluminationEnabled, resourcePool);
             // A new world knows none of the registered mesh components: every one syncs again from scratch. The tables
             // rebuild from their registries at the first Update because they start at no committed version.
             MeshComponent.ResyncAll();

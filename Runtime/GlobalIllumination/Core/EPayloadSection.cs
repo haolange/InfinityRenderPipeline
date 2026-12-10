@@ -37,5 +37,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
         CookedLightHashes = 16,
         // uint (material slot) per surfel: which material capture range draws it.
         SurfelMaterials = 17,
+        // uint (RGBA8, sRGB-encoded albedo clamped to 0.95) per surfel: the cooked initial value of SurfelAlbedo.
+        SurfelAlbedo = 18,
+        // uint (PackedRadiance) per surfel: the cooked initial value of SurfelEmissive.
+        SurfelEmission = 19,
     }
 }

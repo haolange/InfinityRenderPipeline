@@ -91,6 +91,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.AreEqual(result.pages.Count, pages.Length);
             Assert.AreEqual((uint)result.pages[0].surfels.Count, pages[0].surfelCount);
             Assert.AreEqual(result.report.surfelCount, reader.Read<SurfelRecord>(EPayloadSection.Surfels).Length);
+            ReadOnlySpan<uint> albedo = reader.Read<uint>(EPayloadSection.SurfelAlbedo);
+            Assert.AreEqual(result.report.surfelCount, albedo.Length);
+            Assert.AreEqual(result.report.surfelCount, reader.Read<uint>(EPayloadSection.SurfelEmission).Length);
+            Assert.AreEqual(PayloadWriter.PackAlbedo(new Vector3(0.8f)), albedo[0], "The cooked albedo is the sRGB code of 0.8.");
             int directions = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile).gatherDirectionCount;
             Assert.AreEqual(result.report.probeCount * directions, reader.Read<uint>(EPayloadSection.ProbeSources).Length);
             ReadOnlySpan<SurfelRecord> surfels = reader.Read<SurfelRecord>(EPayloadSection.Surfels);

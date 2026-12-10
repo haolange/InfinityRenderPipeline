@@ -19,13 +19,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void Refreshing_FollowsTheBackendBudget_ZeroIsPureCook()
+        public void Refreshing_FollowsTheRayBudget_ZeroIsPureCook()
         {
-            GlobalIlluminationSettings settings = GlobalIlluminationSettings.Defaults(EGlobalIlluminationProfile.Mobile).Normalize();
-            Assert.IsTrue(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.ShadowMap, settings));
-            Assert.IsFalse(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.Ray, settings), "Mobile has no ray budget.");
-            settings.visibilityMapFacesPerFrame = 0;
-            Assert.IsFalse(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.ShadowMap, settings));
+            GlobalIlluminationSettings settings = GlobalIlluminationSettings.Defaults(EGlobalIlluminationProfile.High).Normalize();
+            Assert.IsTrue(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.Ray, settings));
+            Assert.IsFalse(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.ShadowMap, settings), "The shadow map producer refreshes nothing yet.");
+            settings.visibilityRaysPerFrame = 0;
+            Assert.IsFalse(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.Ray, settings));
         }
 
         [Test]
@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void VolumeTable_FollowsTheRegistry_AndAVolumeWithoutAssetIsCounted()
         {
-            var module = new GlobalIlluminationModule(GlobalIlluminationSettings.Defaults(EGlobalIlluminationProfile.Mobile), true);
+            var module = new GlobalIlluminationModule(GlobalIlluminationSettings.Defaults(EGlobalIlluminationProfile.Mobile), true, null);
             var go = new GameObject("GlobalIlluminationVolume");
             try
             {

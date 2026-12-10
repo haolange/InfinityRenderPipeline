@@ -516,6 +516,8 @@ namespace InfinityTech.Rendering.RenderGraph
         IRGPass IPassHandle.Pass => m_Pass;
         RGResourceFactory IPassHandle.Resources => m_Resources;
 
+        /// <summary>Records constants this pass binds as a constant buffer; the graph uploads them when the pass begins.</summary>
+        public RGConstantsHandle WriteConstants<T>(in T constants) where T : unmanaged => RGPassDeclaration.WriteConstants(m_Pass, m_Resources, constants);
         public ref TData GetPassData() => ref m_Pass.passData;
         public void SetExecuteFunc(RGRayTracingPassExecuteAction<TData> execute) => m_Pass.execute = execute;
     }

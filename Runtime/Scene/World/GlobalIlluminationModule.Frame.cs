@@ -1,0 +1,470 @@
+using System;
+using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Mathematics;
+using UnityEngine;
+using InfinityTech.Component;
+using InfinityTech.Rendering.GlobalIllumination;
+using InfinityTech.Rendering.LightPipeline;
+
+namespace InfinityTech.Rendering.SceneModules
+{
+    /// <summary>A contiguous upload: count elements from sourceStart of a staging list to destinationStart of a pool buffer.</summary>
+    internal struct GlobalIlluminationUploadRange
+    {
+        public int sourceStart;
+        public int destinationStart;
+        public int count;
+    }
+
+    // The frame's GPU work, built at StageFrame from the staged residency and runs: the records every frame rewrites (pages,
+    // dependencies, runs), the uploads of pages that entered transport or shading (payload translated to resident slots and
+    // atlas texels), the scatter streams of the pool textures, and the work lists of the relight, gather, seam and visibility
+    // passes. Every list is a persistent owner cleared by count (P4).
+    internal sealed partial class GlobalIlluminationModule
+    {
+        NativeArray<ProbePageRecord> m_PageRecords;
+        NativeArray<uint> m_DependencySlots;
+        NativeArray<SurfelVisibilityRun> m_RunRecords;
+        NativeList<LightRecord> m_LightRecords;
+
+        NativeList<SurfelRecord> m_SurfelUploads;
+        NativeList<uint> m_IndexUploads;
+        NativeList<ProbeBrickRecord> m_BrickUploads;
+        NativeList<uint> m_SourceUploads;
+        NativeList<ProbeSeamRecord> m_SeamUploads;
+        NativeList<GlobalIlluminationUploadRange> m_SurfelRanges, m_IndexRanges, m_BrickRanges, m_SourceRanges, m_SeamRanges;
+
+        NativeList<uint2> m_PageTablePairs;
+        NativeList<uint> m_BrickUploadSlots;
+        NativeList<uint> m_ProbeStaticWords;
+        NativeList<uint4> m_ProbeDepthQuads;
+        NativeList<uint4> m_SurfelStateQuads;
+        NativeList<uint4> m_VisibilityQuads;
+
+        NativeList<uint> m_RelightPages;
+        NativeList<uint> m_GatherBricks;
+        NativeList<uint> m_SeamIndices;
+        NativeList<uint4> m_VisibilityWork;
+        readonly List<uint> m_ShadingBricks = new List<uint>(1024);
+        readonly HashSet<int> m_CookedThisFrame = new HashSet<int>();
+        int m_MaxRelightSurfels, m_MaxVisibilitySurfels, m_GatherCursor, m_VisibilityRaysUsed;
+        bool m_FrameBuilt;
+
+        public bool frameBuilt => m_FrameBuilt;
+        public NativeArray<ProbePageRecord> pageRecords => m_PageRecords;
+        public NativeArray<uint> dependencySlots => m_DependencySlots;
+        public NativeArray<SurfelVisibilityRun> runRecords => m_RunRecords;
+        public NativeArray<LightRecord> lightRecords => m_LightRecords.AsArray();
+        public NativeArray<SurfelRecord> surfelUploads => m_SurfelUploads.AsArray();
+        public NativeArray<uint> indexUploads => m_IndexUploads.AsArray();
+        public NativeArray<ProbeBrickRecord> brickUploads => m_BrickUploads.AsArray();
+        public NativeArray<uint> sourceUploads => m_SourceUploads.AsArray();
+        public NativeArray<ProbeSeamRecord> seamUploads => m_SeamUploads.AsArray();
+        public NativeArray<GlobalIlluminationUploadRange> surfelRanges => m_SurfelRanges.AsArray();
+        public NativeArray<GlobalIlluminationUploadRange> indexRanges => m_IndexRanges.AsArray();
+        public NativeArray<GlobalIlluminationUploadRange> brickRanges => m_BrickRanges.AsArray();
+        public NativeArray<GlobalIlluminationUploadRange> sourceRanges => m_SourceRanges.AsArray();
+        public NativeArray<GlobalIlluminationUploadRange> seamRanges => m_SeamRanges.AsArray();
+        public NativeArray<uint2> pageTablePairs => m_PageTablePairs.AsArray();
+        public NativeArray<uint> brickUploadSlots => m_BrickUploadSlots.AsArray();
+        public NativeArray<uint> probeStaticWords => m_ProbeStaticWords.AsArray();
+        public NativeArray<uint4> probeDepthQuads => m_ProbeDepthQuads.AsArray();
+        public NativeArray<uint4> surfelStateQuads => m_SurfelStateQuads.AsArray();
+        public NativeArray<uint4> visibilityQuads => m_VisibilityQuads.AsArray();
+        public NativeArray<uint> relightPages => m_RelightPages.AsArray();
+        public NativeArray<uint> gatherBricks => m_GatherBricks.AsArray();
+        public NativeArray<uint> seamIndices => m_SeamIndices.AsArray();
+        public NativeArray<uint4> visibilityWork => m_VisibilityWork.AsArray();
+        public int maxRelightSurfels => m_MaxRelightSurfels;
+        public int maxVisibilitySurfels => m_MaxVisibilitySurfels;
+
+        void CreateFrame()
+        {
+            int transport = profile.transportPageCapacity;
+            m_PageRecords = new NativeArray<ProbePageRecord>(transport, Allocator.Persistent);
+            m_DependencySlots = new NativeArray<uint>(transport * (PayloadFormat.MaxDependencies + 1), Allocator.Persistent);
+            m_RunRecords = new NativeArray<SurfelVisibilityRun>(transport * VisibilityRunTable.MaxRunsPerPage, Allocator.Persistent);
+            m_LightRecords = new NativeList<LightRecord>(64, Allocator.Persistent);
+            m_SurfelUploads = new NativeList<SurfelRecord>(1024, Allocator.Persistent);
+            m_IndexUploads = new NativeList<uint>(1024, Allocator.Persistent);
+            m_BrickUploads = new NativeList<ProbeBrickRecord>(256, Allocator.Persistent);
+            m_SourceUploads = new NativeList<uint>(4096, Allocator.Persistent);
+            m_SeamUploads = new NativeList<ProbeSeamRecord>(256, Allocator.Persistent);
+            m_SurfelRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
+            m_IndexRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
+            m_BrickRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
+            m_SourceRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
+            m_SeamRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
+            m_PageTablePairs = new NativeList<uint2>(64, Allocator.Persistent);
+            m_BrickUploadSlots = new NativeList<uint>(256, Allocator.Persistent);
+            m_ProbeStaticWords = new NativeList<uint>(4096, Allocator.Persistent);
+            m_ProbeDepthQuads = new NativeList<uint4>(4096, Allocator.Persistent);
+            m_SurfelStateQuads = new NativeList<uint4>(1024, Allocator.Persistent);
+            m_VisibilityQuads = new NativeList<uint4>(1024, Allocator.Persistent);
+            m_RelightPages = new NativeList<uint>(transport, Allocator.Persistent);
+            m_GatherBricks = new NativeList<uint>(1024, Allocator.Persistent);
+            m_SeamIndices = new NativeList<uint>(1024, Allocator.Persistent);
+            m_VisibilityWork = new NativeList<uint4>(256, Allocator.Persistent);
+        }
+
+        void DisposeFrame()
+        {
+            if (!m_PageRecords.IsCreated)
+            {
+                return;
+            }
+            m_PageRecords.Dispose();
+            m_DependencySlots.Dispose();
+            m_RunRecords.Dispose();
+            m_LightRecords.Dispose();
+            m_SurfelUploads.Dispose();
+            m_IndexUploads.Dispose();
+            m_BrickUploads.Dispose();
+            m_SourceUploads.Dispose();
+            m_SeamUploads.Dispose();
+            m_SurfelRanges.Dispose();
+            m_IndexRanges.Dispose();
+            m_BrickRanges.Dispose();
+            m_SourceRanges.Dispose();
+            m_SeamRanges.Dispose();
+            m_PageTablePairs.Dispose();
+            m_BrickUploadSlots.Dispose();
+            m_ProbeStaticWords.Dispose();
+            m_ProbeDepthQuads.Dispose();
+            m_SurfelStateQuads.Dispose();
+            m_VisibilityQuads.Dispose();
+            m_RelightPages.Dispose();
+            m_GatherBricks.Dispose();
+            m_SeamIndices.Dispose();
+            m_VisibilityWork.Dispose();
+        }
+
+        void ClearFrame()
+        {
+            m_LightRecords.Clear();
+            m_SurfelUploads.Clear();
+            m_IndexUploads.Clear();
+            m_BrickUploads.Clear();
+            m_SourceUploads.Clear();
+            m_SeamUploads.Clear();
+            m_SurfelRanges.Clear();
+            m_IndexRanges.Clear();
+            m_BrickRanges.Clear();
+            m_SourceRanges.Clear();
+            m_SeamRanges.Clear();
+            m_PageTablePairs.Clear();
+            m_BrickUploadSlots.Clear();
+            m_ProbeStaticWords.Clear();
+            m_ProbeDepthQuads.Clear();
+            m_SurfelStateQuads.Clear();
+            m_VisibilityQuads.Clear();
+            m_RelightPages.Clear();
+            m_GatherBricks.Clear();
+            m_SeamIndices.Clear();
+            m_VisibilityWork.Clear();
+            m_ShadingBricks.Clear();
+            m_CookedThisFrame.Clear();
+            m_MaxRelightSurfels = 0;
+            m_MaxVisibilitySurfels = 0;
+            m_VisibilityRaysUsed = 0;
+        }
+
+        // reseed: every resident page is uploaded again from its cooked data (a pool texture was created, or the queue
+        // became uncertain).
+        void BuildFrame(LightModule lights, bool refreshing, bool reseed)
+        {
+            if (!m_PageRecords.IsCreated)
+            {
+                CreateFrame();
+            }
+            ClearFrame();
+            for (int i = 0; i < (int)EGlobalIlluminationTexture.VisibilityCache + 1; ++i)
+            {
+                m_Pools.AcquireTexture((EGlobalIlluminationTexture)i, out bool created);
+                reseed |= created;
+            }
+            if (reseed)
+            {
+                m_PendingCookedRuns.Clear();
+                for (int page = 0; page < m_PageRuns.Length; ++page)
+                {
+                    if (m_PageRuns[page] != null)
+                    {
+                        ReleasePageRuns(page);
+                    }
+                }
+            }
+            m_LightRecords.AddRange(lights.worldRecords);
+            UploadCookedRuns(lights);
+            for (int i = 0; i < m_PageRecords.Length; ++i)
+            {
+                m_PageRecords[i] = default;
+            }
+
+            int indexCells = profile.indexResolution * profile.indexResolution * profile.indexResolution;
+            for (int page = 0; page < m_Directory.pageCount; ++page)
+            {
+                EPageResidency level = m_Residency.StagedLevel(page);
+                if (level == EPageResidency.None)
+                {
+                    continue;
+                }
+                PageAllocation allocation = m_Residency.StagedAllocation(page);
+                bool shading = level == EPageResidency.Shading;
+                bool enteredTransport = reseed || m_Residency.Level(page) == EPageResidency.None;
+                bool enteredShading = shading && (reseed || m_Residency.Level(page) != EPageResidency.Shading);
+                ResidencyPage entry = m_Directory.pages[page];
+                GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
+                var reader = new PayloadReader(m_Directory.sources[origin.source].payload.AsReadOnlySpan());
+                PayloadPage payloadPage = reader.Read<PayloadPage>(EPayloadSection.Pages)[origin.payloadPage];
+
+                // Runs are created at the next StageFrame for a page that entered now; a reseeded page's runs come back the
+                // same way, so this frame relights it with no light runs.
+                List<int> pageRuns = enteredTransport ? null : m_PageRuns[page];
+                int runCount = pageRuns?.Count ?? 0;
+                m_PageRecords[allocation.slot] = new ProbePageRecord
+                {
+                    coordPacked = PageAddress.Pack(entry.coord),
+                    indexBase = (uint)(allocation.slot * indexCells),
+                    surfelBase = (uint)allocation.surfelBase,
+                    surfelCount = (uint)entry.surfelCount,
+                    runBase = (uint)(allocation.slot * VisibilityRunTable.MaxRunsPerPage),
+                    runCount = (uint)runCount,
+                    cellRangeBase = (uint)(allocation.slot * indexCells),
+                    dependencyBase = (uint)(allocation.slot * (PayloadFormat.MaxDependencies + 1)),
+                    seamBase = shading ? (uint)allocation.seamBase : 0u,
+                    seamCount = shading ? (uint)entry.seamCount : 0u,
+                    brickBase = shading ? (uint)allocation.brickBase : 0u,
+                    flags = ProbePageRecord.TransportResident | (shading ? ProbePageRecord.ShadingResident : 0u),
+                };
+                int dependencyBase = allocation.slot * (PayloadFormat.MaxDependencies + 1);
+                m_DependencySlots[dependencyBase] = (uint)allocation.slot;
+                for (int d = 0; d < entry.dependencyCount; ++d)
+                {
+                    int dependency = m_Directory.dependencies[entry.dependencyFirst + d];
+                    // A shading page's dependencies are transport resident (PageResidency); a transport page reads none.
+                    m_DependencySlots[dependencyBase + 1 + d] = dependency >= 0 && m_Residency.StagedLevel(dependency) != EPageResidency.None
+                        ? (uint)m_Residency.StagedAllocation(dependency).slot : 0u;
+                }
+                WriteRuns(allocation.slot, pageRuns, lights, refreshing);
+
+                m_RelightPages.Add((uint)allocation.slot);
+                m_MaxRelightSurfels = Math.Max(m_MaxRelightSurfels, entry.surfelCount);
+                if (enteredTransport || enteredShading)
+                {
+                    UploadSurfels(reader, payloadPage, allocation, shading);
+                }
+                if (enteredTransport)
+                {
+                    (int x, int y, int z) texel = PageAddress.TableTexel(entry.coord);
+                    m_PageTablePairs.Add(new uint2((uint)(texel.x | texel.y << 10 | texel.z << 20), PageAddress.TableEntry(entry.coord, allocation.slot)));
+                }
+                if (enteredShading)
+                {
+                    UploadShading(reader, payloadPage, allocation, indexCells);
+                }
+                if (shading)
+                {
+                    for (int b = 0; b < entry.brickCount; ++b)
+                    {
+                        m_ShadingBricks.Add((uint)(allocation.brickBase + b));
+                    }
+                    for (int s = 0; s < entry.seamCount; ++s)
+                    {
+                        m_SeamIndices.Add((uint)(allocation.seamBase + s));
+                    }
+                }
+            }
+
+            // Round-robin gather within the budget.
+            int gatherCount = Math.Min(settings.gatherBricksPerFrame, m_ShadingBricks.Count);
+            for (int i = 0; i < gatherCount; ++i)
+            {
+                m_GatherBricks.Add(m_ShadingBricks[(m_GatherCursor + i) % m_ShadingBricks.Count]);
+            }
+            m_GatherCursor = m_ShadingBricks.Count > 0 ? (m_GatherCursor + gatherCount) % m_ShadingBricks.Count : 0;
+            m_FrameBuilt = true;
+        }
+
+        // The page's run records: world light index, cache offset, count and the weight of its state this frame (a run this
+        // frame produces, cooked or refreshed, is written before the relight in the same queue).
+        void WriteRuns(int slot, List<int> pageRuns, LightModule lights, bool refreshing)
+        {
+            int runBase = slot * VisibilityRunTable.MaxRunsPerPage;
+            int count = pageRuns?.Count ?? 0;
+            for (int i = 0; i < count; ++i)
+            {
+                int run = pageRuns[i];
+                VisibilityRun record = m_Runs.Run(run);
+                int worldIndex = lights.ResolveWorldIndex(record.lightKey);
+                EVisibilityRunState state = m_Runs.Evaluate(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision);
+                bool produced = m_CookedThisFrame.Contains(run)
+                    || ((state == EVisibilityRunState.Stale || state == EVisibilityRunState.Unproduced) && TryRefreshRun(slot, run, record, worldIndex, lights));
+                bool weight = produced || VisibilityRunTable.Weight(state, refreshing);
+                m_RunRecords[runBase + i] = new SurfelVisibilityRun
+                {
+                    lightIndex = (uint)worldIndex,
+                    offset = (uint)Math.Max(0, record.valueBase),
+                    countState = (uint)record.surfelCount | (weight ? SurfelVisibilityRun.WeightBit : 0u) | (state == EVisibilityRunState.Constant ? SurfelVisibilityRun.ConstantBit : 0u),
+                    pageSlot = (uint)slot,
+                };
+            }
+        }
+
+        // The Ray producer refreshes stale and unproduced runs within the ray budget (surfels x samples).
+        // TODO: the ShadowMap producer (transient light-view maps and the resolve kernel) is not implemented; until it is,
+        // the ShadowMap backend refreshes nothing and moved lights keep their cooked visibility at weight 0.
+        bool TryRefreshRun(int slot, int run, in VisibilityRun record, int worldIndex, LightModule lights)
+        {
+            if (m_VisibilityBackend != EVisibilityBackend.Ray || record.valueBase < 0)
+            {
+                return false;
+            }
+            LightRecord light = lights.worldRecords[worldIndex];
+            bool extended = (light.flags & LightRecordFlags.Planar) != 0 || light.shape.x > 0.0f;
+            int samples = extended ? 8 : 1;
+            int rays = record.surfelCount * samples;
+            if (m_VisibilityRaysUsed + rays > settings.visibilityRaysPerFrame)
+            {
+                return false;
+            }
+            m_VisibilityRaysUsed += rays;
+            InfinityAdditionalLightData data = lights.worldLights[worldIndex];
+            m_VisibilityWork.Add(new uint4((uint)slot, (uint)record.valueBase, (uint)worldIndex, unchecked((uint)lights.worldCullingMasks[worldIndex])));
+            m_VisibilityWork.Add(new uint4((uint)data.shadowLayer, (uint)samples, 0u, 0u));
+            m_MaxVisibilitySurfels = Math.Max(m_MaxVisibilitySurfels, record.surfelCount);
+            m_Runs.StageProduced(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision);
+            return true;
+        }
+
+        void UploadSurfels(PayloadReader reader, in PayloadPage payloadPage, in PageAllocation allocation, bool shading)
+        {
+            ReadOnlySpan<SurfelRecord> surfels = reader.Read<SurfelRecord>(EPayloadSection.Surfels).Slice((int)payloadPage.surfelFirst, (int)payloadPage.surfelCount);
+            ReadOnlySpan<uint> albedo = reader.Read<uint>(EPayloadSection.SurfelAlbedo).Slice((int)payloadPage.surfelFirst, (int)payloadPage.surfelCount);
+            ReadOnlySpan<uint> emission = reader.Read<uint>(EPayloadSection.SurfelEmission).Slice((int)payloadPage.surfelFirst, (int)payloadPage.surfelCount);
+            m_SurfelRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_SurfelUploads.Length, destinationStart = allocation.surfelBase, count = surfels.Length });
+            for (int i = 0; i < surfels.Length; ++i)
+            {
+                SurfelRecord surfel = surfels[i];
+                if (shading)
+                {
+                    surfel.probeRef0 = ResidentProbeReference(surfel.probeRef0, allocation.brickBase);
+                    surfel.probeRef1 = ResidentProbeReference(surfel.probeRef1, allocation.brickBase);
+                    surfel.probeRef2 = ResidentProbeReference(surfel.probeRef2, allocation.brickBase);
+                    surfel.probeRef3 = ResidentProbeReference(surfel.probeRef3, allocation.brickBase);
+                }
+                m_SurfelUploads.Add(surfel);
+                m_SurfelStateQuads.Add(new uint4((uint)(allocation.surfelBase + i), albedo[i], emission[i], 0u));
+            }
+        }
+
+        // A payload probe reference (page-local brick * 125 + probe) as the probe's atlas texel with the resident bit.
+        uint ResidentProbeReference(uint payloadReference, int brickBase)
+        {
+            int brick = (int)payloadReference / BrickLayout.ProbesPerBrick;
+            int probe = (int)payloadReference % BrickLayout.ProbesPerBrick;
+            (int x, int y, int z) atlas = BrickLayout.AtlasOrigin(brickBase + brick, profile.atlasBricksX, profile.atlasBricksY);
+            uint texel = (uint)(atlas.x + probe % 5) | (uint)(atlas.y + probe / 5 % 5) << 10 | (uint)(atlas.z + probe / 25) << 20;
+            return texel | SurfelRecord.ResidentProbeRef;
+        }
+
+        void UploadShading(PayloadReader reader, in PayloadPage payloadPage, in PageAllocation allocation, int indexCells)
+        {
+            ReadOnlySpan<uint> index = reader.Read<uint>(EPayloadSection.Index).Slice((int)payloadPage.indexFirst, indexCells);
+            m_IndexRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_IndexUploads.Length, destinationStart = allocation.slot * indexCells, count = indexCells });
+            foreach (uint entry in index)
+            {
+                m_IndexUploads.Add(BrickLayout.TryDecodeIndexEntry(entry, out int brick, out int level, out bool allFast)
+                    ? BrickLayout.IndexEntry(allocation.brickBase + brick, level, allFast) : 0u);
+            }
+
+            int brickCount = (int)payloadPage.brickCount;
+            int probesPerBrickSources = BrickLayout.ProbesPerBrick * profile.gatherDirectionCount;
+            ReadOnlySpan<PayloadBrick> bricks = reader.Read<PayloadBrick>(EPayloadSection.Bricks).Slice((int)payloadPage.brickFirst, brickCount);
+            m_BrickRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_BrickUploads.Length, destinationStart = allocation.brickBase, count = brickCount });
+            for (int b = 0; b < brickCount; ++b)
+            {
+                m_BrickUploads.Add(new ProbeBrickRecord
+                {
+                    sourceBase = (uint)((allocation.brickBase + b) * probesPerBrickSources),
+                    packed = bricks[b].levelOrigin | ((uint)allocation.slot & 0xFFFu),
+                    boundaryLow = bricks[b].boundaryLow,
+                    boundaryHigh = bricks[b].boundaryHigh,
+                });
+                m_BrickUploadSlots.Add((uint)(allocation.brickBase + b));
+            }
+
+            ReadOnlySpan<uint> sources = reader.Read<uint>(EPayloadSection.ProbeSources).Slice((int)payloadPage.brickFirst * probesPerBrickSources, brickCount * probesPerBrickSources);
+            m_SourceRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_SourceUploads.Length, destinationStart = allocation.brickBase * probesPerBrickSources, count = sources.Length });
+            foreach (uint source in sources)
+            {
+                m_SourceUploads.Add(source);
+            }
+
+            int probeFirst = (int)payloadPage.brickFirst * BrickLayout.ProbesPerBrick;
+            int probeCount = brickCount * BrickLayout.ProbesPerBrick;
+            ReadOnlySpan<uint> statics = reader.Read<uint>(EPayloadSection.ProbeStatic).Slice(probeFirst, probeCount);
+            ReadOnlySpan<byte> depth = reader.Read<byte>(EPayloadSection.ProbeDepth).Slice(probeFirst * 16, probeCount * 16);
+            for (int p = 0; p < probeCount; ++p)
+            {
+                m_ProbeStaticWords.Add(statics[p]);
+                ReadOnlySpan<byte> probeDepth = depth.Slice(p * 16, 16);
+                m_ProbeDepthQuads.Add(new uint4(PackBytes(probeDepth, 0), PackBytes(probeDepth, 4), PackBytes(probeDepth, 8), PackBytes(probeDepth, 12)));
+            }
+
+            ReadOnlySpan<ProbeSeamRecord> seams = reader.Read<ProbeSeamRecord>(EPayloadSection.Seams).Slice((int)payloadPage.seamFirst, (int)payloadPage.seamCount);
+            m_SeamRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_SeamUploads.Length, destinationStart = allocation.seamBase, count = seams.Length });
+            foreach (ProbeSeamRecord seam in seams)
+            {
+                int brick = (int)seam.destinationTexel / BrickLayout.ProbesPerBrick;
+                int probe = (int)seam.destinationTexel % BrickLayout.ProbesPerBrick;
+                (int x, int y, int z) atlas = BrickLayout.AtlasOrigin(allocation.brickBase + brick, profile.atlasBricksX, profile.atlasBricksY);
+                m_SeamUploads.Add(new ProbeSeamRecord
+                {
+                    destinationTexel = (uint)(atlas.x + probe % 5) | (uint)(atlas.y + probe / 5 % 5) << 10 | (uint)(atlas.z + probe / 25) << 20,
+                    source = (seam.source & 0xFFF00000u) | (uint)(allocation.brickBase + (int)(seam.source & 0xFFFFFu)),
+                });
+            }
+        }
+
+        static uint PackBytes(ReadOnlySpan<byte> bytes, int start) =>
+            bytes[start] | (uint)bytes[start + 1] << 8 | (uint)bytes[start + 2] << 16 | (uint)bytes[start + 3] << 24;
+
+        // Cooked values of runs whose light still has its cooked hash: written into the cache before the relight and staged
+        // produced for the light's hash and the current static caster revision.
+        void UploadCookedRuns(LightModule lights)
+        {
+            m_UploadedCookedRuns = m_PendingCookedRuns.Count;
+            foreach ((int run, int source, int valueFirst) in m_PendingCookedRuns)
+            {
+                if (!m_Runs.IsAlive(run))
+                {
+                    continue;
+                }
+                VisibilityRun record = m_Runs.Run(run);
+                int worldIndex = lights.ResolveWorldIndex(record.lightKey);
+                if (worldIndex < 0 || record.valueBase < 0)
+                {
+                    continue;
+                }
+                var reader = new PayloadReader(m_Directory.sources[source].payload.AsReadOnlySpan());
+                ReadOnlySpan<byte> values = reader.Read<byte>(EPayloadSection.VisibilityValues).Slice(valueFirst, record.surfelCount);
+                for (int i = 0; i < values.Length; i += 4)
+                {
+                    int count = Math.Min(4, values.Length - i);
+                    uint packed = 0;
+                    for (int k = 0; k < count; ++k)
+                    {
+                        packed |= (uint)values[i + k] << (8 * k);
+                    }
+                    m_VisibilityQuads.Add(new uint4((uint)(record.valueBase + i), packed, (uint)count, 0u));
+                }
+                m_Runs.StageProduced(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision);
+                m_CookedThisFrame.Add(run);
+            }
+        }
+
+        public GlobalIlluminationUniform ResolveUniform(bool sampling, int frameIndex) => GlobalIlluminationUniform.Create(profile, sampling, frameIndex);
+    }
+}

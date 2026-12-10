@@ -2,6 +2,15 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Global illumination solver and Ray visibility — shader compile and static gate, 2026-12-10
+
+`GlobalIlluminationPass` (frame scope) uploads the staged residency and runs, scatters into the pool textures, refreshes visibility with shadow rays, relights surfels, gathers probes and fixes seams. Payloads carry the cooked surfel albedo and emission as initial values.
+
+- **Shader compile — PASS.** `shader_check.py --only GlobalIllumination`: 8 of 8 kernels of `Compute_GlobalIlluminationSolve.compute` compile with DXC (cs_6_0, CoreRP 17.6.0). `GlobalIlluminationVisibility.urtshader` compiles through the Unified Ray Tracing compute backend wrapper (`ComputeRaygenShader.hlsl`, entry `MainRayGenShader`), checked against `VisibilityRTAO.urtshader` compiled the same way.
+- **Harness — PASS** (53 of 53, including the cooked albedo and emission sections). **Static check — PASS** (0 errors, 0 warnings; record layout regenerated for `GlobalIlluminationUniform`; Roslyn parse 0 errors).
+- Not implemented: the ShadowMap visibility producer (mid and low tiers keep cooked visibility; moved lights weigh 0), the material re-capture pass (`SurfelCapture`; material edits need a bake), transport refresh, reflection relight, second-order probes.
+- `TODO(UNVERIFIED)`: compilation; the hardware URT path of the visibility shader; the solver's image (fade-in over the first frames, no NaN, energy against the CPU reference); uploads after residency changes and after an uncertain queue.
+
 ### Global illumination module, residency and volumes — harness and static gate, 2026-12-10
 
 `ELightProbeSystem.GlobalIllumination` selects the pipeline's own light field. `GlobalIlluminationComponent` volumes carry one `GlobalIlluminationAsset` (binary payload TextAsset) per profile and their cooked lights; `GlobalIlluminationModule` (scene world, frame transaction) builds the residency directory, stages `PageResidency` around the frame's interest point in the frame-scope graph, keeps one visibility run per resident page and influencing light, and resolves the visibility backend. `LightModule` keeps each world light's visibility hash. Profiles are sized by the measured gather-source memory: a dense interior page is 7.9 MiB of sources at Mobile (1 m, 32 directions) and was 98 MiB at the earlier Standard setting (0.5 m, 128 directions).
