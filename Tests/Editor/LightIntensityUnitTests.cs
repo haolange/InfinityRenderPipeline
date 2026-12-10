@@ -197,14 +197,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 data.range = 10f;
 
                 data.lightUnit = LightUnit.Nits;
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord recordNits));
+                Assert.IsTrue(VisibleLightTestUtility.Pack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord recordNits));
                 using var giNits = new Unity.Collections.NativeArray<LightDataGI>(1, Unity.Collections.Allocator.Temp);
                 InfinityLightmapperDelegate.Delegate(new[] { light }, giNits);
 
                 data.lightUnit = LightUnit.Lumen;
                 Assert.AreEqual(120f, data.intensity, 1e-5f);
                 Assert.AreEqual(120f, light.intensity, 1e-5f, "The native mirror keeps the canonical intensity too.");
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord recordLumens));
+                Assert.IsTrue(VisibleLightTestUtility.Pack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord recordLumens));
                 using var giLumens = new Unity.Collections.NativeArray<LightDataGI>(1, Unity.Collections.Allocator.Temp);
                 InfinityLightmapperDelegate.Delegate(new[] { light }, giLumens);
 
@@ -318,7 +318,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 foreach (LightSourceShape shape in shapes)
                 {
                     data.SetShape(shape);
-                    Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
+                    Assert.IsTrue(VisibleLightTestUtility.Pack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
                     // The lightmapper reads the native mirror; the realtime record reads the component.
                     InfinityLightmapperDelegate.Delegate(new[] { light }, output);
                     LinearColor gi = output[0].color;

@@ -35,8 +35,8 @@ namespace InfinityTech.Rendering.LightPipeline
     [StructLayout(LayoutKind.Sequential)]
     public struct LightRecord
     {
-        // rgb = color x temperature x intensity x distance fade (InfinityAdditionalLightData.ResolveRadiance), applied once on
-        // the CPU; a = 1.
+        // rgb = color x temperature x intensity (InfinityAdditionalLightData.ResolveRadiance) x the camera's distance fade,
+        // applied once on the CPU; a = the native Light's indirect multiplier.
         public Vector4 radiance;
         // xyz = world position; w = range (0 for directional lights).
         public Vector4 positionRange;
@@ -72,11 +72,6 @@ namespace InfinityTech.Rendering.LightPipeline
 
     public static class LightRecordPack
     {
-        public static Vector4 Radiance(Color color, float intensity)
-        {
-            return new Vector4(color.r * intensity, color.g * intensity, color.b * intensity, 1.0f);
-        }
-
         // Fraction of a local light left after Maximum Distance fading (1 = full, 0 = culled).
         public static float DistanceFade(float distanceToCamera, float maxDrawDistance, float fadeLength)
         {
@@ -87,10 +82,12 @@ namespace InfinityTech.Rendering.LightPipeline
             return Mathf.Clamp01((maxDrawDistance - distanceToCamera) / Mathf.Max(fadeLength, 1e-3f));
         }
 
-        // Returns false when the light contributes nothing this camera (invalid shape or faded out by distance). The light
-        // comes from its InfinityAdditionalLightData; only the transform is read from the culling snapshot and only the
-        // baking output from the native Light, which owns it.
-        public static bool TryPack(in VisibleLight visible, InfinityAdditionalLightData data, int visibleIndex, Vector3 cameraPosition, out LightRecord record)
+        // Packs the world record of a light: everything but the per-view fields (distance fade, visible index, shadow
+        // allocation, contact bit, cookie and baked-visibility slot). Returns false for an invalid shape, which renders nowhere.
+        // The light comes from its InfinityAdditionalLightData; the transform from the frame's pose, the baking output and the
+        // indirect multiplier from the native Light, which owns them. radiance.a is the indirect multiplier (no raster
+        // shader reads it; global illumination scales a light's bounce by it).
+        public static bool PackWorld(InfinityAdditionalLightData data, in Matrix4x4 localToWorld, out LightRecord record)
         {
             record = default;
             LightSourceShape shape = data.shape;
@@ -100,30 +97,16 @@ namespace InfinityTech.Rendering.LightPipeline
             }
 
             EResolvedLightShape resolved = LightShapeUtility.Resolve(shape);
-            Matrix4x4 localToWorld = visible.localToWorldMatrix;
-            Vector3 position = localToWorld.GetColumn(3);
-            Vector3 forward = ((Vector3)localToWorld.GetColumn(2)).normalized;
-            Vector3 right = ((Vector3)localToWorld.GetColumn(0)).normalized;
             bool directional = resolved == EResolvedLightShape.Directional;
-
-            float fade = 1;
-            if (!directional)
-            {
-                fade = DistanceFade(Vector3.Distance(cameraPosition, position), data.maxDrawDistance, data.maxDrawDistanceFade);
-                if (fade <= 0)
-                {
-                    return false;
-                }
-            }
-
-            record.radiance = Radiance(data.ResolveRadiance(), fade);
-            record.visibleLightIndex = visibleIndex;
+            Light light = data.attachedLight;
+            Color radiance = data.ResolveRadiance();
+            record.radiance = new Vector4(radiance.r, radiance.g, radiance.b, light.bounceIntensity);
+            record.visibleLightIndex = -1;
             record.shadowMatrixIndex = -1;
             record.shadowSliceCount = 0;
             record.cookieIndex = -1;
-            record.positionRange = new Vector4(position.x, position.y, position.z, directional ? 0 : data.range);
-            record.forward = new Vector4(forward.x, forward.y, forward.z, 0);
-            record.right = new Vector4(right.x, right.y, right.z, 0);
+            record.positionRange.w = directional ? 0 : data.range;
+            ApplyPose(ref record, localToWorld);
 
             float packedRadius = resolved is EResolvedLightShape.Sphere or EResolvedLightShape.Tube
                 or EResolvedLightShape.SpotCone or EResolvedLightShape.SpotPyramid
@@ -194,7 +177,7 @@ namespace InfinityTech.Rendering.LightPipeline
             record.misc = new Vector4(Mathf.Clamp01(data.shadowStrength), 1, 0, 0);
             record.lightLayer = (int)RenderingLayerUtility.Validate((uint)data.lightLayer);
 
-            LightBakingOutput baking = data.attachedLight.bakingOutput;
+            LightBakingOutput baking = light.bakingOutput;
             // LightContext assigns the baked-visibility slot and the MixedShadowmask flag of a mixed directional light.
             record.bakedVisibilitySlot = -1;
             if (baking.isBaked && baking.lightmapBakeType == LightmapBakeType.Baked)
@@ -202,8 +185,37 @@ namespace InfinityTech.Rendering.LightPipeline
                 flags |= LightRecordFlags.Baked;
             }
             record.flags = flags;
-
             record.shadowFilter = (int)data.shadowFilter;
+            return true;
+        }
+
+        // Writes the pose of a world record: position (xyz of positionRange), emission axis and right axis; keeps the cone
+        // terms in their w.
+        public static void ApplyPose(ref LightRecord record, in Matrix4x4 localToWorld)
+        {
+            Vector3 position = localToWorld.GetColumn(3);
+            Vector3 forward = ((Vector3)localToWorld.GetColumn(2)).normalized;
+            Vector3 right = ((Vector3)localToWorld.GetColumn(0)).normalized;
+            record.positionRange = new Vector4(position.x, position.y, position.z, record.positionRange.w);
+            record.forward = new Vector4(forward.x, forward.y, forward.z, record.forward.w);
+            record.right = new Vector4(right.x, right.y, right.z, record.right.w);
+        }
+
+        // Turns a copy of a world record into a camera's record: applies the Maximum Distance fade of a local light to its
+        // radiance and stores the visible light index. Returns false when the light is faded out for this camera.
+        public static bool ApplyView(ref LightRecord record, InfinityAdditionalLightData data, int visibleIndex, Vector3 cameraPosition)
+        {
+            if (!record.IsDirectional)
+            {
+                Vector3 position = new Vector3(record.positionRange.x, record.positionRange.y, record.positionRange.z);
+                float fade = DistanceFade(Vector3.Distance(cameraPosition, position), data.maxDrawDistance, data.maxDrawDistanceFade);
+                if (fade <= 0)
+                {
+                    return false;
+                }
+                record.radiance = new Vector4(record.radiance.x * fade, record.radiance.y * fade, record.radiance.z * fade, record.radiance.w);
+            }
+            record.visibleLightIndex = visibleIndex;
             return true;
         }
 

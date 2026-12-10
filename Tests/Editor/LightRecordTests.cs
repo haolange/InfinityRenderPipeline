@@ -9,14 +9,33 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class LightRecordTests
     {
+        // The world record's radiance.a carries the native Light's indirect multiplier; the camera's distance fade scales
+        // only rgb.
         [Test]
-        public void PackRadiance_AppliesIntensityOnce_AlphaIsOne()
+        public void WorldRecord_CarriesTheIndirectMultiplierInAlpha()
         {
-            Vector4 radiance = LightRecordPack.Radiance(new Color(0.5f, 0.25f, 0.1f, 1.0f), 4.0f);
-            Assert.AreEqual(2.0f, radiance.x, 1e-4f);
-            Assert.AreEqual(1.0f, radiance.y, 1e-4f);
-            Assert.AreEqual(0.4f, radiance.z, 1e-4f);
-            Assert.AreEqual(1.0f, radiance.w, 1e-4f);
+            var go = new GameObject("BounceLight");
+            try
+            {
+                Light light = go.AddComponent<Light>();
+                light.bounceIntensity = 2.5f;
+                InfinityAdditionalLightData data = InfinityAdditionalLightData.GetOrCreate(light, false);
+                data.SetShape(LightSourceShape.DefaultLocal());
+                data.maxDrawDistance = 10.0f;
+                data.maxDrawDistanceFade = 4.0f;
+                Assert.IsTrue(LightRecordPack.PackWorld(data, go.transform.localToWorldMatrix, out LightRecord world));
+                Assert.AreEqual(2.5f, world.radiance.w);
+                Assert.AreEqual(-1, world.visibleLightIndex, "A world record has no visible index.");
+                LightRecord view = world;
+                Assert.IsTrue(LightRecordPack.ApplyView(ref view, data, 3, new Vector3(0, 0, 8)));
+                Assert.AreEqual(world.radiance.x * 0.5f, view.radiance.x, 1e-5f, "8 m into a 10 m maximum with a 4 m fade keeps half.");
+                Assert.AreEqual(2.5f, view.radiance.w, "The fade leaves the indirect multiplier.");
+                Assert.AreEqual(3, view.visibleLightIndex);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
         }
 
         [Test]
@@ -33,9 +52,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 data.intensity = 4.0f;
                 data.shadowStrength = 0.35f;
 
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
+                Assert.IsTrue(VisibleLightTestUtility.Pack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
                 Assert.AreEqual(data.color.linear.r * data.intensity, record.radiance.x, 1e-4f);
-                Assert.AreEqual(1.0f, record.radiance.w, 1e-4f);
+                Assert.AreEqual(light.bounceIntensity, record.radiance.w, "Alpha carries the indirect multiplier.");
                 Assert.IsTrue(record.IsDirectional);
                 Assert.AreEqual(0.35f, record.misc.x, 1e-5f);
                 Assert.AreEqual(1.0f, record.misc.y, "Only the shadow allocator fades a light's shadow.");
@@ -64,7 +83,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 data.innerSpotAngle = 20.0f;
                 data.shadowStrength = 0.7f;
                 data.maxDrawDistance = 0.0f;
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord expected));
+                Assert.IsTrue(VisibleLightTestUtility.Pack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord expected));
 
                 light.color = Color.blue;
                 light.intensity = 100.0f;
@@ -73,7 +92,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 light.spotAngle = 120.0f;
                 light.innerSpotAngle = 100.0f;
                 light.shadowStrength = 0.1f;
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord actual));
+                Assert.IsTrue(VisibleLightTestUtility.Pack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord actual));
 
                 Assert.AreEqual(expected.radiance, actual.radiance, "Radiance comes from the component.");
                 Assert.AreEqual(expected.positionRange, actual.positionRange, "Range comes from the component.");
@@ -111,7 +130,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     var extracted = new UnityEngine.Experimental.GlobalIllumination.PointLight();
                     UnityEngine.Experimental.GlobalIllumination.LightmapperUtils.Extract(light, ref extracted);
                     var expected = extracted.color;
-                    Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
+                    Assert.IsTrue(VisibleLightTestUtility.Pack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
                     Assert.AreEqual(expected.red * expected.intensity, record.radiance.x, 1e-5f, "Red: " + color);
                     Assert.AreEqual(expected.green * expected.intensity, record.radiance.y, 1e-5f, "Green: " + color);
                     Assert.AreEqual(expected.blue * expected.intensity, record.radiance.z, 1e-5f, "Blue: " + color);
@@ -156,8 +175,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 data.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional));
                 data.maxDrawDistance = 10;
                 data.maxDrawDistanceFade = 2;
-                Assert.IsFalse(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, new Vector3(0, 0, 20), out _));
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, new Vector3(0, 0, 9), out LightRecord record));
+                Assert.IsFalse(VisibleLightTestUtility.Pack(VisibleLightTestUtility.FromLight(light), data, 0, new Vector3(0, 0, 20), out _));
+                Assert.IsTrue(VisibleLightTestUtility.Pack(VisibleLightTestUtility.FromLight(light), data, 0, new Vector3(0, 0, 9), out LightRecord record));
                 Assert.AreEqual(data.ResolveRadiance().r * 0.5f, record.radiance.x, 1e-4f);
             }
             finally

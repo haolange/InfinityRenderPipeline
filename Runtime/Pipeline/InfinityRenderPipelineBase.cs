@@ -406,6 +406,8 @@ namespace InfinityTech.Rendering.Pipeline
                     // pass that draws a _WIND surface reads it.
                     renderContext.sceneWorld.wind.Update(frameContext.frame, WindModule.SceneTime());
                     renderContext.windUniform.Upload(cmdBuffer, renderContext.sceneWorld.wind.ResolveUniform());
+                    // The world light set follows the committed light table once per frame, before any graph reads it.
+                    renderContext.sceneWorld.lights.UpdateWorld();
                     scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
                     cmdBuffer.Clear();
                     RenderFrameScope(frameContext, cameras, cmdBuffer, ref firstCameraException);
@@ -783,7 +785,7 @@ namespace InfinityTech.Rendering.Pipeline
                             }
                         }
                     }
-                    lightContext.Build(cullingResults, sceneWorld.lights.table, camera, shadowSettings, setup.dimensions.internalSize, sceneWorld.meshes,
+                    lightContext.Build(cullingResults, sceneWorld.lights, camera, shadowSettings, setup.dimensions.internalSize, sceneWorld.meshes,
                         sceneWorld.lights.shadowCasterPass, frameContext.frame, frameContext.realtime, setup.policy.shadows ? sceneWorld.lights.shadowCache : null);
                     using (PipelineCpuMarkers.s_ProcessLightResolveCookies.Auto())
                     {

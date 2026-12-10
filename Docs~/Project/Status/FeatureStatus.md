@@ -2,6 +2,13 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### World light set — static gate only, 2026-12-10
+
+`LightModule` packs one world `LightRecord` per committed light (`PackWorld`; poses by `LightPoseJob`), and `LightContext.Build` copies the visible lights' world records and patches the per-view fields (`ApplyView`); the per-camera `TryPack` is deleted. `radiance.a` carries the native indirect multiplier.
+
+- **Static check — PASS** (0 errors, 0 warnings; Roslyn parse 0 errors).
+- `TODO(UNVERIFIED)`: compilation; `WorldLightSetTests`, `LightRecordTests.WorldRecord_CarriesTheIndirectMultiplierInAlpha` and the record tests through `PackWorld` + `ApplyView`; an unchanged image of a scene with local, area and directional lights; that a completed bake repacks the records (`Lightmapping.bakeCompleted` → `NotifyNativeLightsChanged`) so `Baked` flags follow it.
+
 ### Global illumination core — offline harness, 2026-12-10
 
 `Runtime/GlobalIllumination/Core` (engine-free) holds the GPU records, B10G11R11 and L1/L0 ratio encodings, the probe basis, gather directions and lattice rotations, page and brick addressing, gather sources, the transport surfel mapping, the visibility resolve reference, light visibility hashing and the payload reader.

@@ -775,7 +775,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 data.range = 12f;
 
                 Assert.AreEqual(LightType.Rectangle, light.type);
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
+                Assert.IsTrue(VisibleLightTestUtility.Pack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
                 Assert.AreEqual(LightRecordFlags.Planar | LightRecordFlags.SpotCone, record.flags & (LightRecordFlags.Planar | LightRecordFlags.SpotCone));
                 Assert.AreEqual(0.75f, record.shape.y, 1e-4f, "90-degree cone from a 0.75m disk has apex 0.75m behind the disk.");
                 Assert.AreEqual(Mathf.Cos(45f * Mathf.Deg2Rad), record.forward.w, 1e-5f);
@@ -1234,7 +1234,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 {
                     data.castShadows = castShadows;
                     var visible = VisibleLightTestUtility.FromLight(light);
-                    Assert.IsTrue(LightRecordPack.TryPack(visible, data, 0, Vector3.zero, out LightRecord record));
+                    Assert.IsTrue(VisibleLightTestUtility.Pack(visible, data, 0, Vector3.zero, out LightRecord record));
                     Assert.AreEqual((int)EShadowFilter.EVSM, record.shadowFilter);
                     Assert.AreEqual(EShadowFilter.EVSM, data.shadowFilter);
                 }

@@ -11,6 +11,8 @@ namespace InfinityTech.Component.Editor
         static InfinityLightFactory()
         {
             ObjectFactory.componentWasAdded += OnComponentAdded;
+            // A bake rewrites every light's baking output, which the world light records read.
+            Lightmapping.bakeCompleted += InfinityAdditionalLightData.NotifyNativeLightsChanged;
         }
 
         // Additional data is the only per-Camera/Light Infinity storage. It is added with Undo when the

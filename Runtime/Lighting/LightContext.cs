@@ -123,6 +123,8 @@ namespace InfinityTech.Rendering.LightPipeline
         // InfinityAdditionalLightData of each visible light this frame, read once from the light table by visible index; null
         // for a native Light without one, which InfinityRP does not render.
         InfinityAdditionalLightData[] m_AdditionalData = System.Array.Empty<InfinityAdditionalLightData>();
+        // The world light set index of each visible light this frame, -1 when it is not in the set.
+        int[] m_WorldIndices = System.Array.Empty<int>();
 
         // The light of a packed record's visible light (never null: only lights with additional data are packed).
         internal InfinityAdditionalLightData AdditionalData(int visibleLightIndex) => m_AdditionalData[visibleLightIndex];
@@ -258,7 +260,7 @@ namespace InfinityTech.Rendering.LightPipeline
         // Light-list indices are record indices of this camera; nothing here is keyed across frames.
         internal void Build(
             in CullingResults cullingResults,
-            SceneTable<InfinityAdditionalLightData> lights,
+            LightModule lights,
             Camera camera,
             in ShadowAllocatorSettings settings,
             int2 screenSize, MeshPipeline.MeshWorld meshWorld, MeshPipeline.MeshPassId shadowPass, int frame, double realtime, LocalShadowCache shadowCache = null)
@@ -287,21 +289,25 @@ namespace InfinityTech.Rendering.LightPipeline
                 m_ZBinParams = LightBinning.ZBinParams(near, far, LightBinning.ZBinCount);
             }
 
-            // The committed light table is the only source: a visible Light it does not hold is not an InfinityRP light.
+            // The world light set is the only source: a visible Light it does not hold is not rendered (a bare Light, or a
+            // light whose shape is invalid). Its record is the light's world record.
+            NativeArray<LightRecord> worldRecords = lights.worldRecords;
             using (LightCpuMarkers.s_Registry.Auto())
             {
                 if (m_AdditionalData.Length < visibleLights.Length)
                 {
                     m_AdditionalData = new InfinityAdditionalLightData[math.ceilpow2(visibleLights.Length)];
                 }
+                if (m_WorldIndices.Length < m_AdditionalData.Length)
+                {
+                    m_WorldIndices = new int[m_AdditionalData.Length];
+                }
                 for (int i = 0; i < visibleLights.Length; ++i)
                 {
                     Light light = visibleLights[i].light;
-                    m_AdditionalData[i] = null;
-                    if (light != null)
-                    {
-                        lights.TryGet(UnityEntityId.ToUInt64(light), out m_AdditionalData[i]);
-                    }
+                    int worldIndex = light != null ? lights.ResolveWorldIndex(UnityEntityId.ToUInt64(light)) : -1;
+                    m_WorldIndices[i] = worldIndex;
+                    m_AdditionalData[i] = worldIndex >= 0 ? lights.worldLights[worldIndex] : null;
                 }
             }
 
@@ -328,22 +334,23 @@ namespace InfinityTech.Rendering.LightPipeline
                     if (data == null)
                     {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                        m_LightsWithoutDataCount++;
+                        if (lights.table.TryGet(UnityEntityId.ToUInt64(light), out _))
+                        {
+                            m_UnsupportedShapeCount++;
+                        }
+                        else
+                        {
+                            m_LightsWithoutDataCount++;
+                        }
 #endif
                         continue;
                     }
 
-                    if (!LightRecordPack.TryPack(visible, data, i, cameraPosition, out LightRecord record))
+                    LightRecord record = worldRecords[m_WorldIndices[i]];
+                    if (!LightRecordPack.ApplyView(ref record, data, i, cameraPosition))
                     {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                        if (LightShapeUtility.IsValid(data.shape))
-                        {
-                            m_DistanceCulledCount++;
-                        }
-                        else
-                        {
-                            m_UnsupportedShapeCount++;
-                        }
+                        m_DistanceCulledCount++;
 #endif
                         continue;
                     }

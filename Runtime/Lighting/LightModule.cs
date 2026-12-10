@@ -1,4 +1,10 @@
 using System;
+using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Jobs;
 using InfinityTech.Core;
 using InfinityTech.Component;
 using InfinityTech.Rendering.GPUResource;
@@ -8,9 +14,11 @@ namespace InfinityTech.Rendering.LightPipeline
 {
     /// <summary>
     /// The light module of the scene world. Persistent layer: the light table (light entity id to its additional data,
-    /// derived from the component registry), the cookie atlas and the cached local shadow atlas. View layer: the light
-    /// context, rebuilt for each camera from that camera's culling results and valid until the next camera builds it. Shadow
-    /// casters are the members of the pipeline's shadow caster pass, which the module receives at construction.
+    /// derived from the component registry), the world light set (one LightRecord per committed light with a valid shape,
+    /// camera-independent, which global illumination reads), the cookie atlas and the cached local shadow atlas. View layer:
+    /// the light context, rebuilt for each camera from that camera's culling results by copying world records and patching
+    /// the per-view fields, valid until the next camera builds it. Shadow casters are the members of the pipeline's shadow
+    /// caster pass, which the module receives at construction.
     /// </summary>
     internal sealed class LightModule : IDisposable
     {
@@ -27,6 +35,24 @@ namespace InfinityTech.Rendering.LightPipeline
         float m_LongestShadowDistance;
         int m_LongestShadowDistanceTableRevision = -1;
         int m_LongestShadowDistanceEditRevision = -1;
+
+        // The world light set, in committed table order: its lights, their records and poses, and the index of each light id.
+        // Membership is rebuilt when the table publishes a new revision; records are packed again when a light is edited
+        // (InfinityAdditionalLightData.s_Revision); poses are read every frame.
+        readonly List<InfinityAdditionalLightData> m_WorldLights = new List<InfinityAdditionalLightData>(64);
+        readonly Dictionary<ulong, int> m_WorldIndexById = new Dictionary<ulong, int>(64);
+        NativeList<LightRecord> m_WorldRecords = new NativeList<LightRecord>(64, Allocator.Persistent);
+        NativeArray<float4x4> m_WorldPoses;
+        TransformAccessArray m_WorldTransforms;
+        int m_WorldTableRevision = -1;
+        int m_WorldEditRevision = -1;
+        int m_WorldSunIndex = -1;
+
+        // Committed lights with a valid shape, their records (world pose, no distance fade, no per-view fields) and the
+        // world sun: RenderSettings.sun when it is a light of the set, otherwise the first directional light; -1 without one.
+        public IReadOnlyList<InfinityAdditionalLightData> worldLights => m_WorldLights;
+        public NativeArray<LightRecord> worldRecords => m_WorldRecords.AsArray();
+        public int worldSunIndex => m_WorldSunIndex;
 
         public LightModule(ResourcePool resourcePool, MeshPassId shadowCasterPass)
         {
@@ -49,6 +75,106 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         public void Rollback() => table.Rollback();
+
+        // The world light set index of a committed light id, or -1 when the light is not in the set (not committed, or an
+        // invalid shape).
+        public int ResolveWorldIndex(ulong lightId) => m_WorldIndexById.TryGetValue(lightId, out int index) ? index : -1;
+
+        /// <summary>
+        /// Brings the world light set up to the committed table: membership on a new table revision, records on a light edit,
+        /// poses every frame (one transform job). Called once per frame after the scene world commits, before any graph.
+        /// </summary>
+        public void UpdateWorld()
+        {
+            int editRevision = InfinityAdditionalLightData.s_Revision;
+            bool membershipChanged = m_WorldTableRevision != table.revision;
+            if (membershipChanged)
+            {
+                RebuildWorldMembership();
+                m_WorldTableRevision = table.revision;
+            }
+            if (m_WorldLights.Count == 0)
+            {
+                m_WorldEditRevision = editRevision;
+                return;
+            }
+
+            new LightPoseJob { poses = m_WorldPoses }.Schedule(m_WorldTransforms).Complete();
+            bool repack = membershipChanged || m_WorldEditRevision != editRevision;
+            for (int i = 0; i < m_WorldLights.Count; ++i)
+            {
+                Matrix4x4 pose = m_WorldPoses[i];
+                if (repack)
+                {
+                    // Membership admitted only valid shapes; an edit can invalidate one, which then renders nothing until the
+                    // next membership change.
+                    LightRecordPack.PackWorld(m_WorldLights[i], pose, out LightRecord record);
+                    m_WorldRecords[i] = record;
+                }
+                else
+                {
+                    LightRecord record = m_WorldRecords[i];
+                    LightRecordPack.ApplyPose(ref record, pose);
+                    m_WorldRecords[i] = record;
+                }
+            }
+            m_WorldEditRevision = editRevision;
+        }
+
+        void RebuildWorldMembership()
+        {
+            m_WorldLights.Clear();
+            m_WorldIndexById.Clear();
+            m_WorldRecords.Clear();
+            m_WorldSunIndex = -1;
+            Light sun = RenderSettings.sun;
+            int firstDirectional = -1;
+            foreach (InfinityAdditionalLightData data in table.components)
+            {
+                // A light destroyed after the commit leaves the table at the next scene transaction; it no longer exists.
+                if (!data || !LightShapeUtility.IsValid(data.shape))
+                {
+                    continue;
+                }
+                int index = m_WorldLights.Count;
+                m_WorldLights.Add(data);
+                m_WorldIndexById.Add(data.lightId, index);
+                m_WorldRecords.Add(default);
+                if (data.shape.kind == ELightKind.Directional)
+                {
+                    if (firstDirectional < 0)
+                    {
+                        firstDirectional = index;
+                    }
+                    if (sun != null && data.attachedLight == sun)
+                    {
+                        m_WorldSunIndex = index;
+                    }
+                }
+            }
+            if (m_WorldSunIndex < 0)
+            {
+                m_WorldSunIndex = firstDirectional;
+            }
+
+            if (m_WorldPoses.IsCreated && m_WorldPoses.Length < m_WorldLights.Count)
+            {
+                m_WorldPoses.Dispose();
+            }
+            if (!m_WorldPoses.IsCreated)
+            {
+                m_WorldPoses = new NativeArray<float4x4>(math.max(8, math.ceilpow2(m_WorldLights.Count)), Allocator.Persistent);
+            }
+            if (m_WorldTransforms.isCreated)
+            {
+                m_WorldTransforms.Dispose();
+            }
+            m_WorldTransforms = new TransformAccessArray(math.max(1, m_WorldLights.Count));
+            foreach (InfinityAdditionalLightData data in m_WorldLights)
+            {
+                m_WorldTransforms.Add(data.transform);
+            }
+        }
 
         /// <summary>
         /// The longest shadow distance a committed local light sets, 0 when none sets one. Culling reaches it so a light that
@@ -84,6 +210,18 @@ namespace InfinityTech.Rendering.LightPipeline
 
         public void Dispose()
         {
+            if (m_WorldRecords.IsCreated)
+            {
+                m_WorldRecords.Dispose();
+            }
+            if (m_WorldPoses.IsCreated)
+            {
+                m_WorldPoses.Dispose();
+            }
+            if (m_WorldTransforms.isCreated)
+            {
+                m_WorldTransforms.Dispose();
+            }
             context.Dispose();
             shadowCache.Dispose();
             cookieAtlas.Dispose();

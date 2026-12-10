@@ -94,6 +94,11 @@ namespace InfinityTech.Component
         // LightModule derives the longest shadow distance from. Membership is the light table's revision.
         internal static int s_Revision;
 
+        // Tells the renderer that a fact the native Light owns (bake output, indirect multiplier, culling mask) changed, so the
+        // world light records are packed again. The Editor calls it when a bake completes; a script that changes those
+        // native fields at run time calls it.
+        public static void NotifyNativeLightsChanged() => ++s_Revision;
+
         // The native Light this component mirrors to; set when the component registers or is reset.
         public Light attachedLight => m_UnityLight;
         // The light's entity id while registered: the key of the light table and of per-light caches.
