@@ -2,6 +2,7 @@ using NUnit.Framework;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Component;
 using InfinityTech.Core;
 using InfinityTech.Core.Geometry;
 using InfinityTech.Rendering.LightPipeline;
@@ -31,8 +32,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 camera.fieldOfView = 55;
                 if (customView) camera.worldToCameraMatrix = Matrix4x4.Scale(new Vector3(1, 1, -1))
                     * Matrix4x4.TRS(new Vector3(-3, 1, -6), Quaternion.Euler(3, -12, 0), Vector3.one).inverse;
-                Light light = lightObject.AddComponent<Light>();
-                light.transform.rotation = Quaternion.Euler(35, 17, 0);
+                lightObject.AddComponent<Light>();
+                var lightData = lightObject.AddComponent<InfinityAdditionalLightData>();
+                lightData.SetShape(LightSourceShape.DefaultDirectional());
+                lightData.transform.rotation = Quaternion.Euler(35, 17, 0);
                 var corners = new Vector3[4];
                 var points = new Vector3[8];
                 for (int d = 0; d < 2; d++)
@@ -46,8 +49,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
                 }
                 Vector3 receiver = points[0];
-                Bounds caster = new Bounds(receiver - light.transform.forward * 50, Vector3.one);
-                allocator.FitCascade(camera, light, caster, 2, 20, 256, 4, out var view, out var projection, out var split);
+                Bounds caster = new Bounds(receiver - lightData.transform.forward * 50, Vector3.one);
+                allocator.FitCascade(camera, lightData, caster, 2, 20, 256, 4, out var view, out var projection, out var split);
                 foreach (Vector3 p in points) AssertInside(projection * view, p);
                 // An offscreen upstream caster projects onto a visible receiver and must survive shadow culling.
                 AssertInside(projection * view, caster.center);
@@ -83,8 +86,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Mesh mesh = fixture.Mesh(1);
                     Material material = fixture.Material(0, 0);
                     Camera camera = cameraObject.AddComponent<Camera>();
-                    Light light = lightObject.AddComponent<Light>(); light.range = 20; light.cullingMask = 1;
-                    light.renderingLayerMask = 1;
+                    // The culling mask stays the native Light's own fact; the caster layers are the component's.
+                    Light light = lightObject.AddComponent<Light>(); light.cullingMask = 1;
+                    var lightData = lightObject.AddComponent<InfinityAdditionalLightData>();
+                    lightData.range = 20;
+                    lightData.shadowLayer = ERenderingLayer.LightLayerDefault;
                     MeshEntityId entity;
                     using (MeshWorldUpdate update = world.BeginUpdate())
                     {
@@ -97,30 +103,30 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     var record = new LightRecord { flags = shapeFlags | LightRecordFlags.EnableShadow,
                         positionRange = new Vector4(0, 0, 0, 20), forward = new Vector4(0, 0, 1, .7f),
                         right = new Vector4(1, 0, 0, 0), area = new Vector4(2, 2, 0, 0) };
-                    Assert.IsTrue(bounds.TryGetBounds(light, camera, out _), "Caster is eligible before local frustum filtering.");
-                    Assert.IsFalse(bounds.HasLocalCaster(record, light, camera, 128, 3), "Behind emitter cannot occupy local shadow budget.");
+                    Assert.IsTrue(bounds.TryGetBounds(lightData, camera, out _), "Caster is eligible before local frustum filtering.");
+                    Assert.IsFalse(bounds.HasLocalCaster(record, lightData, camera, 128, 3), "Behind emitter cannot occupy local shadow budget.");
                     world.WriteEntityPose(entity, float4x4.identity, new BoundingBox(new float3(0, 0, 5), new float3(.25f)));
                     bounds.Collect(world, InfinityMeshPasses.Shadow, 0);
-                    Assert.IsTrue(bounds.HasLocalCaster(record, light, camera, 128, 3));
+                    Assert.IsTrue(bounds.HasLocalCaster(record, lightData, camera, 128, 3));
                     light.cullingMask = 2;
-                    Assert.IsFalse(bounds.HasLocalCaster(record, light, camera, 128, 3));
-                    light.cullingMask = 1; light.renderingLayerMask = 2;
-                    Assert.IsFalse(bounds.HasLocalCaster(record, light, camera, 128, 3));
-                    light.renderingLayerMask = 1;
+                    Assert.IsFalse(bounds.HasLocalCaster(record, lightData, camera, 128, 3));
+                    light.cullingMask = 1; lightData.shadowLayer = ERenderingLayer.LightLayer1;
+                    Assert.IsFalse(bounds.HasLocalCaster(record, lightData, camera, 128, 3));
+                    lightData.shadowLayer = ERenderingLayer.LightLayerDefault;
                     using (MeshWorldUpdate update = world.BeginUpdate())
                     {
                         update.SetEntityDesc(entity, MeshTestUtility.Desc(EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow, layerMask: 1, sceneCullingMask: 0));
                         update.Commit();
                     }
                     bounds.Collect(world, InfinityMeshPasses.Shadow, 0);
-                    Assert.IsFalse(bounds.HasLocalCaster(record, light, camera, 128, 3));
+                    Assert.IsFalse(bounds.HasLocalCaster(record, lightData, camera, 128, 3));
                     using (MeshWorldUpdate update = world.BeginUpdate())
                     {
                         update.SetEntityDesc(entity, MeshTestUtility.Desc(EMeshEntityFlags.Visible, layerMask: 1));
                         update.Commit();
                     }
                     bounds.Collect(world, InfinityMeshPasses.Shadow, 0);
-                    Assert.IsFalse(bounds.TryGetBounds(light, camera, out _), "Only Shadow-pass members are casters.");
+                    Assert.IsFalse(bounds.TryGetBounds(lightData, camera, out _), "Only Shadow-pass members are casters.");
                 }
             }
             finally
@@ -145,9 +151,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     for (int i = 0; i < lights.Length; ++i)
                     {
                         lights[i] = new GameObject("Slot bound light " + i);
-                        Light light = lights[i].AddComponent<Light>();
-                        light.type = LightType.Point;
-                        Assert.IsFalse(bounds.TryGetBounds(light, camera, out _));
+                        lights[i].AddComponent<Light>();
+                        var lightData = lights[i].AddComponent<InfinityAdditionalLightData>();
+                        Assert.IsFalse(bounds.TryGetBounds(lightData, camera, out _));
                     }
                     Assert.AreEqual(100, bounds.BoundsSlotCount);
                     for (int i = 10; i < lights.Length; ++i)
@@ -158,7 +164,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     bounds.Collect(fixture.world, InfinityMeshPasses.Shadow, 3);
                     for (int i = 0; i < 10; ++i)
                     {
-                        Assert.IsFalse(bounds.TryGetBounds(lights[i].GetComponent<Light>(), camera, out _));
+                        Assert.IsFalse(bounds.TryGetBounds(lights[i].GetComponent<InfinityAdditionalLightData>(), camera, out _));
                     }
                     Assert.LessOrEqual(bounds.BoundsSlotCount, 10);
                     Assert.AreEqual(0, bounds.LocalSlotCount);
@@ -196,13 +202,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     otherLightObject = new GameObject("Caster query other light");
                     dynGo = new GameObject("Caster query dynamic");
                     Camera camera = cameraObject.AddComponent<Camera>();
-                    Light light = lightObject.AddComponent<Light>();
-                    light.cullingMask = 1;
-                    light.renderingLayerMask = 1;
-                    light.range = 40;
-                    Light other = otherLightObject.AddComponent<Light>();
-                    other.cullingMask = 4;
-                    other.renderingLayerMask = 1;
+                    lightObject.AddComponent<Light>().cullingMask = 1;
+                    var lightData = lightObject.AddComponent<InfinityAdditionalLightData>();
+                    lightData.shadowLayer = ERenderingLayer.LightLayerDefault;
+                    lightData.range = 40;
+                    otherLightObject.AddComponent<Light>().cullingMask = 4;
+                    var otherData = otherLightObject.AddComponent<InfinityAdditionalLightData>();
+                    otherData.shadowLayer = ERenderingLayer.LightLayerDefault;
                     dynGo.transform.position = new Vector3(-20f, 2f, 6f);
                     using (MeshWorldUpdate update = world.BeginUpdate())
                     {
@@ -223,8 +229,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     world.UpdateDynamicPoses();
                     var casters = new ShadowCasterBounds();
                     casters.Collect(world, InfinityMeshPasses.Shadow, 0);
-                    AssertBoundsMatch(world, casters, light, camera);
-                    AssertBoundsMatch(world, casters, other, camera);
+                    AssertBoundsMatch(world, casters, lightData, camera);
+                    AssertBoundsMatch(world, casters, otherData, camera);
                     var record = new LightRecord
                     {
                         flags = LightRecordFlags.SpotCone | LightRecordFlags.EnableShadow,
@@ -233,8 +239,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         right = new Vector4(1, 0, 0, 0),
                         area = new Vector4(2, 2, 0, 0)
                     };
-                    Assert.AreEqual(ReferenceLocal(world, light, camera, record, 128, 3f), casters.HasLocalCaster(record, light, camera, 128, 3f));
-                    Assert.AreEqual(ReferenceLocal(world, other, camera, record, 128, 3f), casters.HasLocalCaster(record, other, camera, 128, 3f));
+                    Assert.AreEqual(ReferenceLocal(world, lightData, camera, record, 128, 3f), casters.HasLocalCaster(record, lightData, camera, 128, 3f));
+                    Assert.AreEqual(ReferenceLocal(world, otherData, camera, record, 128, 3f), casters.HasLocalCaster(record, otherData, camera, 128, 3f));
                 }
             }
             finally
@@ -264,10 +270,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     lightObject = new GameObject("Caster half light");
                     dynGo = new GameObject("Caster half dynamic");
                     Camera camera = cameraObject.AddComponent<Camera>();
-                    Light light = lightObject.AddComponent<Light>();
-                    light.cullingMask = 1;
-                    light.renderingLayerMask = 1;
-                    light.range = 20;
+                    lightObject.AddComponent<Light>().cullingMask = 1;
+                    var lightData = lightObject.AddComponent<InfinityAdditionalLightData>();
+                    lightData.shadowLayer = ERenderingLayer.LightLayerDefault;
+                    lightData.range = 20;
                     const EMeshEntityFlags casterFlags = EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow;
                     // The local light sits at the origin and faces +Z. Every caster starts behind it.
                     var behind = new float3(0, 0, -6);
@@ -296,50 +302,50 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
                     // The light has one face, so each stale half costs one bounds query and one local query.
                     casters.Collect(world, InfinityMeshPasses.Shadow, 0);
-                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertBoundsMatch(world, casters, lightData, camera);
                     AssertQueryCounts(casters, 1, 1, "The first bounds query walks both halves.");
-                    Assert.IsFalse(ReferenceLocal(world, light, camera, record, 128, 3f), "Every caster starts behind the local light.");
-                    Assert.IsFalse(casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    Assert.IsFalse(ReferenceLocal(world, lightData, camera, record, 128, 3f), "Every caster starts behind the local light.");
+                    Assert.IsFalse(casters.HasLocalCaster(record, lightData, camera, 128, 3f));
                     AssertQueryCounts(casters, 2, 2, "The first local query without a caster walks both halves.");
 
-                    AssertBoundsMatch(world, casters, light, camera);
-                    Assert.IsFalse(casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    AssertBoundsMatch(world, casters, lightData, camera);
+                    Assert.IsFalse(casters.HasLocalCaster(record, lightData, camera, 128, 3f));
                     AssertQueryCounts(casters, 2, 2, "Unchanged grid revisions reuse both halves.");
 
                     // Dynamic motion: only the dynamic half is queried again, and the union still equals the reference.
                     dynGo.transform.position = new Vector3(0f, 0f, 5f);
                     world.UpdateDynamicPoses();
                     casters.Collect(world, InfinityMeshPasses.Shadow, 1);
-                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertBoundsMatch(world, casters, lightData, camera);
                     AssertQueryCounts(casters, 2, 3, "Dynamic motion leaves the static bounds cached.");
-                    Assert.IsTrue(ReferenceLocal(world, light, camera, record, 128, 3f), "The dynamic caster moved in front of the local light.");
-                    Assert.IsTrue(casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    Assert.IsTrue(ReferenceLocal(world, lightData, camera, record, 128, 3f), "The dynamic caster moved in front of the local light.");
+                    Assert.IsTrue(casters.HasLocalCaster(record, lightData, camera, 128, 3f));
                     AssertQueryCounts(casters, 2, 4, "Dynamic motion leaves the static local result cached.");
 
                     // A static pose write: only the static half is queried again. The static hit answers the local query.
                     world.WriteEntityPose(staticEntity, float4x4.Translate(inFront), new BoundingBox(inFront, extents));
                     casters.Collect(world, InfinityMeshPasses.Shadow, 2);
-                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertBoundsMatch(world, casters, lightData, camera);
                     AssertQueryCounts(casters, 3, 4, "A static pose write leaves the dynamic bounds cached.");
-                    Assert.IsTrue(casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    Assert.IsTrue(casters.HasLocalCaster(record, lightData, camera, 128, 3f));
                     AssertQueryCounts(casters, 4, 4, "A static pose write queries the static local half and its hit skips the dynamic half.");
 
                     // The dynamic caster leaves while the static hit still answers: the local query runs nothing.
                     dynGo.transform.position = new Vector3(-3f, 0f, -12f);
                     world.UpdateDynamicPoses();
                     casters.Collect(world, InfinityMeshPasses.Shadow, 3);
-                    Assert.IsTrue(casters.HasLocalCaster(record, light, camera, 128, 3f));
+                    Assert.IsTrue(casters.HasLocalCaster(record, lightData, camera, 128, 3f));
                     AssertQueryCounts(casters, 4, 4, "A cached static hit answers the local query without the dynamic half.");
-                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertBoundsMatch(world, casters, lightData, camera);
                     AssertQueryCounts(casters, 4, 5, "Dynamic motion queries the dynamic bounds again.");
 
                     // The static hit goes away: the skipped dynamic half is stale and must be queried at the current revision.
                     world.WriteEntityPose(staticEntity, float4x4.Translate(behind), new BoundingBox(behind, extents));
                     casters.Collect(world, InfinityMeshPasses.Shadow, 4);
-                    Assert.IsFalse(ReferenceLocal(world, light, camera, record, 128, 3f), "Every caster is behind the local light again.");
-                    Assert.IsFalse(casters.HasLocalCaster(record, light, camera, 128, 3f), "A skipped dynamic half is not reused past its revision.");
+                    Assert.IsFalse(ReferenceLocal(world, lightData, camera, record, 128, 3f), "Every caster is behind the local light again.");
+                    Assert.IsFalse(casters.HasLocalCaster(record, lightData, camera, 128, 3f), "A skipped dynamic half is not reused past its revision.");
                     AssertQueryCounts(casters, 5, 6, "Losing the static hit queries the skipped dynamic half again.");
-                    AssertBoundsMatch(world, casters, light, camera);
+                    AssertBoundsMatch(world, casters, lightData, camera);
                     AssertQueryCounts(casters, 6, 6, "A static pose write leaves the dynamic bounds cached.");
                 }
             }
@@ -366,43 +372,45 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return entity;
         }
 
-        static void AssertBoundsMatch(MeshWorld world, ShadowCasterBounds casters, Light light, Camera camera)
+        static void AssertBoundsMatch(MeshWorld world, ShadowCasterBounds casters, InfinityAdditionalLightData lightData, Camera camera)
         {
-            bool actualFound = casters.TryGetBounds(light, camera, out Bounds actual);
-            bool expectedFound = ReferenceBounds(world, light, camera, out Bounds expected);
-            Assert.AreEqual(expectedFound, actualFound, light.name);
+            bool actualFound = casters.TryGetBounds(lightData, camera, out Bounds actual);
+            bool expectedFound = ReferenceBounds(world, lightData, camera, out Bounds expected);
+            Assert.AreEqual(expectedFound, actualFound, lightData.name);
             if (expectedFound)
             {
-                Assert.AreEqual(expected.center, actual.center, light.name);
-                Assert.AreEqual(expected.size, actual.size, light.name);
+                Assert.AreEqual(expected.center, actual.center, lightData.name);
+                Assert.AreEqual(expected.size, actual.size, lightData.name);
             }
         }
 
-        static bool ReferenceBounds(MeshWorld world, Light light, Camera camera, out Bounds bounds)
+        // The native Light keeps the culling mask; the component holds the caster layers.
+        static bool ReferenceBounds(MeshWorld world, InfinityAdditionalLightData lightData, Camera camera, out Bounds bounds)
         {
             ulong sceneMask = CameraSceneCulling.Mask(camera);
-            uint renderingMask = RenderingLayerUtility.Validate(unchecked((uint)light.renderingLayerMask));
-            var context = MeshCullingContext.Create(System.ReadOnlySpan<Plane>.Empty, light.cullingMask, sceneMask, renderingMask, true,
+            uint renderingMask = RenderingLayerUtility.Validate((uint)lightData.shadowLayer);
+            var context = MeshCullingContext.Create(System.ReadOnlySpan<Plane>.Empty, lightData.attachedLight.cullingMask, sceneMask, renderingMask, true,
                 new MeshLODProjection { origin = float3.zero, scale = 1f, bias = 1f });
             return UnionMembers(world, context, out bounds);
         }
 
-        static bool ReferenceLocal(MeshWorld world, Light light, Camera camera, in LightRecord record, int tileResolution, float guardTexels)
+        static bool ReferenceLocal(MeshWorld world, InfinityAdditionalLightData lightData, Camera camera, in LightRecord record, int tileResolution, float guardTexels)
         {
             ulong sceneMask = CameraSceneCulling.Mask(camera);
-            uint renderingMask = RenderingLayerUtility.Validate(unchecked((uint)light.renderingLayerMask));
+            uint renderingMask = RenderingLayerUtility.Validate((uint)lightData.shadowLayer);
             var planes = new Plane[6];
             var lod = new MeshLODProjection { origin = float3.zero, scale = 1f, bias = 1f };
             int faces = LightRecordPack.LocalShadowSliceCount(record);
             for (int face = 0; face < faces; ++face)
             {
-                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, light, face, tileResolution, guardTexels);
+                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, lightData.shadowNearPlane, lightData.spotAngle,
+                    face, tileResolution, guardTexels);
                 if (!frustum.valid)
                 {
                     continue;
                 }
                 GeometryUtility.CalculateFrustumPlanes(frustum.projection * frustum.view, planes);
-                var context = MeshCullingContext.Create(planes, light.cullingMask, sceneMask, renderingMask, true, lod);
+                var context = MeshCullingContext.Create(planes, lightData.attachedLight.cullingMask, sceneMask, renderingMask, true, lod);
                 if (UnionMembers(world, context, out _))
                 {
                     return true;

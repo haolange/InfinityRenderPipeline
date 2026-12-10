@@ -37,27 +37,28 @@ namespace InfinityTech.Rendering.Pipeline.Editor
         internal static void ApplyImportedIES(Light light, Texture ies, bool useIESMaximumIntensity,
             string iesMaximumIntensityUnit, float iesMaximumIntensity)
         {
-            InfinityAdditionalLightData data = light.gameObject.GetComponent<InfinityAdditionalLightData>()
-                ?? light.gameObject.AddComponent<InfinityAdditionalLightData>();
+            // The importer configured the native Light; the component adopts it and is the light from here on.
+            InfinityAdditionalLightData data = InfinityAdditionalLightData.GetOrCreate(light, false);
+            data.AdoptNativeLight();
             data.iesProfile = ies;
+            LightSourceShape shape = data.shape;
             // The IES profile encodes the fixture's angular distribution; keep SpotWindow unattenuated inside outer cone.
-            if (light.type == LightType.Spot)
+            if (LightShapeUtility.Resolve(shape) == EResolvedLightShape.SpotCone)
             {
-                light.innerSpotAngle = light.spotAngle;
+                data.innerSpotAngle = data.spotAngle;
             }
-            LightSourceShape shape = LightShapeUtility.FromUnityLight(light);
             LightUnit canonicalUnit = LightIntensityUtility.GetCanonicalUnit(shape);
             if (useIESMaximumIntensity)
             {
                 LightUnit sourceUnit = ParseIESUnit(iesMaximumIntensityUnit);
-                light.intensity = CandelaFromIES(light, iesMaximumIntensityUnit, iesMaximumIntensity);
-                light.lightUnit = LightIntensityUtility.IsUnitSupported(shape, sourceUnit) ? sourceUnit : canonicalUnit;
+                data.intensity = CandelaFromIES(data, iesMaximumIntensityUnit, iesMaximumIntensity);
+                data.lightUnit = LightIntensityUtility.IsUnitSupported(shape, sourceUnit) ? sourceUnit : canonicalUnit;
             }
             else
             {
                 // Normalized IES profile: leave peak at 1 in canonical units.
-                light.intensity = 1.0f;
-                light.lightUnit = canonicalUnit;
+                data.intensity = 1.0f;
+                data.lightUnit = canonicalUnit;
             }
         }
 
@@ -83,19 +84,15 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             return LightUnit.Candela;
         }
 
-        // Converts an IES maximum intensity (lumens or candelas) to canonical Light.intensity (candela) using the
-        // IES cone opening angle without Unity's default inner-angle cone weighting.
-        internal static float CandelaFromIES(Light light, string unit, float value)
+        // Converts an IES maximum intensity (lumens or candelas) to the canonical intensity (candela) using the IES cone
+        // opening angle without Unity's default inner-angle cone weighting.
+        internal static float CandelaFromIES(InfinityAdditionalLightData lightData, string unit, float value)
         {
             LightUnit sourceUnit = ParseIESUnit(unit);
-            if (light == null)
-            {
-                return value;
-            }
-            LightSourceShape shape = LightShapeUtility.FromUnityLight(light);
-            float outerAngle = LightIntensityUtility.GetEffectiveSpotAngle(light);
+            LightSourceShape shape = lightData.shape;
+            float outerAngle = LightIntensityUtility.GetEffectiveSpotAngle(lightData);
             return LightIntensityUtility.ToCanonicalIntensity(
-                value, shape, sourceUnit, outerAngle, outerAngle, LightIntensityUtility.GetEffectiveLuxDistance(light));
+                value, shape, sourceUnit, outerAngle, outerAngle, LightIntensityUtility.GetEffectiveLuxDistance(lightData));
         }
     }
 }

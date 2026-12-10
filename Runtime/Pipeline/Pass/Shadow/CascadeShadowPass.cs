@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Component;
 using InfinityTech.Core;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.GPUResource;
@@ -94,8 +95,8 @@ namespace InfinityTech.Rendering.Pipeline
 
             if (lightIndex >= 0)
             {
-                Light shadowLight = context.cullingResults.visibleLights[lightIndex].light;
-                bool excludeStatic = ShadowCasterBounds.ExcludesStatic(shadowLight, context.shadowmaskMode);
+                InfinityAdditionalLightData shadowLightData = context.lights.AdditionalData(lightIndex);
+                bool excludeStatic = ShadowCasterBounds.ExcludesStatic(shadowLightData.attachedLight, context.shadowmaskMode);
                 bool hasNativeCasters = context.cullingResults.GetShadowCasterBounds(lightIndex, out _);
 
                 EnsureCascadeViewCapacity(cascadeCount);
@@ -108,7 +109,7 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         continue;
                     }
-                    m_CascadeViewDescs[activeCount] = new MeshViewDesc(CameraCulling.Context(context.camera, shadowLight, slice.splitData), default);
+                    m_CascadeViewDescs[activeCount] = new MeshViewDesc(CameraCulling.Context(context.camera, shadowLightData, slice.splitData), default);
                     m_ViewToCascade[activeCount] = cascade;
                     activeCount++;
                 }

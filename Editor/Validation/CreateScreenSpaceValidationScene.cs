@@ -45,7 +45,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             fixture.Primitive(PrimitiveType.Sphere, "Chrome Ball", new Vector3(-1.5f, 0.8f, -2), Vector3.one * 1.6f, fixture.Lit("Chrome", Color.white, 0.05f, 1));
 
             Light sun = fixture.Light("Sun", Vector3.zero, new Vector3(25, 135, 0), LightSourceShape.DefaultDirectional(), new Color(1, 0.95f, 0.85f), 2);
-            sun.shadows = LightShadows.Soft;
+            sun.GetComponent<InfinityAdditionalLightData>().castShadows = true;
             RenderSettings.sun = sun;
 
             fixture.GlobalVolume(profile =>

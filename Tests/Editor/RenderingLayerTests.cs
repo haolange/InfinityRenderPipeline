@@ -118,21 +118,27 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        // The caster layers are stored on the component and mirrored into the native renderingLayerMask.
         [Test]
-        public void ShadowLayer_UsesNativeLightStorage()
+        public void ShadowLayer_IsStoredOnTheComponentAndMirroredToTheNativeLight()
         {
-            var go = new GameObject("NativeShadowLayerTest");
+            var go = new GameObject("ShadowLayerTest");
             try
             {
                 Light light = go.AddComponent<Light>();
-                InfinityAdditionalLightData extension = go.AddComponent<InfinityAdditionalLightData>();
-                extension.shadowLayer = ERenderingLayer.LightLayer3;
-                Assert.AreEqual(0x08u, light.renderingLayerMask);
+                InfinityAdditionalLightData data = go.AddComponent<InfinityAdditionalLightData>();
+                data.shadowLayer = ERenderingLayer.LightLayer3;
+                Assert.AreEqual(0x08, light.renderingLayerMask);
+
                 light.renderingLayerMask = 2;
-                Assert.AreEqual((ERenderingLayer)2, extension.shadowLayer);
-                light.renderingLayerMask = 0x10;
-                Assert.Throws<ArgumentOutOfRangeException>(() => { var invalid = extension.shadowLayer; });
-                Assert.IsNull(typeof(InfinityAdditionalLightData).GetField("shadowLayer"));
+                Assert.AreEqual(ERenderingLayer.LightLayer3, data.shadowLayer, "A native write does not reach the component.");
+                data.ApplyToNative();
+                Assert.AreEqual(0x08, light.renderingLayerMask, "The mirror restores the component's layers.");
+
+                Assert.Throws<ArgumentOutOfRangeException>(() => data.shadowLayer = (ERenderingLayer)0x10);
+                Assert.AreEqual(ERenderingLayer.LightLayer3, data.shadowLayer, "A rejected value leaves the stored layers unchanged.");
+                Assert.AreEqual(0x08, light.renderingLayerMask);
+                Assert.IsNotNull(typeof(InfinityAdditionalLightData).GetField("m_ShadowLayer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic));
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }
         }

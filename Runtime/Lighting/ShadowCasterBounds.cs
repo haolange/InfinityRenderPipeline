@@ -6,6 +6,7 @@ using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Component;
 using InfinityTech.Core;
 using InfinityTech.Core.Geometry;
 using InfinityTech.Rendering.MeshPipeline;
@@ -154,22 +155,23 @@ namespace InfinityTech.Rendering.LightPipeline
             world.grid.ScheduleBuild(world).Complete();
         }
 
-        internal bool TryGetBounds(Light light, Camera camera, out Bounds bounds)
+        internal bool TryGetBounds(InfinityAdditionalLightData lightData, Camera camera, out Bounds bounds)
         {
             ulong sceneMask = CameraSceneCulling.Mask(camera);
-            uint renderingMask = RenderingLayerUtility.Validate(unchecked((uint)light.renderingLayerMask));
-            ulong lightId = UnityEntityId.ToUInt64(light);
+            uint renderingMask = RenderingLayerUtility.Validate((uint)lightData.shadowLayer);
+            int cullingMask = lightData.attachedLight.cullingMask;
+            ulong lightId = lightData.lightId;
             int staticGrid = m_World.staticGridRevision;
             int dynamicGrid = m_World.dynamicGridRevision;
             uint passRevision = m_World.GetPassCache(m_ShadowPass).revision;
             int slot = m_BoundsMap.TryGetValue((lightId, sceneMask), out int boundsSlot) ? boundsSlot : -1;
-            bool sameLight = slot >= 0 && SameBoundsLight(m_Bounds[slot], passRevision, light, renderingMask);
+            bool sameLight = slot >= 0 && SameBoundsLight(m_Bounds[slot], passRevision, cullingMask, renderingMask);
             BoundsSlot stored = sameLight
                 ? m_Bounds[slot]
                 : new BoundsSlot
                 {
                     lightId = lightId, sceneMask = sceneMask, passRevision = passRevision,
-                    cullingMask = light.cullingMask, renderingMask = renderingMask
+                    cullingMask = cullingMask, renderingMask = renderingMask
                 };
             bool staticStale = !sameLight || stored.staticGrid != staticGrid;
             bool dynamicStale = !sameLight || stored.dynamicGrid != dynamicGrid;
@@ -177,7 +179,7 @@ namespace InfinityTech.Rendering.LightPipeline
             {
                 using (LightCpuMarkers.s_CasterQuery.Auto())
                 {
-                    MeshCullingContext context = MeshCullingContext.Create(ReadOnlySpan<Plane>.Empty, light.cullingMask, sceneMask, renderingMask, true, s_QueryLod);
+                    MeshCullingContext context = MeshCullingContext.Create(ReadOnlySpan<Plane>.Empty, cullingMask, sceneMask, renderingMask, true, s_QueryLod);
                     if (staticStale)
                     {
                         stored.staticHalf = RunQuery(context, false, false);
@@ -219,24 +221,25 @@ namespace InfinityTech.Rendering.LightPipeline
             return true;
         }
 
-        internal bool HasLocalCaster(in LightRecord record, Light light, Camera camera, int tileResolution, float guardTexels)
+        internal bool HasLocalCaster(in LightRecord record, InfinityAdditionalLightData lightData, Camera camera, int tileResolution, float guardTexels)
         {
             ulong sceneMask = CameraSceneCulling.Mask(camera);
-            uint renderingMask = RenderingLayerUtility.Validate(unchecked((uint)light.renderingLayerMask));
-            ulong lightId = UnityEntityId.ToUInt64(light);
+            uint renderingMask = RenderingLayerUtility.Validate((uint)lightData.shadowLayer);
+            int cullingMask = lightData.attachedLight.cullingMask;
+            ulong lightId = lightData.lightId;
             int staticGrid = m_World.staticGridRevision;
             int dynamicGrid = m_World.dynamicGridRevision;
             uint passRevision = m_World.GetPassCache(m_ShadowPass).revision;
             int slot = m_LocalMap.TryGetValue((lightId, sceneMask), out int localSlot) ? localSlot : -1;
-            bool sameLight = slot >= 0 && SameLocalLight(m_Local[slot], record, light, renderingMask, tileResolution, guardTexels, passRevision);
+            bool sameLight = slot >= 0 && SameLocalLight(m_Local[slot], record, lightData, cullingMask, renderingMask, tileResolution, guardTexels, passRevision);
             LocalSlot stored = sameLight
                 ? m_Local[slot]
                 : new LocalSlot
                 {
                     lightId = lightId, sceneMask = sceneMask, passRevision = passRevision,
-                    cullingMask = light.cullingMask, renderingMask = renderingMask, tileResolution = tileResolution, guardTexels = guardTexels,
+                    cullingMask = cullingMask, renderingMask = renderingMask, tileResolution = tileResolution, guardTexels = guardTexels,
                     position = record.positionRange, forward = record.forward, right = record.right, shape = record.shape, area = record.area, flags = record.flags,
-                    shadowNear = light.shadowNearPlane, spotAngle = light.spotAngle
+                    shadowNear = lightData.shadowNearPlane, spotAngle = lightData.spotAngle
                 };
             bool staticStale = !sameLight || stored.staticGrid != staticGrid;
             bool dynamicStale = !stored.dynamicKnown || stored.dynamicGrid != dynamicGrid;
@@ -246,7 +249,7 @@ namespace InfinityTech.Rendering.LightPipeline
             {
                 using (LightCpuMarkers.s_CasterQuery.Auto())
                 {
-                    int contextCount = BuildLocalContexts(record, light, sceneMask, renderingMask, tileResolution, guardTexels);
+                    int contextCount = BuildLocalContexts(record, lightData, cullingMask, sceneMask, renderingMask, tileResolution, guardTexels);
                     if (staticStale)
                     {
                         stored.staticFound = QueryLocalHalf(contextCount, false);
@@ -276,19 +279,19 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // Writes the culling context of every valid face of the local light into m_LocalContexts and returns their count.
-        int BuildLocalContexts(in LightRecord record, Light light, ulong sceneMask, uint renderingMask, int tileResolution, float guardTexels)
+        int BuildLocalContexts(in LightRecord record, InfinityAdditionalLightData lightData, int cullingMask, ulong sceneMask, uint renderingMask, int tileResolution, float guardTexels)
         {
             int contextCount = 0;
             int faces = LightRecordPack.LocalShadowSliceCount(record);
             for (int face = 0; face < faces; ++face)
             {
-                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, light, face, tileResolution, guardTexels);
+                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(record, lightData.shadowNearPlane, lightData.spotAngle, face, tileResolution, guardTexels);
                 if (!frustum.valid)
                 {
                     continue;
                 }
                 GeometryUtility.CalculateFrustumPlanes(frustum.projection * frustum.view, m_LocalPlanes);
-                m_LocalContexts[contextCount++] = MeshCullingContext.Create(m_LocalPlanes, light.cullingMask, sceneMask, renderingMask, true, s_QueryLod);
+                m_LocalContexts[contextCount++] = MeshCullingContext.Create(m_LocalPlanes, cullingMask, sceneMask, renderingMask, true, s_QueryLod);
             }
             return contextCount;
         }
@@ -365,15 +368,15 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // The facts of the light and the pass that both halves depend on. The grid revisions are compared per half.
-        static bool SameBoundsLight(in BoundsSlot slot, uint passRevision, Light light, uint renderingMask)
-            => slot.passRevision == passRevision && slot.cullingMask == light.cullingMask && slot.renderingMask == renderingMask;
+        static bool SameBoundsLight(in BoundsSlot slot, uint passRevision, int cullingMask, uint renderingMask)
+            => slot.passRevision == passRevision && slot.cullingMask == cullingMask && slot.renderingMask == renderingMask;
 
-        static bool SameLocalLight(in LocalSlot slot, in LightRecord record, Light light, uint renderingMask, int tileResolution, float guardTexels,
+        static bool SameLocalLight(in LocalSlot slot, in LightRecord record, InfinityAdditionalLightData lightData, int cullingMask, uint renderingMask, int tileResolution, float guardTexels,
             uint passRevision)
             => slot.passRevision == passRevision
-                && slot.cullingMask == light.cullingMask && slot.renderingMask == renderingMask
+                && slot.cullingMask == cullingMask && slot.renderingMask == renderingMask
                 && slot.tileResolution == tileResolution && slot.guardTexels == guardTexels
-                && slot.flags == record.flags && slot.shadowNear == light.shadowNearPlane && slot.spotAngle == light.spotAngle
+                && slot.flags == record.flags && slot.shadowNear == lightData.shadowNearPlane && slot.spotAngle == lightData.spotAngle
                 && slot.position == record.positionRange && slot.forward == record.forward && slot.right == record.right
                 && slot.shape == record.shape && slot.area == record.area;
 

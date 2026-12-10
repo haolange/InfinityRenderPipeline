@@ -246,7 +246,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
             using (LightCpuMarkers.s_FitCascade.Auto())
             {
-                AllocateCascade(records, cullingResults, camera, settings, cascadeRes);
+                AllocateCascade(records, cullingResults, additionalData, camera, settings, cascadeRes);
             }
             using (LightCpuMarkers.s_AllocateLocal.Auto())
             {
@@ -455,12 +455,9 @@ namespace InfinityTech.Rendering.LightPipeline
                     {
                         continue;
                     }
-                    Light light = cullingResults.visibleLights[record.visibleLightIndex].light;
                     InfinityAdditionalLightData additionalLightData = additionalData[record.visibleLightIndex];
-                    if (light != null && light.shadows != LightShadows.None
-                        && additionalLightData != null
-                        && additionalLightData.shadowUpdateMode != EShadowUpdateMode.EveryFrame)
-                        cachedFaces[i] = shadowCache.ResolveSampling(UnityEntityId.ToUInt64(light), sceneMask, additionalLightData.shadowCacheVersion, frame,
+                    if (additionalLightData.castShadows && additionalLightData.shadowUpdateMode != EShadowUpdateMode.EveryFrame)
+                        cachedFaces[i] = shadowCache.ResolveSampling(additionalLightData.lightId, sceneMask, additionalLightData.shadowCacheVersion, frame,
                             cachedSampling.AsSpan().Slice(i * MaxLocalFaces, MaxLocalFaces));
                 }
 
@@ -472,10 +469,10 @@ namespace InfinityTech.Rendering.LightPipeline
             for (int i = 0; i < records.Length; ++i)
             {
                 LightRecord record = records[i];
-                InfinityAdditionalLightData additionalLightData = record.visibleLightIndex >= 0 ? additionalData[record.visibleLightIndex] : null;
+                InfinityAdditionalLightData additionalLightData = additionalData[record.visibleLightIndex];
                 float shadowDistance = InfinityAdditionalLightData.ResolveShadowDistance(additionalLightData, settings.shadowDistance);
                 float fade = ShadowDistanceFade(record, cameraPosition, shadowDistance);
-                if (fade > 0.0f && (cachedFaces[i] != 0 || IsLocalShadowCandidate(record, cullingResults, camera, minTileResolution, settings.filterGuardTexels)))
+                if (fade > 0.0f && (cachedFaces[i] != 0 || IsLocalShadowCandidate(record, additionalLightData, cullingResults, camera, minTileResolution, settings.filterGuardTexels)))
                 {
                     candidateDistances[i] = shadowDistance;
                     candidateFades[i] = fade;
@@ -499,15 +496,17 @@ namespace InfinityTech.Rendering.LightPipeline
                 }
 
                 LightRecord record = records[i];
-                VisibleLight visible = cullingResults.visibleLights[record.visibleLightIndex];
-                ulong lightId = UnityEntityId.ToUInt64(visible.light);
-                Vector3 lightPosition = visible.localToWorldMatrix.GetColumn(3);
+                InfinityAdditionalLightData candidateData = additionalData[record.visibleLightIndex];
+                ulong lightId = candidateData.lightId;
+                Vector3 lightPosition = new Vector3(record.positionRange.x, record.positionRange.y, record.positionRange.z);
                 float distance = math.max(0.01f, Vector3.Distance(cameraPosition, lightPosition));
                 // Luminance-aware visual priority over distance, faded with the shadow; single-tile shapes win ties
                 // against six-face shapes.
                 int faces = FaceCount(cachedFaces[i], record);
-                float luminance = math.max(0.1f, visible.finalColor.r * 0.2126f + visible.finalColor.g * 0.7152f + visible.finalColor.b * 0.0722f);
-                float score = visible.light.shadowStrength * math.sqrt(luminance) / distance;
+                // The record's radiance carries the distance fade; the shadow priority reads the light's own.
+                Color radiance = candidateData.ResolveRadiance();
+                float luminance = math.max(0.1f, radiance.r * 0.2126f + radiance.g * 0.7152f + radiance.b * 0.0722f);
+                float score = candidateData.shadowStrength * math.sqrt(luminance) / distance;
                 if (faces == 1)
                 {
                     score += 1e-4f;
@@ -571,12 +570,11 @@ namespace InfinityTech.Rendering.LightPipeline
                 LightRecord record = records[recordIndex];
                 int faces = FaceCount(cachedFaces[recordIndex], record);
                 int visibleIndex = record.visibleLightIndex;
-                Light light = cullingResults.visibleLights[visibleIndex].light;
+                InfinityAdditionalLightData lightData = additionalData[visibleIndex];
 
                 // Only OnDemand lights reuse frozen geometry/depth directly when resolution matches; downgraded OnDemand
                 // lights render a temporary frame tile with skipCacheSave so the cached snapshot stays intact.
-                InfinityAdditionalLightData sliceExt = additionalData[visibleIndex];
-                bool isOnDemand = sliceExt != null && sliceExt.shadowUpdateMode == EShadowUpdateMode.OnDemand;
+                bool isOnDemand = lightData.shadowUpdateMode == EShadowUpdateMode.OnDemand;
                 LocalShadowCache.SamplingState firstCached = cachedSampling[recordIndex * MaxLocalFaces];
                 int cachedProductionRes = firstCached.tileResolution > 0 ? firstCached.tileResolution : (int)firstCached.slice.atlasPixelRect.z;
                 bool useCached = isOnDemand && cachedFaces[recordIndex] != 0 && cachedProductionRes == tileResolution;
@@ -619,7 +617,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
                 int firstSlice = nextSlice;
                 if (useCached)
-                    shadowCache.PinSampling(UnityEntityId.ToUInt64(light), sceneMask, faces, frame);
+                    shadowCache.PinSampling(lightData.lightId, sceneMask, faces, frame);
 
                 for (int face = 0; face < faces; ++face)
                 {
@@ -636,7 +634,7 @@ namespace InfinityTech.Rendering.LightPipeline
                     local.atlasPixelRect = pixelRect;
                     local.atlasUVRect = new Vector4(pixelRect.x / atlasWidth, pixelRect.y / atlasHeight, pixelRect.z / atlasWidth, pixelRect.w / atlasHeight);
 
-                    LocalShadowViewProjection frustum = LocalShadowFrustum(record, light, face, tileResolution, guard);
+                    LocalShadowViewProjection frustum = LocalShadowFrustum(record, lightData.shadowNearPlane, lightData.spotAngle, face, tileResolution, guard);
                     local.projectionType = frustum.orthographic ? BatchCullingProjectionType.Orthographic : BatchCullingProjectionType.Perspective;
                     local.valid = frustum.valid;
                     local.shadowMatrix = Matrix4x4.identity;
@@ -653,7 +651,7 @@ namespace InfinityTech.Rendering.LightPipeline
                         Matrix4x4 gpuProjection = GL.GetGPUProjectionMatrix(frustum.projection, true);
                         local.shadowMatrix = gpuProjection * frustum.view;
                         float texelSize = 2f / (Mathf.Abs(frustum.projection.m00) * tileResolution);
-                        local.casterBias = new Vector4(-light.shadowBias * texelSize, -light.shadowNormalBias * texelSize, 0, 0);
+                        local.casterBias = new Vector4(-lightData.shadowBias * texelSize, -lightData.shadowNormalBias * texelSize, 0, 0);
                         local.splitData = CullingSplit(frustum.projection * frustum.view, frustum.near);
                         gpu.depthParams = new Vector4(gpuProjection.m22, gpuProjection.m23, texelSize, frustum.orthographic ? 1 : 0);
                         gpu.momentParams = new Vector4(1.0f / math.max(frustum.far, 1e-4f), frustum.apexOffset, 0, 0);
@@ -758,15 +756,14 @@ namespace InfinityTech.Rendering.LightPipeline
             return math.saturate((shadowDistance - nearest) / (0.1f * shadowDistance));
         }
 
-        bool IsLocalShadowCandidate(in LightRecord record, in CullingResults cullingResults, Camera camera, int tileResolution, float guardTexels)
+        bool IsLocalShadowCandidate(in LightRecord record, InfinityAdditionalLightData lightData, in CullingResults cullingResults, Camera camera, int tileResolution, float guardTexels)
         {
             if (record.IsDirectional || record.visibleLightIndex < 0 || LightRecordPack.LocalShadowSliceCount(record) <= 0)
             {
                 return false;
             }
-            Light light = cullingResults.visibleLights[record.visibleLightIndex].light;
-            return light != null && light.shadows != LightShadows.None && (cullingResults.GetShadowCasterBounds(record.visibleLightIndex, out _)
-                || m_MeshCasters.HasLocalCaster(record, light, camera, tileResolution, guardTexels));
+            return lightData.castShadows && (cullingResults.GetShadowCasterBounds(record.visibleLightIndex, out _)
+                || m_MeshCasters.HasLocalCaster(record, lightData, camera, tileResolution, guardTexels));
         }
 
         internal struct LocalShadowViewProjection
@@ -838,13 +835,14 @@ namespace InfinityTech.Rendering.LightPipeline
         static readonly Vector3[] s_FaceForward = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
         static readonly Vector3[] s_FaceUp = { Vector3.up, Vector3.up, Vector3.back, Vector3.forward, Vector3.up, Vector3.up };
 
-        // The view and projection of one local shadow tile, built from the record's shape flags.
-        internal static LocalShadowViewProjection LocalShadowFrustum(in LightRecord record, Light light, int face, int tileResolution, float guardTexels)
+        // The view and projection of one local shadow tile, built from the record's shape flags, the light's shadow near
+        // plane and its outer spot angle (read only when the record's cone cosine is degenerate).
+        internal static LocalShadowViewProjection LocalShadowFrustum(in LightRecord record, float shadowNearPlane, float spotAngle, int face, int tileResolution, float guardTexels)
         {
             var frustum = new LocalShadowViewProjection();
             Vector3 position = new Vector3(record.positionRange.x, record.positionRange.y, record.positionRange.z);
             float range = math.max(record.positionRange.w, 0.02f);
-            float near = math.clamp(light != null ? light.shadowNearPlane : 0.1f, 0.01f, range * 0.5f);
+            float near = math.clamp(shadowNearPlane, 0.01f, range * 0.5f);
             Vector3 forward = new Vector3(record.forward.x, record.forward.y, record.forward.z);
             Vector3 right = new Vector3(record.right.x, record.right.y, record.right.z);
             Vector3 up = Vector3.Cross(forward, right);
@@ -863,7 +861,7 @@ namespace InfinityTech.Rendering.LightPipeline
                 float cosOuter = record.forward.w;
                 float halfTan = (cosOuter > 0.0f && cosOuter < 1.0f
                     ? Mathf.Sqrt(1.0f - cosOuter * cosOuter) / cosOuter
-                    : Mathf.Tan(Mathf.Clamp(light != null ? light.spotAngle : 60, 1, 179) * 0.5f * Mathf.Deg2Rad)) * guardScale;
+                    : Mathf.Tan(Mathf.Clamp(spotAngle, 1, 179) * 0.5f * Mathf.Deg2Rad)) * guardScale;
                 float apexOffset = (flags & LightRecordFlags.Planar) != 0 ? math.max(record.shape.y, 0.01f) : 0.0f;
                 if (apexOffset > 0.0f)
                 {

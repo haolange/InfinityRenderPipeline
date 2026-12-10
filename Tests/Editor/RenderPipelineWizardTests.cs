@@ -5,8 +5,8 @@ using UnityEditor;
 using InfinityTech.Rendering.Volume;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Component;
 using InfinityTech.Rendering.Editor;
-using InfinityTech.Rendering.LightPipeline;
 
 namespace InfinityTech.Rendering.Pipeline.Tests
 {
@@ -30,45 +30,20 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(colorSpace, UnityEditor.PlayerSettings.colorSpace);
         }
 
-        [TestCase(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional)]
-        [TestCase(ELocalLightEmitter.Round, ELocalLightDistribution.Cone)]
-        [TestCase(ELocalLightEmitter.Rectangle, ELocalLightDistribution.Hemisphere)]
-        [TestCase(ELocalLightEmitter.Disk, ELocalLightDistribution.Hemisphere)]
-        [TestCase(ELocalLightEmitter.Disk, ELocalLightDistribution.Cone)]
-        public void LocalLightSourceShape_InSyncAfterApply_OutOfSyncAfterNativeEdit(
-            ELocalLightEmitter emitter,
-            ELocalLightDistribution distribution)
-        {
-            var go = new GameObject("WizardLight");
-            try
-            {
-                Light light = go.AddComponent<Light>();
-                LightSourceShape shape = LightSourceShape.DefaultLocal(emitter, distribution);
-                LightShapeUtility.ApplyToUnityLight(light, shape);
-                Assert.IsTrue(LightShapeUtility.IsInSync(light, shape));
-                Assert.IsFalse(LightShapeUtility.ApplyToUnityLight(light, shape), "Applying a synced shape changes nothing.");
-                light.type = LightType.Directional;
-                Assert.IsFalse(LightShapeUtility.IsInSync(light, shape));
-            }
-            finally
-            {
-                Object.DestroyImmediate(go);
-            }
-        }
-
+        // InfinityRP renders only lights with Infinity Light Data; the check reads the loaded scenes, so it is compared
+        // against its own value before the test light existed.
         [Test]
-        public void DirectionalLightSourceShape_InSyncAfterApply_OutOfSyncAfterNativeEdit()
+        public void LightWithoutData_FailsTheLightDataCheck()
         {
+            InfinityWizardCheck check = InfinityWizardChecks.All.Single(candidate => candidate.title == "Every light has Infinity Light Data");
+            bool baseline = check.isSatisfied();
             var go = new GameObject("WizardLight");
             try
             {
-                Light light = go.AddComponent<Light>();
-                LightSourceShape shape = LightSourceShape.DefaultDirectional();
-                LightShapeUtility.ApplyToUnityLight(light, shape);
-                Assert.IsTrue(LightShapeUtility.IsInSync(light, shape));
-                Assert.IsFalse(LightShapeUtility.ApplyToUnityLight(light, shape), "Applying a synced shape changes nothing.");
-                light.type = LightType.Point;
-                Assert.IsFalse(LightShapeUtility.IsInSync(light, shape));
+                go.AddComponent<Light>();
+                Assert.IsFalse(check.isSatisfied(), "A Light without Infinity Light Data fails the check.");
+                go.AddComponent<InfinityAdditionalLightData>();
+                Assert.AreEqual(baseline, check.isSatisfied(), "Adding the component satisfies the check for this light.");
             }
             finally
             {

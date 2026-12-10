@@ -123,18 +123,14 @@ namespace InfinityTech.Rendering.Editor
             },
             new InfinityWizardCheck
             {
-                title = "Light shapes synced to native lights",
-                description = "Every Infinity light shape matches the native Light fields Unity derives from it (type, radius, area size, sun angle).",
+                title = "Every light has Infinity Light Data",
+                description = "InfinityRP renders only lights with Infinity Light Data. Adding it adopts the native Light's values, so the light keeps its look.",
                 scope = EWizardScope.Scene,
-                isSatisfied = () => LightsOutOfSync().Count == 0,
+                isSatisfied = () => LightsWithoutData().Count == 0,
                 fix = () =>
                 {
-                    foreach (InfinityAdditionalLightData data in LightsOutOfSync())
-                    {
-                        Undo.RecordObject(data.attachedLight, "Sync Light Shape");
-                        if (LightShapeUtility.ApplyToUnityLight(data.attachedLight, data.shape))
-                            EditorUtility.SetDirty(data.attachedLight);
-                    }
+                    foreach (Light light in LightsWithoutData())
+                        Undo.AddComponent<InfinityAdditionalLightData>(light.gameObject);
                 },
             },
             new InfinityWizardCheck
@@ -345,11 +341,8 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static List<InfinityAdditionalLightData> LightsOutOfSync() => LoadedSceneComponents<InfinityAdditionalLightData>()
-            .Where(d => d.shapeAuthored && d.attachedLight != null && !LightShapeUtility.IsInSync(d.attachedLight, d.shape)).ToList();
-
-        static LightSourceShape ShapeOf(Light light) =>
-            light.TryGetComponent(out InfinityAdditionalLightData data) ? data.shape : LightShapeUtility.FromUnityLight(light);
+        static List<Light> LightsWithoutData() => LoadedSceneComponents<Light>()
+            .Where(light => !light.TryGetComponent(out InfinityAdditionalLightData _)).ToList();
 
         static List<Material> ConvertibleSceneMaterials() => LoadedSceneComponents<Renderer>()
             .SelectMany(r => r.sharedMaterials).Where(m => InfinityMaterialUpgraders.Find(m) != null).Distinct().ToList();
@@ -381,7 +374,8 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static List<Light> UnbakeableLightmappedLights() => LoadedSceneComponents<Light>()
-            .Where(l => l.lightmapBakeType != LightmapBakeType.Realtime && !LightShapeUtility.IsBakeable(ShapeOf(l))).ToList();
+        static List<Light> UnbakeableLightmappedLights() => LoadedSceneComponents<InfinityAdditionalLightData>()
+            .Where(data => data.attachedLight != null && data.attachedLight.lightmapBakeType != LightmapBakeType.Realtime && !LightShapeUtility.IsBakeable(data.shape))
+            .Select(data => data.attachedLight).ToList();
     }
 }

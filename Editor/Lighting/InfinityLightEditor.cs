@@ -10,8 +10,9 @@ using InfinityTech.Rendering.LightPipeline;
 
 namespace InfinityTech.Component.Editor
 {
-    // Light inspector of InfinityRP: Emitter -> Distribution -> Emission layout backed by LightSourceShape on
-    // InfinityAdditionalLightData (lazily created on Infinity edits) and photometric LightIntensityUtility conversions.
+    // Light inspector of InfinityRP: Emitter -> Distribution -> Emission layout over InfinityAdditionalLightData, the
+    // light's authority, with photometric LightIntensityUtility conversions. The native Light keeps only its baking mode,
+    // indirect multiplier and culling mask. A Light without the component is not rendered and offers to add it.
     [CanEditMultipleObjects]
     [CustomEditor(typeof(Light))]
     [SupportedOnRenderPipeline(typeof(InfinityRenderPipelineAsset))]
@@ -20,7 +21,6 @@ namespace InfinityTech.Component.Editor
         const string FoldoutPrefix = "InfinityRP.Light.Foldout.";
         static readonly GUIContent s_UseTemperatureLabel = new GUIContent("Use Temperature", "Tint the light by its color temperature.");
         static readonly GUIContent s_CastShadowsLabel = new GUIContent("Cast Shadows", "Enable realtime and baked shadows for this light.");
-        static readonly GUIContent s_CasterLayersLabel = new GUIContent("Caster Layers");
         static readonly GUIContent s_OuterAngleLabel = new GUIContent("Outer Angle", "Outer cone angle in degrees.");
         static readonly GUIContent s_InnerAngleLabel = new GUIContent("Inner Angle", "Inner cone falloff start angle in degrees.");
         static readonly GUIContent s_LuxAtDistanceLabel = new GUIContent("Lux At Distance", "Reference distance in meters for local Lux intensity display.");
@@ -31,112 +31,82 @@ namespace InfinityTech.Component.Editor
         static readonly Vector3[] s_ConeHandleAxes = { Vector3.right, Vector3.left, Vector3.up, Vector3.down };
 
         Light[] m_Lights;
-        LightSourceShape[] m_ShapeBuffer;
-        Object[] m_AdditionalTargets;
-        InfinityLightInspectorSnapshot[] m_Before;
-        InfinityLightInspectorSnapshot[] m_After;
-        SerializedObject[] m_BeforeObjects;
-        SerializedObject[] m_AfterObjects;
-        SerializedObject m_Snapshots;
-        SerializedObject m_Additional;
-        bool m_AllShapesAuthored;
+        InfinityAdditionalLightData[] m_LightData;
+        SerializedObject m_SerializedLightData;
+        InfinityAdditionalLightDataEditor.Properties m_Properties;
         readonly List<LightUnit> m_CommonUnits = new List<LightUnit>(4);
         readonly BoxBoundsHandle m_RectHandle = new BoxBoundsHandle { axes = PrimitiveBoundsHandle.Axes.X | PrimitiveBoundsHandle.Axes.Y };
         readonly BoxBoundsHandle m_BoxBeamHandle = new BoxBoundsHandle { axes = PrimitiveBoundsHandle.Axes.X | PrimitiveBoundsHandle.Axes.Y };
 
         void OnEnable()
         {
-            int count = targets.Length;
-            m_Lights = new Light[count];
-            m_ShapeBuffer = new LightSourceShape[count];
-            m_AdditionalTargets = new Object[count];
-            m_Before = new InfinityLightInspectorSnapshot[count];
-            m_After = new InfinityLightInspectorSnapshot[count];
-            m_BeforeObjects = new SerializedObject[count];
-            m_AfterObjects = new SerializedObject[count];
-            var snapshots = new Object[count];
-            for (int i = 0; i < count; ++i)
-            {
+            m_Lights = new Light[targets.Length];
+            m_LightData = new InfinityAdditionalLightData[targets.Length];
+            for (int i = 0; i < targets.Length; ++i)
                 m_Lights[i] = (Light)targets[i];
-                m_Before[i] = CreateInstance<InfinityLightInspectorSnapshot>();
-                m_After[i] = CreateInstance<InfinityLightInspectorSnapshot>();
-                m_Before[i].hideFlags = HideFlags.DontSave;
-                m_After[i].hideFlags = HideFlags.DontSave;
-                m_BeforeObjects[i] = new SerializedObject(m_Before[i]);
-                m_AfterObjects[i] = new SerializedObject(m_After[i]);
-                snapshots[i] = m_After[i];
-            }
-            m_Snapshots = new SerializedObject(snapshots);
             Undo.undoRedoPerformed += Repaint;
         }
 
         void OnDisable()
         {
             Undo.undoRedoPerformed -= Repaint;
-            m_Additional?.Dispose();
-            m_Snapshots?.Dispose();
-            if (m_Before == null)
-                return;
-            for (int i = 0; i < m_Before.Length; ++i)
-            {
-                m_BeforeObjects[i]?.Dispose();
-                m_AfterObjects[i]?.Dispose();
-                DestroyImmediate(m_Before[i]);
-                DestroyImmediate(m_After[i]);
-            }
+            m_SerializedLightData?.Dispose();
         }
 
-        void RefreshBindings()
+        // Binds the component of every selected Light; false when any Light has none.
+        bool RefreshBindings()
         {
-            bool allPresent = true;
             bool changed = false;
-            m_AllShapesAuthored = true;
+            bool allPresent = true;
             for (int i = 0; i < m_Lights.Length; ++i)
             {
-                Light light = m_Lights[i];
-                light.TryGetComponent(out InfinityAdditionalLightData data);
-                changed |= m_AdditionalTargets[i] != data;
-                m_AdditionalTargets[i] = data;
+                m_Lights[i].TryGetComponent(out InfinityAdditionalLightData data);
+                changed |= m_LightData[i] != data;
+                m_LightData[i] = data;
                 allPresent &= data;
-                m_AllShapesAuthored &= data && data.shapeAuthored;
-                m_Before[i].Read(light);
-                m_After[i].Read(light);
-                m_ShapeBuffer[i] = m_Before[i].shape;
-                m_BeforeObjects[i].Update();
-                m_AfterObjects[i].Update();
             }
             if (!allPresent)
             {
-                m_Additional?.Dispose();
-                m_Additional = null;
+                m_SerializedLightData?.Dispose();
+                m_SerializedLightData = null;
+                m_Properties = null;
+                return false;
             }
-            else if (changed || m_Additional == null)
+            if (changed || m_SerializedLightData == null)
             {
-                m_Additional?.Dispose();
-                m_Additional = new SerializedObject(m_AdditionalTargets);
+                m_SerializedLightData?.Dispose();
+                m_SerializedLightData = new SerializedObject(m_LightData);
+                m_Properties = new InfinityAdditionalLightDataEditor.Properties(m_SerializedLightData);
             }
-            m_Additional?.Update();
-            m_Snapshots.Update();
+            m_SerializedLightData.Update();
+            return true;
         }
 
         public override void OnInspectorGUI()
         {
             InfinityLightEditorTransactions.SyncDragState();
-            RefreshBindings();
             serializedObject.Update();
-            SerializedObject shapeOwner = m_AllShapesAuthored ? m_Additional : m_Snapshots;
-            SerializedObject additionalOwner = m_Additional ?? m_Snapshots;
-
-            foreach (Object additional in m_AdditionalTargets)
+            if (!RefreshBindings())
             {
-                if (additional && !((InfinityAdditionalLightData)additional).enabled)
+                EditorGUILayout.HelpBox("InfinityRP renders only lights with Infinity Light Data: this light is not rendered in raster, ray tracing or global illumination.", MessageType.Warning);
+                if (GUILayout.Button("Add Infinity Light Data"))
                 {
-                    EditorGUILayout.HelpBox("Realtime lighting ignores disabled Additional Light Data. Baking can still use its shape.", MessageType.Warning);
+                    InfinityLightEditorTransactions.AddLightData(m_Lights);
+                    GUIUtility.ExitGUI();
+                }
+                return;
+            }
+
+            foreach (InfinityAdditionalLightData data in m_LightData)
+            {
+                if (!data.enabled)
+                {
+                    EditorGUILayout.HelpBox("A disabled Infinity Light Data is not rendered. Baking can still use its shape.", MessageType.Warning);
                     break;
                 }
             }
 
-            SerializedProperty shape = shapeOwner.FindProperty("m_Shape");
+            SerializedProperty shape = m_Properties.shape;
             SerializedProperty kindProperty = shape.FindPropertyRelative("kind");
             SerializedProperty emitterProperty = shape.FindPropertyRelative("emitter");
             SerializedProperty distributionProperty = shape.FindPropertyRelative("distribution");
@@ -158,7 +128,7 @@ namespace InfinityTech.Component.Editor
             bool allShadowed = true;
             bool anyShadowed = false;
             bool allDistanceLimited = true;
-            bool allAdditionalEnabled = true;
+            bool allEnabled = true;
             bool allRealtimeMode = true;
             bool anyBakeDisabled = false;
             bool anyLocalLux = false;
@@ -168,30 +138,29 @@ namespace InfinityTech.Component.Editor
             bool mixedResolved = false;
 
             m_CommonUnits.Clear();
-            IReadOnlyList<LightUnit> firstUnits = LightIntensityUtility.GetSupportedUnits(m_ShapeBuffer[0]);
+            IReadOnlyList<LightUnit> firstUnits = LightIntensityUtility.GetSupportedUnits(m_LightData[0].shape);
             for (int u = 0; u < firstUnits.Count; ++u)
                 m_CommonUnits.Add(firstUnits[u]);
 
             for (int i = 0; i < m_Lights.Length; ++i)
             {
-                Light light = m_Lights[i];
-                LightSourceShape source = m_Before[i].shape;
+                InfinityAdditionalLightData data = m_LightData[i];
+                LightSourceShape source = data.shape;
                 LightCapabilities capabilities = LightShapeUtility.GetCapabilities(source);
                 allLocal &= source.kind == ELightKind.Local;
                 allAngledSpots &= capabilities.hasSpotAngle;
                 allCones &= capabilities.hasInnerSpotAngle;
                 if (capabilities.hasInnerSpotAngle)
-                    commonOuterAngle = Mathf.Min(commonOuterAngle, light.spotAngle);
+                    commonOuterAngle = Mathf.Min(commonOuterAngle, data.spotAngle);
                 anyCubeCookie |= capabilities.supportsCubeCookie;
                 anyPlanarCookie |= !capabilities.supportsCubeCookie;
                 allPlanarEmitterCookie &= capabilities.isPlanar;
                 all2DIesSupported &= capabilities.supports2DIes;
-                bool shadowed = light.shadows != LightShadows.None;
-                allShadowed &= shadowed;
-                anyShadowed |= shadowed;
-                allDistanceLimited &= m_Before[i].maxDrawDistance > 0f;
-                allAdditionalEnabled &= m_AdditionalTargets[i] && ((InfinityAdditionalLightData)m_AdditionalTargets[i]).enabled;
-                allRealtimeMode &= light.lightmapBakeType == LightmapBakeType.Realtime;
+                allShadowed &= data.castShadows;
+                anyShadowed |= data.castShadows;
+                allDistanceLimited &= data.maxDrawDistance > 0f;
+                allEnabled &= data.enabled;
+                allRealtimeMode &= m_Lights[i].lightmapBakeType == LightmapBakeType.Realtime;
                 if (!capabilities.baking)
                 {
                     anyBakeDisabled = true;
@@ -205,12 +174,10 @@ namespace InfinityTech.Component.Editor
                 else if (commonResolved != resolved)
                     mixedResolved = true;
 
-                if (shadowed && m_Before[i].shadowFilter == EShadowFilter.PCSS && !LightShapeUtility.HasPCSSSize(source))
-                {
+                if (data.castShadows && data.shadowFilter == EShadowFilter.PCSS && !LightShapeUtility.HasPCSSSize(source))
                     pcssZeroSizeMessage ??= ZeroSizePCSSMessage(resolved);
-                }
 
-                LightUnit displayUnit = LightIntensityUtility.ResolveDisplayUnit(light, source);
+                LightUnit displayUnit = LightIntensityUtility.ResolveDisplayUnit(data, source);
                 if (source.kind == ELightKind.Local && resolved != EResolvedLightShape.SpotBox && displayUnit == LightUnit.Lux)
                     anyLocalLux = true;
 
@@ -222,71 +189,70 @@ namespace InfinityTech.Component.Editor
             }
 
             if (InfinityLightInspectorGUI.Section(FoldoutPrefix + "Emitter", "Emitter"))
-                DrawEmitterSection(shape, kindProperty, emitterProperty, mixedKind, kind, mixedEmitter, emitter, mixedDistribution, distribution, commonResolved, mixedResolved);
+                DrawEmitterSection(shape, kindProperty, mixedKind, kind, mixedEmitter, emitter, mixedDistribution, commonResolved, mixedResolved);
 
             if (allLocal || mixedKind)
             {
                 if (InfinityLightInspectorGUI.Section(FoldoutPrefix + "Distribution", "Distribution"))
-                    DrawDistributionSection(shape, emitterProperty, distributionProperty, mixedKind, kind, mixedEmitter, mixedDistribution, emitter, distribution, allLocal, allAngledSpots, allCones, commonOuterAngle);
+                    DrawDistributionSection(shape, mixedKind, kind, mixedEmitter, mixedDistribution, emitter, distribution, allLocal, allAngledSpots, allCones, commonOuterAngle);
             }
 
             if (InfinityLightInspectorGUI.Section(FoldoutPrefix + "Emission", "Emission"))
-                DrawEmission(additionalOwner, anyLocalLux);
+                DrawEmission(anyLocalLux);
 
             if (InfinityLightInspectorGUI.Section(FoldoutPrefix + "Baking", "Baking"))
                 DrawBaking(anyBakeDisabled, allRealtimeMode, bakeDisabledReason);
 
             bool mixedCookieDimensions = anyCubeCookie && anyPlanarCookie;
             if (InfinityLightInspectorGUI.Section(FoldoutPrefix + "Cookie", "Cookie & IES"))
-                DrawCookies(additionalOwner, !mixedKind && kind == ELightKind.Directional, allPlanarEmitterCookie, anyCubeCookie, mixedCookieDimensions, allLocal, all2DIesSupported);
+                DrawCookies(!mixedKind && kind == ELightKind.Directional, allPlanarEmitterCookie, anyCubeCookie, mixedCookieDimensions, allLocal, all2DIesSupported);
 
             if (InfinityLightInspectorGUI.Section(FoldoutPrefix + "Shadows", "Shadows"))
-                DrawShadows(additionalOwner, allLocal, allShadowed, anyShadowed, allAdditionalEnabled, pcssZeroSizeMessage);
+                DrawShadows(allLocal, allShadowed, anyShadowed, allEnabled, pcssZeroSizeMessage);
 
             if (InfinityLightInspectorGUI.Section(FoldoutPrefix + "Volumetric", "Volumetric"))
-                DrawVolumetric(additionalOwner);
+                DrawVolumetric();
 
             if (InfinityLightInspectorGUI.Section(FoldoutPrefix + "Layers", allLocal ? "Layers & Distance" : "Layers"))
             {
-                Field(serializedObject, "m_CullingMask", "Culling Mask");
+                // The culling mask is the native Light's own fact.
+                EditorGUILayout.PropertyField(GetProperty(serializedObject, "m_CullingMask"), new GUIContent("Culling Mask"));
                 serializedObject.ApplyModifiedProperties();
-                EditField(additionalOwner, "lightLayer", "Light Layers");
+                Edit(m_Properties.lightLayer, "Light Layers");
                 if (allLocal)
-                    EditField(additionalOwner, "maxDrawDistance", "Maximum Distance", clampMinimum: 0f);
+                    Edit(m_Properties.maxDrawDistance, "Maximum Distance", clampMinimum: 0f);
                 if (allLocal && allDistanceLimited)
-                    EditField(additionalOwner, "maxDrawDistanceFade", "Distance Fade", clampMinimum: 0f);
+                    Edit(m_Properties.maxDrawDistanceFade, "Distance Fade", clampMinimum: 0f);
             }
         }
 
         void DrawEmitterSection(
             SerializedProperty shape,
             SerializedProperty kindProperty,
-            SerializedProperty emitterProperty,
             bool mixedKind,
             ELightKind kind,
             bool mixedEmitter,
             ELocalLightEmitter emitter,
             bool mixedDistribution,
-            ELocalLightDistribution distribution,
             EResolvedLightShape commonResolved,
             bool mixedResolved)
         {
-            EditShapeEnum(kindProperty, "Kind");
+            Edit(kindProperty, "Kind", isShape: true);
             if (mixedKind)
             {
                 EditorGUILayout.HelpBox("Select lights with the same kind to edit emitter properties.", MessageType.Info);
                 return;
             }
 
+            LightCapabilities commonCapabilities = LightShapeUtility.GetCapabilities(m_LightData[0].shape);
             if (kind == ELightKind.Directional)
             {
-                LightCapabilities directionalCapabilities = LightShapeUtility.GetCapabilities(m_Before[0].shape);
-                if (directionalCapabilities.hasSunAngle)
-                    Relative(shape, "sourceAngle", "Sun Diameter", s_SunAngleDragRange, 0f, 90f);
+                if (commonCapabilities.hasSunAngle)
+                    Edit(shape.FindPropertyRelative("sourceAngle"), "Sun Diameter", isShape: true, dragRange: s_SunAngleDragRange, clampMinimum: 0f, clampMaximum: 90f);
                 return;
             }
 
-            DrawEmitterPopup(emitterProperty, mixedEmitter, emitter);
+            DrawEmitterPopup(mixedEmitter, emitter);
             if (!mixedEmitter && !mixedResolved)
                 EditorGUILayout.LabelField("Resolved Shape", FormatResolvedShape(commonResolved), EditorStyles.miniLabel);
 
@@ -296,7 +262,6 @@ namespace InfinityTech.Component.Editor
                 return;
             }
 
-            LightCapabilities commonCapabilities = LightShapeUtility.GetCapabilities(m_Before[0].shape);
             if (!commonCapabilities.validCombination)
             {
                 EditorGUILayout.HelpBox(commonCapabilities.bakeDisabledReason, MessageType.Warning);
@@ -304,12 +269,12 @@ namespace InfinityTech.Component.Editor
             }
 
             if (commonCapabilities.hasSourceRadius)
-                Relative(shape, "sourceRadius", "Source Radius", clampMinimum: 0f);
+                Edit(shape.FindPropertyRelative("sourceRadius"), "Source Radius", isShape: true, clampMinimum: 0f);
             if (emitter == ELocalLightEmitter.Round)
             {
                 if (commonCapabilities.hasSourceLength)
                 {
-                    Relative(shape, "sourceLength", "Source Length", clampMinimum: 0f);
+                    Edit(shape.FindPropertyRelative("sourceLength"), "Source Length", isShape: true, clampMinimum: 0f);
                 }
                 else
                 {
@@ -319,18 +284,18 @@ namespace InfinityTech.Component.Editor
             }
             if (commonCapabilities.hasRectSize)
             {
-                Relative(shape, "sourceWidth", "Source Width", clampMinimum: 0f);
-                Relative(shape, "sourceHeight", "Source Height", clampMinimum: 0f);
+                Edit(shape.FindPropertyRelative("sourceWidth"), "Source Width", isShape: true, clampMinimum: 0f);
+                Edit(shape.FindPropertyRelative("sourceHeight"), "Source Height", isShape: true, clampMinimum: 0f);
             }
             if (commonCapabilities.hasBarnDoors)
             {
-                Relative(shape, "barnDoorAngle", "Barn Door Angle", s_BarnDoorAngleDragRange, 0f, 90f);
-                Relative(shape, "barnDoorLength", "Barn Door Length", clampMinimum: 0f);
+                Edit(shape.FindPropertyRelative("barnDoorAngle"), "Barn Door Angle", isShape: true, dragRange: s_BarnDoorAngleDragRange, clampMinimum: 0f, clampMaximum: 90f);
+                Edit(shape.FindPropertyRelative("barnDoorLength"), "Barn Door Length", isShape: true, clampMinimum: 0f);
             }
 
-            foreach (InfinityLightInspectorSnapshot snapshot in m_Before)
+            foreach (InfinityAdditionalLightData data in m_LightData)
             {
-                if (!LightShapeUtility.IsValid(snapshot.shape))
+                if (!LightShapeUtility.IsValid(data.shape))
                 {
                     EditorGUILayout.HelpBox("The light shape has no valid emitting area.", MessageType.Warning);
                     break;
@@ -340,8 +305,6 @@ namespace InfinityTech.Component.Editor
 
         void DrawDistributionSection(
             SerializedProperty shape,
-            SerializedProperty emitterProperty,
-            SerializedProperty distributionProperty,
             bool mixedKind,
             ELightKind kind,
             bool mixedEmitter,
@@ -364,22 +327,11 @@ namespace InfinityTech.Component.Editor
                 EditorGUILayout.HelpBox("Rectangle emitters only support Hemisphere distribution.", MessageType.Info);
 
             if (allLocal)
-            {
-                SerializedProperty range = GetProperty(serializedObject, "m_Range");
-                using (var change = new EditorGUI.ChangeCheckScope())
-                {
-                    EditorGUILayout.PropertyField(range, new GUIContent("Range"));
-                    if (change.changed)
-                    {
-                        range.floatValue = Mathf.Max(0.01f, range.floatValue);
-                        serializedObject.ApplyModifiedProperties();
-                    }
-                }
-            }
+                Edit(m_Properties.range, "Range", clampMinimum: 0.01f);
 
             if (allAngledSpots)
             {
-                SerializedProperty spotAngleProperty = GetProperty(serializedObject, "m_SpotAngle");
+                SerializedProperty spotAngleProperty = m_Properties.spotAngle;
                 InfinityLightInspectorGUI.FloatSliderValue(
                     s_OuterAngleLabel,
                     spotAngleProperty.floatValue,
@@ -390,15 +342,15 @@ namespace InfinityTech.Component.Editor
                     out bool outerChanged);
                 if (outerChanged)
                 {
-                    InfinityLightEditorTransactions.ApplySpotAngles(m_Lights, m_Before, nextOuter, null, mergeDrag: true);
-                    serializedObject.Update();
+                    InfinityLightEditorTransactions.ApplySpotAngles(m_Lights, m_LightData, nextOuter, null, mergeDrag: true);
+                    m_SerializedLightData.Update();
                     commonOuterAngle = nextOuter;
                 }
             }
 
             if (allCones)
             {
-                SerializedProperty innerAngleProperty = GetProperty(serializedObject, "m_InnerSpotAngle");
+                SerializedProperty innerAngleProperty = m_Properties.innerSpotAngle;
                 InfinityLightInspectorGUI.FloatSliderValue(
                     s_InnerAngleLabel,
                     innerAngleProperty.floatValue,
@@ -409,46 +361,48 @@ namespace InfinityTech.Component.Editor
                     out bool innerChanged);
                 if (innerChanged)
                 {
-                    InfinityLightEditorTransactions.ApplySpotAngles(m_Lights, m_Before, null, nextInner, mergeDrag: true);
-                    serializedObject.Update();
+                    InfinityLightEditorTransactions.ApplySpotAngles(m_Lights, m_LightData, null, nextInner, mergeDrag: true);
+                    m_SerializedLightData.Update();
                 }
             }
 
             if (!mixedEmitter && !mixedDistribution)
             {
-                LightCapabilities commonCapabilities = LightShapeUtility.GetCapabilities(m_Before[0].shape);
+                LightCapabilities commonCapabilities = LightShapeUtility.GetCapabilities(m_LightData[0].shape);
                 if (commonCapabilities.hasPyramidAspect)
-                    Relative(shape, "pyramidAspect", "Aspect Ratio", clampMinimum: 0.01f);
+                    Edit(shape.FindPropertyRelative("pyramidAspect"), "Aspect Ratio", isShape: true, clampMinimum: 0.01f);
                 if (commonCapabilities.hasBoxSize)
                 {
                     SerializedProperty boxSize = shape.FindPropertyRelative("boxSize");
-                    Relative(boxSize, "x", "Beam Width", clampMinimum: 0.001f);
-                    Relative(boxSize, "y", "Beam Height", clampMinimum: 0.001f);
+                    Edit(boxSize.FindPropertyRelative("x"), "Beam Width", isShape: true, clampMinimum: 0.001f);
+                    Edit(boxSize.FindPropertyRelative("y"), "Beam Height", isShape: true, clampMinimum: 0.001f);
                 }
             }
         }
 
-        void DrawEmission(SerializedObject additionalOwner, bool anyLocalLux)
+        void DrawEmission(bool anyLocalLux)
         {
-            SerializedProperty useTemperature = GetProperty(serializedObject, "m_UseColorTemperature");
+            SerializedProperty useTemperature = m_Properties.useColorTemperature;
             bool temperatureEnabled = !useTemperature.hasMultipleDifferentValues && useTemperature.boolValue;
 
-            LightUnit firstUnit = LightIntensityUtility.ResolveDisplayUnit(m_Lights[0], m_ShapeBuffer[0]);
+            InfinityAdditionalLightData first = m_LightData[0];
+            LightUnit firstUnit = LightIntensityUtility.ResolveDisplayUnit(first, first.shape);
             bool mixedUnit = false;
-            float firstDisplayIntensity = LightIntensityUtility.ToDisplayIntensity(m_Lights[0], m_ShapeBuffer[0], firstUnit);
+            float firstDisplayIntensity = LightIntensityUtility.ToDisplayIntensity(first, first.shape, firstUnit);
             bool mixedIntensity = false;
-            for (int i = 1; i < m_Lights.Length; ++i)
+            for (int i = 1; i < m_LightData.Length; ++i)
             {
-                LightUnit candidateUnit = LightIntensityUtility.ResolveDisplayUnit(m_Lights[i], m_ShapeBuffer[i]);
+                InfinityAdditionalLightData data = m_LightData[i];
+                LightUnit candidateUnit = LightIntensityUtility.ResolveDisplayUnit(data, data.shape);
                 if (candidateUnit != firstUnit)
                     mixedUnit = true;
-                float candidateDisplay = LightIntensityUtility.ToDisplayIntensity(m_Lights[i], m_ShapeBuffer[i], candidateUnit);
+                float candidateDisplay = LightIntensityUtility.ToDisplayIntensity(data, data.shape, candidateUnit);
                 if (Mathf.Abs(candidateDisplay - firstDisplayIntensity) > 1e-4f * Mathf.Max(1f, Mathf.Abs(firstDisplayIntensity)))
                     mixedIntensity = true;
             }
 
             InfinityLightInspectorGUI.ColorAndIntensity(
-                GetProperty(serializedObject, "m_Color"),
+                m_Properties.color,
                 firstDisplayIntensity,
                 mixedIntensity,
                 firstUnit,
@@ -459,47 +413,53 @@ namespace InfinityTech.Component.Editor
                 out bool intensityChanged,
                 out LightUnit nextUnit,
                 out bool unitChanged);
-            serializedObject.ApplyModifiedProperties();
+            InfinityLightEditorTransactions.ApplyProperty(m_Lights, m_LightData, m_SerializedLightData, mergeDrag: true);
 
             if (unitChanged)
             {
-                InfinityLightEditorTransactions.ApplyDisplayUnit(m_Lights, m_ShapeBuffer, nextUnit);
-                serializedObject.Update();
+                InfinityLightEditorTransactions.ApplyDisplayUnit(m_Lights, m_LightData, nextUnit);
+                m_SerializedLightData.Update();
             }
             if (intensityChanged)
             {
-                InfinityLightEditorTransactions.ApplyDisplayIntensity(m_Lights, m_ShapeBuffer, nextIntensity, mixedUnit ? null : firstUnit, mergeDrag: true);
-                serializedObject.Update();
+                InfinityLightEditorTransactions.ApplyDisplayIntensity(m_Lights, m_LightData, nextIntensity, mixedUnit ? null : firstUnit, mergeDrag: true);
+                m_SerializedLightData.Update();
             }
 
             if (anyLocalLux)
             {
-                SerializedProperty luxDistance = GetProperty(serializedObject, "m_LuxAtDistance");
                 using var luxChange = new EditorGUI.ChangeCheckScope();
-                EditorGUILayout.PropertyField(luxDistance, s_LuxAtDistanceLabel);
+                EditorGUILayout.PropertyField(m_Properties.luxAtDistance, s_LuxAtDistanceLabel);
                 if (luxChange.changed)
                 {
-                    luxDistance.floatValue = Mathf.Max(0.01f, luxDistance.floatValue);
-                    serializedObject.ApplyModifiedProperties();
+                    m_Properties.luxAtDistance.floatValue = Mathf.Max(0.01f, m_Properties.luxAtDistance.floatValue);
+                    InfinityLightEditorTransactions.ApplyProperty(m_Lights, m_LightData, m_SerializedLightData);
                 }
             }
 
-            EditField(additionalOwner, "m_IntensityEditMode", "Intensity Edit Mode");
+            Edit(m_Properties.intensityEditMode, "Intensity Edit Mode");
 
-            EditorGUILayout.PropertyField(useTemperature, s_UseTemperatureLabel);
+            Edit(useTemperature, s_UseTemperatureLabel.text);
             if (temperatureEnabled || useTemperature.hasMultipleDifferentValues)
             {
-                using var disabled = new EditorGUI.DisabledScope(!temperatureEnabled);
-                InfinityLightInspectorGUI.Temperature(GetProperty(serializedObject, "m_ColorTemperature"));
+                using (new EditorGUI.DisabledScope(!temperatureEnabled))
+                using (var change = new EditorGUI.ChangeCheckScope())
+                {
+                    InfinityLightInspectorGUI.Temperature(m_Properties.colorTemperature);
+                    if (change.changed)
+                        InfinityLightEditorTransactions.ApplyProperty(m_Lights, m_LightData, m_SerializedLightData, mergeDrag: true);
+                }
             }
-            Slider(serializedObject, "m_BounceIntensity", "Indirect Multiplier", new Vector2(0f, 16f));
+            // The indirect multiplier stays on the native Light: the lightmapper reads it there, and the GI relight reads
+            // it through the world light record.
+            InfinityLightInspectorGUI.FloatSlider(GetProperty(serializedObject, "m_BounceIntensity"), new GUIContent("Indirect Multiplier"), new Vector2(0f, 16f));
             serializedObject.ApplyModifiedProperties();
 
-            EditField(additionalOwner, "diffuse", "Diffuse Weight", s_UnitDragRange);
-            EditField(additionalOwner, "specular", "Specular Weight", s_UnitDragRange);
+            Edit(m_Properties.diffuse, "Diffuse Weight", dragRange: s_UnitDragRange);
+            Edit(m_Properties.specular, "Specular Weight", dragRange: s_UnitDragRange);
         }
 
-        void DrawEmitterPopup(SerializedProperty emitterProperty, bool mixedEmitter, ELocalLightEmitter emitter)
+        void DrawEmitterPopup(bool mixedEmitter, ELocalLightEmitter emitter)
         {
             using var change = new EditorGUI.ChangeCheckScope();
             EditorGUI.showMixedValue = mixedEmitter;
@@ -508,7 +468,7 @@ namespace InfinityTech.Component.Editor
             if (!change.changed)
                 return;
 
-            ApplyLocalShapeSelector((LightSourceShape s) =>
+            InfinityLightEditorTransactions.ApplyShapes(m_Lights, m_LightData, (LightSourceShape s) =>
             {
                 var normalized = LightShapeUtility.NormalizeCombination(next, s.distribution, keepEmitter: true);
                 s.kind = ELightKind.Local;
@@ -523,11 +483,13 @@ namespace InfinityTech.Component.Editor
         {
             Rect row = EditorGUILayout.GetControlRect();
             Rect field = EditorGUI.PrefixLabel(row, new GUIContent("Distribution"));
-            string buttonText = mixedDistribution ? "\u2014" : ObjectNames.NicifyVariableName(distribution.ToString());
+            string buttonText = mixedDistribution ? "—" : ObjectNames.NicifyVariableName(distribution.ToString());
             if (!EditorGUI.DropdownButton(field, new GUIContent(buttonText), FocusType.Keyboard))
                 return;
 
+            // The menu callback runs after this inspector pass: it captures the selection as it is now.
             Light[] selectedLights = (Light[])m_Lights.Clone();
+            InfinityAdditionalLightData[] selectedData = (InfinityAdditionalLightData[])m_LightData.Clone();
             var menu = new GenericMenu();
             foreach (ELocalLightDistribution candidate in (ELocalLightDistribution[])System.Enum.GetValues(typeof(ELocalLightDistribution)))
             {
@@ -536,7 +498,7 @@ namespace InfinityTech.Component.Editor
                 if (allowed)
                 {
                     bool on = !mixedDistribution && distribution == candidate;
-                    menu.AddItem(new GUIContent(label), on, () => ApplyLocalShapeSelectorForLights(selectedLights, (LightSourceShape s) =>
+                    menu.AddItem(new GUIContent(label), on, () => InfinityLightEditorTransactions.ApplyShapes(selectedLights, selectedData, (LightSourceShape s) =>
                     {
                         var normalized = LightShapeUtility.NormalizeCombination(s.emitter, candidate, keepEmitter: false);
                         s.kind = ELightKind.Local;
@@ -567,73 +529,20 @@ namespace InfinityTech.Component.Editor
             _ => resolved.ToString()
         };
 
-        void EditShapeEnum(SerializedProperty property, string label)
-        {
-            using var change = new EditorGUI.ChangeCheckScope();
-            EditorGUILayout.PropertyField(property, new GUIContent(label));
-            if (!change.changed)
-                return;
-            InfinityLightEditorTransactions.StageProperty(property, m_AfterObjects);
-            if (!InfinityLightEditorTransactions.ApplyShape(m_Lights, m_Before, m_After))
-            {
-                property.serializedObject.Update();
-                return;
-            }
-            GUIUtility.ExitGUI();
-        }
-
-        void ApplyLocalShapeSelector(System.Func<LightSourceShape, LightSourceShape> transform)
-        {
-            ApplyLocalShapeSelectorForLights(m_Lights, transform);
-        }
-
-        static void ApplyLocalShapeSelectorForLights(Light[] lights, System.Func<LightSourceShape, LightSourceShape> transform)
-        {
-            var before = new InfinityLightInspectorSnapshot[lights.Length];
-            var after = new InfinityLightInspectorSnapshot[lights.Length];
-            try
-            {
-                for (int i = 0; i < lights.Length; ++i)
-                {
-                    before[i] = CreateInstance<InfinityLightInspectorSnapshot>();
-                    after[i] = CreateInstance<InfinityLightInspectorSnapshot>();
-                    before[i].hideFlags = HideFlags.DontSave;
-                    after[i].hideFlags = HideFlags.DontSave;
-                    before[i].Read(lights[i]);
-                    after[i].Read(lights[i]);
-                    LightSourceShape updated = transform(after[i].shape);
-                    using var serialized = new SerializedObject(after[i]);
-                    SerializedProperty shapeProperty = serialized.FindProperty("m_Shape");
-                    shapeProperty.FindPropertyRelative("kind").enumValueIndex = (int)updated.kind;
-                    shapeProperty.FindPropertyRelative("emitter").enumValueIndex = (int)updated.emitter;
-                    shapeProperty.FindPropertyRelative("distribution").enumValueIndex = (int)updated.distribution;
-                    serialized.ApplyModifiedPropertiesWithoutUndo();
-                }
-                InfinityLightEditorTransactions.ApplyShape(lights, before, after);
-            }
-            finally
-            {
-                for (int i = 0; i < lights.Length; ++i)
-                {
-                    if (before[i]) DestroyImmediate(before[i]);
-                    if (after[i]) DestroyImmediate(after[i]);
-                }
-            }
-        }
-
         void DrawBaking(bool anyBakeDisabled, bool allRealtimeMode, string bakeDisabledReason)
         {
             using (new EditorGUI.DisabledScope(anyBakeDisabled && allRealtimeMode))
             using (var change = new EditorGUI.ChangeCheckScope())
             {
-                Field(serializedObject, "m_Lightmapping", "Mode");
+                SerializedProperty lightmapping = GetProperty(serializedObject, "m_Lightmapping");
+                EditorGUILayout.PropertyField(lightmapping, new GUIContent("Mode"));
                 if (change.changed)
                 {
-                    var mode = (LightmapBakeType)GetProperty(serializedObject, "m_Lightmapping").intValue;
+                    var mode = (LightmapBakeType)lightmapping.intValue;
                     serializedObject.Update();
                     if (!anyBakeDisabled || mode == LightmapBakeType.Realtime)
                     {
-                        InfinityLightEditorTransactions.ApplyBakeMode(m_Lights, mode);
+                        InfinityLightEditorTransactions.ApplyBakeMode(m_Lights, m_LightData, mode);
                         GUIUtility.ExitGUI();
                     }
                 }
@@ -644,7 +553,7 @@ namespace InfinityTech.Component.Editor
                 EditorGUILayout.HelpBox(bakeDisabledReason, MessageType.Info);
                 if (!allRealtimeMode && GUILayout.Button("Switch to Realtime"))
                 {
-                    InfinityLightEditorTransactions.ApplyBakeMode(m_Lights, LightmapBakeType.Realtime);
+                    InfinityLightEditorTransactions.ApplyBakeMode(m_Lights, m_LightData, LightmapBakeType.Realtime);
                     GUIUtility.ExitGUI();
                 }
             }
@@ -656,20 +565,14 @@ namespace InfinityTech.Component.Editor
         {
             bool mixedLocal = false;
             bool mixedDirectional = false;
-            foreach (Light light in m_Lights)
+            for (int i = 0; i < m_Lights.Length; ++i)
             {
-                if (light.lightmapBakeType != LightmapBakeType.Mixed)
-                {
+                if (m_Lights[i].lightmapBakeType != LightmapBakeType.Mixed)
                     continue;
-                }
-                if (light.type == LightType.Directional)
-                {
+                if (m_LightData[i].shape.kind == ELightKind.Directional)
                     mixedDirectional = true;
-                }
                 else
-                {
                     mixedLocal = true;
-                }
             }
             if (mixedLocal)
                 EditorGUILayout.HelpBox("Local lights do not read the shadowmask. A Mixed local light bakes indirect lighting and keeps its realtime shadow inside the shadow distance only.", MessageType.Info);
@@ -680,9 +583,11 @@ namespace InfinityTech.Component.Editor
         static int CountMixedDirectionalLights()
         {
             int count = 0;
-            foreach (Light light in Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            foreach (InfinityAdditionalLightData data in Object.FindObjectsByType<InfinityAdditionalLightData>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
-                if (light.enabled && light.type == LightType.Directional && light.lightmapBakeType == LightmapBakeType.Mixed)
+                Light light = data.attachedLight;
+                if (data.isActiveAndEnabled && light != null && light.enabled && data.shape.kind == ELightKind.Directional
+                    && light.lightmapBakeType == LightmapBakeType.Mixed)
                 {
                     count++;
                 }
@@ -690,18 +595,16 @@ namespace InfinityTech.Component.Editor
             return count;
         }
 
-        void DrawCookies(SerializedObject additionalOwner, bool isDirectional, bool isPlanarEmitter,
-            bool anyCubeCookie, bool mixedCookieDimensions, bool allLocal, bool supportsPlanarIES)
+        void DrawCookies(bool isDirectional, bool isPlanarEmitter, bool anyCubeCookie, bool mixedCookieDimensions, bool allLocal, bool supportsPlanarIES)
         {
-            SerializedProperty cookie = GetProperty(serializedObject, "m_Cookie");
+            SerializedProperty cookie = m_Properties.cookie;
             bool directionalCookie = isDirectional
                 && !cookie.hasMultipleDifferentValues && cookie.objectReferenceValue is Texture directionalTexture
                 && directionalTexture.dimension == TextureDimension.Tex2D;
             using (new EditorGUI.DisabledScope(mixedCookieDimensions))
-                EditorGUILayout.PropertyField(cookie);
+                Edit(cookie, "Cookie");
             if (directionalCookie)
-                Field(serializedObject, "m_CookieSize2D", "Cookie Size");
-            serializedObject.ApplyModifiedProperties();
+                Edit(m_Properties.cookieSize, "Cookie Size");
             if (mixedCookieDimensions)
                 EditorGUILayout.HelpBox("Edit point-light Cubemap cookies separately from 2D cookies.", MessageType.Info);
             else
@@ -709,8 +612,8 @@ namespace InfinityTech.Component.Editor
             if (!allLocal)
                 return;
 
-            SerializedProperty ies = GetProperty(additionalOwner, "iesProfile");
-            EditProperty(ies, "IES Profile", false);
+            SerializedProperty ies = m_Properties.iesProfile;
+            Edit(ies, "IES Profile");
             if (!ies.hasMultipleDifferentValues && ies.objectReferenceValue is Texture iesTexture
                 && iesTexture.dimension == TextureDimension.Tex2D && !supportsPlanarIES)
             {
@@ -718,11 +621,10 @@ namespace InfinityTech.Component.Editor
             }
         }
 
-        void DrawShadows(SerializedObject additionalOwner, bool allLocal, bool allShadowed, bool anyShadowed, bool allAdditionalEnabled, string pcssZeroSizeMessage)
+        void DrawShadows(bool allLocal, bool allShadowed, bool anyShadowed, bool allEnabled, string pcssZeroSizeMessage)
         {
-            SerializedProperty shadowType = GetProperty(serializedObject, "m_Shadows.m_Type");
             Rect shadowToggleRow = EditorGUILayout.GetControlRect();
-            using (new EditorGUI.PropertyScope(shadowToggleRow, s_CastShadowsLabel, shadowType))
+            using (new EditorGUI.PropertyScope(shadowToggleRow, s_CastShadowsLabel, m_Properties.castShadows))
             {
                 bool previousMixed = EditorGUI.showMixedValue;
                 EditorGUI.showMixedValue = anyShadowed && !allShadowed;
@@ -730,33 +632,35 @@ namespace InfinityTech.Component.Editor
                 bool castShadows = EditorGUI.Toggle(shadowToggleRow, s_CastShadowsLabel, allShadowed);
                 EditorGUI.showMixedValue = previousMixed;
                 if (change.changed)
-                    shadowType.intValue = (int)(castShadows ? LightShadows.Soft : LightShadows.None);
+                {
+                    m_Properties.castShadows.boolValue = castShadows;
+                    InfinityLightEditorTransactions.ApplyProperty(m_Lights, m_LightData, m_SerializedLightData);
+                }
             }
             using (new EditorGUI.DisabledScope(!allShadowed))
             {
-                EditorGUILayout.Slider(GetProperty(serializedObject, "m_Shadows.m_Strength"), 0f, 1f, new GUIContent("Strength"));
-                Slider(serializedObject, "m_Shadows.m_NearPlane", "Near Plane", new Vector2(0.01f, 10f));
-                Slider(serializedObject, "m_Shadows.m_Bias", "Depth Bias", new Vector2(0f, 2f));
-                Slider(serializedObject, "m_Shadows.m_NormalBias", "Normal Bias", new Vector2(0f, 3f));
-                DrawCasterLayers();
-                serializedObject.ApplyModifiedProperties();
-                EditField(additionalOwner, "m_ShadowFilter", "Filter");
+                Edit(m_Properties.shadowStrength, "Strength", dragRange: new Vector2(0f, 1f), clampMinimum: 0f, clampMaximum: 1f);
+                Edit(m_Properties.shadowNearPlane, "Near Plane", dragRange: new Vector2(0.1f, 10f), clampMinimum: 0.1f, clampMaximum: 10f);
+                Edit(m_Properties.shadowBias, "Depth Bias", dragRange: new Vector2(0f, 2f), clampMinimum: 0f, clampMaximum: 2f);
+                Edit(m_Properties.shadowNormalBias, "Normal Bias", dragRange: new Vector2(0f, 3f), clampMinimum: 0f, clampMaximum: 3f);
+                Edit(m_Properties.shadowLayer, "Caster Layers");
+                Edit(m_Properties.shadowFilter, "Filter");
                 if (pcssZeroSizeMessage != null)
                     EditorGUILayout.HelpBox(pcssZeroSizeMessage, MessageType.Info);
                 if (allLocal)
                 {
-                    EditField(additionalOwner, "m_ShadowDistance", "Shadow Distance", clampMinimum: 0f);
-                    SerializedProperty updateMode = GetProperty(additionalOwner, "m_ShadowUpdateMode");
-                    EditProperty(updateMode, "Update Mode", false);
+                    Edit(m_Properties.shadowDistance, "Shadow Distance", clampMinimum: 0f);
+                    SerializedProperty updateMode = m_Properties.shadowUpdateMode;
+                    Edit(updateMode, "Update Mode");
                     if (!updateMode.hasMultipleDifferentValues && updateMode.enumValueIndex != (int)EShadowUpdateMode.EveryFrame)
                     {
                         if (updateMode.enumValueIndex == (int)EShadowUpdateMode.OnDemand)
                         {
-                            using var disabled = new EditorGUI.DisabledScope(!allAdditionalEnabled);
+                            using var disabled = new EditorGUI.DisabledScope(!allEnabled);
                             if (GUILayout.Button("Request Shadow Map Rendering"))
                             {
-                                foreach (Object extra in m_AdditionalTargets)
-                                    ((InfinityAdditionalLightData)extra).RequestShadowMapRendering();
+                                foreach (InfinityAdditionalLightData data in m_LightData)
+                                    data.RequestShadowMapRendering();
                                 SceneView.RepaintAll();
                             }
                         }
@@ -764,17 +668,16 @@ namespace InfinityTech.Component.Editor
                     }
                 }
             }
-            serializedObject.ApplyModifiedProperties();
-            EditField(additionalOwner, "enableContactShadow", "Contact Shadows");
+            Edit(m_Properties.enableContactShadow, "Contact Shadows");
         }
 
-        void DrawVolumetric(SerializedObject additionalOwner)
+        void DrawVolumetric()
         {
-            SerializedProperty enabled = GetProperty(additionalOwner, "enableVolumetric");
-            EditProperty(enabled, "Enabled", false);
+            SerializedProperty enabled = m_Properties.enableVolumetric;
+            Edit(enabled, "Enabled");
             using var disabled = new EditorGUI.DisabledScope(enabled.hasMultipleDifferentValues || !enabled.boolValue);
-            EditField(additionalOwner, "volumetricIntensity", "Intensity", new Vector2(0f, 32f), clampMinimum: 0f);
-            EditField(additionalOwner, "volumetricOcclusion", "Shadow Weight", s_UnitDragRange);
+            Edit(m_Properties.volumetricIntensity, "Intensity", dragRange: new Vector2(0f, 32f), clampMinimum: 0f);
+            Edit(m_Properties.volumetricOcclusion, "Shadow Weight", dragRange: s_UnitDragRange);
         }
 
         static void DrawCookieWarnings(SerializedProperty cookie, bool usesCube, bool isEmitterTexture)
@@ -801,25 +704,6 @@ namespace InfinityTech.Component.Editor
             _ => "Source Radius is 0; PCSS falls back to PCF until Source Radius is above 0.",
         };
 
-        void DrawCasterLayers()
-        {
-            SerializedProperty layer = GetProperty(serializedObject, "m_RenderingLayerMask");
-            foreach (Light light in m_Lights)
-            {
-                if (((uint)light.renderingLayerMask & ~RenderingLayerUtility.ValidMask) != 0)
-                {
-                    EditorGUILayout.HelpBox("Caster layers use bits above the four light channels. Run Window/Infinity/Lighting/Clamp Light Channels In Open Scenes.", MessageType.Error);
-                    return;
-                }
-            }
-            Rect row = EditorGUILayout.GetControlRect();
-            using var scope = new EditorGUI.PropertyScope(row, s_CasterLayersLabel, layer);
-            using var change = new EditorGUI.ChangeCheckScope();
-            var value = (ERenderingLayer)EditorGUI.EnumFlagsField(row, scope.content, (ERenderingLayer)layer.uintValue);
-            if (change.changed)
-                layer.uintValue = RenderingLayerUtility.Validate((uint)value);
-        }
-
         // ------------------------------------------------------------------------------------------------------------
         // Scene view handles (in the light's local frame; forward = +Z, right = +X)
 
@@ -827,14 +711,12 @@ namespace InfinityTech.Component.Editor
         {
             InfinityLightEditorTransactions.SyncDragState();
             var light = (Light)target;
-            if (light == null)
+            if (light == null || !light.TryGetComponent(out InfinityAdditionalLightData data))
                 return;
-            light.TryGetComponent(out InfinityAdditionalLightData data);
-            LightSourceShape shape = data ? data.shape : LightShapeUtility.FromUnityLight(light);
-            LightSourceShape previous = shape;
-            float range = light.range;
-            float spotAngle = light.spotAngle;
-            Color color = light.color;
+            LightSourceShape shape = data.shape;
+            float range = data.range;
+            float spotAngle = data.spotAngle;
+            Color color = data.color;
             color.a = 1;
             Matrix4x4 frame = Matrix4x4.TRS(light.transform.position, light.transform.rotation, Vector3.one);
             using (new Handles.DrawingScope(color, frame))
@@ -915,7 +797,7 @@ namespace InfinityTech.Component.Editor
                         break;
                 }
                 if (EditorGUI.EndChangeCheck())
-                    InfinityLightEditorTransactions.ApplySceneEdit(light, previous, shape, range, spotAngle, mergeDrag: true);
+                    InfinityLightEditorTransactions.ApplySceneEdit(light, data, shape, range, spotAngle, mergeDrag: true);
             }
         }
 
@@ -994,22 +876,13 @@ namespace InfinityTech.Component.Editor
             Handles.DrawPolyLine(c01, c01 + new Vector3(0f, flare, forward), c11 + new Vector3(0f, flare, forward), c11);
         }
 
-        void Relative(SerializedProperty parent, string name, string label, Vector2? dragRange = null, float? clampMinimum = null, float? clampMaximum = null, string tooltip = null)
-        {
-            EditProperty(parent.FindPropertyRelative(name), label, true, dragRange, clampMinimum, clampMaximum, tooltip);
-        }
-
-        void EditField(SerializedObject owner, string name, string label, Vector2? dragRange = null, float? clampMinimum = null, float? clampMaximum = null)
-        {
-            EditProperty(GetProperty(owner, name), label, false, dragRange, clampMinimum, clampMaximum);
-        }
-
-        void EditProperty(SerializedProperty property, string label, bool shape, Vector2? dragRange = null, float? clampMinimum = null, float? clampMaximum = null, string tooltip = null)
+        // Draws one component property and applies a change as one undoable edit that also writes the native mirror.
+        void Edit(SerializedProperty property, string label, bool isShape = false, Vector2? dragRange = null, float? clampMinimum = null, float? clampMaximum = null)
         {
             if (property == null)
                 throw new System.InvalidOperationException($"Light property '{label}' is unavailable.");
             using var change = new EditorGUI.ChangeCheckScope();
-            var content = new GUIContent(label, tooltip ?? property.tooltip);
+            var content = new GUIContent(label, property.tooltip);
             if (dragRange is Vector2 range)
                 InfinityLightInspectorGUI.FloatSlider(property, content, range);
             else
@@ -1025,30 +898,17 @@ namespace InfinityTech.Component.Editor
                 property.floatValue = value;
             }
 
-            string path = property.propertyPath;
-            InfinityLightEditorTransactions.StageProperty(property, m_AfterObjects);
             bool mergeDrag = dragRange.HasValue;
-            if (shape)
+            if (isShape)
             {
-                if (!InfinityLightEditorTransactions.ApplyShape(m_Lights, m_Before, m_After, mergeDrag: mergeDrag))
-                {
-                    property.serializedObject.Update();
+                if (!InfinityLightEditorTransactions.ApplyShapeProperty(m_Lights, m_LightData, property, mergeDrag: mergeDrag))
                     return;
-                }
             }
             else
-                InfinityLightEditorTransactions.ApplyAdditional(m_Lights, m_BeforeObjects, m_AfterObjects, path, mergeDrag);
+            {
+                InfinityLightEditorTransactions.ApplyProperty(m_Lights, m_LightData, m_SerializedLightData, mergeDrag);
+            }
             GUIUtility.ExitGUI();
-        }
-
-        static void Field(SerializedObject owner, string name, string label)
-        {
-            EditorGUILayout.PropertyField(GetProperty(owner, name), new GUIContent(label));
-        }
-
-        static void Slider(SerializedObject owner, string name, string label, Vector2 dragRange)
-        {
-            InfinityLightInspectorGUI.FloatSlider(GetProperty(owner, name), new GUIContent(label), dragRange);
         }
 
         static SerializedProperty GetProperty(SerializedObject owner, string name)

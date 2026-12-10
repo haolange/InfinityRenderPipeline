@@ -154,23 +154,25 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void ResolveDisplayUnit_MapsUnsupportedDirectionalUnitWithoutMutatingLight()
+        public void ResolveDisplayUnit_MapsUnsupportedDirectionalUnitWithoutMutatingTheLight()
         {
             var go = new GameObject("DirectionalDefault");
             try
             {
                 Light light = go.AddComponent<Light>();
-                light.type = UnityEngine.LightType.Directional;
-                light.lightUnit = LightUnit.Candela;
-                light.intensity = 3.14f;
-                string before = EditorJsonUtility.ToJson(light);
+                var data = go.AddComponent<InfinityAdditionalLightData>();
+                data.SetShape(LightSourceShape.DefaultDirectional());
+                data.lightUnit = LightUnit.Candela;
+                data.intensity = 3.14f;
+                string beforeData = EditorJsonUtility.ToJson(data);
+                string beforeNative = EditorJsonUtility.ToJson(light);
 
-                LightSourceShape shape = LightShapeUtility.FromUnityLight(light);
-                LightUnit resolved = LightIntensityUtility.ResolveDisplayUnit(light, shape);
+                LightUnit resolved = LightIntensityUtility.ResolveDisplayUnit(data, data.shape);
 
                 Assert.AreEqual(LightUnit.Lux, resolved);
-                Assert.AreEqual(LightUnit.Candela, light.lightUnit, "Resolving display unit must not mutate the Light.");
-                Assert.AreEqual(before, EditorJsonUtility.ToJson(light));
+                Assert.AreEqual(LightUnit.Candela, data.lightUnit, "Resolving display unit must not mutate the light.");
+                Assert.AreEqual(beforeData, EditorJsonUtility.ToJson(data));
+                Assert.AreEqual(beforeNative, EditorJsonUtility.ToJson(light));
             }
             finally
             {
@@ -185,23 +187,24 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             try
             {
                 Light light = go.AddComponent<Light>();
-                light.color = Color.white;
-                light.intensity = 120f;
-                light.range = 10f;
                 var data = go.AddComponent<InfinityAdditionalLightData>();
                 var rect = LightSourceShape.DefaultLocal(ELocalLightEmitter.Rectangle, ELocalLightDistribution.Hemisphere);
                 rect.sourceWidth = 2f;
                 rect.sourceHeight = 0.5f;
                 data.SetShape(rect);
+                data.color = Color.white;
+                data.intensity = 120f;
+                data.range = 10f;
 
-                light.lightUnit = LightUnit.Nits;
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), light, data, data.shape, 0, Vector3.zero, out LightRecord recordNits));
+                data.lightUnit = LightUnit.Nits;
+                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord recordNits));
                 using var giNits = new Unity.Collections.NativeArray<LightDataGI>(1, Unity.Collections.Allocator.Temp);
                 InfinityLightmapperDelegate.Delegate(new[] { light }, giNits);
 
-                light.lightUnit = LightUnit.Lumen;
-                Assert.AreEqual(120f, light.intensity, 1e-5f);
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), light, data, data.shape, 0, Vector3.zero, out LightRecord recordLumens));
+                data.lightUnit = LightUnit.Lumen;
+                Assert.AreEqual(120f, data.intensity, 1e-5f);
+                Assert.AreEqual(120f, light.intensity, 1e-5f, "The native mirror keeps the canonical intensity too.");
+                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord recordLumens));
                 using var giLumens = new Unity.Collections.NativeArray<LightDataGI>(1, Unity.Collections.Allocator.Temp);
                 InfinityLightmapperDelegate.Delegate(new[] { light }, giLumens);
 
@@ -293,12 +296,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             try
             {
                 Light light = go.AddComponent<Light>();
-                light.color = new Color(0.8f, 0.5f, 0.2f, 1f);
-                light.intensity = 25f;
-                light.range = 12f;
-                light.spotAngle = 70f;
-                light.innerSpotAngle = 25f;
                 var data = go.AddComponent<InfinityAdditionalLightData>();
+                data.color = new Color(0.8f, 0.5f, 0.2f, 1f);
+                data.intensity = 25f;
+                data.range = 12f;
+                data.spotAngle = 70f;
+                data.innerSpotAngle = 25f;
 
                 LightSourceShape[] shapes =
                 {
@@ -315,7 +318,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 foreach (LightSourceShape shape in shapes)
                 {
                     data.SetShape(shape);
-                    Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), light, data, shape, 0, Vector3.zero, out LightRecord record));
+                    Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
+                    // The lightmapper reads the native mirror; the realtime record reads the component.
                     InfinityLightmapperDelegate.Delegate(new[] { light }, output);
                     LinearColor gi = output[0].color;
                     Assert.AreEqual(gi.red * gi.intensity, record.radiance.x, 1e-4f, shape.emitter + " " + shape.distribution + " R");

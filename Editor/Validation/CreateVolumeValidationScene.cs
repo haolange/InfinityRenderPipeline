@@ -4,6 +4,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
+using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Component;
 using InfinityTech.Rendering.Volume;
 
@@ -39,8 +40,9 @@ namespace InfinityTech.Rendering.Editor.Validation
 
             GameObject lightGo = new GameObject("Directional Light");
             Light light = lightGo.AddComponent<Light>();
-            light.type = LightType.Directional;
-            light.intensity = 1.0f;
+            InfinityAdditionalLightData lightData = lightGo.AddComponent<InfinityAdditionalLightData>();
+            lightData.SetShape(LightSourceShape.DefaultDirectional());
+            lightData.intensity = 1.0f;
             lightGo.transform.rotation = Quaternion.Euler(50.0f, -30.0f, 0.0f);
 
             GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Component;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.Pipeline;
@@ -253,10 +254,11 @@ namespace InfinityTech.Rendering.Editor
                 {
                     var go = new GameObject("ProbeDirectionalLight") { hideFlags = HideFlags.DontSave };
                     go.transform.rotation = Quaternion.Euler(50f, -30f + i * 35f, 0f);
-                    Light light = go.AddComponent<Light>();
-                    light.type = LightType.Directional;
-                    light.shadows = LightShadows.Soft;
-                    light.intensity = 3.0f;
+                    go.AddComponent<Light>();
+                    InfinityAdditionalLightData lightData = go.AddComponent<InfinityAdditionalLightData>();
+                    lightData.SetShape(LightSourceShape.DefaultDirectional());
+                    lightData.castShadows = true;
+                    lightData.intensity = 3.0f;
                     owned.Add(go);
                 }
             }
@@ -272,12 +274,13 @@ namespace InfinityTech.Rendering.Editor
                     var go = new GameObject($"ProbeLocalShadowLight_{i}") { hideFlags = HideFlags.DontSave };
                     go.transform.position = gridCenter + offset;
                     go.transform.LookAt(gridCenter + new Vector3(Mathf.Cos(angle) * 5f, 0f, Mathf.Sin(angle) * 5f));
-                    Light light = go.AddComponent<Light>();
-                    light.type = LightType.Spot;
-                    light.shadows = LightShadows.Soft;
-                    light.spotAngle = 110f;
-                    light.range = range;
-                    light.intensity = 500f;
+                    go.AddComponent<Light>();
+                    InfinityAdditionalLightData lightData = go.AddComponent<InfinityAdditionalLightData>();
+                    lightData.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone));
+                    lightData.castShadows = true;
+                    lightData.spotAngle = 110f;
+                    lightData.range = range;
+                    lightData.intensity = 500f;
                     owned.Add(go);
                 }
             }

@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.LightPipeline
         public readonly MeshPassId shadowCasterPass;
 
         // The longest own shadow distance of the committed local lights and the version it was derived at: the table's
-        // revision (membership) and the lights' shadow distance revision (edits).
+        // revision (membership) and the lights' edit revision.
         float m_LongestShadowDistance;
         int m_LongestShadowDistanceTableRevision = -1;
         int m_LongestShadowDistanceEditRevision = -1;
@@ -53,11 +53,11 @@ namespace InfinityTech.Rendering.LightPipeline
         /// <summary>
         /// The longest shadow distance a committed local light sets, 0 when none sets one. Culling reaches it so a light that
         /// outranges the asset's Shadow Distance keeps its casters. Derived again only when the table publishes a new
-        /// membership or a light's shadow distance or shape is edited.
+        /// membership or a light is edited.
         /// </summary>
         public float ResolveLongestShadowDistance()
         {
-            int editRevision = InfinityAdditionalLightData.s_ShadowDistanceRevision;
+            int editRevision = InfinityAdditionalLightData.s_Revision;
             if (m_LongestShadowDistanceTableRevision == table.revision && m_LongestShadowDistanceEditRevision == editRevision)
             {
                 return m_LongestShadowDistance;

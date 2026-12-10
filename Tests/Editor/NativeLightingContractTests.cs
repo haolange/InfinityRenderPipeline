@@ -25,7 +25,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             try
             {
                 var light = go.AddComponent<Light>();
-                light.type = lightType;
+                // The component owns the shape and mirrors the native type; the native Light owns its bake output.
+                var lightData = go.AddComponent<InfinityAdditionalLightData>();
+                lightData.SetShape(ShapeOf(lightType));
+                Assert.AreEqual(lightType, light.type);
                 light.bakingOutput = new LightBakingOutput { lightmapBakeType = type, mixedLightingMode = mode, occlusionMaskChannel = channel };
                 Assert.AreEqual(expected, LightContext.MixedLightChannel(light));
             }
@@ -34,6 +37,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        static LightSourceShape ShapeOf(LightType lightType) => lightType switch
+        {
+            LightType.Directional => LightSourceShape.DefaultDirectional(),
+            LightType.Point => LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional),
+            LightType.Spot => LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone),
+            _ => throw new System.ArgumentOutOfRangeException(nameof(lightType), lightType, "No test shape for this light type."),
+        };
 
         [Test]
         public void AbsentLightHasNoMixedLightChannel() => Assert.AreEqual(-1, LightContext.MixedLightChannel(null));

@@ -48,15 +48,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 go = EditorUtility.CreateGameObjectWithHideFlags("AngularContract", HideFlags.DontSave, typeof(Light));
                 SceneManager.MoveGameObjectToScene(go, preview);
                 Light light = go.GetComponent<Light>();
-                var data = go.GetComponent<InfinityAdditionalLightData>() ?? go.AddComponent<InfinityAdditionalLightData>();
+                var data = go.AddComponent<InfinityAdditionalLightData>();
                 data.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone));
-                light.spotAngle = 60;
-                light.innerSpotAngle = 20;
-                light.range = 30;
+                data.spotAngle = 60;
+                data.innerSpotAngle = 20;
+                data.range = 30;
                 data.maxDrawDistance = 0;
                 if (transformed)
                     go.transform.SetPositionAndRotation(new Vector3(3, -2, 5), Quaternion.Euler(23, 61, -17));
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), light, data, data.shape, 0, Vector3.zero, out LightRecord record));
+                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
 
                 // Include transition samples with known window values, not only the saturated cone interior.
                 float outer = Mathf.Cos(30 * Mathf.Deg2Rad), inner = Mathf.Cos(10 * Mathf.Deg2Rad);

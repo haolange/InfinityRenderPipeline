@@ -37,54 +37,28 @@ namespace InfinityTech.Rendering.Editor
         static LightingExplorerTableColumn Column(LightingExplorerTableColumn.DataType type, string label, string property, int width) =>
             new LightingExplorerTableColumn(type, new GUIContent(label), property, width);
 
+        // The native Lights table edits only what the native Light owns (enable, baking mode, indirect multiplier); the
+        // light itself is InfinityAdditionalLightData, edited in the Infinity Lights table, whose edits OnValidate mirrors.
         protected override LightingExplorerTableColumn[] GetLightColumns()
         {
-            LightingExplorerTableColumn[] columns = base.GetLightColumns();
-            // Unity 6000.6's legacy Type/Shape popups omit Tube, Pyramid and Box. Keep the other native columns;
-            // shape edits belong to the Infinity inspector's authored-shape/native-light Undo transaction.
-            columns[2] = new LightingExplorerTableColumn(LightingExplorerTableColumn.DataType.Custom,
-                new GUIContent("Native Type", "Read-only; edit Type and Shape in the Light inspector."), "m_Type", 120,
-                (r, prop, dep) =>
-                {
-                    var light = prop?.serializedObject.targetObject as Light;
-                    if (light)
-                    {
-                        EditorGUI.LabelField(r, light.type.ToString());
-                    }
-                });
-            columns[3] = new LightingExplorerTableColumn(LightingExplorerTableColumn.DataType.Custom,
-                new GUIContent("Shape", "Read-only effective Infinity shape."), "m_Type", 120, (r, prop, dep) =>
-                {
-                    var light = prop?.serializedObject.targetObject as Light;
-                    // Scene close can repaint a table row after its native Light has been destroyed.
-                    if (!light)
-                    {
-                        return;
-                    }
-                    LightSourceShape shape = light.TryGetComponent<InfinityAdditionalLightData>(out var data)
-                        ? data.shape : LightShapeUtility.FromUnityLight(light);
-                    EditorGUI.LabelField(r, DescribeShape(shape));
-                });
-            if (columns.Length > 9)
+            return new[]
             {
-                columns[9] = new LightingExplorerTableColumn(LightingExplorerTableColumn.DataType.Custom,
-                    new GUIContent("Cast Shadows", "Enable realtime and baked shadows for this light."), "m_Shadows.m_Type", 85,
-                    (r, prop, dep) =>
+                new LightingExplorerTableColumn(LightingExplorerTableColumn.DataType.Checkbox, s_Enabled, "m_Enabled", 50),
+                new LightingExplorerTableColumn(LightingExplorerTableColumn.DataType.Name, s_Name, null, 200),
+                new LightingExplorerTableColumn(LightingExplorerTableColumn.DataType.Custom,
+                    new GUIContent("Shape", "Read-only Infinity shape; a Light without Infinity Light Data is not rendered."), "m_Type", 140, (r, prop, dep) =>
                     {
-                        if (prop == null)
+                        var light = prop?.serializedObject.targetObject as Light;
+                        // Scene close can repaint a table row after its native Light has been destroyed.
+                        if (!light)
+                        {
                             return;
-                        using var scope = new EditorGUI.PropertyScope(r, GUIContent.none, prop);
-                        bool previousMixed = EditorGUI.showMixedValue;
-                        EditorGUI.showMixedValue = prop.hasMultipleDifferentValues;
-                        bool enabled = prop.intValue != (int)LightShadows.None;
-                        using var change = new EditorGUI.ChangeCheckScope();
-                        bool next = EditorGUI.Toggle(r, enabled);
-                        EditorGUI.showMixedValue = previousMixed;
-                        if (change.changed)
-                            prop.intValue = (int)(next ? LightShadows.Soft : LightShadows.None);
-                    });
-            }
-            return columns;
+                        }
+                        EditorGUI.LabelField(r, light.TryGetComponent(out InfinityAdditionalLightData data) ? DescribeShape(data.shape) : "Not rendered (no Infinity Light Data)");
+                    }),
+                Column(LightingExplorerTableColumn.DataType.Enum, "Mode", "m_Lightmapping", 90),
+                Column(LightingExplorerTableColumn.DataType.Float, "Indirect Multiplier", "m_BounceIntensity", 110),
+            };
         }
 
         static LightingExplorerTableColumn[] GetInfinityLightColumns()
@@ -96,8 +70,13 @@ namespace InfinityTech.Rendering.Editor
                 new LightingExplorerTableColumn(LightingExplorerTableColumn.DataType.Custom, new GUIContent("Shape"), "m_Shape.kind", 120, (r, prop, dep) =>
                 {
                     var data = prop.serializedObject.targetObject as InfinityAdditionalLightData;
-                    EditorGUI.LabelField(r, data != null && data.attachedLight != null ? DescribeShape(data.shape) : "-");
+                    EditorGUI.LabelField(r, data != null ? DescribeShape(data.shape) : "-");
                 }),
+                Column(LightingExplorerTableColumn.DataType.Color, "Color", "m_Color", 70),
+                Column(LightingExplorerTableColumn.DataType.Float, "Intensity", "m_Intensity", 70),
+                Column(LightingExplorerTableColumn.DataType.Float, "Range", "m_Range", 60),
+                Column(LightingExplorerTableColumn.DataType.Checkbox, "Cast Shadows", "m_CastShadows", 60),
+                Column(LightingExplorerTableColumn.DataType.Float, "Shadow Strength", "m_ShadowStrength", 80),
                 Column(LightingExplorerTableColumn.DataType.Enum, "Shadow Filter", "m_ShadowFilter", 90),
                 Column(LightingExplorerTableColumn.DataType.Enum, "Shadow Update", "m_ShadowUpdateMode", 100),
                 Column(LightingExplorerTableColumn.DataType.Float, "Shadow Distance", "m_ShadowDistance", 90),

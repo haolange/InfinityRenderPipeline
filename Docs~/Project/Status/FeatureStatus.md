@@ -2,6 +2,13 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Light authority on InfinityAdditionalLightData — static gate only, 2026-12-10
+
+The light's shape and physical values moved from the native `Light` to `InfinityAdditionalLightData`, which mirrors them into the native Light through `ApplyToNative`; a Light without the component is not rendered, and the lightmapper bakes nothing for it. Records pack from the component (`LightRecordPack.TryPack(in VisibleLight, InfinityAdditionalLightData, ...)` reads only the transform from the culling snapshot). `LightShapeBuildProcessor` and the inspector snapshot are deleted; the rows below that cite records packed from `VisibleLight` and shapes frozen by `LightShapeBuildProcessor` describe the code before this change. Existing projects move with `Tools/AssetUpgrade~` (Capture / Apply of every Light, animation curves retargeted). No Editor was available.
+
+- **Static check — PASS.** `static_check.py` 0 errors, 0 warnings on the committed tree; a Roslyn parse of every C# file (C# 9, Editor and player defines) found 0 syntax errors.
+- `TODO(UNVERIFIED)`: compilation; `LightAuthorityTests`, the rewritten `LightShapeTests`, `LightRecordTests`, `LightIntensityUnitTests`, `ShadowCasterAllocationTests`, `RenderingLayerTests`, `BakedGITests`, `RenderPipelineWizardTests`; that component radiance equals the mirrored light's `VisibleLight.finalColor`; that adding the component in the Editor runs `Reset` and that `OnValidate` writes nothing on load; the asset upgrade Capture → Apply → second Apply with 0 changes and an unchanged image; `Tests/Editor/Fixtures/LightInspector.prefab` still serializes the old component fields and is to be saved again in the Editor.
+
 ### Committed light table for the longest local shadow distance — static gate only, 2026-12-10
 
 `LightModule.ResolveLongestShadowDistance` replaces the component-side static cache: culling now reads the published light table instead of the live registry. `InfinityAdditionalCameraData.attachedCamera` was removed. No Editor was available.

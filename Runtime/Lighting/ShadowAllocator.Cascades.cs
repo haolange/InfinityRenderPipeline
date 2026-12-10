@@ -2,6 +2,7 @@ using System;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Component;
 
 namespace InfinityTech.Rendering.LightPipeline
 {
@@ -12,7 +13,7 @@ namespace InfinityTech.Rendering.LightPipeline
         readonly Vector3[] m_FarCorners = new Vector3[4];
         readonly Vector3[] m_ReceiverCorners = new Vector3[8];
 
-        void AllocateCascade(NativeList<LightRecord> records, in CullingResults cullingResults, Camera camera,
+        void AllocateCascade(NativeList<LightRecord> records, in CullingResults cullingResults, InfinityAdditionalLightData[] additionalData, Camera camera,
             in ShadowAllocatorSettings settings, int resolution)
         {
             Vector3 ratios = settings.cascadeRatios;
@@ -30,13 +31,13 @@ namespace InfinityTech.Rendering.LightPipeline
                 {
                     continue;
                 }
-                Light light = cullingResults.visibleLights[record.visibleLightIndex].light;
-                if (light == null || light.shadows == LightShadows.None)
+                InfinityAdditionalLightData lightData = additionalData[record.visibleLightIndex];
+                if (!lightData.castShadows)
                 {
                     continue;
                 }
                 bool hasNative = cullingResults.GetShadowCasterBounds(record.visibleLightIndex, out Bounds casterBounds);
-                bool hasMesh = m_MeshCasters.TryGetBounds(light, camera, out Bounds meshBounds);
+                bool hasMesh = m_MeshCasters.TryGetBounds(lightData, camera, out Bounds meshBounds);
                 if (!hasNative && !hasMesh)
                 {
                     continue;
@@ -64,7 +65,7 @@ namespace InfinityTech.Rendering.LightPipeline
                     {
                         continue;
                     }
-                    FitCascade(camera, light, casterBounds, near, far, resolution, settings.filterGuardTexels,
+                    FitCascade(camera, lightData, casterBounds, near, far, resolution, settings.filterGuardTexels,
                         out Matrix4x4 view, out Matrix4x4 projection, out ShadowSplitData split);
                     float texelSize = 2f / (Mathf.Abs(projection.m00) * resolution);
                     var slice = new CascadeShadowSlice
@@ -75,7 +76,7 @@ namespace InfinityTech.Rendering.LightPipeline
                         atlasUVRect = new Vector4((cascade % 2) * .5f, (cascade / 2) * .5f, .5f, .5f),
                         shadowMatrix = MakeShadowMatrix(projection, view),
                         cullingMatrix = projection * view,
-                        casterBias = new Vector4(-light.shadowBias * texelSize, -light.shadowNormalBias * texelSize, 0, 0),
+                        casterBias = new Vector4(-lightData.shadowBias * texelSize, -lightData.shadowNormalBias * texelSize, 0, 0),
                         splitData = split
                     };
                     CascadeSlices[cascade] = slice;
@@ -101,7 +102,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
         // One fit for native and mesh-world casters. A Unity-native-only fit can omit custom casters even when
         // Unity reports a valid split, so native validity is never used as a second matrix authority.
-        internal void FitCascade(Camera camera, Light light, Bounds casters, float near, float far, int resolution, int guardTexels,
+        internal void FitCascade(Camera camera, InfinityAdditionalLightData lightData, Bounds casters, float near, float far, int resolution, int guardTexels,
             out Matrix4x4 view, out Matrix4x4 projection, out ShadowSplitData split)
         {
             camera.CalculateFrustumCorners(new Rect(0, 0, 1, 1), near, Camera.MonoOrStereoscopicEye.Mono, m_NearCorners);
@@ -128,7 +129,7 @@ namespace InfinityTech.Rendering.LightPipeline
             int guard = Mathf.Clamp(guardTexels, 1, Mathf.Max(1, resolution / 4));
             radius *= (float)resolution / Mathf.Max(1, resolution - guard * 2);
             float texelSize = radius * 2 / resolution;
-            Matrix4x4 rotation = Matrix4x4.Rotate(Quaternion.Inverse(light.transform.rotation));
+            Matrix4x4 rotation = Matrix4x4.Rotate(Quaternion.Inverse(lightData.transform.rotation));
             Vector3 centerLS = rotation.MultiplyPoint3x4(center);
             centerLS.x = Mathf.Round(centerLS.x / texelSize) * texelSize;
             centerLS.y = Mathf.Round(centerLS.y / texelSize) * texelSize;
@@ -144,7 +145,7 @@ namespace InfinityTech.Rendering.LightPipeline
             float casterZExtent = Mathf.Abs(rotation.m20) * e.x + Mathf.Abs(rotation.m21) * e.y + Mathf.Abs(rotation.m22) * e.z;
             minZ = Mathf.Min(minZ, casterCenter.z - casterZExtent);
             maxZ = Mathf.Max(maxZ, casterCenter.z + casterZExtent);
-            float padding = Mathf.Max(.01f, light.shadowNearPlane);
+            float padding = Mathf.Max(.01f, lightData.shadowNearPlane);
             // Unity view space looks down -Z; the light's authored forward direction is +Z.
             view = Matrix4x4.Scale(new Vector3(1, 1, -1))
                 * Matrix4x4.Translate(new Vector3(-centerLS.x, -centerLS.y, -minZ + padding)) * rotation;

@@ -266,7 +266,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             try
             {
                 var data = go.AddComponent<InfinityAdditionalLightData>();
-                Assert.AreEqual(30f, InfinityAdditionalLightData.ResolveShadowDistance(null, 30f), "A bare light uses the asset's distance.");
                 Assert.AreEqual(30f, InfinityAdditionalLightData.ResolveShadowDistance(data, 30f), "0 follows the asset.");
                 data.shadowDistance = 50f;
                 Assert.AreEqual(50f, InfinityAdditionalLightData.ResolveShadowDistance(data, 30f), "A light may outrange the asset.");
@@ -321,12 +320,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 float before = PublishAndResolve(module);
                 float longer = before + 1000f;
-                sun.GetComponent<UnityEngine.Light>().type = UnityEngine.LightType.Directional;
                 var sunData = sun.AddComponent<InfinityAdditionalLightData>();
+                sunData.SetShape(LightSourceShape.DefaultDirectional());
                 sunData.shadowDistance = longer * 10f;
                 Assert.AreEqual(before, PublishAndResolve(module), "A directional light's value is not read.");
 
                 var data = go.AddComponent<InfinityAdditionalLightData>();
+                data.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional));
                 data.shadowDistance = longer;
                 Assert.AreEqual(before, module.ResolveLongestShadowDistance(), "An unpublished light is not read.");
                 Assert.AreEqual(longer, PublishAndResolve(module), "A published light is read.");

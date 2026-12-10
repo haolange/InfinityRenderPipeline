@@ -1,10 +1,12 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Component;
 
 namespace InfinityTech.Rendering.LightPipeline
 {
-    // Photometric unit conversion and physical edit-mode scaling anchored to canonical Light.intensity storage:
+    // Photometric unit conversion and physical edit-mode scaling anchored to the canonical intensity
+    // (InfinityAdditionalLightData.intensity):
     //   Directional, SpotBox                     -> Lux
     //   Point, Sphere, Line, Tube, Cone, Pyramid -> Candela
     //   Rect, Disk, DiskCone                     -> Nits (cd / m^2)
@@ -76,29 +78,25 @@ namespace InfinityTech.Rendering.LightPipeline
             return false;
         }
 
-        // Reads Light.lightUnit without mutating the Light or marking the asset/scene dirty.
-        public static LightUnit ResolveDisplayUnit(Light light, in LightSourceShape shape)
+        // The light's display unit when its shape supports it, otherwise the shape's canonical unit.
+        public static LightUnit ResolveDisplayUnit(InfinityAdditionalLightData lightData, in LightSourceShape shape)
         {
-            if (light != null && IsUnitSupported(shape, light.lightUnit))
-            {
-                return light.lightUnit;
-            }
-            return GetCanonicalUnit(shape);
+            return IsUnitSupported(shape, lightData.lightUnit) ? lightData.lightUnit : GetCanonicalUnit(shape);
         }
 
-        public static float GetEffectiveLuxDistance(Light light)
+        public static float GetEffectiveLuxDistance(InfinityAdditionalLightData lightData)
         {
-            return light != null ? Mathf.Max(light.luxAtDistance, 0.01f) : 1.0f;
+            return Mathf.Max(lightData.luxAtDistance, 0.01f);
         }
 
-        public static float GetEffectiveSpotAngle(Light light)
+        public static float GetEffectiveSpotAngle(InfinityAdditionalLightData lightData)
         {
-            return light != null ? Mathf.Clamp(light.spotAngle, 1.0f, 179.0f) : 60.0f;
+            return Mathf.Clamp(lightData.spotAngle, 1.0f, 179.0f);
         }
 
-        public static float GetEffectiveInnerSpotAngle(Light light, float outerSpotAngleDeg)
+        public static float GetEffectiveInnerSpotAngle(InfinityAdditionalLightData lightData, float outerSpotAngleDeg)
         {
-            return light != null ? Mathf.Clamp(light.innerSpotAngle, 0.0f, outerSpotAngleDeg) : 0.0f;
+            return Mathf.Clamp(lightData.innerSpotAngle, 0.0f, outerSpotAngleDeg);
         }
 
         // Effective solid angle of SpotWindow's quadratic transition between inner and outer cone half-angles.
@@ -223,17 +221,13 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         public static float ToDisplayIntensity(
-            Light light,
+            InfinityAdditionalLightData lightData,
             in LightSourceShape shape,
             LightUnit targetUnit)
         {
-            if (light == null)
-            {
-                return 0.0f;
-            }
-            float outerAngle = GetEffectiveSpotAngle(light);
+            float outerAngle = GetEffectiveSpotAngle(lightData);
             float innerAngle = GetEffectiveInnerSpotAngle(light, outerAngle);
-            return ToDisplayIntensity(light.intensity, shape, targetUnit, innerAngle, outerAngle, GetEffectiveLuxDistance(light));
+            return ToDisplayIntensity(lightData.intensity, shape, targetUnit, innerAngle, outerAngle, GetEffectiveLuxDistance(lightData));
         }
 
         public static float ToDisplayIntensity(
@@ -275,14 +269,14 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         public static float ToCanonicalIntensity(
-            Light light,
+            InfinityAdditionalLightData lightData,
             in LightSourceShape shape,
             LightUnit sourceUnit,
             float displayIntensity)
         {
-            float outerAngle = GetEffectiveSpotAngle(light);
+            float outerAngle = GetEffectiveSpotAngle(lightData);
             float innerAngle = GetEffectiveInnerSpotAngle(light, outerAngle);
-            return ToCanonicalIntensity(displayIntensity, shape, sourceUnit, innerAngle, outerAngle, GetEffectiveLuxDistance(light));
+            return ToCanonicalIntensity(displayIntensity, shape, sourceUnit, innerAngle, outerAngle, GetEffectiveLuxDistance(lightData));
         }
 
         public static float ToCanonicalIntensity(

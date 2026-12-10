@@ -38,7 +38,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Vector3 center = new Vector3(1, 2, 3);
             for (int face = 0; face < 6; ++face)
             {
-                var frustum = ShadowAllocator.LocalShadowFrustum(record, null, face, 512, 3);
+                var frustum = ShadowAllocator.LocalShadowFrustum(record, 0.1f, 60.0f, face, 512, 3);
                 Assert.IsTrue(frustum.valid);
                 Assert.IsTrue(InsideClip(frustum, center + axes[face] * 5), $"face {face} misses its own axis");
                 Assert.IsFalse(InsideClip(frustum, center - axes[face] * 5), $"face {face} sees the opposite axis");
@@ -54,7 +54,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Vector4[] areas = { Vector4.zero, new Vector4(0.5f, 0.3f, 0, 0), new Vector4(2, 1, 0, 0), new Vector4(1, 0.5f, 0, 0) };
             for (int i = 0; i < flags.Length; ++i)
             {
-                var frustum = ShadowAllocator.LocalShadowFrustum(Record(flags[i], areas[i]), null, 0, 512, 3);
+                var frustum = ShadowAllocator.LocalShadowFrustum(Record(flags[i], areas[i]), 0.1f, 60.0f, 0, 512, 3);
                 Assert.IsTrue(frustum.valid);
                 Assert.IsTrue(InsideClip(frustum, ahead), $"shape {flags[i]} misses the forward point");
                 Assert.IsFalse(InsideClip(frustum, behind), $"shape {flags[i]} sees behind the light");
@@ -64,7 +64,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void BoxSpot_IsOrthographic()
         {
-            var frustum = ShadowAllocator.LocalShadowFrustum(Record(LightRecordFlags.SpotBox, new Vector4(2, 1, 0, 0)), null, 0, 512, 3);
+            var frustum = ShadowAllocator.LocalShadowFrustum(Record(LightRecordFlags.SpotBox, new Vector4(2, 1, 0, 0)), 0.1f, 60.0f, 0, 512, 3);
             Assert.IsTrue(frustum.orthographic);
             Assert.AreEqual(0.0f, frustum.near);
         }
@@ -74,7 +74,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             Vector3 origin = new Vector3(1, 2, 3);
             LightRecord disk = Record(LightRecordFlags.Planar, Vector4.zero, 0.75f);
-            var diskFrustum = ShadowAllocator.LocalShadowFrustum(disk, null, 0, 512, 3);
+            var diskFrustum = ShadowAllocator.LocalShadowFrustum(disk, 0.1f, 60.0f, 0, 512, 3);
             Assert.IsTrue(diskFrustum.valid);
             Assert.IsTrue(InsideClip(diskFrustum, origin + new Vector3(0.75f, 0, 0.05f)), "Disk frustum must cover rim near emitter.");
             Assert.IsFalse(InsideClip(diskFrustum, origin - new Vector3(0, 0, 0.05f)), "Disk frustum near plane starts at emitter.");
@@ -83,7 +83,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             LightRecord diskCone = Record(LightRecordFlags.Planar | LightRecordFlags.SpotCone, Vector4.zero, 0.75f);
             diskCone.forward.w = cosOuter;
             diskCone.shape.y = LightShapeUtility.DiskConeApexOffset(0.75f, 90f);
-            var diskConeFrustum = ShadowAllocator.LocalShadowFrustum(diskCone, null, 0, 512, 3);
+            var diskConeFrustum = ShadowAllocator.LocalShadowFrustum(diskCone, 0.1f, 60.0f, 0, 512, 3);
             Assert.IsTrue(diskConeFrustum.valid);
             Assert.AreEqual(0.75f, diskConeFrustum.near, 1e-4f);
             Assert.AreEqual(10.75f, diskConeFrustum.far, 1e-4f);
@@ -96,7 +96,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void PackEmitterShadowShape_EncodesRectAspectLineTubeAndPyramidScale()
         {
             LightRecord rect = Record(LightRecordFlags.Planar, new Vector4(3.2f, 0.4f, 0, 0));
-            var rectFrustum = ShadowAllocator.LocalShadowFrustum(rect, null, 0, 512, 3);
+            var rectFrustum = ShadowAllocator.LocalShadowFrustum(rect, 0.1f, 60.0f, 0, 512, 3);
             Assert.Greater(rectFrustum.apexOffset, 0.5f);
             ShadowAllocator.PackEmitterShadowShape(rect, rectFrustum, out Vector4 rectOrigin, out Vector4 rectU, out Vector4 rectV);
             Assert.AreEqual(ShadowPCSSShapeMode.OrientedRect, rectU.w);
@@ -107,14 +107,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             // Tube along world X: perpendicular +Z face sees full halfLength + radius; head-on +X face sees radius only.
             LightRecord line = Record(0, Vector4.zero, 0.0f);
             line.shape.z = 2.0f;
-            var facePosZ = ShadowAllocator.LocalShadowFrustum(line, null, 4, 256, 3);
+            var facePosZ = ShadowAllocator.LocalShadowFrustum(line, 0.1f, 60.0f, 4, 256, 3);
             ShadowAllocator.PackEmitterShadowShape(line, facePosZ, out Vector4 lineSizeZ, out Vector4 lineUZ, out Vector4 lineVZ);
             Assert.AreEqual(ShadowPCSSShapeMode.OrientedCapsule, lineUZ.w);
             Assert.AreEqual(1.0f, lineUZ.z, 1e-4f);
             Assert.AreEqual(0.0f, lineVZ.z, 1e-4f);
             Assert.AreEqual(1.0f, lineSizeZ.w, 1e-4f, "Line must receive nonzero PCSS emitter size.");
 
-            var facePosX = ShadowAllocator.LocalShadowFrustum(line, null, 0, 256, 3);
+            var facePosX = ShadowAllocator.LocalShadowFrustum(line, 0.1f, 60.0f, 0, 256, 3);
             ShadowAllocator.PackEmitterShadowShape(line, facePosX, out _, out Vector4 lineUX, out _);
             Assert.AreEqual(0.0f, lineUX.z, 1e-4f, "Head-on face sees zero projected line length.");
 
@@ -127,7 +127,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
             // SpotPyramid with non-unit aspect reports m11/m00 texel scale.
             LightRecord pyramid = Record(LightRecordFlags.SpotPyramid, new Vector4(0.8f, 0.4f, 0, 0), 0.1f);
-            var pyramidFrustum = ShadowAllocator.LocalShadowFrustum(pyramid, null, 0, 256, 3);
+            var pyramidFrustum = ShadowAllocator.LocalShadowFrustum(pyramid, 0.1f, 60.0f, 0, 256, 3);
             ShadowAllocator.PackEmitterShadowShape(pyramid, pyramidFrustum, out _, out _, out Vector4 pyrV);
             Assert.AreEqual(2.0f, pyrV.w, 1e-3f);
 
@@ -148,7 +148,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             // Document single-viewpoint virtual-apex error for a 2.0 x 0.5 Rect light (halfExtent = 1.0308m, apexOffset = 0.595m).
             LightRecord rect = Record(LightRecordFlags.Planar, new Vector4(2.0f, 0.5f, 0, 0));
-            var frustum = ShadowAllocator.LocalShadowFrustum(rect, null, 0, 512, 3);
+            var frustum = ShadowAllocator.LocalShadowFrustum(rect, 0.1f, 60.0f, 0, 512, 3);
             float dBlocker = 0.15f;
             float dReceiver = 1.50f;
             float halfW = 1.0f;

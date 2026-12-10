@@ -20,27 +20,66 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void PackFromUnityLight_UsesLinearUnityColorTimesIntensityOnce()
+        public void PackFromLightData_UsesLinearColorTimesIntensityOnce()
         {
             GameObject go = new GameObject("LightRecordTest");
             try
             {
                 Light light = go.AddComponent<Light>();
-                light.type = LightType.Directional;
-                light.color = new Color(0.5f, 0.25f, 0.1f, 1.0f);
-                light.intensity = 4.0f;
-                light.shadowStrength = 0.35f;
-                InfinityAdditionalLightData ext = go.AddComponent<InfinityAdditionalLightData>();
+                InfinityAdditionalLightData data = go.AddComponent<InfinityAdditionalLightData>();
+                data.SetShape(LightSourceShape.DefaultDirectional());
+                data.color = new Color(0.5f, 0.25f, 0.1f, 1.0f);
+                data.useColorTemperature = false;
+                data.intensity = 4.0f;
+                data.shadowStrength = 0.35f;
 
-                LightSourceShape shape = LightRecordPack.ResolveShape(light, ext);
-                Assert.AreEqual(ELightKind.Directional, shape.kind);
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), light, ext, shape, 0, Vector3.zero, out LightRecord record));
-                Assert.AreEqual(light.color.linear.r * light.intensity, record.radiance.x, 1e-4f);
+                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
+                Assert.AreEqual(data.color.linear.r * data.intensity, record.radiance.x, 1e-4f);
                 Assert.AreEqual(1.0f, record.radiance.w, 1e-4f);
                 Assert.IsTrue(record.IsDirectional);
                 Assert.AreEqual(0.35f, record.misc.x, 1e-5f);
                 Assert.AreEqual(1.0f, record.misc.y, "Only the shadow allocator fades a light's shadow.");
                 Assert.AreEqual(-1, record.cookieIndex);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        // The native Light is a mirror: a write past the component reaches the culling snapshot but never the record.
+        [Test]
+        public void NativeLightWrites_AreNotSeenByThePack()
+        {
+            GameObject go = new GameObject("LightRecordAuthority");
+            try
+            {
+                Light light = go.AddComponent<Light>();
+                InfinityAdditionalLightData data = go.AddComponent<InfinityAdditionalLightData>();
+                data.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone));
+                data.color = new Color(0.5f, 0.25f, 0.1f, 1.0f);
+                data.intensity = 8.0f;
+                data.range = 12.0f;
+                data.spotAngle = 50.0f;
+                data.innerSpotAngle = 20.0f;
+                data.shadowStrength = 0.7f;
+                data.maxDrawDistance = 0.0f;
+                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord expected));
+
+                light.color = Color.blue;
+                light.intensity = 100.0f;
+                light.useColorTemperature = true;
+                light.range = 3.0f;
+                light.spotAngle = 120.0f;
+                light.innerSpotAngle = 100.0f;
+                light.shadowStrength = 0.1f;
+                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord actual));
+
+                Assert.AreEqual(expected.radiance, actual.radiance, "Radiance comes from the component.");
+                Assert.AreEqual(expected.positionRange, actual.positionRange, "Range comes from the component.");
+                Assert.AreEqual(expected.forward, actual.forward, "The outer angle comes from the component.");
+                Assert.AreEqual(expected.right, actual.right, "The inner angle comes from the component.");
+                Assert.AreEqual(expected.misc, actual.misc, "Shadow strength comes from the component.");
             }
             finally
             {
@@ -60,17 +99,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 GraphicsSettings.lightsUseLinearIntensity = true;
                 GraphicsSettings.lightsUseColorTemperature = true;
                 Light light = go.AddComponent<Light>();
-                light.type = LightType.Point;
-                light.intensity = 4;
-                light.useColorTemperature = useTemperature;
-                light.colorTemperature = 3500;
+                InfinityAdditionalLightData data = go.AddComponent<InfinityAdditionalLightData>();
+                data.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional));
+                data.intensity = 4;
+                data.useColorTemperature = useTemperature;
+                data.colorTemperature = 3500;
                 foreach (Color color in new[] { Color.white, new Color(0.5f, 0.5f, 0.5f), new Color(0.2f, 0.5f, 0.8f) })
                 {
-                    light.color = color;
+                    data.color = color;
+                    // The lightmapper reads the native mirror; the realtime record reads the component.
                     var extracted = new UnityEngine.Experimental.GlobalIllumination.PointLight();
                     UnityEngine.Experimental.GlobalIllumination.LightmapperUtils.Extract(light, ref extracted);
                     var expected = extracted.color;
-                    Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), light, null, LightShapeUtility.FromUnityLight(light), 0, Vector3.zero, out LightRecord record));
+                    Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
                     Assert.AreEqual(expected.red * expected.intensity, record.radiance.x, 1e-5f, "Red: " + color);
                     Assert.AreEqual(expected.green * expected.intensity, record.radiance.y, 1e-5f, "Green: " + color);
                     Assert.AreEqual(expected.blue * expected.intensity, record.radiance.z, 1e-5f, "Blue: " + color);
@@ -111,14 +152,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             try
             {
                 Light light = go.AddComponent<Light>();
-                light.type = LightType.Point;
-                InfinityAdditionalLightData ext = go.AddComponent<InfinityAdditionalLightData>();
-                ext.maxDrawDistance = 10;
-                ext.maxDrawDistanceFade = 2;
-                LightSourceShape shape = LightRecordPack.ResolveShape(light, ext);
-                Assert.IsFalse(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), light, ext, shape, 0, new Vector3(0, 0, 20), out _));
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), light, ext, shape, 0, new Vector3(0, 0, 9), out LightRecord record));
-                Assert.AreEqual(light.intensity * 0.5f, record.radiance.x, 1e-4f);
+                InfinityAdditionalLightData data = go.AddComponent<InfinityAdditionalLightData>();
+                data.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional));
+                data.maxDrawDistance = 10;
+                data.maxDrawDistanceFade = 2;
+                Assert.IsFalse(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, new Vector3(0, 0, 20), out _));
+                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, new Vector3(0, 0, 9), out LightRecord record));
+                Assert.AreEqual(data.ResolveRadiance().r * 0.5f, record.radiance.x, 1e-4f);
             }
             finally
             {
@@ -134,11 +174,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsTrue(LightContext.HasLocalLightList(3));
         }
 
+        // The component stores the physical light it owns; the members of the replaced design stay deleted.
         [Test]
-        public void InfinityAdditionalLightData_DoesNotOwnColorAsAuthority()
+        public void InfinityAdditionalLightData_StoresThePhysicalLight()
         {
-            Assert.IsNull(typeof(InfinityAdditionalLightData).GetField("color", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic));
-            Assert.IsNull(typeof(InfinityAdditionalLightData).GetField("intensity", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic));
+            Assert.IsNotNull(typeof(InfinityAdditionalLightData).GetField("m_Color", BindingFlags.Instance | BindingFlags.NonPublic));
+            Assert.IsNotNull(typeof(InfinityAdditionalLightData).GetField("m_Intensity", BindingFlags.Instance | BindingFlags.NonPublic));
+            Assert.IsNotNull(typeof(InfinityAdditionalLightData).GetField("m_Shape", BindingFlags.Instance | BindingFlags.NonPublic));
+            Assert.IsNull(typeof(InfinityAdditionalLightData).GetField("m_ShapeAuthored", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic));
             Assert.IsNull(typeof(InfinityAdditionalLightData).GetField("lightType", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic));
             Assert.IsNull(typeof(InfinityAdditionalLightData).GetMethod("OnGUIChange", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic));
             Assert.IsNull(typeof(InfinityAdditionalLightData).GetMethod("GetLightElement", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic));

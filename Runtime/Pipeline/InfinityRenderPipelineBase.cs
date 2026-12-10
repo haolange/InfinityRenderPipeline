@@ -851,6 +851,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
             world.requestedBackend = requestedBackend;
             world.BeginCamera(camera);
+                    lightingDebug.lastLightsWithoutData = lightContext.LightsWithoutDataCount;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             debug.requestedBackend = world.requestedBackend;
             // The backend of every pass that does not need strict back-to-front order; translucent color is always CPU.

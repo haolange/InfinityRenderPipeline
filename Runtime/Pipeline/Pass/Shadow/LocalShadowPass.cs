@@ -90,7 +90,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Identity of a cached tile's content: the shadow matrix (position, orientation, projection), caster bias and
         // the caster filters. Scene visibility is part of the exact cache key.
-        static int CachedShadowHash(in LocalShadowSlice slice, Light light, bool excludeStatic)
+        static int CachedShadowHash(in LocalShadowSlice slice, InfinityAdditionalLightData lightData, bool excludeStatic)
         {
             var hash = new System.HashCode();
             hash.Add(excludeStatic);
@@ -100,8 +100,8 @@ namespace InfinityTech.Rendering.Pipeline
             }
             hash.Add(slice.casterBias);
             hash.Add(slice.atlasPixelRect.z);
-            hash.Add(light.cullingMask);
-            hash.Add(light.renderingLayerMask);
+            hash.Add(lightData.attachedLight.cullingMask);
+            hash.Add(lightData.shadowLayer);
             return hash.ToHashCode();
         }
 
@@ -178,16 +178,13 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     lastRecord = local.recordIndex;
                     production = m_LocalShadowCache.NextProduction();
-                    VisibleLight groupVisible = context.cullingResults.visibleLights[local.visibleLightIndex];
-                    Light groupLight = groupVisible.light;
-                    ulong groupLightId = UnityEntityId.ToUInt64(groupLight);
+                    InfinityAdditionalLightData groupData = context.lights.AdditionalData(local.visibleLightIndex);
+                    ulong groupLightId = groupData.lightId;
                     int groupFaces = local.isSpot ? 1 : 6;
-                    InfinityAdditionalLightData groupExt = context.lights.AdditionalData(local.visibleLightIndex);
-                    bool groupExcludeStatic = ShadowCasterBounds.ExcludesStatic(groupLight, context.shadowmaskMode);
+                    bool groupExcludeStatic = ShadowCasterBounds.ExcludesStatic(groupData.attachedLight, context.shadowmaskMode);
                     int groupResolution = (int)local.atlasPixelRect.z;
                     cacheGroupActive = !local.skipCacheSave
-                        && groupExt != null
-                        && groupExt.shadowUpdateMode != EShadowUpdateMode.EveryFrame
+                        && groupData.shadowUpdateMode != EShadowUpdateMode.EveryFrame
                         && slice + groupFaces <= sliceCount
                         && m_LocalShadowCache.CanAcquireGroup(groupLightId, sceneMask, groupFaces, groupResolution, frame);
                     if (cacheGroupActive)
@@ -203,8 +200,8 @@ namespace InfinityTech.Rendering.Pipeline
                             }
                             ShadowCacheKey key = new ShadowCacheKey(groupLightId, faceSlice.face, sceneMask);
                             cacheKeys[slice + f] = key;
-                            int slot = m_LocalShadowCache.Acquire(key, groupExt.shadowUpdateMode, (int)faceSlice.atlasPixelRect.z,
-                                CachedShadowHash(faceSlice, groupLight, groupExcludeStatic), groupExt.shadowCacheVersion, frame, out cacheRender[slice + f]);
+                            int slot = m_LocalShadowCache.Acquire(key, groupData.shadowUpdateMode, (int)faceSlice.atlasPixelRect.z,
+                                CachedShadowHash(faceSlice, groupData, groupExcludeStatic), groupData.shadowCacheVersion, frame, out cacheRender[slice + f]);
                             if (slot < 0)
                             {
                                 allValidAndAcquired = false;
@@ -238,10 +235,10 @@ namespace InfinityTech.Rendering.Pipeline
 
                 int lightIdx = local.visibleLightIndex;
                 VisibleLight visibleLight = context.cullingResults.visibleLights[lightIdx];
-                Light shadowLight = visibleLight.light;
+                InfinityAdditionalLightData shadowLightData = context.lights.AdditionalData(lightIdx);
                 Vector3 lightPosition = visibleLight.localToWorldMatrix.GetColumn(3);
                 casterLight[slice] = new Vector4(lightPosition.x, lightPosition.y, lightPosition.z, 1);
-                bool excludeStatic = ShadowCasterBounds.ExcludesStatic(shadowLight, context.shadowmaskMode);
+                bool excludeStatic = ShadowCasterBounds.ExcludesStatic(shadowLightData.attachedLight, context.shadowmaskMode);
 
                 if (cacheGroupActive && cacheSlots[slice] >= 0 && !cacheRender[slice])
                 {
@@ -249,7 +246,7 @@ namespace InfinityTech.Rendering.Pipeline
                     continue;
                 }
 
-                m_LocalViewDescs[activeViewCount] = new MeshViewDesc(CameraCulling.Context(context.camera, shadowLight, local.splitData), default);
+                m_LocalViewDescs[activeViewCount] = new MeshViewDesc(CameraCulling.Context(context.camera, shadowLightData, local.splitData), default);
                 m_ViewToSlice[activeViewCount] = slice;
                 activeViewCount++;
 

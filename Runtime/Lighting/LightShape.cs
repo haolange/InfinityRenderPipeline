@@ -220,7 +220,8 @@ namespace InfinityTech.Rendering.LightPipeline
     }
 
     // Converts between Unity's native Light fields and LightSourceShape and resolves emitter x distribution capabilities.
-    // Rendering resolves the shape once per light per camera; Editor code writes derived native fields after user edits.
+    // InfinityAdditionalLightData owns the shape; it derives the native fields from it (ApplyToUnityLight) and adopts a
+    // native Light's shape once, when it is added (FromUnityLight).
     public static class LightShapeUtility
     {
         public static bool IsSupportedNativeType(LightType type)
@@ -465,10 +466,8 @@ namespace InfinityTech.Rendering.LightPipeline
             return range + 0.5f * math.max(record.shape.z, 0f) + math.max(record.shape.x, 0f);
         }
 
-        // Shape of a light that has no authored Infinity shape, derived from Unity's native fields so lights created by
-        // scripts or imported render with the shape Unity shows for them. Area size and sun angle exist only in the
-        // Editor: a player build freezes each scene light's shape into its InfinityAdditionalLightData, and a light
-        // created in a player without SetShape renders its type's default extent.
+        // The shape a native Light describes: adopted by InfinityAdditionalLightData.Reset when the component is added and
+        // captured by the asset upgrade. Area size and sun angle exist only in the Editor, where Reset runs.
         public static LightSourceShape FromUnityLight(Light light)
         {
             if (light == null)
@@ -618,24 +617,12 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        // True when the light's native fields already match the shape (nothing for ApplyToUnityLight to write).
-        public static bool IsInSync(Light light, in LightSourceShape shape)
-        {
-            if (light == null)
-            {
-                throw new ArgumentNullException(nameof(light));
-            }
-            DeriveNativeType(light, shape, out LightType type, out float shapeRadius);
-            DeriveNativeExtent(light, shape, out Vector2 areaSize, out float shadowAngle);
-            return light.type == type && Mathf.Approximately(light.shapeRadius, shapeRadius) && light.areaSize == areaSize
-                && Mathf.Approximately(light.shadowAngle, shadowAngle);
-        }
 #endif
 
         // Writes the native fields Unity derives from the shape: type and shape radius everywhere, and in the Editor the
-        // area size and sun angle the lightmapper reads. Returns true when anything changed. Editor callers record Undo
-        // on the Light first.
-        public static bool ApplyToUnityLight(Light light, in LightSourceShape shape)
+        // area size and sun angle the lightmapper reads. Returns true when anything changed. Only
+        // InfinityAdditionalLightData.ApplyToNative calls it.
+        internal static bool ApplyToUnityLight(Light light, in LightSourceShape shape)
         {
             if (light == null)
             {

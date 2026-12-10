@@ -136,44 +136,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        [Test]
-        public void PlayerBuild_FreezesTheShapeOfEverySceneLight()
-        {
-            Light bare = NewLight(LightType.Rectangle, out GameObject bareObject);
-            Light sun = NewLight(LightType.Directional, out GameObject sunObject);
-            try
-            {
-                bare.areaSize = new Vector2(3, 1);
-                bare.shadows = LightShadows.Hard;
-                sun.shadowAngle = 2.5f;
-                var sunData = sunObject.AddComponent<InfinityAdditionalLightData>();
-                var serialized = new SerializedObject(sunData);
-                serialized.FindProperty("m_ShapeAuthored").boolValue = false;
-                serialized.ApplyModifiedPropertiesWithoutUndo();
-                sunData.shadowFilter = EShadowFilter.PCSS;
-                Assert.IsFalse(sunData.shapeAuthored);
-
-                LightShapeBuildProcessor.Freeze(new[] { bareObject, sunObject });
-
-                var bareData = bareObject.GetComponent<InfinityAdditionalLightData>();
-                Assert.IsNotNull(bareData, "A light without the component gets one in the built scene.");
-                Assert.IsTrue(bareData.shapeAuthored);
-                Assert.AreEqual(3.0f, bareData.shape.sourceWidth, 1e-5f);
-                Assert.AreEqual(1.0f, bareData.shape.sourceHeight, 1e-5f);
-                Assert.AreEqual(0.0f, bareData.maxDrawDistance, "No distance fade, like a light without the component.");
-                Assert.AreEqual(EShadowFilter.PCF, bareData.shadowFilter);
-                Assert.IsTrue(sunData.shapeAuthored);
-                Assert.AreEqual(2.5f, sunData.shape.sourceAngle, 1e-5f);
-                Assert.AreEqual(EShadowFilter.PCSS, sunData.shadowFilter, "Freezing keeps the light's shadow filter.");
-                Assert.AreEqual(LightType.Rectangle, bare.type, "Freezing never writes the native light.");
-            }
-            finally
-            {
-                Object.DestroyImmediate(bareObject);
-                Object.DestroyImmediate(sunObject);
-            }
-        }
-
         [TestCase(LightmapBakeType.Realtime)]
         [TestCase(LightmapBakeType.Mixed)]
         [TestCase(LightmapBakeType.Baked)]
@@ -225,7 +187,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [TestCase(LightmapBakeType.Realtime)]
         [TestCase(LightmapBakeType.Mixed)]
         [TestCase(LightmapBakeType.Baked)]
-        public void AuthoredDisk_KeepsDiscBakeShapeOnNativeCarrier(LightmapBakeType mode)
+        public void DiskShape_KeepsDiscBakeShapeOnNativeCarrier(LightmapBakeType mode)
         {
             Light light = NewLight(LightType.Point, out GameObject go);
             try
@@ -237,7 +199,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 data.SetShape(disk);
                 Assert.AreEqual(LightType.Rectangle, light.type);
                 Assert.AreEqual(mode, light.lightmapBakeType);
-                Assert.AreEqual(EResolvedLightShape.Disk, LightShapeUtility.Resolve(LightRecordPack.ResolveShape(light, data)));
+                Assert.AreEqual(EResolvedLightShape.Disk, LightShapeUtility.Resolve(data.shape));
                 using (var output = new Unity.Collections.NativeArray<UnityEngine.Experimental.GlobalIllumination.LightDataGI>(1, Unity.Collections.Allocator.Temp))
                 {
                     InfinityLightmapperDelegate.Delegate(new[] { light }, output);
@@ -261,7 +223,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Category("LightInspector")]
         [TestCase(LightmapBakeType.Realtime)]
         [TestCase(LightmapBakeType.Mixed)]
-        public void NativeDisk_ModeOnlyEditUsesCarrierInOneUndo(LightmapBakeType mode)
+        public void NativeDisk_MirrorsToTheRectangleCarrierAndBakeModeEditIsOneUndo(LightmapBakeType mode)
         {
             using (var fixture = new LightInspectorFixture())
             {
@@ -269,11 +231,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 light.lightmapBakeType = LightmapBakeType.Baked;
                 light.areaSize = new Vector2(0.85f, 1);
                 var data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
-                string native = EditorJsonUtility.ToJson(light);
                 Assert.AreEqual(EResolvedLightShape.Disk, LightShapeUtility.Resolve(data.shape));
-                Assert.AreEqual(LightType.Disc, light.type, "Adoption must not migrate native fields.");
+                Assert.AreEqual(0.85f, data.shape.sourceRadius, 1e-6f);
 
-                InfinityLightEditorTransactions.ApplyBakeMode(new[] { light }, mode);
+                data.ApplyToNative();
+                Assert.AreEqual(LightType.Rectangle, light.type, "The native carrier of a Disk shape is a Rectangle.");
+                Assert.AreEqual(LightmapBakeType.Baked, light.lightmapBakeType, "The mirror keeps the native bake mode.");
+                string native = EditorJsonUtility.ToJson(light);
+
+                InfinityLightEditorTransactions.ApplyBakeMode(new[] { light }, new[] { data }, mode);
 
                 Assert.AreEqual(LightType.Rectangle, light.type);
                 Assert.AreEqual(mode, light.lightmapBakeType);
@@ -289,17 +255,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Category("LightInspector")]
         [TestCase(false)]
         [TestCase(true)]
-        public void LightInspectorCreation_DoesNotModifyTargetsOrAddUndo(bool withAdditional)
+        public void LightInspectorCreation_DoesNotModifyTargetsOrAddUndo(bool withLightData)
         {
             using (var fixture = new LightInspectorFixture())
             {
                 Light light = fixture.NewLight(LightType.Rectangle);
                 light.areaSize = new Vector2(3, 1);
                 InfinityAdditionalLightData data = null;
-                if (withAdditional)
+                if (withLightData)
                 {
                     data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
-                    SetUnauthored(data);
                     data.shadowFilter = EShadowFilter.PCSS;
                 }
                 string native = EditorJsonUtility.ToJson(light);
@@ -317,11 +282,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 {
                     Assert.IsNotNull(inspector);
                     Assert.AreEqual(native, EditorJsonUtility.ToJson(light));
-                    Assert.AreSame(data, light.GetComponent<InfinityAdditionalLightData>());
+                    Assert.AreSame(data, LightDataOf(light), "Opening the inspector never adds the component.");
                     if (data)
                     {
                         Assert.AreEqual(additional, EditorJsonUtility.ToJson(data));
-                        Assert.IsFalse(data.shapeAuthored);
                         Assert.AreEqual(EShadowFilter.PCSS, data.shadowFilter);
                     }
                     Assert.AreEqual(sceneDirty, fixture.scene.isDirty);
@@ -334,7 +298,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Undo.PerformUndo();
                 Assert.AreEqual(Vector3.zero, marker.transform.position, "Opening the inspector must not create an Undo entry.");
                 Assert.AreEqual(native, EditorJsonUtility.ToJson(light));
-                Assert.AreSame(data, light.GetComponent<InfinityAdditionalLightData>());
+                Assert.AreSame(data, LightDataOf(light));
             }
         }
 
@@ -365,175 +329,90 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test, Category("LightInspector")]
-        public void LightInspector_BareLightSnapshotFieldsRemainEditable()
-        {
-            using (var fixture = new LightInspectorFixture())
-            {
-                Light light = fixture.NewLight(LightType.Point);
-                var inspector = UnityEditor.Editor.CreateEditor(light, typeof(InfinityLightEditor));
-                try
-                {
-                    var field = typeof(InfinityLightEditor).GetField("m_After", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                    var snapshots = (InfinityLightInspectorSnapshot[])field.GetValue(inspector);
-                    using var serialized = new SerializedObject(snapshots[0]);
-                    Assert.IsTrue(serialized.FindProperty("m_Shape.kind").editable);
-                    Assert.IsTrue(serialized.FindProperty("m_Shape.emitter").editable);
-                    Assert.IsTrue(serialized.FindProperty("m_Shape.distribution").editable);
-                    Assert.IsTrue(serialized.FindProperty("m_Shape.sourceRadius").editable);
-                    Assert.IsTrue(serialized.FindProperty("maxDrawDistance").editable);
-                    Assert.IsNull(light.GetComponent<InfinityAdditionalLightData>());
-                }
-                finally
-                {
-                    Object.DestroyImmediate(inspector);
-                }
-            }
-        }
-
-        [Test, Category("LightInspector")]
-        public void FirstAdditionalEdit_PreservesBareLightAndUndoRedo()
-        {
-            using (var fixture = new LightInspectorFixture())
-            {
-                Light light = fixture.NewLight(LightType.Point);
-                light.shadows = LightShadows.Hard;
-                string native = EditorJsonUtility.ToJson(light);
-                var before = new SerializedObject(fixture.Snapshot(light));
-                var after = new SerializedObject(fixture.Snapshot(light));
-                after.FindProperty("diffuse").floatValue = 0.4f;
-                after.ApplyModifiedPropertiesWithoutUndo();
-
-                InfinityLightEditorTransactions.ApplyAdditional(new[] { light }, new[] { before }, new[] { after }, "diffuse");
-
-                var data = light.GetComponent<InfinityAdditionalLightData>();
-                Assert.IsNotNull(data);
-                Assert.AreEqual(0.4f, data.diffuse, 1e-6f);
-                Assert.AreEqual(0, data.maxDrawDistance);
-                Assert.AreEqual(EShadowFilter.PCF, data.shadowFilter);
-                Assert.IsFalse(data.shapeAuthored);
-                Assert.AreEqual(native, EditorJsonUtility.ToJson(light));
-                Undo.PerformUndo();
-                Assert.IsNull(light.GetComponent<InfinityAdditionalLightData>());
-                Assert.AreEqual(native, EditorJsonUtility.ToJson(light));
-                Undo.PerformRedo();
-                data = light.GetComponent<InfinityAdditionalLightData>();
-                Assert.IsNotNull(data);
-                Assert.AreEqual(0.4f, data.diffuse, 1e-6f);
-                Assert.AreEqual(0, data.maxDrawDistance);
-                Assert.AreEqual(EShadowFilter.PCF, data.shadowFilter);
-                Assert.IsFalse(data.shapeAuthored);
-                Assert.AreEqual(native, EditorJsonUtility.ToJson(light));
-            }
-        }
-
-        [Category("LightInspector")]
-        [TestCase(LightShadows.None)]
-        [TestCase(LightShadows.Hard)]
-        [TestCase(LightShadows.Soft)]
-        public void BareSnapshot_AndFirstEditMatchRealtimeDefaults(LightShadows shadows)
-        {
-            using (var fixture = new LightInspectorFixture())
-            {
-                Light light = fixture.NewLight(LightType.Point);
-                light.shadows = shadows;
-                var beforeSnapshot = fixture.Snapshot(light);
-                var afterSnapshot = fixture.Snapshot(light);
-                using var before = new SerializedObject(beforeSnapshot);
-                using var after = new SerializedObject(afterSnapshot);
-                var visible = VisibleLightTestUtility.FromLight(light);
-                LightSourceShape shape = LightShapeUtility.FromUnityLight(light);
-                Assert.IsTrue(LightRecordPack.TryPack(visible, light, null, shape, 0, Vector3.one * 1000, out LightRecord bare));
-                Assert.AreEqual(bare.weights, new Vector4(beforeSnapshot.diffuse, beforeSnapshot.specular,
-                    beforeSnapshot.volumetricIntensity, beforeSnapshot.volumetricOcclusion));
-                Assert.AreEqual((bare.flags & LightRecordFlags.EnableContactShadow) != 0, beforeSnapshot.enableContactShadow);
-                Assert.AreEqual((bare.flags & LightRecordFlags.EnableVolumetric) != 0, beforeSnapshot.enableVolumetric);
-                Assert.AreEqual(bare.lightLayer, (int)beforeSnapshot.lightLayer);
-                Assert.AreEqual(bare.shadowFilter, before.FindProperty("m_ShadowFilter").enumValueIndex);
-                Assert.AreEqual((int)EShadowFilter.PCF, bare.shadowFilter);
-                Assert.AreEqual(0f, beforeSnapshot.maxDrawDistance);
-                Assert.AreEqual(0f, before.FindProperty("m_ShadowDistance").floatValue, "A bare light follows the asset's shadow distance.");
-
-                after.FindProperty("maxDrawDistanceFade").floatValue = 2;
-                after.ApplyModifiedPropertiesWithoutUndo();
-                InfinityLightEditorTransactions.ApplyAdditional(new[] { light }, new[] { before }, new[] { after }, "maxDrawDistanceFade");
-
-                var data = light.GetComponent<InfinityAdditionalLightData>();
-                Assert.IsNotNull(data);
-                Assert.IsTrue(LightRecordPack.TryPack(visible, light, data, data.shape, 0, Vector3.one * 1000, out LightRecord prepared));
-                Assert.AreEqual(bare.weights, prepared.weights);
-                Assert.AreEqual(bare.flags, prepared.flags);
-                Assert.AreEqual(bare.lightLayer, prepared.lightLayer);
-                Assert.AreEqual(bare.shadowFilter, prepared.shadowFilter);
-                Assert.AreEqual(EShadowFilter.PCF, data.shadowFilter);
-                Assert.AreEqual(0f, data.shadowDistance);
-                Assert.AreEqual(bare.radiance, prepared.radiance);
-            }
-        }
-
-        [Category("LightInspector")]
-        [TestCase("maxDrawDistance")]
-        [TestCase("maxDrawDistanceFade")]
-        [TestCase("iesProfile")]
-        public void BareSnapshot_UsesAdditionalDataTooltips(string propertyPath)
-        {
-            using (var fixture = new LightInspectorFixture())
-            {
-                Light light = fixture.NewLight(LightType.Point);
-                var snapshot = fixture.Snapshot(light);
-                var data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
-                using var snapshotObject = new SerializedObject(snapshot);
-                using var dataObject = new SerializedObject(data);
-                Assert.AreEqual(dataObject.FindProperty(propertyPath).tooltip, snapshotObject.FindProperty(propertyPath).tooltip);
-                Assert.IsNotEmpty(snapshotObject.FindProperty(propertyPath).tooltip);
-            }
-        }
-
-        [Test, Category("LightInspector")]
-        public void UnchangedAdditionalEdit_DoesNotCreateComponents()
-        {
-            using (var fixture = new LightInspectorFixture())
-            {
-                Light first = fixture.NewLight(LightType.Point);
-                Light second = fixture.NewLight(LightType.Spot);
-                var before = new[] { new SerializedObject(fixture.Snapshot(first)), new SerializedObject(fixture.Snapshot(second)) };
-                var after = new[] { new SerializedObject(fixture.Snapshot(first)), new SerializedObject(fixture.Snapshot(second)) };
-
-                InfinityLightEditorTransactions.ApplyAdditional(new[] { first, second }, before, after, "diffuse");
-
-                Assert.IsNull(first.GetComponent<InfinityAdditionalLightData>());
-                Assert.IsNull(second.GetComponent<InfinityAdditionalLightData>());
-            }
-        }
-
-        [Test, Category("LightInspector")]
-        public void AdditionalEdit_DoesNotAdoptUnauthoredShapeOrReplaceFilter()
+        public void AddLightData_AdoptsTheNativeLightInOneUndo()
         {
             using (var fixture = new LightInspectorFixture())
             {
                 Light light = fixture.NewLight(LightType.Rectangle);
                 light.areaSize = new Vector2(3, 1);
-                var data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
-                SetUnauthored(data);
-                data.shadowFilter = EShadowFilter.PCSS;
+                light.intensity = 42f;
+                light.shadows = LightShadows.Hard;
                 string native = EditorJsonUtility.ToJson(light);
-                var before = new SerializedObject(fixture.Snapshot(light));
-                var after = new SerializedObject(fixture.Snapshot(light));
-                after.FindProperty("maxDrawDistance").floatValue = 42;
-                after.ApplyModifiedPropertiesWithoutUndo();
 
-                InfinityLightEditorTransactions.ApplyAdditional(new[] { light }, new[] { before }, new[] { after }, "maxDrawDistance");
+                InfinityLightEditorTransactions.AddLightData(new[] { light });
 
-                Assert.AreEqual(42, data.maxDrawDistance);
-                Assert.IsFalse(data.shapeAuthored);
-                Assert.AreEqual(EShadowFilter.PCSS, data.shadowFilter);
-                Assert.AreEqual(native, EditorJsonUtility.ToJson(light));
+                InfinityAdditionalLightData data = LightDataOf(light);
+                Assert.IsNotNull(data);
+                Assert.AreEqual(EResolvedLightShape.Rect, LightShapeUtility.Resolve(data.shape));
+                Assert.AreEqual(3.0f, data.shape.sourceWidth, 1e-5f);
+                Assert.AreEqual(1.0f, data.shape.sourceHeight, 1e-5f);
+                Assert.AreEqual(42f, data.intensity, 1e-6f);
+                Assert.IsTrue(data.castShadows);
+                Assert.AreEqual(native, EditorJsonUtility.ToJson(light), "Adding the component never changes the light.");
                 Undo.PerformUndo();
-                Assert.AreEqual(128, data.maxDrawDistance);
-                Assert.IsFalse(data.shapeAuthored);
-                Assert.AreEqual(EShadowFilter.PCSS, data.shadowFilter);
+                Assert.IsNull(LightDataOf(light));
+                Assert.AreEqual(native, EditorJsonUtility.ToJson(light));
                 Undo.PerformRedo();
+                data = LightDataOf(light);
+                Assert.IsNotNull(data);
+                Assert.AreEqual(3.0f, data.shape.sourceWidth, 1e-5f);
+                Assert.AreEqual(42f, data.intensity, 1e-6f);
+                Assert.AreEqual(native, EditorJsonUtility.ToJson(light));
+            }
+        }
+
+        [Test, Category("LightInspector")]
+        public void UnchangedPropertyEdit_WritesNothing()
+        {
+            using (var fixture = new LightInspectorFixture())
+            {
+                Light first = fixture.NewLight(LightType.Point);
+                Light second = fixture.NewLight(LightType.Spot);
+                var firstData = first.gameObject.AddComponent<InfinityAdditionalLightData>();
+                var secondData = second.gameObject.AddComponent<InfinityAdditionalLightData>();
+                string firstNative = EditorJsonUtility.ToJson(first);
+                string secondNative = EditorJsonUtility.ToJson(second);
+                int group = Undo.GetCurrentGroup();
+
+                using (var serialized = new SerializedObject(new Object[] { firstData, secondData }))
+                    InfinityLightEditorTransactions.ApplyProperty(new[] { first, second }, new[] { firstData, secondData }, serialized);
+
+                Assert.AreEqual(group, Undo.GetCurrentGroup(), "An unchanged edit opens no Undo group.");
+                Assert.AreEqual(firstNative, EditorJsonUtility.ToJson(first));
+                Assert.AreEqual(secondNative, EditorJsonUtility.ToJson(second));
+            }
+        }
+
+        [Test, Category("LightInspector")]
+        public void PropertyEdit_MirrorsIntoTheNativeLightInOneUndo()
+        {
+            using (var fixture = new LightInspectorFixture())
+            {
+                Light light = fixture.NewLight(LightType.Point);
+                var data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
+                data.shadowFilter = EShadowFilter.PCSS;
+                float originalRange = data.range;
+                float originalDistance = data.maxDrawDistance;
+
+                using (var serialized = new SerializedObject(data))
+                {
+                    serialized.FindProperty("m_Range").floatValue = originalRange + 5;
+                    serialized.FindProperty("maxDrawDistance").floatValue = 42;
+                    InfinityLightEditorTransactions.ApplyProperty(new[] { light }, new[] { data }, serialized);
+                }
+
+                Assert.AreEqual(originalRange + 5, data.range);
+                Assert.AreEqual(originalRange + 5, light.range, "The edit is mirrored into the native Light.");
                 Assert.AreEqual(42, data.maxDrawDistance);
-                Assert.IsFalse(data.shapeAuthored);
+                Assert.AreEqual(EShadowFilter.PCSS, data.shadowFilter);
+                Undo.PerformUndo();
+                Assert.AreEqual(originalRange, data.range);
+                Assert.AreEqual(originalRange, light.range, "Undo restores the native mirror with the component.");
+                Assert.AreEqual(originalDistance, data.maxDrawDistance);
+                Undo.PerformRedo();
+                Assert.AreEqual(originalRange + 5, data.range);
+                Assert.AreEqual(originalRange + 5, light.range);
+                Assert.AreEqual(42, data.maxDrawDistance);
                 Assert.AreEqual(EShadowFilter.PCSS, data.shadowFilter);
             }
         }
@@ -547,49 +426,47 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Light second = fixture.NewLight(LightType.Rectangle);
                 first.areaSize = new Vector2(2, 1);
                 second.areaSize = new Vector2(4, 3);
+                var firstData = first.gameObject.AddComponent<InfinityAdditionalLightData>();
+                var secondData = second.gameObject.AddComponent<InfinityAdditionalLightData>();
                 string firstNative = EditorJsonUtility.ToJson(first);
+                string firstShape = EditorJsonUtility.ToJson(firstData);
                 string secondNative = EditorJsonUtility.ToJson(second);
-                var before = new[] { fixture.Snapshot(first), fixture.Snapshot(second) };
-                var after = new[] { fixture.Snapshot(first), fixture.Snapshot(second) };
-                using var selected = new SerializedObject(new Object[] { after[0], after[1] });
-                using var firstSnapshot = new SerializedObject(after[0]);
-                using var secondSnapshot = new SerializedObject(after[1]);
-                SerializedProperty width = selected.FindProperty("m_Shape.sourceWidth");
-                width.floatValue = 2;
-                InfinityLightEditorTransactions.StageProperty(width, new[] { firstSnapshot, secondSnapshot });
 
-                InfinityLightEditorTransactions.ApplyShape(new[] { first, second }, before, after);
+                using (var selected = new SerializedObject(new Object[] { firstData, secondData }))
+                {
+                    SerializedProperty width = selected.FindProperty("m_Shape.sourceWidth");
+                    width.floatValue = 2;
+                    Assert.IsTrue(InfinityLightEditorTransactions.ApplyShapeProperty(new[] { first, second }, new[] { firstData, secondData }, width));
+                }
 
-                Assert.IsNull(first.GetComponent<InfinityAdditionalLightData>());
                 Assert.AreEqual(firstNative, EditorJsonUtility.ToJson(first));
-                var data = second.GetComponent<InfinityAdditionalLightData>();
-                Assert.IsNotNull(data);
-                Assert.IsTrue(data.shapeAuthored);
-                Assert.AreEqual(2, data.shape.sourceWidth);
-                Assert.AreEqual(3, data.shape.sourceHeight);
+                Assert.AreEqual(firstShape, EditorJsonUtility.ToJson(firstData));
+                Assert.AreEqual(2, secondData.shape.sourceWidth);
+                Assert.AreEqual(3, secondData.shape.sourceHeight);
                 Assert.AreEqual(new Vector2(2, 3), second.areaSize);
                 Undo.PerformUndo();
-                Assert.IsNull(first.GetComponent<InfinityAdditionalLightData>());
-                Assert.IsNull(second.GetComponent<InfinityAdditionalLightData>());
                 Assert.AreEqual(firstNative, EditorJsonUtility.ToJson(first));
                 Assert.AreEqual(secondNative, EditorJsonUtility.ToJson(second));
+                Assert.AreEqual(4, secondData.shape.sourceWidth);
+                Assert.AreEqual(3, secondData.shape.sourceHeight);
                 Undo.PerformRedo();
-                data = second.GetComponent<InfinityAdditionalLightData>();
-                Assert.IsNotNull(data);
-                Assert.AreEqual(2, data.shape.sourceWidth);
-                Assert.AreEqual(3, data.shape.sourceHeight);
+                Assert.AreEqual(2, secondData.shape.sourceWidth);
+                Assert.AreEqual(3, secondData.shape.sourceHeight);
                 Assert.AreEqual(new Vector2(2, 3), second.areaSize);
-                Assert.IsNull(first.GetComponent<InfinityAdditionalLightData>());
+                Assert.AreEqual(firstNative, EditorJsonUtility.ToJson(first));
             }
         }
 
         [Test, Category("LightInspector")]
-        public void ShapeEdit_StagesActualMultiSelectionThroughSnapshots()
+        public void ShapeEdit_WritesTheMultiSelectionAndKeepsEachLightsOtherFields()
         {
             using (var fixture = new LightInspectorFixture())
             {
                 Light first = fixture.NewLight(LightType.Point);
                 Light second = fixture.NewLight(LightType.Point);
+                // Tube shapes are Realtime only; Realtime lights need no mode switch.
+                first.lightmapBakeType = LightmapBakeType.Realtime;
+                second.lightmapBakeType = LightmapBakeType.Realtime;
                 var firstData = first.gameObject.AddComponent<InfinityAdditionalLightData>();
                 var secondData = second.gameObject.AddComponent<InfinityAdditionalLightData>();
                 var firstShape = LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional);
@@ -600,17 +477,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 secondShape.sourceRadius = 0.3f;
                 secondShape.sourceLength = 0.4f;
                 secondData.SetShape(secondShape);
-                var before = new[] { fixture.Snapshot(first), fixture.Snapshot(second) };
-                var after = new[] { fixture.Snapshot(first), fixture.Snapshot(second) };
-                using var actual = new SerializedObject(new Object[] { firstData, secondData });
-                using var firstSnapshot = new SerializedObject(after[0]);
-                using var secondSnapshot = new SerializedObject(after[1]);
-                SerializedProperty radius = actual.FindProperty("m_Shape.sourceRadius");
-                Assert.IsTrue(radius.hasMultipleDifferentValues);
-                radius.floatValue = 0.5f;
-                InfinityLightEditorTransactions.StageProperty(radius, new[] { firstSnapshot, secondSnapshot });
 
-                InfinityLightEditorTransactions.ApplyShape(new[] { first, second }, before, after);
+                using (var selected = new SerializedObject(new Object[] { firstData, secondData }))
+                {
+                    SerializedProperty radius = selected.FindProperty("m_Shape.sourceRadius");
+                    Assert.IsTrue(radius.hasMultipleDifferentValues);
+                    radius.floatValue = 0.5f;
+                    Assert.IsTrue(InfinityLightEditorTransactions.ApplyShapeProperty(new[] { first, second }, new[] { firstData, secondData }, radius));
+                }
 
                 Assert.AreEqual(0.5f, firstData.shape.sourceRadius, 1e-6f);
                 Assert.AreEqual(0.5f, secondData.shape.sourceRadius, 1e-6f);
@@ -633,44 +507,30 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 Light light = fixture.NewLight(LightType.Point);
                 Light marker = fixture.NewLight(LightType.Point);
-                float original = light.shapeRadius;
-                var before = new[] { fixture.Snapshot(light) };
-                var after = new[] { fixture.Snapshot(light) };
-                using (var edited = new SerializedObject(after[0]))
-                {
-                    edited.FindProperty("m_Shape.sourceRadius").floatValue = 0.5f;
-                    edited.ApplyModifiedPropertiesWithoutUndo();
-                }
-                InfinityLightEditorTransactions.ApplyShape(new[] { light }, before, after);
+                var data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
+                float original = data.shape.sourceRadius;
+                Assert.IsTrue(EditSourceRadius(light, data, 0.5f));
 
                 Undo.IncrementCurrentGroup();
                 Undo.RecordObject(marker.transform, "Intervening edit");
                 marker.transform.position = Vector3.one;
                 Undo.FlushUndoRecordObjects();
 
-                before = new[] { fixture.Snapshot(light) };
-                after = new[] { fixture.Snapshot(light) };
-                using (var edited = new SerializedObject(after[0]))
-                {
-                    edited.FindProperty("m_Shape.sourceRadius").floatValue = 1;
-                    edited.ApplyModifiedPropertiesWithoutUndo();
-                }
-                InfinityLightEditorTransactions.ApplyShape(new[] { light }, before, after);
+                Assert.IsTrue(EditSourceRadius(light, data, 1));
 
                 Undo.PerformUndo();
+                Assert.AreEqual(0.5f, data.shape.sourceRadius, 1e-6f);
                 Assert.AreEqual(0.5f, light.shapeRadius, 1e-6f);
                 Assert.AreEqual(Vector3.one, marker.transform.position);
                 Undo.PerformUndo();
                 Assert.AreEqual(Vector3.zero, marker.transform.position);
                 Assert.AreEqual(0.5f, light.shapeRadius, 1e-6f);
                 Undo.PerformUndo();
-                Assert.IsNull(light.GetComponent<InfinityAdditionalLightData>());
+                Assert.AreEqual(original, data.shape.sourceRadius, 1e-6f);
                 Assert.AreEqual(original, light.shapeRadius, 1e-6f);
                 Undo.PerformRedo();
                 Undo.PerformRedo();
                 Undo.PerformRedo();
-                var data = light.GetComponent<InfinityAdditionalLightData>();
-                Assert.IsNotNull(data);
                 Assert.AreEqual(1, data.shape.sourceRadius, 1e-6f);
                 Assert.AreEqual(1, light.shapeRadius, 1e-6f);
                 Assert.AreEqual(Vector3.one, marker.transform.position);
@@ -684,99 +544,57 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 Light first = fixture.NewLight(LightType.Point);
                 Light second = fixture.NewLight(LightType.Point);
+                var firstData = first.gameObject.AddComponent<InfinityAdditionalLightData>();
+                var secondData = second.gameObject.AddComponent<InfinityAdditionalLightData>();
+                LightSourceShape sphere = secondData.shape;
+                sphere.sourceRadius = 0.3f;
+                secondData.SetShape(sphere);
                 string firstNative = EditorJsonUtility.ToJson(first);
                 string secondNative = EditorJsonUtility.ToJson(second);
-                var before = new[] { fixture.Snapshot(first), fixture.Snapshot(second) };
-                var after = new[] { fixture.Snapshot(first), fixture.Snapshot(second) };
-                using var selected = new SerializedObject(new Object[] { after[0], after[1] });
-                using var firstSnapshot = new SerializedObject(after[0]);
-                using var secondSnapshot = new SerializedObject(after[1]);
-                SerializedProperty radius = selected.FindProperty("m_Shape.sourceRadius");
-                radius.floatValue = 0.25f;
-                InfinityLightEditorTransactions.StageProperty(radius, new[] { firstSnapshot, secondSnapshot });
-                var invalid = after[1].shape;
-                invalid.kind = (ELightKind)999;
-                typeof(InfinityLightInspectorSnapshot).GetField("m_Shape", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-                    .SetValue(after[1], invalid);
+                string firstShape = EditorJsonUtility.ToJson(firstData);
+                string secondShape = EditorJsonUtility.ToJson(secondData);
 
+                // The first light's edit is valid; the second resolves to an unknown kind after the first was resolved.
                 Assert.Throws<System.ArgumentOutOfRangeException>(() =>
-                    InfinityLightEditorTransactions.ApplyShape(new[] { first, second }, before, after));
+                    InfinityLightEditorTransactions.ApplyShapes(new[] { first, second }, new[] { firstData, secondData }, shape =>
+                    {
+                        if (shape.sourceRadius > 0.2f)
+                            shape.kind = (ELightKind)999;
+                        else
+                            shape.sourceRadius = 0.25f;
+                        return shape;
+                    }));
 
-                Assert.IsNull(first.GetComponent<InfinityAdditionalLightData>());
-                Assert.IsNull(second.GetComponent<InfinityAdditionalLightData>());
-                Assert.IsFalse(InfinityAdditionalLightData.s_Registry.Contains(InfinityTech.Core.UnityEntityId.ToUInt64(first)));
-                Assert.IsFalse(InfinityAdditionalLightData.s_Registry.Contains(InfinityTech.Core.UnityEntityId.ToUInt64(second)));
                 Assert.AreEqual(firstNative, EditorJsonUtility.ToJson(first));
                 Assert.AreEqual(secondNative, EditorJsonUtility.ToJson(second));
+                Assert.AreEqual(firstShape, EditorJsonUtility.ToJson(firstData));
+                Assert.AreEqual(secondShape, EditorJsonUtility.ToJson(secondData));
             }
         }
 
         [Test, Category("LightInspector")]
-        public void NativeDisk_BakeModeEditCreatesCarrierOnlyForTheEdit()
-        {
-            using (var fixture = new LightInspectorFixture())
-            {
-                Light light = fixture.NewLight(LightType.Disc);
-                light.lightmapBakeType = LightmapBakeType.Baked;
-                light.areaSize = new Vector2(0.75f, 1);
-                string native = EditorJsonUtility.ToJson(light);
-
-                InfinityLightEditorTransactions.ApplyBakeMode(new[] { light }, LightmapBakeType.Realtime);
-
-                var data = light.GetComponent<InfinityAdditionalLightData>();
-                Assert.IsNotNull(data);
-                Assert.AreEqual(EResolvedLightShape.Disk, LightShapeUtility.Resolve(data.shape));
-                Assert.AreEqual(0, data.maxDrawDistance);
-                Assert.AreEqual(LightType.Rectangle, light.type);
-                Assert.AreEqual(LightmapBakeType.Realtime, light.lightmapBakeType);
-                Undo.PerformUndo();
-                Assert.IsNull(light.GetComponent<InfinityAdditionalLightData>());
-                Assert.AreEqual(native, EditorJsonUtility.ToJson(light));
-                Undo.PerformRedo();
-                data = light.GetComponent<InfinityAdditionalLightData>();
-                Assert.IsNotNull(data);
-                Assert.AreEqual(EResolvedLightShape.Disk, LightShapeUtility.Resolve(data.shape));
-                Assert.AreEqual(0, data.maxDrawDistance);
-                Assert.AreEqual(LightType.Rectangle, light.type);
-                Assert.AreEqual(LightmapBakeType.Realtime, light.lightmapBakeType);
-            }
-        }
-
-        [Category("LightInspector")]
-        [TestCase(false)]
-        [TestCase(true)]
-        public void SceneRangeEdit_DoesNotCreateOrAuthorAdditionalData(bool withAdditional)
+        public void SceneRangeEdit_WritesTheComponentAndMirrorsInOneUndo()
         {
             using (var fixture = new LightInspectorFixture())
             {
                 Light light = fixture.NewLight(LightType.Point);
-                InfinityAdditionalLightData data = null;
-                if (withAdditional)
-                {
-                    data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
-                    SetUnauthored(data);
-                    data.shadowFilter = EShadowFilter.PCSS;
-                }
-                LightSourceShape shape = data ? data.shape : LightShapeUtility.FromUnityLight(light);
-                float originalRange = light.range;
+                var data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
+                data.shadowFilter = EShadowFilter.PCSS;
+                LightSourceShape shape = data.shape;
+                float originalRange = data.range;
 
-                InfinityLightEditorTransactions.ApplySceneEdit(light, shape, shape, originalRange + 3, light.spotAngle);
+                Assert.IsTrue(InfinityLightEditorTransactions.ApplySceneEdit(light, data, shape, originalRange + 3, data.spotAngle));
 
-                Assert.AreSame(data, light.GetComponent<InfinityAdditionalLightData>());
-                if (data) Assert.IsFalse(data.shapeAuthored);
-                Assert.AreEqual(originalRange + 3, light.range);
+                Assert.AreEqual(originalRange + 3, data.range);
+                Assert.AreEqual(originalRange + 3, light.range, "The edit is mirrored into the native Light.");
+                Assert.AreEqual(shape, data.shape);
                 Undo.PerformUndo();
-                Assert.AreSame(data, light.GetComponent<InfinityAdditionalLightData>());
-                if (data) Assert.IsFalse(data.shapeAuthored);
+                Assert.AreEqual(originalRange, data.range);
                 Assert.AreEqual(originalRange, light.range);
                 Undo.PerformRedo();
-                Assert.AreSame(data, light.GetComponent<InfinityAdditionalLightData>());
-                if (data)
-                {
-                    Assert.IsFalse(data.shapeAuthored);
-                    Assert.AreEqual(EShadowFilter.PCSS, data.shadowFilter);
-                }
+                Assert.AreEqual(originalRange + 3, data.range);
                 Assert.AreEqual(originalRange + 3, light.range);
+                Assert.AreEqual(EShadowFilter.PCSS, data.shadowFilter);
             }
         }
 
@@ -786,25 +604,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             using (var fixture = new LightInspectorFixture())
             {
                 Light light = fixture.InstantiatePrefab();
-                var data = light.GetComponent<InfinityAdditionalLightData>();
+                InfinityAdditionalLightData data = LightDataOf(light);
                 Assert.IsNotNull(data);
                 Assert.AreEqual(0.1f, data.shape.sourceRadius, 1e-6f);
                 Assert.AreEqual(0.1f, light.shapeRadius, 1e-6f);
-                var before = new[] { fixture.Snapshot(light) };
-                var after = new[] { fixture.Snapshot(light) };
-                using (var candidate = new SerializedObject(after[0]))
-                {
-                    candidate.FindProperty("m_Shape.sourceRadius").floatValue = 0.5f;
-                    candidate.ApplyModifiedPropertiesWithoutUndo();
-                }
 
-                InfinityLightEditorTransactions.ApplyShape(new[] { light }, before, after);
+                Assert.IsTrue(EditSourceRadius(light, data, 0.5f));
 
-                using (var extension = new SerializedObject(data))
-                using (var native = new SerializedObject(light))
+                using (var serializedData = new SerializedObject(data))
+                using (var serializedLight = new SerializedObject(light))
                 {
-                    Assert.IsTrue(extension.FindProperty("m_Shape.sourceRadius").prefabOverride);
-                    Assert.IsTrue(native.FindProperty("m_ShapeRadius").prefabOverride);
+                    Assert.IsTrue(serializedData.FindProperty("m_Shape.sourceRadius").prefabOverride);
+                    Assert.IsTrue(serializedLight.FindProperty("m_ShapeRadius").prefabOverride);
                 }
                 Assert.AreEqual(0.5f, data.shape.sourceRadius, 1e-6f);
                 Assert.AreEqual(0.5f, light.shapeRadius, 1e-6f);
@@ -817,11 +628,20 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void SetUnauthored(InfinityAdditionalLightData data)
+        // The light's component, or null when it has none.
+        static InfinityAdditionalLightData LightDataOf(Light light)
         {
-            var serialized = new SerializedObject(data);
-            serialized.FindProperty("m_ShapeAuthored").boolValue = false;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
+            light.TryGetComponent(out InfinityAdditionalLightData data);
+            return data;
+        }
+
+        // An Inspector edit of the Source Radius field: one serialized shape property applied through the transaction.
+        static bool EditSourceRadius(Light light, InfinityAdditionalLightData data, float radius)
+        {
+            using var serialized = new SerializedObject(data);
+            SerializedProperty sourceRadius = serialized.FindProperty("m_Shape.sourceRadius");
+            sourceRadius.floatValue = radius;
+            return InfinityLightEditorTransactions.ApplyShapeProperty(new[] { light }, new[] { data }, sourceRadius);
         }
 
         sealed class LightInspectorFixture : System.IDisposable
@@ -829,7 +649,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             readonly UnityEngine.SceneManagement.Scene m_OriginalScene;
             readonly bool m_OriginalDirty;
             readonly List<GameObject> m_GameObjects = new List<GameObject>();
-            readonly List<InfinityLightInspectorSnapshot> m_Snapshots = new List<InfinityLightInspectorSnapshot>();
 
             internal UnityEngine.SceneManagement.Scene scene { get; }
 
@@ -868,15 +687,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return go.GetComponent<Light>();
             }
 
-            internal InfinityLightInspectorSnapshot Snapshot(Light light)
-            {
-                var snapshot = ScriptableObject.CreateInstance<InfinityLightInspectorSnapshot>();
-                snapshot.hideFlags = HideFlags.DontSave;
-                snapshot.Read(light);
-                m_Snapshots.Add(snapshot);
-                return snapshot;
-            }
-
             public void Dispose()
             {
                 Undo.FlushUndoRecordObjects();
@@ -891,8 +701,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Undo.ClearUndo(go);
                     Object.DestroyImmediate(go);
                 }
-                foreach (var snapshot in m_Snapshots)
-                    if (snapshot) Object.DestroyImmediate(snapshot);
                 UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
                 Assert.AreEqual(m_OriginalDirty, m_OriginalScene.isDirty, "The test must not edit the framework scene.");
             }
@@ -958,16 +766,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             try
             {
                 light.lightmapBakeType = LightmapBakeType.Mixed;
-                light.spotAngle = 90f;
-                light.innerSpotAngle = 30f;
-                light.range = 12f;
                 var data = child.AddComponent<InfinityAdditionalLightData>();
                 var diskCone = LightSourceShape.DefaultLocal(ELocalLightEmitter.Disk, ELocalLightDistribution.Cone);
                 diskCone.sourceRadius = 0.75f;
                 data.SetShape(diskCone);
+                data.spotAngle = 90f;
+                data.innerSpotAngle = 30f;
+                data.range = 12f;
 
                 Assert.AreEqual(LightType.Rectangle, light.type);
-                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), light, data, data.shape, 0, Vector3.zero, out LightRecord record));
+                Assert.IsTrue(LightRecordPack.TryPack(VisibleLightTestUtility.FromLight(light), data, 0, Vector3.zero, out LightRecord record));
                 Assert.AreEqual(LightRecordFlags.Planar | LightRecordFlags.SpotCone, record.flags & (LightRecordFlags.Planar | LightRecordFlags.SpotCone));
                 Assert.AreEqual(0.75f, record.shape.y, 1e-4f, "90-degree cone from a 0.75m disk has apex 0.75m behind the disk.");
                 Assert.AreEqual(Mathf.Cos(45f * Mathf.Deg2Rad), record.forward.w, 1e-5f);
@@ -977,10 +785,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 try
                 {
                     Light spotLight = spotGo.AddComponent<Light>();
-                    spotLight.type = LightType.Spot;
                     spotLight.lightmapBakeType = LightmapBakeType.Baked;
-                    spotLight.color = Color.red;
-                    spotLight.intensity = 42f;
+                    var spotData = spotGo.AddComponent<InfinityAdditionalLightData>();
+                    spotData.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone));
+                    spotData.color = Color.red;
+                    spotData.intensity = 42f;
                     using var output = new Unity.Collections.NativeArray<UnityEngine.Experimental.GlobalIllumination.LightDataGI>(2, Unity.Collections.Allocator.Temp);
                     InfinityLightmapperDelegate.Delegate(new[] { spotLight, light }, output);
                     Assert.AreEqual(UnityEngine.Experimental.GlobalIllumination.LightMode.Baked, output[0].mode);
@@ -1007,28 +816,31 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 Light light = fixture.NewLight(LightType.Point);
                 light.lightmapBakeType = LightmapBakeType.Mixed;
-                var before = new[] { fixture.Snapshot(light) };
-                var after = new[] { fixture.Snapshot(light) };
-                using (var serializedAfter = new SerializedObject(after[0]))
+                var data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
+                Light[] lights = { light };
+                InfinityAdditionalLightData[] lightData = { data };
+
+                using (var serialized = new SerializedObject(data))
                 {
-                    serializedAfter.FindProperty("m_Shape.sourceLength").floatValue = 1.5f;
-                    serializedAfter.ApplyModifiedPropertiesWithoutUndo();
+                    SerializedProperty length = serialized.FindProperty("m_Shape.sourceLength");
+                    length.floatValue = 1.5f;
+                    bool declined = InfinityLightEditorTransactions.ApplyShapeProperty(lights, lightData, length, _ => false);
+                    Assert.IsFalse(declined);
+                    Assert.AreEqual(0.0f, data.shape.sourceLength, "A declined edit rolls the component back.");
+                    Assert.AreEqual(LightmapBakeType.Mixed, light.lightmapBakeType);
+                    Assert.AreEqual(LightType.Point, light.type);
+
+                    length = serialized.FindProperty("m_Shape.sourceLength");
+                    length.floatValue = 1.5f;
+                    bool accepted = InfinityLightEditorTransactions.ApplyShapeProperty(lights, lightData, length, _ => true);
+                    Assert.IsTrue(accepted);
                 }
-
-                bool declined = InfinityLightEditorTransactions.ApplyShape(new[] { light }, before, after, _ => false);
-                Assert.IsFalse(declined);
-                Assert.IsNull(light.GetComponent<InfinityAdditionalLightData>());
-                Assert.AreEqual(LightmapBakeType.Mixed, light.lightmapBakeType);
-                Assert.AreEqual(LightType.Point, light.type);
-
-                bool accepted = InfinityLightEditorTransactions.ApplyShape(new[] { light }, before, after, _ => true);
-                Assert.IsTrue(accepted);
                 Assert.AreEqual(LightmapBakeType.Realtime, light.lightmapBakeType);
                 Assert.AreEqual(LightType.Tube, light.type);
-                Assert.AreEqual(1.5f, light.GetComponent<InfinityAdditionalLightData>().shape.sourceLength, 1e-5f);
+                Assert.AreEqual(1.5f, data.shape.sourceLength, 1e-5f);
 
                 Undo.PerformUndo();
-                Assert.IsNull(light.GetComponent<InfinityAdditionalLightData>());
+                Assert.AreEqual(0.0f, data.shape.sourceLength);
                 Assert.AreEqual(LightmapBakeType.Mixed, light.lightmapBakeType);
                 Assert.AreEqual(LightType.Point, light.type);
             }
@@ -1051,37 +863,47 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             using (var fixture = new LightInspectorFixture())
             {
                 Light sphere = fixture.NewLight(LightType.Point);
+                var sphereData = sphere.gameObject.AddComponent<InfinityAdditionalLightData>();
                 var sphereShape = LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional);
                 sphereShape.sourceRadius = 0.5f;
-                sphere.gameObject.AddComponent<InfinityAdditionalLightData>().SetShape(sphereShape);
-                sphere.intensity = 120f;
-                sphere.lightUnit = LightUnit.Candela;
+                sphereData.SetShape(sphereShape);
+                sphereData.intensity = 120f;
+                sphereData.lightUnit = LightUnit.Candela;
 
                 Light rect = fixture.NewLight(LightType.Rectangle);
+                var rectData = rect.gameObject.AddComponent<InfinityAdditionalLightData>();
                 var rectShape = LightSourceShape.DefaultLocal(ELocalLightEmitter.Rectangle, ELocalLightDistribution.Hemisphere);
                 rectShape.sourceWidth = 2f;
                 rectShape.sourceHeight = 1f;
-                rect.gameObject.AddComponent<InfinityAdditionalLightData>().SetShape(rectShape);
-                rect.intensity = 50f;
-                rect.lightUnit = LightUnit.Nits;
+                rectData.SetShape(rectShape);
+                rectData.intensity = 50f;
+                rectData.lightUnit = LightUnit.Nits;
 
                 InfinityLightEditorTransactions.ApplyDisplayUnit(
                     new[] { sphere, rect },
-                    new[] { sphereShape, rectShape },
+                    new[] { sphereData, rectData },
                     LightUnit.Lumen);
 
-                Assert.AreEqual(LightUnit.Lumen, sphere.lightUnit);
-                Assert.AreEqual(LightUnit.Lumen, rect.lightUnit);
+                Assert.AreEqual(LightUnit.Lumen, sphereData.lightUnit);
+                Assert.AreEqual(LightUnit.Lumen, rectData.lightUnit);
+                Assert.AreEqual(LightUnit.Lumen, sphere.lightUnit, "The unit is mirrored into the native Light.");
+                Assert.AreEqual(LightUnit.Lumen, rect.lightUnit, "The unit is mirrored into the native Light.");
+                Assert.AreEqual(120f, sphereData.intensity, 1e-6f);
+                Assert.AreEqual(50f, rectData.intensity, 1e-6f);
                 Assert.AreEqual(120f, sphere.intensity, 1e-6f);
                 Assert.AreEqual(50f, rect.intensity, 1e-6f);
 
                 Undo.PerformUndo();
+                Assert.AreEqual(LightUnit.Candela, sphereData.lightUnit);
+                Assert.AreEqual(LightUnit.Nits, rectData.lightUnit);
                 Assert.AreEqual(LightUnit.Candela, sphere.lightUnit);
                 Assert.AreEqual(LightUnit.Nits, rect.lightUnit);
-                Assert.AreEqual(120f, sphere.intensity, 1e-6f);
-                Assert.AreEqual(50f, rect.intensity, 1e-6f);
+                Assert.AreEqual(120f, sphereData.intensity, 1e-6f);
+                Assert.AreEqual(50f, rectData.intensity, 1e-6f);
 
                 Undo.PerformRedo();
+                Assert.AreEqual(LightUnit.Lumen, sphereData.lightUnit);
+                Assert.AreEqual(LightUnit.Lumen, rectData.lightUnit);
                 Assert.AreEqual(LightUnit.Lumen, sphere.lightUnit);
                 Assert.AreEqual(LightUnit.Lumen, rect.lightUnit);
             }
@@ -1093,38 +915,46 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             using (var fixture = new LightInspectorFixture())
             {
                 Light rect = fixture.NewLight(LightType.Rectangle);
+                var rectData = rect.gameObject.AddComponent<InfinityAdditionalLightData>();
                 var rectShape = LightSourceShape.DefaultLocal(ELocalLightEmitter.Rectangle, ELocalLightDistribution.Hemisphere);
                 rectShape.sourceWidth = 2f;
                 rectShape.sourceHeight = 1.5f;
-                rect.gameObject.AddComponent<InfinityAdditionalLightData>().SetShape(rectShape);
-                rect.intensity = 10f;
-                rect.lightUnit = LightUnit.Lumen;
+                rectData.SetShape(rectShape);
+                rectData.intensity = 10f;
+                rectData.lightUnit = LightUnit.Lumen;
 
                 Light sphere = fixture.NewLight(LightType.Point);
+                var sphereData = sphere.gameObject.AddComponent<InfinityAdditionalLightData>();
                 var sphereShape = LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional);
                 sphereShape.sourceRadius = 0.4f;
-                sphere.gameObject.AddComponent<InfinityAdditionalLightData>().SetShape(sphereShape);
-                sphere.intensity = 10f;
-                sphere.lightUnit = LightUnit.Lumen;
+                sphereData.SetShape(sphereShape);
+                sphereData.intensity = 10f;
+                sphereData.lightUnit = LightUnit.Lumen;
 
                 InfinityLightEditorTransactions.ApplyDisplayIntensity(
                     new[] { rect, sphere },
-                    new[] { rectShape, sphereShape },
+                    new[] { rectData, sphereData },
                     100f * Mathf.PI,
                     LightUnit.Lumen);
 
                 float expectedRectNits = (100f * Mathf.PI) / (3f * Mathf.PI);
                 float expectedSphereCandela = (100f * Mathf.PI) / (4f * Mathf.PI);
-                Assert.AreEqual(expectedRectNits, rect.intensity, 1e-3f);
-                Assert.AreEqual(expectedSphereCandela, sphere.intensity, 1e-3f);
+                Assert.AreEqual(expectedRectNits, rectData.intensity, 1e-3f);
+                Assert.AreEqual(expectedSphereCandela, sphereData.intensity, 1e-3f);
+                Assert.AreEqual(rectData.intensity, rect.intensity, "The canonical intensity is mirrored into the native Light.");
+                Assert.AreEqual(sphereData.intensity, sphere.intensity, "The canonical intensity is mirrored into the native Light.");
 
                 Undo.PerformUndo();
+                Assert.AreEqual(10f, rectData.intensity, 1e-6f);
+                Assert.AreEqual(10f, sphereData.intensity, 1e-6f);
                 Assert.AreEqual(10f, rect.intensity, 1e-6f);
                 Assert.AreEqual(10f, sphere.intensity, 1e-6f);
 
                 Undo.PerformRedo();
-                Assert.AreEqual(expectedRectNits, rect.intensity, 1e-3f);
-                Assert.AreEqual(expectedSphereCandela, sphere.intensity, 1e-3f);
+                Assert.AreEqual(expectedRectNits, rectData.intensity, 1e-3f);
+                Assert.AreEqual(expectedSphereCandela, sphereData.intensity, 1e-3f);
+                Assert.AreEqual(rectData.intensity, rect.intensity);
+                Assert.AreEqual(sphereData.intensity, sphere.intensity);
             }
         }
 
@@ -1135,41 +965,48 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 Light cone = fixture.NewLight(LightType.Spot);
                 var coneData = cone.gameObject.AddComponent<InfinityAdditionalLightData>();
+                coneData.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone));
                 coneData.intensityEditMode = ELightIntensityEditMode.PreserveFlux;
-                cone.intensity = 100f;
-                cone.spotAngle = 60f;
-                cone.innerSpotAngle = 20f;
-                float initialFlux = LightIntensityUtility.ToDisplayIntensity(cone, coneData.shape, LightUnit.Lumen);
+                coneData.intensity = 100f;
+                coneData.spotAngle = 60f;
+                coneData.innerSpotAngle = 20f;
+                float initialFlux = LightIntensityUtility.ToDisplayIntensity(coneData, coneData.shape, LightUnit.Lumen);
 
-                var snapshots = new[] { fixture.Snapshot(cone) };
-                InfinityLightEditorTransactions.ApplySpotAngles(new[] { cone }, snapshots, 90f, 30f);
+                InfinityLightEditorTransactions.ApplySpotAngles(new[] { cone }, new[] { coneData }, 90f, 30f);
 
-                float editedFlux = LightIntensityUtility.ToDisplayIntensity(cone, coneData.shape, LightUnit.Lumen);
-                Assert.AreEqual(90f, cone.spotAngle, 1e-5f);
-                Assert.AreEqual(30f, cone.innerSpotAngle, 1e-5f);
+                float editedFlux = LightIntensityUtility.ToDisplayIntensity(coneData, coneData.shape, LightUnit.Lumen);
+                Assert.AreEqual(90f, coneData.spotAngle, 1e-5f);
+                Assert.AreEqual(30f, coneData.innerSpotAngle, 1e-5f);
+                Assert.AreEqual(90f, cone.spotAngle, 1e-5f, "The angles are mirrored into the native Light.");
+                Assert.AreEqual(30f, cone.innerSpotAngle, 1e-5f, "The angles are mirrored into the native Light.");
                 Assert.AreEqual(initialFlux, editedFlux, initialFlux * 1e-4f);
 
                 Undo.PerformUndo();
+                Assert.AreEqual(60f, coneData.spotAngle, 1e-5f);
+                Assert.AreEqual(20f, coneData.innerSpotAngle, 1e-5f);
+                Assert.AreEqual(100f, coneData.intensity, 1e-4f);
                 Assert.AreEqual(60f, cone.spotAngle, 1e-5f);
-                Assert.AreEqual(20f, cone.innerSpotAngle, 1e-5f);
                 Assert.AreEqual(100f, cone.intensity, 1e-4f);
 
-                // Scene edit radius change in PreserveFlux adjusts canonical candela intensity and reverts cleanly.
+                // Scene edit radius change in PhysicallyBased keeps surface luminance: the candela intensity scales with
+                // the projected area and reverts cleanly.
                 Light sphere = fixture.NewLight(LightType.Point);
                 var sphereData = sphere.gameObject.AddComponent<InfinityAdditionalLightData>();
-                var s1 = LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional);
-                s1.sourceRadius = 0.2f;
-                sphereData.SetShape(s1);
+                var smallSphere = LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional);
+                smallSphere.sourceRadius = 0.2f;
+                sphereData.SetShape(smallSphere);
                 sphereData.intensityEditMode = ELightIntensityEditMode.PhysicallyBased;
-                sphere.intensity = 40f;
-                var s2 = s1;
-                s2.sourceRadius = 0.4f;
+                sphereData.intensity = 40f;
+                var largeSphere = smallSphere;
+                largeSphere.sourceRadius = 0.4f;
 
-                Assert.IsTrue(InfinityLightEditorTransactions.ApplySceneEdit(sphere, s1, s2, sphere.range, sphere.spotAngle));
+                Assert.IsTrue(InfinityLightEditorTransactions.ApplySceneEdit(sphere, sphereData, largeSphere, sphereData.range, sphereData.spotAngle));
+                Assert.AreEqual(160f, sphereData.intensity, 1e-3f);
                 Assert.AreEqual(160f, sphere.intensity, 1e-3f);
 
                 Undo.PerformUndo();
                 Assert.AreEqual(0.2f, sphereData.shape.sourceRadius, 1e-5f);
+                Assert.AreEqual(40f, sphereData.intensity, 1e-4f);
                 Assert.AreEqual(40f, sphere.intensity, 1e-4f);
             }
         }
@@ -1181,24 +1018,31 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 Light light = fixture.NewLight(LightType.Point);
                 light.lightmapBakeType = LightmapBakeType.Baked;
-                LightSourceShape prev = LightShapeUtility.FromUnityLight(light);
-                LightSourceShape next = prev;
+                var data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
+                LightSourceShape previous = data.shape;
+                LightSourceShape next = previous;
                 next.sourceLength = 2.0f;
+                float originalRange = data.range;
 
-                bool declined = InfinityLightEditorTransactions.ApplySceneEdit(light, prev, next, light.range, light.spotAngle, _ => false);
+                bool declined = InfinityLightEditorTransactions.ApplySceneEdit(light, data, next, originalRange, data.spotAngle, _ => false);
                 Assert.IsFalse(declined);
-                Assert.IsNull(light.GetComponent<InfinityAdditionalLightData>());
+                Assert.AreEqual(previous, data.shape);
                 Assert.AreEqual(LightmapBakeType.Baked, light.lightmapBakeType);
+                Assert.AreEqual(LightType.Point, light.type);
 
-                bool accepted = InfinityLightEditorTransactions.ApplySceneEdit(light, prev, next, light.range + 2f, light.spotAngle, _ => true);
+                bool accepted = InfinityLightEditorTransactions.ApplySceneEdit(light, data, next, originalRange + 2f, data.spotAngle, _ => true);
                 Assert.IsTrue(accepted);
                 Assert.AreEqual(LightmapBakeType.Realtime, light.lightmapBakeType);
                 Assert.AreEqual(LightType.Tube, light.type);
-                Assert.AreEqual(2.0f, light.GetComponent<InfinityAdditionalLightData>().shape.sourceLength, 1e-5f);
+                Assert.AreEqual(2.0f, data.shape.sourceLength, 1e-5f);
+                Assert.AreEqual(originalRange + 2f, data.range);
+                Assert.AreEqual(originalRange + 2f, light.range);
 
                 Undo.PerformUndo();
-                Assert.IsNull(light.GetComponent<InfinityAdditionalLightData>());
+                Assert.AreEqual(previous, data.shape);
+                Assert.AreEqual(originalRange, data.range);
                 Assert.AreEqual(LightmapBakeType.Baked, light.lightmapBakeType);
+                Assert.AreEqual(LightType.Point, light.type);
             }
         }
 
@@ -1248,6 +1092,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 tubeData.SetShape(tubeShape);
 
                 Light directional = fixture.NewLight(LightType.Directional);
+                var directionalData = directional.gameObject.AddComponent<InfinityAdditionalLightData>();
+                directionalData.SetShape(LightSourceShape.DefaultDirectional());
 
                 Object[] selections = { plainSpot, diskCone, boxLight, tubeLight, directional };
                 foreach (Object single in selections)
@@ -1255,17 +1101,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 foreach (Object single in selections)
                     DrawEditorHostPass(new[] { single }, 260f);
 
+                // A selection with a Light without the component shows the Add Infinity Light Data warning.
                 DrawEditorHostPass(new Object[] { plainSpot, diskCone }, 420f);
                 DrawEditorHostPass(new Object[] { tubeLight, boxLight }, 260f);
 
                 // Zero-size PCSS and mixed Cast Shadows multi-selection render without exceptions.
-                boxLight.shadows = LightShadows.Soft;
+                boxData.castShadows = true;
                 boxData.shadowFilter = EShadowFilter.PCSS;
-                directional.shadows = LightShadows.None;
+                directionalData.castShadows = false;
                 DrawEditorHostPass(new Object[] { boxLight }, 360f);
                 DrawEditorHostPass(new Object[] { boxLight, directional }, 360f);
 
-                Assert.IsNull(plainSpot.GetComponent<InfinityAdditionalLightData>(),
+                Assert.IsNull(LightDataOf(plainSpot),
                     "Inspecting a plain Unity Light must never lazily add InfinityAdditionalLightData.");
             }
         }
@@ -1276,11 +1123,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             using (var fixture = new LightInspectorFixture())
             {
                 Light light = fixture.NewLight(LightType.Spot);
-                light.intensity = 100f;
-                light.spotAngle = 40f;
-                light.innerSpotAngle = 20f;
-                var before = new[] { fixture.Snapshot(light) };
-                var shapes = new[] { before[0].shape };
+                var data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
+                data.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone));
+                data.intensity = 100f;
+                data.spotAngle = 40f;
+                data.innerSpotAngle = 20f;
+                Light[] lights = { light };
+                InfinityAdditionalLightData[] lightData = { data };
 
                 int previousHotControl = GUIUtility.hotControl;
                 try
@@ -1289,33 +1138,35 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     // First drag on control 4242: two consecutive steps must coalesce into one Undo group.
                     GUIUtility.hotControl = 4242;
                     InfinityLightEditorTransactions.SyncDragState();
-                    InfinityLightEditorTransactions.ApplyDisplayIntensity(new[] { light }, shapes, 150f, UnityEngine.Rendering.LightUnit.Candela, mergeDrag: true);
+                    InfinityLightEditorTransactions.ApplyDisplayIntensity(lights, lightData, 150f, LightUnit.Candela, mergeDrag: true);
                     int dragGroup = Undo.GetCurrentGroup();
-                    InfinityLightEditorTransactions.ApplyDisplayIntensity(new[] { light }, shapes, 220f, UnityEngine.Rendering.LightUnit.Candela, mergeDrag: true);
+                    InfinityLightEditorTransactions.ApplyDisplayIntensity(lights, lightData, 220f, LightUnit.Candela, mergeDrag: true);
                     Assert.AreEqual(dragGroup, Undo.GetCurrentGroup(), "Consecutive drag steps on the same hotControl must share one Undo group.");
+                    Assert.AreEqual(220f, data.intensity, 1e-4f);
                     Assert.AreEqual(220f, light.intensity, 1e-4f);
 
                     // Releasing the mouse clears hotControl; next drag on the exact same control ID must get a new group.
                     GUIUtility.hotControl = 0;
                     InfinityLightEditorTransactions.SyncDragState();
                     GUIUtility.hotControl = 4242;
-                    InfinityLightEditorTransactions.ApplyDisplayIntensity(new[] { light }, shapes, 310f, UnityEngine.Rendering.LightUnit.Candela, mergeDrag: true);
+                    InfinityLightEditorTransactions.ApplyDisplayIntensity(lights, lightData, 310f, LightUnit.Candela, mergeDrag: true);
                     int secondDragGroup = Undo.GetCurrentGroup();
                     Assert.Greater(secondDragGroup, dragGroup, "A second drag on the same control ID after release must start a new Undo group.");
 
                     // An intervening Undo group (e.g., native Inspector edit) also splits subsequent drag updates.
                     Undo.IncrementCurrentGroup();
-                    InfinityLightEditorTransactions.ApplyDisplayIntensity(new[] { light }, shapes, 450f, UnityEngine.Rendering.LightUnit.Candela, mergeDrag: true);
+                    InfinityLightEditorTransactions.ApplyDisplayIntensity(lights, lightData, 450f, LightUnit.Candela, mergeDrag: true);
                     Assert.Greater(Undo.GetCurrentGroup(), secondDragGroup, "An intervening Undo group must split drag coalescing.");
 
                     // End the active drag (hotControl == 0) before invoking Unity's Undo stack.
                     GUIUtility.hotControl = 0;
                     InfinityLightEditorTransactions.SyncDragState();
                     Undo.PerformUndo();
-                    Assert.AreEqual(310f, light.intensity, 1e-4f);
+                    Assert.AreEqual(310f, data.intensity, 1e-4f);
                     Undo.PerformUndo();
-                    Assert.AreEqual(220f, light.intensity, 1e-4f);
+                    Assert.AreEqual(220f, data.intensity, 1e-4f);
                     Undo.PerformUndo();
+                    Assert.AreEqual(100f, data.intensity, 1e-4f);
                     Assert.AreEqual(100f, light.intensity, 1e-4f);
                 }
                 finally
@@ -1371,7 +1222,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test, Category("LightInspector")]
-        public void ShadowFilter_RemainsIndependentOfNativeLightShadowsToggle()
+        public void ShadowFilter_RemainsIndependentOfCastShadows()
         {
             using (var fixture = new LightInspectorFixture())
             {
@@ -1379,11 +1230,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 var data = light.gameObject.AddComponent<InfinityAdditionalLightData>();
                 data.shadowFilter = EShadowFilter.EVSM;
 
-                foreach (LightShadows mode in new[] { LightShadows.None, LightShadows.Hard, LightShadows.Soft })
+                foreach (bool castShadows in new[] { false, true, false })
                 {
-                    light.shadows = mode;
+                    data.castShadows = castShadows;
                     var visible = VisibleLightTestUtility.FromLight(light);
-                    Assert.IsTrue(LightRecordPack.TryPack(visible, light, data, data.shape, 0, Vector3.zero, out LightRecord record));
+                    Assert.IsTrue(LightRecordPack.TryPack(visible, data, 0, Vector3.zero, out LightRecord record));
                     Assert.AreEqual((int)EShadowFilter.EVSM, record.shadowFilter);
                     Assert.AreEqual(EShadowFilter.EVSM, data.shadowFilter);
                 }

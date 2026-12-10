@@ -9,6 +9,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Component;
+using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.Pipeline;
 using InfinityTech.Rendering.Volume;
@@ -398,11 +399,10 @@ namespace InfinityTech.Rendering.Editor.Validation
             {
                 InfinityAdditionalLightData light = lights[i];
                 builder.Append("  light=").Append(light.name);
-                Light attached = light.attachedLight != null ? light.attachedLight : light.GetComponent<Light>();
-                builder.Append(" type=").Append(attached != null ? attached.type.ToString() : "null");
-                builder.Append(" intensity=").Append(attached != null ? attached.intensity.ToString() : "null");
-                builder.Append(" shadows=").Append(attached != null ? attached.shadows.ToString() : "null");
-                builder.Append(" attachedLight=").Append(attached != null);
+                builder.Append(" shape=").Append(LightShapeUtility.IsValidCombination(light.shape.kind, light.shape.emitter, light.shape.distribution)
+                    ? LightShapeUtility.Resolve(light.shape).ToString() : "invalid");
+                builder.Append(" intensity=").Append(light.intensity);
+                builder.Append(" castShadows=").Append(light.castShadows);
                 builder.Append(" enabled=").Append(light.isActiveAndEnabled);
                 builder.AppendLine();
             }

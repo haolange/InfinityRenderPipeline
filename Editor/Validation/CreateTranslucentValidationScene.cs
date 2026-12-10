@@ -4,6 +4,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
+using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Component;
 using InfinityTech.Rendering.Editor;
 using InfinityTech.Rendering.Volume;
@@ -85,12 +86,12 @@ namespace InfinityTech.Rendering.Editor.Validation
 
             GameObject lightGo = new GameObject("Directional Light");
             Light light = lightGo.AddComponent<Light>();
-            light.type = LightType.Directional;
-            light.color = new Color(1.0f, 0.96f, 0.88f, 1.0f);
-            light.intensity = 2.0f;
-            light.shadows = LightShadows.Soft;
-            lightGo.transform.rotation = Quaternion.Euler(48.0f, -28.0f, 0.0f);
             InfinityAdditionalLightData lightComponent = lightGo.AddComponent<InfinityAdditionalLightData>();
+            lightComponent.SetShape(LightSourceShape.DefaultDirectional());
+            lightComponent.color = new Color(1.0f, 0.96f, 0.88f, 1.0f);
+            lightComponent.intensity = 2.0f;
+            lightComponent.castShadows = true;
+            lightGo.transform.rotation = Quaternion.Euler(48.0f, -28.0f, 0.0f);
             RenderSettings.sun = light;
 
             VolumeProfile profile = ScriptableObject.CreateInstance<VolumeProfile>();

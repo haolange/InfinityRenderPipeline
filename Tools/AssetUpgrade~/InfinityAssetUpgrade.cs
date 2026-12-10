@@ -15,8 +15,8 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
     // compiles against the old and the new package alike: it names no package type, reads assets through SerializedObject
     // property paths, and reaches the new package's material utilities by reflection.
     //   Capture (old package): records every material on a replaced shader, every serialized reference to a replaced or
-    //                          deleted package asset, and every raster reflection volume and clustered decal of the open
-    //                          scenes and the prefab assets into <project>/intermediate/infinity-asset-upgrade/<run>/manifest.json.
+    //                          deleted package asset, and every raster reflection volume, clustered decal and Light of the
+    //                          open scenes and the prefab assets into <project>/intermediate/infinity-asset-upgrade/<run>/manifest.json.
     //   Apply (new package):   rewrites them from the newest manifest, saves only the assets and scenes it changed and
     //                          writes apply-report.json beside the manifest. A second Apply changes nothing.
     internal static class InfinityAssetUpgrade
@@ -58,6 +58,9 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // its cube, intensity and blend distance moved from the material to InfinityRasterReflectionVolume.
         const string RasterReflectionShaderGuid = "c4863904c5864c41ae182a1514c1b236";
         const string RasterReflectionVolumeType = "InfinityTech.Component.InfinityRasterReflectionVolume";
+        const string LightDataType = "InfinityTech.Component.InfinityAdditionalLightData";
+        // A Light's YAML object header (class ID 108).
+        const string LightYamlHeader = "--- !u!108 ";
         static readonly string[] s_RetiredRasterReflectionProperties = { "_ReflectionCube", "_Intensity", "_ReflectionBlendDistance" };
 
         // Deleted package assets: the offline look-up table baker, its outputs and orphaned materials.
@@ -188,6 +191,41 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             public string path;
         }
 
+        // A Light as the old package rendered it: its physical values on the native Light, its shape on the additional data
+        // when authored there, otherwise derived from the native type and extent. Apply writes these values (never the live
+        // native ones) to InfinityAdditionalLightData, which owns them in the new package.
+        [Serializable]
+        sealed class LightRecord
+        {
+            public string globalObjectId;
+            public string path;
+            // The light's transform path below its prefab asset root ("" for the root); empty for scene lights.
+            public string hierarchyPath;
+            public bool hadData;
+            public bool shapeAuthored;
+            public int nativeType;
+            public float shapeRadius;
+            public Vector2 areaSize;
+            public float shadowAngle;
+            public Color color;
+            public float colorTemperature;
+            public bool useColorTemperature;
+            public float intensity;
+            public int lightUnit;
+            public float luxAtDistance;
+            public float range;
+            public float spotAngle;
+            public float innerSpotAngle;
+            public bool castShadows;
+            public float shadowStrength;
+            public float shadowBias;
+            public float shadowNormalBias;
+            public float shadowNearPlane;
+            public AssetReference cookie;
+            public Vector2 cookieSize;
+            public int renderingLayerMask;
+        }
+
         [Serializable]
         sealed class Manifest
         {
@@ -198,6 +236,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             public List<VolumeRecord> volumes = new List<VolumeRecord>();
             public List<RetiredMaterialRecord> retiredMaterials = new List<RetiredMaterialRecord>();
             public List<ClusteredDecalRecord> clusteredDecals = new List<ClusteredDecalRecord>();
+            public List<LightRecord> lights = new List<LightRecord>();
         }
 
         [Serializable]
@@ -255,7 +294,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             Directory.CreateDirectory(run);
             string manifestPath = Path.Combine(run, "manifest.json");
             File.WriteAllText(manifestPath, JsonUtility.ToJson(manifest, true));
-            Debug.Log($"Infinity asset upgrade: captured {manifest.materials.Count} material(s), {manifest.references.Count} reference(s), {manifest.volumes.Count} raster reflection volume(s) and {manifest.clusteredDecals.Count} clustered decal(s) into {manifestPath}.");
+            Debug.Log($"Infinity asset upgrade: captured {manifest.materials.Count} material(s), {manifest.references.Count} reference(s), {manifest.volumes.Count} raster reflection volume(s), {manifest.clusteredDecals.Count} clustered decal(s) and {manifest.lights.Count} light(s) into {manifestPath}.");
             return manifestPath;
         }
 
@@ -341,7 +380,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             List<string> unloaded = UnloadedComponentScenes();
             if (unloaded.Count > 0)
             {
-                throw new InvalidOperationException("Open these scenes (additively is enough) and run Capture again; they hold raster reflection volumes, clustered decals or instances of prefabs with a volume or decal, or cannot be read as text: "
+                throw new InvalidOperationException("Open these scenes (additively is enough) and run Capture again; they hold lights, raster reflection volumes, clustered decals or instances of prefabs with a light, volume or decal, or cannot be read as text: "
                     + string.Join(", ", unloaded));
             }
             for (int index = 0; index < SceneManager.sceneCount; ++index)
@@ -354,6 +393,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 foreach (GameObject root in scene.GetRootGameObjects())
                 {
                     CaptureComponents(root, scene.path, manifest);
+                    CaptureLights(root, scene.path, false, manifest);
                 }
             }
             foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets" }))
@@ -363,6 +403,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 if (prefab != null)
                 {
                     CaptureComponents(prefab, path, manifest);
+                    CaptureLights(prefab, path, true, manifest);
                 }
             }
         }
@@ -397,7 +438,8 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 // A clustered decal serializes its execution mode as 2.
                 bool clusteredDecals = decalGuid != null && text.Contains("guid: " + decalGuid) && text.Contains("executionMode: 2");
                 bool prefabInstances = prefabGuids.Any(prefabGuid => text.Contains("guid: " + prefabGuid));
-                if (!text.StartsWith("%YAML", StringComparison.Ordinal) || volumes || clusteredDecals || prefabInstances)
+                bool lights = text.Contains(LightYamlHeader);
+                if (!text.StartsWith("%YAML", StringComparison.Ordinal) || volumes || clusteredDecals || prefabInstances || lights)
                 {
                     result.Add(path);
                 }
@@ -405,8 +447,8 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return result;
         }
 
-        // Prefab assets that hold a volume or a decal, nested and variant prefabs included (their components list the
-        // inherited ones). Any decal counts: an instance may override its execution mode to clustered.
+        // Prefab assets that hold a volume, a decal or a light, nested and variant prefabs included (their components list
+        // the inherited ones). Any decal counts: an instance may override its execution mode to clustered.
         static List<string> ComponentPrefabGuids()
         {
             var guids = new List<string>();
@@ -415,6 +457,11 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
                 if (prefab == null)
                 {
+                    continue;
+                }
+                if (prefab.GetComponentsInChildren<Light>(true).Length > 0)
+                {
+                    guids.Add(guid);
                     continue;
                 }
                 foreach (MonoBehaviour behaviour in prefab.GetComponentsInChildren<MonoBehaviour>(true))
@@ -496,6 +543,46 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
                 affectNormal = serialized.FindProperty("clusteredAffectNormal").boolValue,
                 affectMaterial = serialized.FindProperty("clusteredAffectMaterial").boolValue,
             });
+        }
+
+        static void CaptureLights(GameObject root, string path, bool prefabAsset, Manifest manifest)
+        {
+            foreach (Light light in root.GetComponentsInChildren<Light>(true))
+            {
+                MonoBehaviour data = light.GetComponents<MonoBehaviour>().FirstOrDefault(b => b != null && b.GetType().FullName == LightDataType);
+                // The old package's component authored its shape only once m_ShapeAuthored was set; a component without
+                // the flag already is the new package's, whose shape is always authored.
+                SerializedProperty authored = data != null ? new SerializedObject(data).FindProperty("m_ShapeAuthored") : null;
+                manifest.lights.Add(new LightRecord
+                {
+                    globalObjectId = GlobalObjectId.GetGlobalObjectIdSlow(light).ToString(),
+                    path = path,
+                    hierarchyPath = prefabAsset ? AnimationUtility.CalculateTransformPath(light.transform, root.transform) : "",
+                    hadData = data != null,
+                    shapeAuthored = data != null && (authored == null || authored.boolValue),
+                    nativeType = (int)light.type,
+                    shapeRadius = light.shapeRadius,
+                    areaSize = light.areaSize,
+                    shadowAngle = light.shadowAngle,
+                    color = light.color,
+                    colorTemperature = light.colorTemperature,
+                    useColorTemperature = light.useColorTemperature,
+                    intensity = light.intensity,
+                    lightUnit = (int)light.lightUnit,
+                    luxAtDistance = light.luxAtDistance,
+                    range = light.range,
+                    spotAngle = light.spotAngle,
+                    innerSpotAngle = light.innerSpotAngle,
+                    castShadows = light.shadows != LightShadows.None,
+                    shadowStrength = light.shadowStrength,
+                    shadowBias = light.shadowBias,
+                    shadowNormalBias = light.shadowNormalBias,
+                    shadowNearPlane = light.shadowNearPlane,
+                    cookie = Reference(light.cookie),
+                    cookieSize = light.cookieSize2D,
+                    renderingLayerMask = light.renderingLayerMask,
+                });
+            }
         }
 
         static bool HasAsset(AssetReference reference) => reference != null && !string.IsNullOrEmpty(reference.guid);
@@ -601,6 +688,9 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             ApplyVolumes(manifest.volumes, report);
             RetireRasterReflectionMaterials(manifest.retiredMaterials, report);
             ApplyClusteredDecals(manifest.clusteredDecals, applyTextureKeywords, applyDecalPassState, report);
+            Type lightDataType = PackageType(LightDataType);
+            ApplyLights(manifest.lights, lightDataType, report);
+            ApplyLightCurves(lightDataType, report, changedPaths);
 
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(manifestPath), "apply-report.json"), JsonUtility.ToJson(report, true));
             return report;
@@ -1154,6 +1244,341 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             {
                 serialized.ApplyModifiedPropertiesWithoutUndo();
             }
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Lights
+
+        // Every captured Light gets InfinityAdditionalLightData (a Light without it is not rendered by the new package) and
+        // the component receives the captured values. Prefab assets come first, so an instance that follows its prefab
+        // inherits instead of gaining overrides. A light added to a bare Light keeps the old look: no distance fade.
+        static void ApplyLights(List<LightRecord> lights, Type lightDataType, ApplyReport report)
+        {
+            var byId = new Dictionary<string, LightRecord>(StringComparer.Ordinal);
+            foreach (LightRecord record in lights)
+            {
+                byId[record.globalObjectId] = record;
+            }
+
+            foreach (IGrouping<string, LightRecord> prefab in lights.Where(r => r.path.EndsWith(".prefab", StringComparison.Ordinal)).GroupBy(r => r.path))
+            {
+                GameObject contents = PrefabUtility.LoadPrefabContents(prefab.Key);
+                try
+                {
+                    var change = new AssetChange { path = prefab.Key };
+                    bool changed = false;
+                    foreach (LightRecord record in prefab)
+                    {
+                        Transform transform = record.hierarchyPath.Length == 0 ? contents.transform : contents.transform.Find(record.hierarchyPath);
+                        Light light = transform != null ? transform.GetComponent<Light>() : null;
+                        if (light == null)
+                        {
+                            change.warnings.Add($"Light '{record.hierarchyPath}' is no longer in the prefab.");
+                            continue;
+                        }
+                        changed |= ApplyLight(light, record, null, lightDataType, change);
+                    }
+                    if (changed)
+                    {
+                        PrefabUtility.SaveAsPrefabAsset(contents, prefab.Key);
+                        report.changedAssets += 1;
+                    }
+                    if (change.changes.Count > 0 || change.warnings.Count > 0)
+                    {
+                        report.assets.Add(change);
+                    }
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(contents);
+                }
+            }
+
+            var changedScenes = new HashSet<Scene>();
+            foreach (LightRecord record in lights.Where(r => !r.path.EndsWith(".prefab", StringComparison.Ordinal)))
+            {
+                var change = new AssetChange { path = record.path };
+                var light = Load(record.globalObjectId) as Light;
+                if (light == null)
+                {
+                    change.warnings.Add($"Light {record.globalObjectId} is not loaded: open {record.path} and run Apply again.");
+                    report.assets.Add(change);
+                    continue;
+                }
+                UnityEngine.Object source = PrefabUtility.GetCorrespondingObjectFromSource(light);
+                LightRecord sourceRecord = source != null && byId.TryGetValue(GlobalObjectId.GetGlobalObjectIdSlow(source).ToString(), out LightRecord found) ? found : null;
+                if (ApplyLight(light, record, sourceRecord, lightDataType, change))
+                {
+                    EditorSceneManager.MarkSceneDirty(light.gameObject.scene);
+                    changedScenes.Add(light.gameObject.scene);
+                    report.changedAssets += 1;
+                }
+                if (change.changes.Count > 0 || change.warnings.Count > 0)
+                {
+                    report.assets.Add(change);
+                }
+            }
+            foreach (Scene scene in changedScenes)
+            {
+                EditorSceneManager.SaveScene(scene);
+            }
+        }
+
+        // Writes one captured light into its component; returns true when anything changed. A property that follows its
+        // prefab source, whose record carries the same value, is left to inherit.
+        static bool ApplyLight(Light light, LightRecord record, LightRecord source, Type lightDataType, AssetChange change)
+        {
+            UnityEngine.Component data = light.GetComponent(lightDataType);
+            bool added = false;
+            if (data == null)
+            {
+                data = light.gameObject.AddComponent(lightDataType);
+                added = true;
+                change.changes.Add($"{light.name}: added Infinity Light Data");
+            }
+            var serialized = new SerializedObject(data);
+            string prefix = light.name + ": ";
+            SetColor(serialized, "m_Color", record.color, source != null && source.color == record.color, prefix, change);
+            SetFloat(serialized, "m_ColorTemperature", record.colorTemperature, source != null && source.colorTemperature == record.colorTemperature, prefix, change);
+            SetBool(serialized, "m_UseColorTemperature", record.useColorTemperature, source != null && source.useColorTemperature == record.useColorTemperature, prefix, change);
+            SetFloat(serialized, "m_Intensity", record.intensity, source != null && source.intensity == record.intensity, prefix, change);
+            SetInt(serialized, "m_LightUnit", record.lightUnit, source != null && source.lightUnit == record.lightUnit, prefix, change);
+            SetFloat(serialized, "m_LuxAtDistance", record.luxAtDistance, source != null && source.luxAtDistance == record.luxAtDistance, prefix, change);
+            SetFloat(serialized, "m_Range", record.range, source != null && source.range == record.range, prefix, change);
+            SetFloat(serialized, "m_SpotAngle", record.spotAngle, source != null && source.spotAngle == record.spotAngle, prefix, change);
+            SetFloat(serialized, "m_InnerSpotAngle", record.innerSpotAngle, source != null && source.innerSpotAngle == record.innerSpotAngle, prefix, change);
+            SetBool(serialized, "m_CastShadows", record.castShadows, source != null && source.castShadows == record.castShadows, prefix, change);
+            SetFloat(serialized, "m_ShadowStrength", record.shadowStrength, source != null && source.shadowStrength == record.shadowStrength, prefix, change);
+            SetFloat(serialized, "m_ShadowBias", record.shadowBias, source != null && source.shadowBias == record.shadowBias, prefix, change);
+            SetFloat(serialized, "m_ShadowNormalBias", record.shadowNormalBias, source != null && source.shadowNormalBias == record.shadowNormalBias, prefix, change);
+            SetFloat(serialized, "m_ShadowNearPlane", record.shadowNearPlane, source != null && source.shadowNearPlane == record.shadowNearPlane, prefix, change);
+            Texture cookie = HasAsset(record.cookie) ? AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath(record.cookie.guid)) : null;
+            if (HasAsset(record.cookie) && cookie == null)
+            {
+                change.warnings.Add($"{prefix}cookie {record.cookie.name} ({record.cookie.guid}) is missing.");
+            }
+            SerializedProperty cookieProperty = serialized.FindProperty("m_Cookie");
+            bool sourceCookie = source != null && HasAsset(source.cookie) == HasAsset(record.cookie) && (!HasAsset(record.cookie) || source.cookie.guid == record.cookie.guid);
+            if (cookieProperty.objectReferenceValue != cookie && !Inherits(cookieProperty, sourceCookie))
+            {
+                cookieProperty.objectReferenceValue = cookie;
+                change.changes.Add($"{prefix}m_Cookie = {(cookie != null ? cookie.name : "None")}");
+            }
+            SerializedProperty cookieSize = serialized.FindProperty("m_CookieSize");
+            if (cookieSize.vector2Value != record.cookieSize && !Inherits(cookieSize, source != null && source.cookieSize == record.cookieSize))
+            {
+                cookieSize.vector2Value = record.cookieSize;
+                change.changes.Add($"{prefix}m_CookieSize = {record.cookieSize}");
+            }
+            // The native mask may hold bits above the four channels; Clamp Light Channels reports those separately.
+            SetInt(serialized, "m_ShadowLayer", record.renderingLayerMask & 0x0F, source != null && source.renderingLayerMask == record.renderingLayerMask, prefix, change);
+            if (!record.shapeAuthored)
+            {
+                WriteNativeShape(serialized.FindProperty("m_Shape"), record, prefix, change);
+            }
+            if (added && !record.hadData)
+            {
+                serialized.FindProperty("maxDrawDistance").floatValue = 0.0f;
+                change.changes.Add(prefix + "maxDrawDistance = 0 (a bare light had no distance fade)");
+            }
+            return serialized.ApplyModifiedPropertiesWithoutUndo() || added;
+        }
+
+        static void SetFloat(SerializedObject serialized, string name, float value, bool sourceSame, string prefix, AssetChange change)
+        {
+            SerializedProperty property = serialized.FindProperty(name);
+            if (property.floatValue != value && !Inherits(property, sourceSame))
+            {
+                property.floatValue = value;
+                change.changes.Add($"{prefix}{name} = {value.ToString(CultureInfo.InvariantCulture)}");
+            }
+        }
+
+        static void SetInt(SerializedObject serialized, string name, int value, bool sourceSame, string prefix, AssetChange change)
+        {
+            SerializedProperty property = serialized.FindProperty(name);
+            if (property.intValue != value && !Inherits(property, sourceSame))
+            {
+                property.intValue = value;
+                change.changes.Add($"{prefix}{name} = {value}");
+            }
+        }
+
+        static void SetBool(SerializedObject serialized, string name, bool value, bool sourceSame, string prefix, AssetChange change)
+        {
+            SerializedProperty property = serialized.FindProperty(name);
+            if (property.boolValue != value && !Inherits(property, sourceSame))
+            {
+                property.boolValue = value;
+                change.changes.Add($"{prefix}{name} = {value}");
+            }
+        }
+
+        static void SetColor(SerializedObject serialized, string name, Color value, bool sourceSame, string prefix, AssetChange change)
+        {
+            SerializedProperty property = serialized.FindProperty(name);
+            if (property.colorValue != value && !Inherits(property, sourceSame))
+            {
+                property.colorValue = value;
+                change.changes.Add($"{prefix}{name} = {value}");
+            }
+        }
+
+        // The shape the old package derived from an unauthored light's native type and extent (LightShapeUtility.FromUnityLight
+        // in the Editor), written field by field: kind 0 directional / 1 local; emitter 0 round / 1 rectangle / 2 disk;
+        // distribution 0 omni / 1 hemisphere / 2 cone / 3 pyramid / 4 box.
+        static void WriteNativeShape(SerializedProperty shape, LightRecord record, string prefix, AssetChange change)
+        {
+            var type = (LightType)record.nativeType;
+            int kind = type == LightType.Directional ? 0 : 1;
+            int emitter = type == LightType.Rectangle ? 1 : type == LightType.Disc ? 2 : 0;
+            int distribution = type switch
+            {
+                LightType.Spot => 2,
+                LightType.Pyramid => 3,
+                LightType.Box => 4,
+                LightType.Rectangle => 1,
+                LightType.Disc => 1,
+                _ => 0,
+            };
+            float sourceRadius = type switch
+            {
+                LightType.Disc => Mathf.Max(0, record.areaSize.x),
+                LightType.Directional or LightType.Rectangle or LightType.Box => 0.0f,
+                _ => Mathf.Max(0, record.shapeRadius),
+            };
+            float sourceLength = type == LightType.Tube ? Mathf.Max(0, record.areaSize.x) : 0.0f;
+            float sourceWidth = type == LightType.Rectangle ? Mathf.Max(0, record.areaSize.x) : 1.0f;
+            float sourceHeight = type == LightType.Rectangle ? Mathf.Max(0, record.areaSize.y) : 1.0f;
+            float sourceAngle = type == LightType.Directional ? Mathf.Max(0, record.shadowAngle) : 0.0f;
+            float pyramidAspect = type == LightType.Pyramid && record.areaSize.x > 0 ? record.areaSize.x : 1.0f;
+            Vector2 boxSize = type == LightType.Box ? new Vector2(Mathf.Max(record.areaSize.x, 1e-3f), Mathf.Max(record.areaSize.y, 1e-3f)) : Vector2.one;
+
+            bool changed = false;
+            changed |= SetShapeInt(shape, "kind", kind);
+            changed |= SetShapeInt(shape, "emitter", emitter);
+            changed |= SetShapeInt(shape, "distribution", distribution);
+            changed |= SetShapeFloat(shape, "sourceRadius", sourceRadius);
+            changed |= SetShapeFloat(shape, "sourceLength", sourceLength);
+            changed |= SetShapeFloat(shape, "sourceWidth", sourceWidth);
+            changed |= SetShapeFloat(shape, "sourceHeight", sourceHeight);
+            changed |= SetShapeFloat(shape, "barnDoorAngle", 90.0f);
+            changed |= SetShapeFloat(shape, "barnDoorLength", 0.0f);
+            changed |= SetShapeFloat(shape, "sourceAngle", sourceAngle);
+            changed |= SetShapeFloat(shape, "pyramidAspect", pyramidAspect);
+            SerializedProperty box = shape.FindPropertyRelative("boxSize");
+            if (box.vector2Value != boxSize)
+            {
+                box.vector2Value = boxSize;
+                changed = true;
+            }
+            if (changed)
+            {
+                change.changes.Add($"{prefix}m_Shape from the native {type} light");
+            }
+        }
+
+        static bool SetShapeInt(SerializedProperty shape, string name, int value)
+        {
+            SerializedProperty property = shape.FindPropertyRelative(name);
+            if (property.intValue == value)
+            {
+                return false;
+            }
+            property.intValue = value;
+            return true;
+        }
+
+        static bool SetShapeFloat(SerializedProperty shape, string name, float value)
+        {
+            SerializedProperty property = shape.FindPropertyRelative(name);
+            if (property.floatValue == value)
+            {
+                return false;
+            }
+            property.floatValue = value;
+            return true;
+        }
+
+        // Native Light curve properties and the component fields that own them in the new package.
+        static readonly Dictionary<string, string> s_LightCurveTargets = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "m_Color.r", "m_Color.r" }, { "m_Color.g", "m_Color.g" }, { "m_Color.b", "m_Color.b" }, { "m_Color.a", "m_Color.a" },
+            { "m_Intensity", "m_Intensity" },
+            { "m_Range", "m_Range" },
+            { "m_SpotAngle", "m_SpotAngle" },
+            { "m_InnerSpotAngle", "m_InnerSpotAngle" },
+            { "m_ColorTemperature", "m_ColorTemperature" },
+            { "m_UseColorTemperature", "m_UseColorTemperature" },
+            { "m_LuxAtDistance", "m_LuxAtDistance" },
+            { "m_Shadows.m_Strength", "m_ShadowStrength" },
+            { "m_Shadows.m_Bias", "m_ShadowBias" },
+            { "m_Shadows.m_NormalBias", "m_ShadowNormalBias" },
+            { "m_Shadows.m_NearPlane", "m_ShadowNearPlane" },
+            { "m_CookieSize2D.x", "m_CookieSize.x" }, { "m_CookieSize2D.y", "m_CookieSize.y" },
+        };
+
+        // Animation curves on a Light's mirrored fields move to the component: animating the native mirror would no longer
+        // change what renders. Curves on the fields the native Light keeps (enable, indirect multiplier) stay.
+        static void ApplyLightCurves(Type lightDataType, ApplyReport report, HashSet<string> changedPaths)
+        {
+            foreach (string guid in AssetDatabase.FindAssets("t:AnimationClip", new[] { "Assets" }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var change = new AssetChange { path = path };
+                bool editable = path.EndsWith(".anim", StringComparison.Ordinal);
+                bool changed = false;
+                foreach (AnimationClip clip in AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>())
+                {
+                    foreach (EditorCurveBinding binding in AnimationUtility.GetCurveBindings(clip))
+                    {
+                        if (binding.type != typeof(Light) || !s_LightCurveTargets.TryGetValue(binding.propertyName, out string target))
+                        {
+                            if (binding.type == typeof(Light) && binding.propertyName != "m_Enabled" && binding.propertyName != "m_BounceIntensity")
+                            {
+                                change.warnings.Add($"{clip.name}: Light curve {binding.path}/{binding.propertyName} has no component field; retarget it by hand.");
+                            }
+                            continue;
+                        }
+                        if (!editable)
+                        {
+                            change.warnings.Add($"{clip.name}: Light curve {binding.path}/{binding.propertyName} is in an imported clip; retarget it in the source.");
+                            continue;
+                        }
+                        AnimationCurve curve = AnimationUtility.GetEditorCurve(clip, binding);
+                        EditorCurveBinding retarget = binding;
+                        retarget.type = lightDataType;
+                        retarget.propertyName = target;
+                        AnimationUtility.SetEditorCurve(clip, binding, null);
+                        AnimationUtility.SetEditorCurve(clip, retarget, curve);
+                        change.changes.Add($"{clip.name}: {binding.path}/{binding.propertyName} -> InfinityAdditionalLightData.{target}");
+                        changed = true;
+                    }
+                    if (changed)
+                    {
+                        EditorUtility.SetDirty(clip);
+                    }
+                }
+                if (changed)
+                {
+                    AssetDatabase.SaveAssets();
+                    if (changedPaths.Add(path))
+                    {
+                        report.changedAssets += 1;
+                    }
+                }
+                if (change.changes.Count > 0 || change.warnings.Count > 0)
+                {
+                    report.assets.Add(change);
+                }
+            }
+        }
+
+        // A type of the new package's runtime, by full name: the tool names no package type.
+        static Type PackageType(string typeName)
+        {
+            return Type.GetType(typeName + ", Unity.RenderPipelines.Infinity.Runtime")
+                ?? throw new InvalidOperationException($"{typeName} is missing: run Apply on the new package.");
         }
 
         // ------------------------------------------------------------------------------------------------------------

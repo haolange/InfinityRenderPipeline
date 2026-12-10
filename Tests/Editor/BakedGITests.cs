@@ -1,6 +1,8 @@
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Component;
+using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.Pipeline.Editor;
 
 namespace InfinityTech.Rendering.Pipeline.Tests
@@ -43,44 +45,64 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var go = new GameObject("IESTest");
             try
             {
-                Light light = go.AddComponent<Light>();
-                light.type = LightType.Point;
-                Assert.AreEqual(1.0f, InfinityIESImporter.CandelaFromIES(light, "Lumens", 4.0f * Mathf.PI), 1e-4f);
-                Assert.AreEqual(250.0f, InfinityIESImporter.CandelaFromIES(light, "Candelas", 250.0f), 1e-4f);
-                light.type = LightType.Spot;
-                light.spotAngle = 60.0f;
+                go.AddComponent<Light>();
+                var data = go.AddComponent<InfinityAdditionalLightData>();
+                data.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional));
+                Assert.AreEqual(1.0f, InfinityIESImporter.CandelaFromIES(data, "Lumens", 4.0f * Mathf.PI), 1e-4f);
+                Assert.AreEqual(250.0f, InfinityIESImporter.CandelaFromIES(data, "Candelas", 250.0f), 1e-4f);
+                data.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone));
+                data.spotAngle = 60.0f;
                 float solidAngle = 2.0f * Mathf.PI * (1.0f - Mathf.Cos(30.0f * Mathf.Deg2Rad));
-                Assert.AreEqual(100.0f / solidAngle, InfinityIESImporter.CandelaFromIES(light, "Lumens", 100.0f), 1e-3f);
+                Assert.AreEqual(100.0f / solidAngle, InfinityIESImporter.CandelaFromIES(data, "Lumens", 100.0f), 1e-3f);
 
                 Assert.AreEqual(LightUnit.Lux, InfinityIESImporter.ParseIESUnit("Lux"));
                 Assert.AreEqual(LightUnit.Nits, InfinityIESImporter.ParseIESUnit(" Nits "));
                 Assert.AreEqual(LightUnit.Candela, InfinityIESImporter.ParseIESUnit(null));
                 Assert.AreEqual(LightUnit.Candela, InfinityIESImporter.ParseIESUnit(""));
-
-                Texture2D dummyIes = new Texture2D(2, 2);
-                try
-                {
-                    InfinityIESImporter.ApplyImportedIES(light, dummyIes, true, "Lumens", 100.0f);
-                    Assert.AreEqual(60.0f, light.innerSpotAngle, 1e-5f);
-                    Assert.AreEqual(LightUnit.Lumen, light.lightUnit);
-                    Assert.AreEqual(100.0f, InfinityTech.Rendering.LightPipeline.LightIntensityUtility.ToDisplayIntensity(
-                        light, InfinityTech.Rendering.LightPipeline.LightShapeUtility.FromUnityLight(light), LightUnit.Lumen), 1e-2f);
-
-                    InfinityIESImporter.ApplyImportedIES(light, dummyIes, false, "Lumens", 500.0f);
-                    Assert.AreEqual(1.0f, light.intensity, 1e-5f);
-                    Assert.AreEqual(LightUnit.Candela, light.lightUnit);
-
-                    InfinityIESImporter.ApplyImportedIES(light, dummyIes, true, "Nits", 250.0f);
-                    Assert.AreEqual(LightUnit.Candela, light.lightUnit, "Unsupported Spot unit falls back to canonical Candela.");
-                }
-                finally
-                {
-                    Object.DestroyImmediate(dummyIes);
-                }
             }
             finally
             {
                 Object.DestroyImmediate(go);
+            }
+        }
+
+        // The importer configures the native Light; applying the profile adds the component, which adopts that light and is
+        // its authority from then on.
+        [Test]
+        public void ImportedIES_AdoptsTheNativeLightAndWritesTheComponent()
+        {
+            var go = new GameObject("IESImportTest");
+            Texture2D dummyIes = new Texture2D(2, 2);
+            try
+            {
+                Light light = go.AddComponent<Light>();
+                light.type = LightType.Spot;
+                light.spotAngle = 60.0f;
+
+                InfinityIESImporter.ApplyImportedIES(light, dummyIes, true, "Lumens", 100.0f);
+                Assert.IsTrue(light.TryGetComponent(out InfinityAdditionalLightData data), "Applying a profile adds the component.");
+                Assert.AreEqual(EResolvedLightShape.SpotCone, LightShapeUtility.Resolve(data.shape));
+                Assert.AreSame(dummyIes, data.iesProfile);
+                Assert.AreEqual(60.0f, data.spotAngle, 1e-5f, "The component adopts the configured native Light.");
+                Assert.AreEqual(60.0f, data.innerSpotAngle, 1e-5f);
+                Assert.AreEqual(60.0f, light.innerSpotAngle, 1e-5f, "The native Light mirrors the component.");
+                Assert.AreEqual(LightUnit.Lumen, data.lightUnit);
+                Assert.AreEqual(100.0f, LightIntensityUtility.ToDisplayIntensity(data, data.shape, LightUnit.Lumen), 1e-2f);
+                Assert.AreEqual(data.intensity, light.intensity);
+
+                InfinityIESImporter.ApplyImportedIES(light, dummyIes, false, "Lumens", 500.0f);
+                Assert.AreSame(data, go.GetComponent<InfinityAdditionalLightData>(), "A light keeps its one component.");
+                Assert.AreEqual(1.0f, data.intensity, 1e-5f);
+                Assert.AreEqual(1.0f, light.intensity, 1e-5f);
+                Assert.AreEqual(LightUnit.Candela, data.lightUnit);
+
+                InfinityIESImporter.ApplyImportedIES(light, dummyIes, true, "Nits", 250.0f);
+                Assert.AreEqual(LightUnit.Candela, data.lightUnit, "Unsupported Spot unit falls back to canonical Candela.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Object.DestroyImmediate(dummyIes);
             }
         }
 
