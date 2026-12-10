@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Rendering;
 using InfinityTech.Rendering.Atmosphere;
+using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.Temporal;
 
@@ -45,7 +46,7 @@ namespace InfinityTech.Rendering.Pipeline
         // height); 0 disables caching and every light renders every frame.
         [Min(0)]
         [SerializeField] int cachedShadowAtlasWidth = 4096;
-        // Light probe system: Light Probe Groups (+ Light Probe Proxy Volumes) or Adaptive Probe Volumes.
+        // Light probe system: Light Probe Groups (+ Light Probe Proxy Volumes), Adaptive Probe Volumes or Global Illumination.
         [SerializeField] ELightProbeSystem lightProbeSystem = ELightProbeSystem.LegacyLightProbes;
         [SerializeField] ProbeVolumeTextureMemoryBudget probeVolumeMemoryBudget = ProbeVolumeTextureMemoryBudget.MemoryBudgetMedium;
         [SerializeField] ProbeVolumeBlendingTextureMemoryBudget probeVolumeBlendingMemoryBudget = ProbeVolumeBlendingTextureMemoryBudget.MemoryBudgetMedium;
@@ -54,8 +55,11 @@ namespace InfinityTech.Rendering.Pipeline
         [SerializeField] bool supportProbeVolumeDiskStreaming;
         [SerializeField] bool supportProbeVolumeScenarios;
         [SerializeField] bool supportProbeVolumeScenarioBlending;
+        // Read when the light probe system is Global Illumination.
+        [SerializeField] GlobalIlluminationSettings m_GlobalIllumination = GlobalIlluminationSettings.Defaults(EGlobalIlluminationProfile.Standard);
 
         public bool supportProbeVolume => lightProbeSystem == ELightProbeSystem.ProbeVolumes;
+        public bool supportGlobalIllumination => lightProbeSystem == ELightProbeSystem.GlobalIllumination;
         internal bool isRayTracingEnabled => enableRayTrace;
         public ProbeVolumeSHBands maxSHBands => supportProbeVolume ? probeVolumeSHBands : ProbeVolumeSHBands.SphericalHarmonicsL1;
         [System.Obsolete("This property is no longer necessary. #from(2023.3)")]

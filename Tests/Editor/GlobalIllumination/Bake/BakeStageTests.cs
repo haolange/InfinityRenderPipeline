@@ -91,7 +91,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.AreEqual(result.pages.Count, pages.Length);
             Assert.AreEqual((uint)result.pages[0].surfels.Count, pages[0].surfelCount);
             Assert.AreEqual(result.report.surfelCount, reader.Read<SurfelRecord>(EPayloadSection.Surfels).Length);
-            Assert.AreEqual(result.report.probeCount * 64, reader.Read<uint>(EPayloadSection.ProbeSources).Length);
+            int directions = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile).gatherDirectionCount;
+            Assert.AreEqual(result.report.probeCount * directions, reader.Read<uint>(EPayloadSection.ProbeSources).Length);
             ReadOnlySpan<SurfelRecord> surfels = reader.Read<SurfelRecord>(EPayloadSection.Surfels);
             for (int i = 0; i < surfels.Length; ++i)
             {

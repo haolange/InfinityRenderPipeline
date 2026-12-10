@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Rendering;
 using InfinityTech.Rendering.Atmosphere;
+using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.Temporal;
@@ -35,6 +36,7 @@ namespace InfinityTech.Rendering.Pipeline
             internal readonly ProbeVolumeBlendingTextureMemoryBudget probeVolumeBlendingMemoryBudget;
             internal readonly ProbeVolumeSHBands probeVolumeSHBands;
             internal readonly bool supportProbeVolumeGPUStreaming, supportProbeVolumeDiskStreaming, supportProbeVolumeScenarios, supportProbeVolumeScenarioBlending;
+            internal readonly GlobalIlluminationSettings globalIllumination;
             internal readonly FrameSettings defaultFrameSettings, reflectionFrameSettings;
             internal readonly int reflectionProbeResolution, maxReflectionProbes, cookieAtlasResolution, cookieMaxSize;
             internal readonly int decalTextureResolution, decalTextureSlots;
@@ -77,6 +79,7 @@ namespace InfinityTech.Rendering.Pipeline
                 supportProbeVolumeDiskStreaming = asset.supportProbeVolumeDiskStreaming;
                 supportProbeVolumeScenarios = asset.supportProbeVolumeScenarios;
                 supportProbeVolumeScenarioBlending = asset.supportProbeVolumeScenarioBlending;
+                globalIllumination = asset.m_GlobalIllumination.Normalize();
                 defaultFrameSettings = asset.defaultFrameSettings;
                 reflectionFrameSettings = asset.reflectionFrameSettings;
                 reflectionProbeResolution = asset.reflectionProbeResolution;
@@ -96,6 +99,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             internal bool supportProbeVolume => lightProbeSystem == ELightProbeSystem.ProbeVolumes;
+            internal bool supportGlobalIllumination => lightProbeSystem == ELightProbeSystem.GlobalIllumination;
         }
 
         internal Settings ResolveSettings(TemporalReconstructionSystem temporalSystem = null) => new Settings(this, temporalSystem);

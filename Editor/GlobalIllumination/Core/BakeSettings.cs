@@ -17,7 +17,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public static BakeSettings Default(EGlobalIlluminationProfile profile) => new BakeSettings
         {
             profile = profile,
-            transportDistance = 128.0f,
+            transportDistance = 32.0f,
             skyTransferRayCount = 256,
             validityRayCount = 64,
             depthRaysPerTexel = 16,

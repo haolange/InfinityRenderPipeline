@@ -87,6 +87,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
         SerializedProperty m_CachedShadowAtlasWidth;
         SerializedProperty m_CookieAtlasResolution;
         SerializedProperty m_LightProbeSystem;
+        SerializedProperty m_GlobalIllumination;
         SerializedProperty m_ReflectionProbeResolution;
         SerializedProperty m_MaxReflectionProbes;
         SerializedProperty m_DecalTextureResolution;
@@ -140,6 +141,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             m_CachedShadowAtlasWidth = serializedObject.FindProperty("cachedShadowAtlasWidth");
             m_CookieAtlasResolution = serializedObject.FindProperty("cookieAtlasResolution");
             m_LightProbeSystem = serializedObject.FindProperty("lightProbeSystem");
+            m_GlobalIllumination = serializedObject.FindProperty("m_GlobalIllumination");
             m_ReflectionProbeResolution = serializedObject.FindProperty("reflectionProbeResolution");
             m_MaxReflectionProbes = serializedObject.FindProperty("maxReflectionProbes");
             m_DecalTextureResolution = serializedObject.FindProperty("decalTextureResolution");
@@ -383,7 +385,13 @@ namespace InfinityTech.Rendering.Pipeline.Editor
                 }
 
                 InfinityInspectorGUI.DrawSectionSubheader("Light Probes");
-                EditorGUILayout.PropertyField(m_LightProbeSystem, new GUIContent("Light Probe System", "Light Probe Groups (with Light Probe Proxy Volumes) or Adaptive Probe Volumes. Changing it recreates the pipeline."));
+                EditorGUILayout.PropertyField(m_LightProbeSystem, new GUIContent("Light Probe System", "Light Probe Groups (with Light Probe Proxy Volumes), Adaptive Probe Volumes, or the pipeline's runtime Global Illumination volumes. Changing it recreates the pipeline."));
+                if (m_LightProbeSystem.enumValueIndex == (int)ELightProbeSystem.GlobalIllumination || m_LightProbeSystem.hasMultipleDifferentValues)
+                {
+                    ++EditorGUI.indentLevel;
+                    EditorGUILayout.PropertyField(m_GlobalIllumination, new GUIContent("Global Illumination"), true);
+                    --EditorGUI.indentLevel;
+                }
                 if (m_LightProbeSystem.enumValueIndex == (int)ELightProbeSystem.ProbeVolumes || m_LightProbeSystem.hasMultipleDifferentValues)
                 {
                     ++EditorGUI.indentLevel;

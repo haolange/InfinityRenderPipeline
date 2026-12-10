@@ -31,6 +31,28 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void Asset_GlobalIllumination_FollowsLightProbeSystem_AndExcludesProbeVolumes()
+        {
+            var asset = ScriptableObject.CreateInstance<InfinityRenderPipelineAsset>();
+            try
+            {
+                Assert.IsFalse(asset.supportGlobalIllumination, "Light Probe Groups by default");
+                var serialized = new UnityEditor.SerializedObject(asset);
+                serialized.FindProperty("lightProbeSystem").intValue = (int)ELightProbeSystem.GlobalIllumination;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                Assert.IsTrue(asset.supportGlobalIllumination);
+                Assert.IsFalse(asset.supportProbeVolume, "The light probe systems are exclusive.");
+                InfinityRenderPipelineAsset.Settings settings = asset.ResolveSettings();
+                Assert.IsTrue(settings.supportGlobalIllumination);
+                Assert.IsFalse(settings.supportProbeVolume);
+            }
+            finally
+            {
+                Object.DestroyImmediate(asset);
+            }
+        }
+
+        [Test]
         public void ProbeVolumeIntegration_DisabledWithoutProbeVolumes()
         {
             using (var integration = new ProbeVolumeIntegration(default))

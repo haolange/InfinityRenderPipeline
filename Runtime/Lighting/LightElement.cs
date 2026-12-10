@@ -72,6 +72,39 @@ namespace InfinityTech.Rendering.LightPipeline
 
     public static class LightRecordPack
     {
+        const int ShapeFlags = LightRecordFlags.Directional | LightRecordFlags.SpotCone | LightRecordFlags.SpotPyramid | LightRecordFlags.SpotBox | LightRecordFlags.Planar;
+
+        /// <summary>
+        /// The visibility content version of a world light (LightVisibilityHash): the shape and pose of its world record (a
+        /// directional light's position does not change what it reaches), whether it casts shadows and its caster filters.
+        /// Radiance and the per-view fields are not part of it. The baker hashes cooked lights with this same function.
+        /// </summary>
+        public static ulong ResolveVisibilityHash(in LightRecord record, bool castShadows, ERenderingLayer shadowLayer, int cullingMask)
+        {
+            var hash = GlobalIllumination.LightVisibilityHash.Start();
+            hash.Add((uint)(record.flags & ShapeFlags));
+            if ((record.flags & LightRecordFlags.Directional) == 0)
+            {
+                Add(ref hash, record.positionRange);
+            }
+            Add(ref hash, record.forward);
+            Add(ref hash, record.right);
+            Add(ref hash, record.shape);
+            Add(ref hash, record.area);
+            hash.Add(castShadows);
+            hash.Add((uint)shadowLayer);
+            hash.Add(unchecked((uint)cullingMask));
+            return hash.value;
+        }
+
+        static void Add(ref GlobalIllumination.LightVisibilityHash hash, Vector4 value)
+        {
+            hash.Add(value.x);
+            hash.Add(value.y);
+            hash.Add(value.z);
+            hash.Add(value.w);
+        }
+
         // Fraction of a local light left after Maximum Distance fading (1 = full, 0 = culled).
         public static float DistanceFade(float distanceToCamera, float maxDrawDistance, float fadeLength)
         {

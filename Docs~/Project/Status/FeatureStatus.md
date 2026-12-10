@@ -2,11 +2,19 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Global illumination module, residency and volumes — harness and static gate, 2026-12-10
+
+`ELightProbeSystem.GlobalIllumination` selects the pipeline's own light field. `GlobalIlluminationComponent` volumes carry one `GlobalIlluminationAsset` (binary payload TextAsset) per profile and their cooked lights; `GlobalIlluminationModule` (scene world, frame transaction) builds the residency directory, stages `PageResidency` around the frame's interest point in the frame-scope graph, keeps one visibility run per resident page and influencing light, and resolves the visibility backend. `LightModule` keeps each world light's visibility hash. Profiles are sized by the measured gather-source memory: a dense interior page is 7.9 MiB of sources at Mobile (1 m, 32 directions) and was 98 MiB at the earlier Standard setting (0.5 m, 128 directions).
+
+- **Harness — PASS.** Range allocation, dependency-gated shading, fence-delayed slot reuse with new generations, rollback, missing dependencies and the run states (valid, stale on a moved light or a static caster change, unproduced after a rolled-back production, constant, dropped, fence-delayed value reuse).
+- **Static check — PASS** (0 errors, 0 warnings; Roslyn parse 0 errors).
+- `TODO(UNVERIFIED)`: compilation; `GlobalIlluminationModuleTests` and `BakedGITests.Asset_GlobalIllumination_FollowsLightProbeSystem_AndExcludesProbeVolumes`; `TextAsset.GetData<byte>()` lifetime and alignment for the payload; `overridesLightProbeSystem` for Global Illumination (set true like Adaptive Probe Volumes); a native light culling mask edit restales runs only after the next repack (the Editor watcher must notify).
+
 ### Global illumination baker and reference solver — offline harness, 2026-12-10
 
 `Editor/GlobalIllumination/Core` (engine-free, Editor only) cooks a bake scene into pages, bricks, probe statics, transport sources, surfel bindings, sky transfer, light visibility runs, seams and reflection captures, writes the payload, and iterates the cooked loop on the CPU (`ReferenceSolver`, FP32 and quantized to the GPU formats). Surfels split by visibility inside a voxel and normal octant, so coplanar surfaces on both sides of a thin wall stay separate.
 
-- **Harness — PASS.** `dotnet run --project Tools/GlobalIllumination~/Harness -- test` passed 47 of 47 on .NET 8 (core and baker): a closed box (albedo 0.8, emission 0.1) converges to the furnace value 0.5 (FP32 0.50004, quantized 0.49700); with the emission off, 32 iterations leave 7.9e-4 (FP32) and 7.5e-4 (quantized) of the energy; doubling the emission doubles the result; the room behind a 0.05 m double wall stays at 0 while the lit room reaches 0.50004; a floor (albedo 0.5) under a uniform sky of radiance 1 sends 0.505 through probe feedback and 0.500 through the sky transfer (the sky is counted once); the BVH, surfel area, placement, transport and payload round trip.
+- **Harness — PASS.** `dotnet run --project Tools/GlobalIllumination~/Harness -- test` passed 53 of 53 on .NET 8 (core, residency and baker; Mobile profile, 32 gather directions): a closed box (albedo 0.8, emission 0.1) converges to the furnace value 0.5 (FP32 0.49980, quantized 0.49356); with the emission off, 32 iterations leave 7.9e-4 (FP32) and 7.4e-4 (quantized) of the energy; doubling the emission doubles the result; the room behind a 0.05 m double wall stays at 0 while the lit room reaches 0.49980; a floor (albedo 0.5) under a uniform sky of radiance 1 sends 0.511 through probe feedback and 0.500 through the sky transfer (the sky is counted once); the BVH, surfel area, placement, transport and payload round trip. `Tools/GlobalIllumination~/Bake/Bake.csproj` compiles the baker for .NET Standard 2.1 without warnings.
 - **Static check — PASS** (0 errors, 0 warnings; 62 static-check tests; Roslyn parse 0 errors).
 - `TODO(UNVERIFIED)`: the same tests in the Unity Test Runner.
 

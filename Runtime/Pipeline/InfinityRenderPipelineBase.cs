@@ -1083,7 +1083,8 @@ namespace InfinityTech.Rendering.Pipeline
                 lightmapBakeTypes = LightmapBakeType.Baked | LightmapBakeType.Mixed | LightmapBakeType.Realtime,
                 lightmapsModes = LightmapsMode.NonDirectional | LightmapsMode.CombinedDirectional,
                 lightProbeProxyVolumes = true,
-                overridesLightProbeSystem = m_Settings.supportProbeVolume,
+                // Both own light fields replace Light Probe Groups.
+                overridesLightProbeSystem = m_Settings.supportProbeVolume || m_Settings.supportGlobalIllumination,
                 skyOcclusion = m_Settings.supportProbeVolume,
                 motionVectors = true,
                 receiveShadows = true,

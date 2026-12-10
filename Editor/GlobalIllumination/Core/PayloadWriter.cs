@@ -83,6 +83,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     }
                 }
                 entry.runCount = (uint)page.visibility.Count;
+                if (page.dependencies.Count > PayloadFormat.MaxDependencies)
+                {
+                    throw new InvalidOperationException($"Page {page.coord} reads {page.dependencies.Count} other pages; at most {PayloadFormat.MaxDependencies} fit (transport distance above one page).");
+                }
                 foreach (PageCoord dependency in page.dependencies)
                 {
                     dependencies.Add(PageAddress.Pack(dependency));

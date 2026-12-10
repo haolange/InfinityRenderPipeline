@@ -13,6 +13,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public const uint Magic = 0x50494749u;
         public const uint FormatVersion = 1u;
         public const int Alignment = 16;
+        // Other pages one page's gather sources may read: a resident page holds 1 + MaxDependencies dependency slots, and a
+        // transport distance of at most one page reaches at most the 26 neighbours.
+        public const int MaxDependencies = 31;
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -4,7 +4,11 @@ namespace InfinityTech.Rendering.GlobalIllumination
 {
     /// <summary>
     /// The counts and spacings of one cook profile: finest probe spacing, probe gather direction count, surfel spacing,
-    /// brick pool atlas and resident page capacities. Every value derives from the profile; nothing else selects them.
+    /// brick pool atlas and resident capacities. Every value derives from the profile; nothing else selects them.
+    ///
+    /// The gather sources dominate memory: probes x directions x 4 bytes. A dense interior page (two storeys of sixteen
+    /// rooms) cooks 260 bricks at 1 m and 1604 at 0.5 m, so the atlas brick count is the source budget (32, 256 and
+    /// 512 MiB) and the shading capacity stays a few pages around the cameras.
     /// </summary>
     public readonly struct GlobalIlluminationProfile
     {
@@ -17,8 +21,12 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public readonly float surfelSpacing;
         // Brick pool atlas in bricks per axis (x, y, z); each brick is 5 texels per axis.
         public readonly int atlasBricksX, atlasBricksY, atlasBricksZ;
-        // Resident pages that shade, and resident pages whose surfels relight (transport).
+        // Resident pages that shade, and resident pages whose surfels relight (transport): a shading page's own and
+        // neighbour pages (one page of transport distance) must be transport resident.
         public readonly int shadingPageCapacity, transportPageCapacity;
+        // Resident surfels (the surfel state textures hold SurfelStateWidth per row), light visibility values (R8) and seam
+        // records.
+        public readonly int surfelCapacity, visibilityValueCapacity, seamCapacity;
         // Reflection capture face resolution.
         public readonly int reflectionResolution;
         public readonly int atlasBrickCount;
@@ -28,8 +36,12 @@ namespace InfinityTech.Rendering.GlobalIllumination
         // Levels 0..levelCount-1; the coarsest brick spans one page.
         public readonly int levelCount;
 
+        // Width of the per-surfel state textures (SurfelIncoming, SurfelAlbedo, SurfelEmissive) and of the visibility cache.
+        public const int SurfelStateWidth = 4096;
+
         GlobalIlluminationProfile(EGlobalIlluminationProfile profile, float finestSpacing, int gatherDirectionCount, float surfelSpacing,
-            int atlasBricksX, int atlasBricksY, int atlasBricksZ, int shadingPageCapacity, int transportPageCapacity, int reflectionResolution)
+            int atlasBricksX, int atlasBricksY, int atlasBricksZ, int shadingPageCapacity, int transportPageCapacity, int surfelCapacity,
+            int reflectionResolution)
         {
             this.profile = profile;
             this.finestSpacing = finestSpacing;
@@ -40,6 +52,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
             this.atlasBricksZ = atlasBricksZ;
             this.shadingPageCapacity = shadingPageCapacity;
             this.transportPageCapacity = transportPageCapacity;
+            this.surfelCapacity = surfelCapacity;
+            visibilityValueCapacity = 8 * surfelCapacity;
+            seamCapacity = 32 * atlasBricksX * atlasBricksY * atlasBricksZ;
             this.reflectionResolution = reflectionResolution;
             atlasBrickCount = atlasBricksX * atlasBricksY * atlasBricksZ;
             finestBrickSize = 4.0f * finestSpacing;
@@ -49,9 +64,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         public static GlobalIlluminationProfile Create(EGlobalIlluminationProfile profile) => profile switch
         {
-            EGlobalIlluminationProfile.Mobile => new GlobalIlluminationProfile(profile, 1.0f, 64, 1.0f, 16, 16, 16, 16, 32, 32),
-            EGlobalIlluminationProfile.Standard => new GlobalIlluminationProfile(profile, 0.5f, 128, 0.5f, 32, 32, 16, 48, 96, 64),
-            EGlobalIlluminationProfile.High => new GlobalIlluminationProfile(profile, 0.25f, 256, 0.25f, 64, 64, 16, 128, 256, 128),
+            EGlobalIlluminationProfile.Mobile => new GlobalIlluminationProfile(profile, 1.0f, 32, 1.0f, 16, 16, 8, 4, 48, 512 * 1024, 32),
+            EGlobalIlluminationProfile.Standard => new GlobalIlluminationProfile(profile, 1.0f, 64, 1.0f, 32, 16, 16, 9, 80, 1024 * 1024, 64),
+            EGlobalIlluminationProfile.High => new GlobalIlluminationProfile(profile, 0.5f, 64, 0.5f, 32, 32, 16, 27, 128, 4096 * 1024, 128),
             _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, "Unknown global illumination profile."),
         };
     }

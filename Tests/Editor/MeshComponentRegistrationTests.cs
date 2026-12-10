@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Material material = null;
             MeshAsset asset = null;
             var pool = new ResourcePool();
-            var sceneWorld = new SceneWorld(pool, meshShader, InfinityMeshPasses.all, InfinityMeshPasses.Shadow);
+            var sceneWorld = new SceneWorld(pool, meshShader, InfinityMeshPasses.all, InfinityMeshPasses.Shadow, default, false);
             MeshComponent component = null;
             int geometryStates = MeshComponent.geometryStateCount;
             try
@@ -95,7 +95,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Material material = null;
             MeshAsset asset = null;
             var pool = new ResourcePool();
-            var sceneWorld = new SceneWorld(pool, meshShader, InfinityMeshPasses.all, InfinityMeshPasses.Shadow);
+            var sceneWorld = new SceneWorld(pool, meshShader, InfinityMeshPasses.all, InfinityMeshPasses.Shadow, default, false);
             MeshComponent component = null;
             try
             {
@@ -171,7 +171,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var meshShader = MeshTestUtility.LoadMeshDrawShader();
             var objects = new System.Collections.Generic.List<UnityEngine.Object>();
             var pool = new ResourcePool();
-            var sceneWorld = new SceneWorld(pool, meshShader, InfinityMeshPasses.all, InfinityMeshPasses.Shadow);
+            var sceneWorld = new SceneWorld(pool, meshShader, InfinityMeshPasses.all, InfinityMeshPasses.Shadow, default, false);
             MeshComponent component = null;
             int geometryStates = MeshComponent.geometryStateCount;
             try

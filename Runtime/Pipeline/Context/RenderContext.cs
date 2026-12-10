@@ -36,7 +36,8 @@ namespace InfinityTech.Rendering.Pipeline
             try
             {
                 resourcePool = new ResourcePool();
-                sceneWorld = new SceneWorld(resourcePool, meshDrawShader, capabilities.meshPasses, capabilities.shadowCasterPass);
+                sceneWorld = new SceneWorld(resourcePool, meshDrawShader, capabilities.meshPasses, capabilities.shadowCasterPass,
+                    settings.globalIllumination, settings.supportGlobalIllumination);
                 graph = new RGBuilder("RenderGraph", resourcePool, capabilities.asyncCompute && SystemInfo.supportsAsyncCompute);
                 graph.SetMeshWorld(sceneWorld.meshes);
                 atmosphereCache = new AtmosphereSharedCache(resourcePool);
@@ -48,7 +49,7 @@ namespace InfinityTech.Rendering.Pipeline
                 frameTransactions = new IFrameTransaction[]
                 {
                     atmosphereCache, shadingLookup, sceneWorld.lights.shadowCache, sceneWorld.lights.cookieAtlas, sceneWorld.probes.atlas,
-                    sceneWorld.decals.textures, sceneWorld.wind
+                    sceneWorld.decals.textures, sceneWorld.wind, sceneWorld.globalIllumination
                 };
             }
             catch (Exception constructionFailure)

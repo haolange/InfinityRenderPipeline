@@ -42,6 +42,9 @@ namespace InfinityTech.Rendering.LightPipeline
         readonly List<InfinityAdditionalLightData> m_WorldLights = new List<InfinityAdditionalLightData>(64);
         readonly Dictionary<ulong, int> m_WorldIndexById = new Dictionary<ulong, int>(64);
         NativeList<LightRecord> m_WorldRecords = new NativeList<LightRecord>(64, Allocator.Persistent);
+        // Per world light: the native culling mask (read again at repack, the edit rate) and the visibility hash of its pose.
+        readonly List<int> m_WorldCullingMasks = new List<int>(64);
+        readonly List<ulong> m_WorldVisibilityHashes = new List<ulong>(64);
         NativeArray<float4x4> m_WorldPoses;
         TransformAccessArray m_WorldTransforms;
         int m_WorldTableRevision = -1;
@@ -53,6 +56,8 @@ namespace InfinityTech.Rendering.LightPipeline
         public IReadOnlyList<InfinityAdditionalLightData> worldLights => m_WorldLights;
         public NativeArray<LightRecord> worldRecords => m_WorldRecords.AsArray();
         public int worldSunIndex => m_WorldSunIndex;
+        // LightRecordPack.ResolveVisibilityHash of each world light at this frame's pose.
+        public IReadOnlyList<ulong> worldVisibilityHashes => m_WorldVisibilityHashes;
 
         public LightModule(ResourcePool resourcePool, MeshPassId shadowCasterPass)
         {
@@ -104,19 +109,22 @@ namespace InfinityTech.Rendering.LightPipeline
             for (int i = 0; i < m_WorldLights.Count; ++i)
             {
                 Matrix4x4 pose = m_WorldPoses[i];
+                InfinityAdditionalLightData light = m_WorldLights[i];
+                LightRecord record;
                 if (repack)
                 {
                     // Membership admitted only valid shapes; an edit can invalidate one, which then renders nothing until the
                     // next membership change.
-                    LightRecordPack.PackWorld(m_WorldLights[i], pose, out LightRecord record);
-                    m_WorldRecords[i] = record;
+                    LightRecordPack.PackWorld(light, pose, out record);
+                    m_WorldCullingMasks[i] = light.attachedLight.cullingMask;
                 }
                 else
                 {
-                    LightRecord record = m_WorldRecords[i];
+                    record = m_WorldRecords[i];
                     LightRecordPack.ApplyPose(ref record, pose);
-                    m_WorldRecords[i] = record;
                 }
+                m_WorldRecords[i] = record;
+                m_WorldVisibilityHashes[i] = LightRecordPack.ResolveVisibilityHash(record, light.castShadows, light.shadowLayer, m_WorldCullingMasks[i]);
             }
             m_WorldEditRevision = editRevision;
         }
@@ -126,6 +134,8 @@ namespace InfinityTech.Rendering.LightPipeline
             m_WorldLights.Clear();
             m_WorldIndexById.Clear();
             m_WorldRecords.Clear();
+            m_WorldCullingMasks.Clear();
+            m_WorldVisibilityHashes.Clear();
             m_WorldSunIndex = -1;
             Light sun = RenderSettings.sun;
             int firstDirectional = -1;
@@ -140,6 +150,8 @@ namespace InfinityTech.Rendering.LightPipeline
                 m_WorldLights.Add(data);
                 m_WorldIndexById.Add(data.lightId, index);
                 m_WorldRecords.Add(default);
+                m_WorldCullingMasks.Add(0);
+                m_WorldVisibilityHashes.Add(0);
                 if (data.shape.kind == ELightKind.Directional)
                 {
                     if (firstDirectional < 0)
