@@ -52,6 +52,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public readonly List<ProbeSeamRecord> seams = new List<ProbeSeamRecord>();
         // Cooked visibility per light (index into BakeScene.lights): one value per surfel, or null for a light without shadows.
         public readonly List<byte[]> visibility = new List<byte[]>();
+        // Per light: false when a local light's range does not touch the page; it then has no cooked run.
+        public readonly List<bool> lightReaches = new List<bool>();
 
         public int ResolveDependency(PageCoord other)
         {

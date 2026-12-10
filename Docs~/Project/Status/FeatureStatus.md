@@ -2,6 +2,14 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Global illumination review fixes — harness, shader compile and static gate, 2026-12-10
+
+A read-only review of the global illumination batches found defects the static gates cannot see; this change fixes them. The module stages only when the solver can run (committed sky SH; an explicit Ray backend without hardware ray tracing is reported once and keeps the module off instead of failing every frame), so no residency is published without its upload. `CommitFrame` consumes the uploaded cooked runs before it releases left pages' runs. The Ray producer queues work only when the ray tracing scene was built. A page that starts shading has all its bricks gathered in that frame. Receivers sample only after a committed upload. A reseed keeps the runs and queues their cooked values again; a dropped run retries its allocation. The light visibility hash quantizes its inputs. The pass constructor requires the solver kernels. Smaller: collimated lights in the ray producer, cooked runs only for lights that reach the page, the payload page cached in the directory, scene extraction through the repository's `FindObjectsByType` overload with an explicit order.
+
+- **Harness — PASS** (56 of 56: quantized hash under one-ulp noise and a 2 mm move, dropped-run retry after the fence, invalidation keeping value ranges). **Shader compile — PASS** (solver 8 of 8; visibility shader through the compute wrapper). **Static check — PASS** (0 errors, 0 warnings; 62 tests; Roslyn parse 0 errors).
+- Review coverage: the global illumination core, baker, module, passes and shaders. The world light set, the frame-scope graph and the ray tracing instance table were not reviewed line by line in this pass.
+- `TODO(UNVERIFIED)`: compilation; that an existing project's Global Settings fill the new `[ResourcePath]` fields (`globalIlluminationSolveShader`, the visibility shader pair); that cooked light hashes baked in the Editor match the runtime's (`visibilityRunsUnproduced` is 0 right after a bake with unmoved lights).
+
 ### Global illumination bake runner — static gate, 2026-12-10
 
 `GlobalIlluminationBakeRunner` (volume Inspector **Bake**, **Window → Infinity → Lighting → Bake Global Illumination**) extracts static casters, materials and Infinity lights on the main thread (light hashes through `LightRecordPack.ResolveVisibilityHash`, the runtime's function), bakes on a worker thread with the BVH caster, writes the payload and asset next to the scene and assigns them with the cooked lights; the runtime rebuilds its directory on `GlobalIlluminationComponent.s_ContentRevision`. Cooked directional visibility traces across the scene like the runtime producer.

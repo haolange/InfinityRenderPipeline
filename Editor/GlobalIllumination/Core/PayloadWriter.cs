@@ -71,8 +71,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     surfelAlbedo.Add(PackAlbedo(surfel.albedo));
                     surfelEmission.Add(PackedRadiance.Encode(surfel.emission));
                 }
+                int runCount = 0;
                 for (int light = 0; light < page.visibility.Count; ++light)
                 {
+                    if (!page.lightReaches[light])
+                    {
+                        continue;
+                    }
+                    ++runCount;
                     byte[] lightValues = page.visibility[light];
                     runs.Add(new PayloadVisibilityRun
                     {
@@ -86,7 +92,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                         values.AddRange(lightValues);
                     }
                 }
-                entry.runCount = (uint)page.visibility.Count;
+                entry.runCount = (uint)runCount;
                 if (page.dependencies.Count > PayloadFormat.MaxDependencies)
                 {
                     throw new InvalidOperationException($"Page {page.coord} reads {page.dependencies.Count} other pages; at most {PayloadFormat.MaxDependencies} fit (transport distance above one page).");

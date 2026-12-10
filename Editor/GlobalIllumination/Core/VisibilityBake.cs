@@ -7,8 +7,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// <summary>
     /// The cooked visibility of every shadow-casting light at every surfel: the fraction of shadow rays from the surfel
     /// (offset half its radius along its normal) that reach the light, area-like lights with more rays spread over the source.
-    /// A light that casts no shadow stores no values (its runs are constant). The runtime's visibility backends produce the
-    /// same quantity into the same cache; a cooked run is its initial value.
+    /// A light that casts no shadow stores no values (its runs are constant), and a local light whose range does not touch the
+    /// page has no run (the runtime creates runs by the same rule). The runtime's visibility backends produce the same
+    /// quantity into the same cache; a cooked run is its initial value.
     /// </summary>
     public static class VisibilityBake
     {
@@ -19,9 +20,15 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             foreach (BakePage page in pages)
             {
                 page.visibility.Clear();
+                page.lightReaches.Clear();
+                Vector3 pageMin = PageAddress.OriginOf(page.coord);
+                Vector3 pageMax = pageMin + new Vector3(PageAddress.PageSize);
                 foreach (BakeLight light in scene.lights)
                 {
-                    if (!light.castShadows)
+                    Vector3 outside = Vector3.Max(Vector3.Max(pageMin - light.position, light.position - pageMax), Vector3.Zero);
+                    bool reaches = light.kind == EBakeLightKind.Directional || outside.LengthSquared() <= light.range * light.range;
+                    page.lightReaches.Add(reaches);
+                    if (!light.castShadows || !reaches)
                     {
                         page.visibility.Add(null);
                         continue;

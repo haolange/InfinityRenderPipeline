@@ -6,6 +6,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// The content version of a light's visibility: FNV-1a over every value that changes which surfels it reaches (position,
     /// rotation, shape, range, spot angles, cast shadows, culling mask, caster layers). Color and intensity are not part of it:
     /// they change the relight, not the visibility. A visibility run produced or cooked under another hash is stale.
+    ///
+    /// Continuous values enter quantized (<see cref="AddQuantized"/>): the baker and the runtime derive a light's pose through
+    /// different engine paths, and a last-bit difference must not make every cooked run stale. The steps are powers of two, so
+    /// values typed in decimal do not sit on a rounding boundary.
     /// </summary>
     public struct LightVisibilityHash
     {
@@ -33,6 +37,17 @@ namespace InfinityTech.Rendering.GlobalIllumination
         }
 
         public void Add(float data) => Add(unchecked((uint)BitConverter.SingleToInt32Bits(data)));
+
+        // Lengths and positions (meters): 1 / 1024. Unit directions, cosines and tangents: 1 / 8192.
+        public const float LengthStep = 1.0f / 1024.0f;
+        public const float DirectionStep = 1.0f / 8192.0f;
+
+        public void AddQuantized(float data, float step)
+        {
+            long quantized = (long)Math.Round((double)data / step, MidpointRounding.ToEven);
+            Add(unchecked((uint)quantized));
+            Add(unchecked((uint)(quantized >> 32)));
+        }
 
         public void Add(bool data) => Add(data ? 1u : 0u);
     }

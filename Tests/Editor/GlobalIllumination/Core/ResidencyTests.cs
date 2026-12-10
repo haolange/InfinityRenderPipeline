@@ -155,5 +155,38 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             int fits = table.Add(page: 1, lightKey: 11, surfelCount: 80, castsShadow: true);
             Assert.AreEqual(EVisibilityRunState.Unproduced, table.Evaluate(fits, 0, 0));
         }
+
+        // A dropped run is not dropped for good: it takes its values once the cache has room, and is then unproduced.
+        [Test]
+        public void VisibilityRuns_ADroppedRunGainsItsValuesWhenTheCacheHasRoom()
+        {
+            var table = new VisibilityRunTable(100);
+            int holder = table.Add(page: 0, lightKey: 1, surfelCount: 80, castsShadow: true);
+            int dropped = table.Add(page: 1, lightKey: 2, surfelCount: 60, castsShadow: true);
+            Assert.AreEqual(EVisibilityRunState.Dropped, table.Evaluate(dropped, 5, 1));
+            Assert.IsFalse(table.TryAllocateValues(dropped), "Still no room.");
+            table.Remove(holder);
+            Assert.IsFalse(table.TryAllocateValues(dropped), "The removed values wait for the fence.");
+            table.ReleaseRetireBatch(table.CloseRetireBatch());
+            Assert.IsTrue(table.TryAllocateValues(dropped));
+            Assert.AreEqual(EVisibilityRunState.Unproduced, table.Evaluate(dropped, 5, 1));
+            Assert.IsTrue(table.TryAllocateValues(dropped), "A run with values keeps them.");
+            int unshadowed = table.Add(page: 1, lightKey: 3, surfelCount: 10, castsShadow: false);
+            Assert.IsFalse(table.TryAllocateValues(unshadowed), "A light without shadows needs none.");
+        }
+
+        // An uncertain queue invalidates the content, not the runs: they keep their value ranges.
+        [Test]
+        public void VisibilityRuns_InvalidateAllKeepsTheValueRanges()
+        {
+            var table = new VisibilityRunTable(100);
+            int run = table.Add(page: 0, lightKey: 1, surfelCount: 90, castsShadow: true);
+            table.StageProduced(run, 3, 1);
+            table.Commit();
+            int valueBase = table.Run(run).valueBase;
+            table.InvalidateAll();
+            Assert.AreEqual(EVisibilityRunState.Unproduced, table.Evaluate(run, 3, 1));
+            Assert.AreEqual(valueBase, table.Run(run).valueBase);
+        }
     }
 }

@@ -123,6 +123,26 @@ namespace InfinityTech.Rendering.GlobalIllumination
             m_Runs[run] = record;
         }
 
+        /// <summary>
+        /// Gives a dropped run its values once the cache has room again (ranges come back after the reuse fence). True when
+        /// the run has values after the call; a run that gains them is unproduced.
+        /// </summary>
+        public bool TryAllocateValues(int run)
+        {
+            VisibilityRun record = m_Runs[run];
+            if (!record.castsShadow || record.valueBase >= 0)
+            {
+                return record.valueBase >= 0;
+            }
+            if (!m_Values.TryAllocate(record.surfelCount, out record.valueBase))
+            {
+                return false;
+            }
+            record.produced = false;
+            m_Runs[run] = record;
+            return true;
+        }
+
         public EVisibilityRunState Evaluate(int run, ulong liveHash, uint casterRevision)
         {
             VisibilityRun record = m_Runs[run];

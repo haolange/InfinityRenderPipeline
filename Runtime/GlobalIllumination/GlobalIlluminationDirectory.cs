@@ -43,6 +43,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public readonly List<Source> sources = new List<Source>();
         public ResidencyPage[] pages = Array.Empty<ResidencyPage>();
         public PageOrigin[] origins = Array.Empty<PageOrigin>();
+        // Each directory page's payload entry, read once when the directory is created.
+        public PayloadPage[] payloadPages = Array.Empty<PayloadPage>();
         public int[] dependencies = Array.Empty<int>();
         public int pageCount;
         public int componentsWithoutAsset;
@@ -67,6 +69,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             var indexByCoord = new Dictionary<PageCoord, int>();
             var pages = new List<ResidencyPage>();
             var origins = new List<PageOrigin>();
+            var payloadEntries = new List<PayloadPage>();
             var dependencyCoords = new List<PageCoord>();
             foreach (GlobalIlluminationComponent component in ordered)
             {
@@ -99,6 +102,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                         dependencyCount = (int)entry.dependencyCount,
                     });
                     origins.Add(new PageOrigin(source, payloadPage));
+                    payloadEntries.Add(entry);
                     for (int i = 0; i < entry.dependencyCount; ++i)
                     {
                         dependencyCoords.Add(payloadDependencies[entry.dependencyFirst + i]);
@@ -108,6 +112,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
             directory.pages = pages.ToArray();
             directory.origins = origins.ToArray();
+            directory.payloadPages = payloadEntries.ToArray();
             directory.pageCount = pages.Count;
             directory.dependencies = new int[dependencyCoords.Count];
             for (int i = 0; i < dependencyCoords.Count; ++i)

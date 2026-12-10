@@ -5,6 +5,7 @@ using UnityEngine;
 using Object = UnityEngine.Object;
 using UnityEngine.Rendering;
 using InfinityTech.Component;
+using InfinityTech.Core;
 using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.MeshPipeline;
 using NVector3 = System.Numerics.Vector3;
@@ -33,7 +34,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             var scene = new BakeScene { volumeMin = ToNumerics(bounds.min), volumeMax = ToNumerics(bounds.max) };
             uint owner = 1;
 
-            foreach (MeshComponent component in Object.FindObjectsByType<MeshComponent>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID))
+            foreach (MeshComponent component in FindSorted<MeshComponent>())
             {
                 MeshAsset asset = component.MeshAsset;
                 if (component.Mobility != EMeshMobility.Static || !component.AffectIndirectLighting || asset == null || asset.lodCount == 0)
@@ -51,7 +52,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 AddMesh(scene, mesh, component.transform.localToWorldMatrix, slots, owner++, reach);
             }
 
-            foreach (MeshRenderer renderer in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID))
+            foreach (MeshRenderer renderer in FindSorted<MeshRenderer>())
             {
                 if (!renderer.enabled || !renderer.staticShadowCaster || renderer.shadowCastingMode == ShadowCastingMode.Off
                     || renderer.GetComponent<MeshComponent>() != null)
@@ -67,7 +68,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
 
             var lights = new List<InfinityAdditionalLightData>();
-            foreach (InfinityAdditionalLightData data in Object.FindObjectsByType<InfinityAdditionalLightData>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID))
+            foreach (InfinityAdditionalLightData data in FindSorted<InfinityAdditionalLightData>())
             {
                 if (!data.isActiveAndEnabled || !LightRecordPack.PackWorld(data, data.transform.localToWorldMatrix, out LightRecord record))
                 {
@@ -89,6 +90,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
             cookedLights = lights.ToArray();
             return scene;
+        }
+
+        // The active objects of a type by entity id: the bake scene, and so the cooked light order, is reproducible.
+        internal static T[] FindSorted<T>() where T : Object
+        {
+            T[] found = Object.FindObjectsByType<T>();
+            Array.Sort(found, (left, right) => UnityEntityId.ToUInt64(left).CompareTo(UnityEntityId.ToUInt64(right)));
+            return found;
         }
 
         static void AddMesh(BakeScene scene, Mesh mesh, Matrix4x4 localToWorld, Material[] materials, uint owner, Bounds reach)

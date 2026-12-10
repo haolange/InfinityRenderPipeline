@@ -18,7 +18,7 @@ The bake reads static casters within the volume grown by twice its transport dis
 ## Runtime behavior
 
 - **Residency.** Pages near the camera shade; their neighbors relight. A page starts shading one frame after it and the pages it reads have been relit, so new pages fade in over the first frames.
-- **Visibility backend** (RP Asset → Global Illumination → Visibility Backend). **Automatic** uses shadow rays when the asset enables ray tracing on hardware, otherwise **Shadow Map**. **Ray** without hardware ray tracing is an error. The rays per frame budget refreshes moved or new lights; with a budget of 0 the field is pure cook. The Shadow Map producer is not implemented yet: on that backend moved or new lights contribute nothing to the field until a bake.
+- **Visibility backend** (RP Asset → Global Illumination → Visibility Backend). **Automatic** uses shadow rays when the asset enables ray tracing on hardware, otherwise **Shadow Map**. **Ray** without hardware ray tracing is a configuration error: it is logged once and Global Illumination stays off until the setting or the device changes. The rays per frame budget refreshes moved or new lights; with a budget of 0 the field is pure cook. The Shadow Map producer is not implemented yet: on that backend moved or new lights contribute nothing to the field until a bake.
 - **Falling back.** A position outside the shading pages continues with the Light Probe Proxy Volume, the light probes and the sky, as in [Baked lighting](baked-gi.md).
 - **Bare lights.** Only lights with Infinity Light Data are relit or cooked ([Lights](lights.md)).
 

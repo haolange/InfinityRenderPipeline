@@ -48,6 +48,13 @@ void LightSampleTarget(LightRecord light, float3 position, float2 u, out float3 
         distance = 1e6;
         return;
     }
+    if (LightHasFlag(light, LIGHT_FLAG_SPOT_BOX))
+    {
+        // A collimated emitter: every point is lit along the axis, from the emitter plane.
+        direction = -light.forward.xyz;
+        distance = max(dot(position - light.positionRange.xyz, light.forward.xyz), 0.0);
+        return;
+    }
     float3 up = cross(light.forward.xyz, light.right.xyz);
     float3 target = light.positionRange.xyz;
     if (light.area.x > 0 && light.area.y > 0 && LightHasFlag(light, LIGHT_FLAG_PLANAR))

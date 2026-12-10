@@ -1,3 +1,4 @@
+using System;
 using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
@@ -65,10 +66,11 @@ namespace InfinityTech.Rendering.Pipeline
     }
 
     /// <summary>
-    /// The global illumination solver of one frame, in the frame-scope graph after the ray tracing scene: uploads of the
-    /// staged residency and runs, the texture scatters, the Ray visibility refresh, the surfel relight, the probe gather and
-    /// the seam fix-up. The order follows the declared reads and writes (R18). Records nothing until the module staged a
-    /// frame and the sky SH has been committed once (the first frame of a pipeline).
+    /// The global illumination solver of one frame, in the frame-scope graph after the ray tracing scene. It resolves what the
+    /// module's staging depends on (the committed sky SH, the ray tracing environment), stages the module and records exactly
+    /// the staged work: uploads of the residency and runs, the texture scatters, the Ray visibility refresh, the surfel
+    /// relight, the probe gather and the seam fix-up. The order follows the declared reads and writes (R18). A frame the
+    /// module does not stage records nothing and publishes nothing.
     /// </summary>
     internal sealed class GlobalIlluminationPass
     {
@@ -77,12 +79,33 @@ namespace InfinityTech.Rendering.Pipeline
         readonly InfinityRayTracingEnvironment m_RayTracing;
         readonly AtmosphereSharedCache m_Atmosphere;
 
-        internal GlobalIlluminationPass(RGBuilder graph, InfinityRenderPipelineResources resources, InfinityRayTracingEnvironment rayTracing, AtmosphereSharedCache atmosphere)
+        /// <param name="enabled">The asset's light probe system is Global Illumination: the solver's kernels are then required.</param>
+        internal GlobalIlluminationPass(RGBuilder graph, InfinityRenderPipelineResources resources, InfinityRayTracingEnvironment rayTracing, AtmosphereSharedCache atmosphere, bool enabled)
         {
             m_RGBuilder = graph;
             m_Resources = resources;
             m_RayTracing = rayTracing;
             m_Atmosphere = atmosphere;
+            if (enabled)
+            {
+                PipelineKernels kernels = resources.kernels;
+                ThrowIfMissing(kernels.globalIlluminationUploadPageTable);
+                ThrowIfMissing(kernels.globalIlluminationUploadProbeStatic);
+                ThrowIfMissing(kernels.globalIlluminationUploadSurfelState);
+                ThrowIfMissing(kernels.globalIlluminationUploadVisibility);
+                ThrowIfMissing(kernels.globalIlluminationSurfelRelight);
+                ThrowIfMissing(kernels.globalIlluminationProbeGather);
+                ThrowIfMissing(kernels.globalIlluminationSeamResolve);
+                ThrowIfMissing(kernels.globalIlluminationSeamApply);
+            }
+        }
+
+        static void ThrowIfMissing(in ComputeKernel kernel)
+        {
+            if (!kernel.isValid)
+            {
+                throw new InvalidOperationException("InfinityRP: the light probe system is Global Illumination, but its solver is unavailable: " + kernel.missingReason);
+            }
         }
 
         struct GlobalIlluminationUploadPassData
@@ -122,12 +145,22 @@ namespace InfinityTech.Rendering.Pipeline
         internal void Record(in FrameScopeContext context)
         {
             GlobalIlluminationModule module = context.sceneWorld.globalIllumination;
-            if (!module.frameBuilt || module.relightPages.Length == 0)
+            if (!module.enabled)
             {
                 return;
             }
+            // The solver reads the sky the cameras committed last (one frame behind them); none exists in a pipeline's first
+            // frames, and the module then stages nothing.
             bool customSky = context.sceneWorld.skyLights.ResolveActive(out SkyLight skyLight) && skyLight.sourceMode == ESkyLightSource.Cubemap;
-            if (!m_Atmosphere.TryGetCommittedSkySH(customSky, out BufferHandle skyBufferHandle))
+            bool skyCommitted = m_Atmosphere.TryGetCommittedSkySH(customSky, out BufferHandle skyBufferHandle);
+            InfinityRayTracingEnvironment environment = m_RayTracing;
+            bool hardwareRayTracingReady = environment != null && environment.IsReady && environment.BackendKind == ERayTracingBackend.Hardware
+                && environment.GlobalIlluminationVisibilityShader != null;
+            // RayTracingScenePass records the scene and its instance table only when the environment holds instances.
+            bool raySceneBuilt = hardwareRayTracingReady && environment.InstanceCount > 0;
+            module.StageFrame(context.cameraCount > 0, context.interestPoint, context.sceneWorld.lights, context.sceneWorld.meshes, skyCommitted,
+                hardwareRayTracingReady, raySceneBuilt);
+            if (!module.frameBuilt)
             {
                 return;
             }
@@ -319,9 +352,8 @@ namespace InfinityTech.Rendering.Pipeline
                 });
             }
 
-            // 3. Ray visibility refresh.
-            InfinityRayTracingEnvironment environment = m_RayTracing;
-            if (module.visibilityWork.Length > 0 && environment != null && environment.IsReady && environment.GlobalIlluminationVisibilityShader != null)
+            // 3. Ray visibility refresh: the module queues work only for a built ray tracing scene.
+            if (module.visibilityWork.Length > 0)
             {
                 RGRayTracingPassHandle<GlobalIlluminationVisibilityPassData> passHandle = m_RGBuilder.AddRayTracingPass<GlobalIlluminationVisibilityPassData>(ProfilingSampler.Get(CustomSamplerId.TraceGlobalIlluminationVisibility));
                 ref GlobalIlluminationVisibilityPassData passData = ref passHandle.GetPassData();
@@ -355,6 +387,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             // 4. Relight: every transport page's surfels from the world lights, the probes or the sky transfer.
+            if (module.relightPages.Length > 0)
             {
                 RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.RelightGlobalIlluminationSurfels));
                 ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();

@@ -77,7 +77,8 @@ namespace InfinityTech.Rendering.LightPipeline
         /// <summary>
         /// The visibility content version of a world light (LightVisibilityHash): the shape and pose of its world record (a
         /// directional light's position does not change what it reaches), whether it casts shadows and its caster filters.
-        /// Radiance and the per-view fields are not part of it. The baker hashes cooked lights with this same function.
+        /// Radiance, the inner cone and the per-view fields are not part of it. Positions and lengths enter quantized to
+        /// 1 / 1024 m and directions and angle terms to 1 / 8192. The baker hashes cooked lights with this same function.
         /// </summary>
         public static ulong ResolveVisibilityHash(in LightRecord record, bool castShadows, ERenderingLayer shadowLayer, int cullingMask)
         {
@@ -85,24 +86,25 @@ namespace InfinityTech.Rendering.LightPipeline
             hash.Add((uint)(record.flags & ShapeFlags));
             if ((record.flags & LightRecordFlags.Directional) == 0)
             {
-                Add(ref hash, record.positionRange);
+                Add(ref hash, record.positionRange, GlobalIllumination.LightVisibilityHash.LengthStep);
             }
-            Add(ref hash, record.forward);
-            Add(ref hash, record.right);
-            Add(ref hash, record.shape);
-            Add(ref hash, record.area);
+            Add(ref hash, record.forward, GlobalIllumination.LightVisibilityHash.DirectionStep);
+            // right.w is the inner cone's falloff scale: it shapes the radiance, not the reach.
+            Add(ref hash, new Vector4(record.right.x, record.right.y, record.right.z, 0.0f), GlobalIllumination.LightVisibilityHash.DirectionStep);
+            Add(ref hash, record.shape, GlobalIllumination.LightVisibilityHash.DirectionStep);
+            Add(ref hash, record.area, GlobalIllumination.LightVisibilityHash.DirectionStep);
             hash.Add(castShadows);
             hash.Add((uint)shadowLayer);
             hash.Add(unchecked((uint)cullingMask));
             return hash.value;
         }
 
-        static void Add(ref GlobalIllumination.LightVisibilityHash hash, Vector4 value)
+        static void Add(ref GlobalIllumination.LightVisibilityHash hash, Vector4 value, float step)
         {
-            hash.Add(value.x);
-            hash.Add(value.y);
-            hash.Add(value.z);
-            hash.Add(value.w);
+            hash.AddQuantized(value.x, step);
+            hash.AddQuantized(value.y, step);
+            hash.AddQuantized(value.z, step);
+            hash.AddQuantized(value.w, step);
         }
 
         // Fraction of a local light left after Maximum Distance fading (1 = full, 0 = culled).

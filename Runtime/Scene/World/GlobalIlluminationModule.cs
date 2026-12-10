@@ -16,11 +16,12 @@ namespace InfinityTech.Rendering.SceneModules
     /// assets at the pipeline's profile, the resident pages around the frame's interest point and the light visibility runs
     /// of the transport pages.
     ///
-    /// Frame order: <see cref="StageFrame"/> (frame scope, after the world light set is up to date) stages the residency and
-    /// evaluates every run against the live light hashes and the static caster revision; the frame-scope passes read the
-    /// staged state; <see cref="CommitFrame"/> publishes it, creates the runs of entered pages and removes those of left ones.
-    /// A failed frame rolls the residency and this frame's productions back; an uncertain queue invalidates every produced run
-    /// and reseeds the resident pages from their cooked data.
+    /// Frame order: <see cref="StageFrame"/> (frame scope, after the world light set is up to date) stages the residency,
+    /// evaluates every run against the live light hashes and the static caster revision and builds the frame's GPU work; the
+    /// frame-scope pass records exactly that work; <see cref="CommitFrame"/> publishes it and removes the runs of left pages.
+    /// A frame that cannot run the solver (no committed sky, a configuration error) stages nothing, so nothing is published
+    /// without its upload. A failed frame rolls the residency and this frame's productions back; an uncertain queue
+    /// invalidates every produced run and uploads the resident pages again from their cooked data.
     /// </summary>
     internal sealed partial class GlobalIlluminationModule : IFrameTransaction, IDisposable
     {
@@ -45,6 +46,13 @@ namespace InfinityTech.Rendering.SceneModules
         bool m_Staged;
         bool m_ReseedPending;
         int m_StaticCasterRevision;
+        // The ray tracing scene was built this frame (it has instances): the Ray producer may trace.
+        bool m_RaySceneBuilt;
+        // A committed frame uploaded the field: receivers may sample it. Cleared while the GPU content is unknown.
+        bool m_FieldPublished;
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        bool m_ConfigurationErrorReported;
+#endif
         EVisibilityBackend m_VisibilityBackend = EVisibilityBackend.ShadowMap;
         GlobalIlluminationCounters m_Counters;
         readonly ResourcePool m_ResourcePool;
@@ -67,14 +75,14 @@ namespace InfinityTech.Rendering.SceneModules
         // Null until the first staged frame of an enabled module on a device with every format.
         public GlobalIlluminationPools pools => m_Pools;
 
+        public bool fieldPublished => m_FieldPublished;
+
         public VisibilityRunTable runs => m_Runs;
 
         public int staticCasterRevision => m_StaticCasterRevision;
 
         // The producer of light visibility resolved at the last StageFrame.
         public EVisibilityBackend visibilityBackend => m_VisibilityBackend;
-
-        public List<(int run, int source, int valueFirst)> pendingCookedRuns => m_PendingCookedRuns;
 
         /// <param name="resourcePool">The pool the field's GPU resources come from; they are created at the first staged frame.</param>
         public GlobalIlluminationModule(in GlobalIlluminationSettings settings, bool enabled, ResourcePool resourcePool)
@@ -95,7 +103,8 @@ namespace InfinityTech.Rendering.SceneModules
 
         /// <summary>
         /// The producer of light visibility for these settings. An explicit Ray without a ready hardware ray tracing
-        /// environment is a configuration error, raised here and not replaced by another backend.
+        /// environment is a configuration error and never becomes another backend; StageFrame reports it once and keeps the
+        /// module off before it asks here.
         /// </summary>
         public static EVisibilityBackend ResolveVisibilityBackend(EVisibilityBackend requested, bool rayReady)
         {
@@ -122,15 +131,39 @@ namespace InfinityTech.Rendering.SceneModules
 
         /// <summary>
         /// Stages this frame: the directory when the volume table changed, the residency around the interest point (kept when
-        /// the frame has no camera), and the state of every run.
+        /// the frame has no camera), the state of every run and the frame's GPU work. Stages nothing, and so publishes nothing,
+        /// when the solver cannot run this frame: the sky SH has not been committed yet, the visibility backend is Ray without a
+        /// ready hardware environment (a configuration error, reported once; no other backend takes its place), or the device
+        /// lacks a format.
         /// </summary>
+        /// <param name="skyCommitted">The sky SH the solver reads has been committed (false in a pipeline's first frames).</param>
         /// <param name="hardwareRayTracingReady">The pipeline's ray tracing environment is ready on a hardware backend.</param>
-        public void StageFrame(bool hasInterestPoint, Vector3 interestPoint, LightModule lights, MeshWorld meshes, bool hardwareRayTracingReady)
+        /// <param name="raySceneBuilt">That environment's scene was built this frame (it has instances).</param>
+        public void StageFrame(bool hasInterestPoint, Vector3 interestPoint, LightModule lights, MeshWorld meshes, bool skyCommitted,
+            bool hardwareRayTracingReady, bool raySceneBuilt)
         {
-            if (!enabled || !EnsurePools())
+            if (!enabled || !skyCommitted)
             {
                 return;
             }
+            if (settings.visibilityBackend == EVisibilityBackend.Ray && !hardwareRayTracingReady)
+            {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                if (!m_ConfigurationErrorReported)
+                {
+                    m_ConfigurationErrorReported = true;
+                    Debug.LogError("InfinityRP: global illumination is off: its visibility backend is Ray, but the hardware ray tracing environment is not ready. Enable ray tracing on the pipeline asset or choose Automatic or Shadow Map.");
+                }
+#endif
+                // Off means off for the receivers too; the next staged frame publishes again.
+                m_FieldPublished = false;
+                return;
+            }
+            if (!EnsurePools())
+            {
+                return;
+            }
+            m_RaySceneBuilt = raySceneBuilt;
             if (m_DirectoryRevision != table.revision || m_DirectoryContentRevision != GlobalIlluminationComponent.s_ContentRevision)
             {
                 RebuildDirectory();
@@ -187,6 +220,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
             // Accepted work may still write any resident surfel, probe or visibility value: their dynamic content is unknown.
             m_Runs.InvalidateAll();
+            m_FieldPublished = false;
             m_ReseedPending = true;
             ++m_Counters.reseedCount;
         }
@@ -206,6 +240,9 @@ namespace InfinityTech.Rendering.SceneModules
                 return;
             }
             m_Staged = false;
+            // The upload wrote every cooked run that was pending when the frame was built; none was queued since.
+            m_PendingCookedRuns.RemoveRange(0, m_UploadedCookedRuns);
+            m_UploadedCookedRuns = 0;
             for (int page = 0; page < m_Directory.pageCount; ++page)
             {
                 if (m_Residency.StagedLevel(page) == EPageResidency.None && m_PageRuns[page] != null)
@@ -224,8 +261,7 @@ namespace InfinityTech.Rendering.SceneModules
                     m_Residency.MarkReady(page);
                 }
             }
-            m_PendingCookedRuns.RemoveRange(0, m_UploadedCookedRuns);
-            m_UploadedCookedRuns = 0;
+            m_FieldPublished = true;
         }
 
         public void RollbackPending()
@@ -255,9 +291,6 @@ namespace InfinityTech.Rendering.SceneModules
             m_RetireTickets.Add((m_Residency.CloseRetireBatch(), m_Runs.CloseRetireBatch(), fence));
             m_Pools?.FlushRetired(fence);
         }
-
-        /// <summary>A page whose transport upload and first relight committed may feed shading pages.</summary>
-        public void MarkPageReady(int page) => m_Residency.MarkReady(page);
 
         public void Dispose()
         {
@@ -309,15 +342,17 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // The page's runs follow the world light set: cooked runs when the page first becomes resident, then one run per
-        // influencing light, at most MaxRunsPerPage.
+        // influencing light, at most MaxRunsPerPage. A dropped run asks for its values again every frame.
         void ReconcileRuns(int page, LightModule lights)
         {
             List<int> pageRuns = m_PageRuns[page];
+            bool queueCooked = false;
             if (pageRuns == null)
             {
                 pageRuns = m_FreeRunLists.Count > 0 ? m_FreeRunLists.Pop() : new List<int>(VisibilityRunTable.MaxRunsPerPage);
                 m_PageRuns[page] = pageRuns;
                 AddCookedRuns(page, pageRuns, lights);
+                queueCooked = true;
             }
             ResidencyPage entry = m_Directory.pages[page];
             Vector3 pageMin = PageAddress.OriginOf(entry.coord);
@@ -338,6 +373,11 @@ namespace InfinityTech.Rendering.SceneModules
                     continue;
                 }
                 m_Runs.SetCastsShadow(run, worldLights[worldIndex].castShadows);
+                VisibilityRun current = m_Runs.Run(run);
+                if (current.castsShadow && current.valueBase < 0)
+                {
+                    queueCooked |= m_Runs.TryAllocateValues(run);
+                }
                 m_PresentLights.Add(record.lightKey);
             }
             for (int worldIndex = 0; worldIndex < worldLights.Count; ++worldIndex)
@@ -354,34 +394,89 @@ namespace InfinityTech.Rendering.SceneModules
                 }
                 pageRuns.Add(m_Runs.Add(page, light.lightId, entry.surfelCount, light.castShadows));
             }
+            if (queueCooked)
+            {
+                QueueCookedRuns(page, lights);
+            }
         }
 
+        // One run per cooked run of the page whose light is in the world light set.
         void AddCookedRuns(int page, List<int> pageRuns, LightModule lights)
         {
             GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
             GlobalIlluminationDirectory.Source source = m_Directory.sources[origin.source];
             var reader = new PayloadReader(source.payload.AsReadOnlySpan());
-            PayloadPage payloadPage = reader.Read<PayloadPage>(EPayloadSection.Pages)[origin.payloadPage];
+            PayloadPage payloadPage = m_Directory.payloadPages[page];
             ReadOnlySpan<PayloadVisibilityRun> cookedRuns = reader.Read<PayloadVisibilityRun>(EPayloadSection.VisibilityRuns);
-            ReadOnlySpan<ulong> cookedHashes = reader.Read<ulong>(EPayloadSection.CookedLightHashes);
             InfinityAdditionalLightData[] cookedLights = source.component.cookedLights;
             for (int i = 0; i < payloadPage.runCount && pageRuns.Count < VisibilityRunTable.MaxRunsPerPage; ++i)
             {
                 PayloadVisibilityRun cooked = cookedRuns[(int)payloadPage.runFirst + i];
                 InfinityAdditionalLightData light = cooked.cookedLight < cookedLights.Length ? cookedLights[cooked.cookedLight] : null;
+                if (light && lights.ResolveWorldIndex(light.lightId) >= 0)
+                {
+                    pageRuns.Add(m_Runs.Add(page, light.lightId, (int)cooked.surfelCount, light.castShadows));
+                }
+            }
+        }
+
+        // Queues the cooked values of the page's unproduced runs whose light still has its cooked hash: the next upload
+        // writes them and stages them produced. Called when the page's runs are created, when a dropped run gains its values
+        // and when the resident content is uploaded again.
+        void QueueCookedRuns(int page, LightModule lights)
+        {
+            List<int> pageRuns = m_PageRuns[page];
+            GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
+            GlobalIlluminationDirectory.Source source = m_Directory.sources[origin.source];
+            var reader = new PayloadReader(source.payload.AsReadOnlySpan());
+            PayloadPage payloadPage = m_Directory.payloadPages[page];
+            ReadOnlySpan<PayloadVisibilityRun> cookedRuns = reader.Read<PayloadVisibilityRun>(EPayloadSection.VisibilityRuns);
+            ReadOnlySpan<ulong> cookedHashes = reader.Read<ulong>(EPayloadSection.CookedLightHashes);
+            InfinityAdditionalLightData[] cookedLights = source.component.cookedLights;
+            for (int i = 0; i < payloadPage.runCount; ++i)
+            {
+                PayloadVisibilityRun cooked = cookedRuns[(int)payloadPage.runFirst + i];
+                InfinityAdditionalLightData light = cooked.cookedLight < cookedLights.Length ? cookedLights[cooked.cookedLight] : null;
                 int worldIndex = light ? lights.ResolveWorldIndex(light.lightId) : -1;
-                if (worldIndex < 0)
+                if (worldIndex < 0 || cooked.constant != 0 || cookedHashes[(int)cooked.cookedLight] != lights.worldVisibilityHashes[worldIndex])
                 {
                     continue;
                 }
-                int run = m_Runs.Add(page, light.lightId, (int)cooked.surfelCount, light.castShadows);
-                pageRuns.Add(run);
-                bool matches = cookedHashes[(int)cooked.cookedLight] == lights.worldVisibilityHashes[worldIndex];
-                if (matches && cooked.constant == 0 && m_Runs.Run(run).valueBase >= 0)
+                int run = FindRun(pageRuns, light.lightId);
+                if (run < 0 || IsCookedPending(run))
+                {
+                    continue;
+                }
+                VisibilityRun record = m_Runs.Run(run);
+                if (record.valueBase >= 0 && !record.produced)
                 {
                     m_PendingCookedRuns.Add((run, origin.source, (int)cooked.valueFirst));
                 }
             }
+        }
+
+        int FindRun(List<int> pageRuns, ulong lightKey)
+        {
+            for (int i = 0; i < pageRuns.Count; ++i)
+            {
+                if (m_Runs.Run(pageRuns[i]).lightKey == lightKey)
+                {
+                    return pageRuns[i];
+                }
+            }
+            return -1;
+        }
+
+        bool IsCookedPending(int run)
+        {
+            for (int i = 0; i < m_PendingCookedRuns.Count; ++i)
+            {
+                if (m_PendingCookedRuns[i].run == run)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void CountRuns(int page, LightModule lights, bool refreshing)

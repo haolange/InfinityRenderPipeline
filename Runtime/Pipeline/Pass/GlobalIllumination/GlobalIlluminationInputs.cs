@@ -18,9 +18,10 @@ namespace InfinityTech.Rendering.Pipeline
 
     /// <summary>
     /// The global illumination field a surface pass samples through FetchBakedLighting: declared on the pass (Read) and
-    /// bound in its execute function (BindGlobal), which also sets the receiver keyword on or off. Inactive when the asset
-    /// does not select Global Illumination or the device lacks a format (the module has no pools); the constants are the
-    /// global GlobalIlluminationUniform the render call uploaded.
+    /// bound in its execute function (BindGlobal), which also sets the receiver keyword on or off. Inactive until a committed
+    /// frame has uploaded the field (GlobalIlluminationModule.fieldPublished): never when the asset does not select Global
+    /// Illumination, the device lacks a format or the module is off. The constants are the global GlobalIlluminationUniform
+    /// the render call uploaded.
     /// </summary>
     internal struct GlobalIlluminationInputs
     {
@@ -31,7 +32,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static GlobalIlluminationInputs Query(RGBuilder graph, GlobalIlluminationModule module)
         {
             GlobalIlluminationPools pools = module.pools;
-            if (!module.enabled || pools == null)
+            if (!module.fieldPublished)
             {
                 return default;
             }

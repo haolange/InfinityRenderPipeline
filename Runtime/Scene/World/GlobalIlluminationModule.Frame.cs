@@ -171,7 +171,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // reseed: every resident page is uploaded again from its cooked data (a pool texture was created, or the queue
-        // became uncertain).
+        // became uncertain). Runs keep their values' ranges; they are unproduced and their cooked values are queued again.
         void BuildFrame(LightModule lights, bool refreshing, bool reseed)
         {
             if (!m_PageRecords.IsCreated)
@@ -186,12 +186,13 @@ namespace InfinityTech.Rendering.SceneModules
             }
             if (reseed)
             {
+                m_Runs.InvalidateAll();
                 m_PendingCookedRuns.Clear();
                 for (int page = 0; page < m_PageRuns.Length; ++page)
                 {
                     if (m_PageRuns[page] != null)
                     {
-                        ReleasePageRuns(page);
+                        QueueCookedRuns(page, lights);
                     }
                 }
             }
@@ -215,13 +216,10 @@ namespace InfinityTech.Rendering.SceneModules
                 bool enteredTransport = reseed || m_Residency.Level(page) == EPageResidency.None;
                 bool enteredShading = shading && (reseed || m_Residency.Level(page) != EPageResidency.Shading);
                 ResidencyPage entry = m_Directory.pages[page];
-                GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
-                var reader = new PayloadReader(m_Directory.sources[origin.source].payload.AsReadOnlySpan());
-                PayloadPage payloadPage = reader.Read<PayloadPage>(EPayloadSection.Pages)[origin.payloadPage];
 
-                // Runs are created at the next StageFrame for a page that entered now; a reseeded page's runs come back the
-                // same way, so this frame relights it with no light runs.
-                List<int> pageRuns = enteredTransport ? null : m_PageRuns[page];
+                // A page that entered now has no runs yet (they are created at the next StageFrame), so this frame relights
+                // it without direct light.
+                List<int> pageRuns = m_PageRuns[page];
                 int runCount = pageRuns?.Count ?? 0;
                 m_PageRecords[allocation.slot] = new ProbePageRecord
                 {
@@ -253,22 +251,22 @@ namespace InfinityTech.Rendering.SceneModules
                 m_MaxRelightSurfels = Math.Max(m_MaxRelightSurfels, entry.surfelCount);
                 if (enteredTransport || enteredShading)
                 {
-                    UploadSurfels(reader, payloadPage, allocation, shading);
-                }
-                if (enteredTransport)
-                {
-                    (int x, int y, int z) texel = PageAddress.TableTexel(entry.coord);
-                    m_PageTablePairs.Add(new uint2((uint)(texel.x | texel.y << 10 | texel.z << 20), PageAddress.TableEntry(entry.coord, allocation.slot)));
-                }
-                if (enteredShading)
-                {
-                    UploadShading(reader, payloadPage, allocation, indexCells);
+                    UploadPage(page, allocation, shading, enteredTransport, enteredShading, indexCells);
                 }
                 if (shading)
                 {
+                    // A page that starts shading publishes gathered probes: its bricks are gathered in this frame whatever
+                    // the budget (its upload already costs as much); the round-robin budget covers the others.
                     for (int b = 0; b < entry.brickCount; ++b)
                     {
-                        m_ShadingBricks.Add((uint)(allocation.brickBase + b));
+                        if (enteredShading)
+                        {
+                            m_GatherBricks.Add((uint)(allocation.brickBase + b));
+                        }
+                        else
+                        {
+                            m_ShadingBricks.Add((uint)(allocation.brickBase + b));
+                        }
                     }
                     for (int s = 0; s < entry.seamCount; ++s)
                     {
@@ -277,7 +275,7 @@ namespace InfinityTech.Rendering.SceneModules
                 }
             }
 
-            // Round-robin gather within the budget.
+            // Round-robin gather of the already published bricks within the budget.
             int gatherCount = Math.Min(settings.gatherBricksPerFrame, m_ShadingBricks.Count);
             for (int i = 0; i < gatherCount; ++i)
             {
@@ -317,7 +315,7 @@ namespace InfinityTech.Rendering.SceneModules
         // the ShadowMap backend refreshes nothing and moved lights keep their cooked visibility at weight 0.
         bool TryRefreshRun(int slot, int run, in VisibilityRun record, int worldIndex, LightModule lights)
         {
-            if (m_VisibilityBackend != EVisibilityBackend.Ray || record.valueBase < 0)
+            if (m_VisibilityBackend != EVisibilityBackend.Ray || !m_RaySceneBuilt || record.valueBase < 0)
             {
                 return false;
             }
@@ -338,7 +336,28 @@ namespace InfinityTech.Rendering.SceneModules
             return true;
         }
 
-        void UploadSurfels(PayloadReader reader, in PayloadPage payloadPage, in PageAllocation allocation, bool shading)
+        // The payload of a page that entered transport or shading, translated to its resident slots.
+        void UploadPage(int page, in PageAllocation allocation, bool shading, bool enteredTransport, bool enteredShading, int indexCells)
+        {
+            GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
+            var reader = new PayloadReader(m_Directory.sources[origin.source].payload.AsReadOnlySpan());
+            PayloadPage payloadPage = m_Directory.payloadPages[page];
+            // Surfel records carry the probe references, which change when the page starts shading; the surfel state (cooked
+            // albedo and emission, no incoming light) is written only when the page enters transport.
+            UploadSurfels(reader, payloadPage, allocation, shading, enteredTransport);
+            if (enteredTransport)
+            {
+                PageCoord coord = m_Directory.pages[page].coord;
+                (int x, int y, int z) texel = PageAddress.TableTexel(coord);
+                m_PageTablePairs.Add(new uint2((uint)(texel.x | texel.y << 10 | texel.z << 20), PageAddress.TableEntry(coord, allocation.slot)));
+            }
+            if (enteredShading)
+            {
+                UploadShading(reader, payloadPage, allocation, indexCells);
+            }
+        }
+
+        void UploadSurfels(PayloadReader reader, in PayloadPage payloadPage, in PageAllocation allocation, bool shading, bool uploadState)
         {
             ReadOnlySpan<SurfelRecord> surfels = reader.Read<SurfelRecord>(EPayloadSection.Surfels).Slice((int)payloadPage.surfelFirst, (int)payloadPage.surfelCount);
             ReadOnlySpan<uint> albedo = reader.Read<uint>(EPayloadSection.SurfelAlbedo).Slice((int)payloadPage.surfelFirst, (int)payloadPage.surfelCount);
@@ -355,7 +374,10 @@ namespace InfinityTech.Rendering.SceneModules
                     surfel.probeRef3 = ResidentProbeReference(surfel.probeRef3, allocation.brickBase);
                 }
                 m_SurfelUploads.Add(surfel);
-                m_SurfelStateQuads.Add(new uint4((uint)(allocation.surfelBase + i), albedo[i], emission[i], 0u));
+                if (uploadState)
+                {
+                    m_SurfelStateQuads.Add(new uint4((uint)(allocation.surfelBase + i), albedo[i], emission[i], 0u));
+                }
             }
         }
 
@@ -465,8 +487,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        // Receivers sample once the module has pools and a directory; a position outside the shading pages is a miss.
-        public GlobalIlluminationUniform ResolveUniform(int frameIndex) =>
-            GlobalIlluminationUniform.Create(profile, enabled && m_Pools != null && m_Directory.pageCount > 0, frameIndex);
+        // Receivers sample once a committed frame uploaded the field; a position outside the shading pages is a miss.
+        public GlobalIlluminationUniform ResolveUniform(int frameIndex) => GlobalIlluminationUniform.Create(profile, m_FieldPublished, frameIndex);
     }
 }

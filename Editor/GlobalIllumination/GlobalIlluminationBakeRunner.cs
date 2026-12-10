@@ -38,7 +38,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         static void BakeAllVolumes()
         {
             EGlobalIlluminationProfile profile = ResolveActiveProfile();
-            foreach (GlobalIlluminationComponent volume in Object.FindObjectsByType<GlobalIlluminationComponent>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID))
+            foreach (GlobalIlluminationComponent volume in GlobalIlluminationSceneExtraction.FindSorted<GlobalIlluminationComponent>())
             {
                 Enqueue(volume, profile);
             }
