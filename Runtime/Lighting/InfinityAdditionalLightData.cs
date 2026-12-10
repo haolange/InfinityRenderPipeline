@@ -88,7 +88,7 @@ namespace InfinityTech.Component
             set
             {
                 m_ShadowDistance = IsOwnShadowDistance(value) ? value : 0.0f;
-                s_LongestShadowDistanceDirty = true;
+                ++s_ShadowDistanceRevision;
             }
         }
 
@@ -100,35 +100,15 @@ namespace InfinityTech.Component
         internal static float ResolveShadowDistance(InfinityAdditionalLightData data, float assetShadowDistance)
             => data != null && IsOwnShadowDistance(data.m_ShadowDistance) ? data.m_ShadowDistance : assetShadowDistance;
 
-        static float s_LongestShadowDistance;
-        static bool s_LongestShadowDistanceDirty = true;
-
-        // The longest shadow distance an enabled local light sets, 0 when none sets one. Culling reaches it so a light that
-        // outranges the asset's Shadow Distance keeps its casters. Rebuilt only after an enable, disable or edit (a light's
-        // kind changes through a shape edit, which marks it too).
-        internal static float ResolveLongestShadowDistance()
-        {
-            if (s_LongestShadowDistanceDirty)
-            {
-                float longest = 0.0f;
-                foreach (InfinityAdditionalLightData data in s_Registry.components)
-                {
-                    if (IsOwnShadowDistance(data.m_ShadowDistance) && data.shape.kind == ELightKind.Local)
-                    {
-                        longest = Mathf.Max(longest, data.m_ShadowDistance);
-                    }
-                }
-                s_LongestShadowDistance = longest;
-                s_LongestShadowDistanceDirty = false;
-            }
-            return s_LongestShadowDistance;
-        }
+        // Advances on every edit that can change a light's own shadow distance or its kind (a shape edit): the edit half of
+        // the version LightModule derives the longest shadow distance from. Membership is the light table's revision.
+        internal static int s_ShadowDistanceRevision;
 
 #if UNITY_EDITOR
         // Inspector and Undo edits write the serialized field directly.
         void OnValidate()
         {
-            s_LongestShadowDistanceDirty = true;
+            ++s_ShadowDistanceRevision;
         }
 #endif
 
@@ -147,7 +127,7 @@ namespace InfinityTech.Component
         {
             m_Shape = value;
             m_ShapeAuthored = true;
-            s_LongestShadowDistanceDirty = true;
+            ++s_ShadowDistanceRevision;
             LightShapeUtility.ApplyToUnityLight(attachedLight, m_Shape);
         }
 
@@ -172,7 +152,7 @@ namespace InfinityTech.Component
         {
             m_Shape = LightShapeUtility.FromUnityLight(attachedLight);
             m_ShapeAuthored = true;
-            s_LongestShadowDistanceDirty = true;
+            ++s_ShadowDistanceRevision;
         }
 
         // Adopts the native shape when the component is added, so adding it never changes how the light renders.
@@ -214,13 +194,11 @@ namespace InfinityTech.Component
             m_UnityLight = GetComponent<Light>();
             m_RegisteredLightId = UnityEntityId.ToUInt64(m_UnityLight);
             s_Registry.Register(m_RegisteredLightId, this);
-            s_LongestShadowDistanceDirty = true;
         }
 
         protected override void UnRegister()
         {
             s_Registry.Unregister(m_RegisteredLightId);
-            s_LongestShadowDistanceDirty = true;
         }
     }
 }

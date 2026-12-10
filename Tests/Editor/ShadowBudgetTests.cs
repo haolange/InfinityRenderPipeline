@@ -2,6 +2,7 @@ using NUnit.Framework;
 using UnityEngine;
 using Unity.Collections;
 using InfinityTech.Component;
+using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.LightPipeline;
 
 namespace InfinityTech.Rendering.Pipeline.Tests
@@ -301,41 +302,63 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        // The scene transaction that publishes the light table, then the value culling reads.
+        static float PublishAndResolve(LightModule module)
+        {
+            module.Prepare();
+            module.Commit();
+            return module.ResolveLongestShadowDistance();
+        }
+
         [Test]
         public void LongestShadowDistance_FollowsEditsEnablesAndDisables()
         {
-            float before = InfinityAdditionalLightData.ResolveLongestShadowDistance();
-            float longer = before + 1000f;
+            var pool = new ResourcePool();
+            var module = new LightModule(pool, default);
             var go = new UnityEngine.GameObject("LongestShadowDistanceLight", typeof(UnityEngine.Light));
             var sun = new UnityEngine.GameObject("LongestShadowDistanceSun", typeof(UnityEngine.Light));
             try
             {
+                float before = PublishAndResolve(module);
+                float longer = before + 1000f;
                 sun.GetComponent<UnityEngine.Light>().type = UnityEngine.LightType.Directional;
                 var sunData = sun.AddComponent<InfinityAdditionalLightData>();
                 sunData.shadowDistance = longer * 10f;
-                Assert.AreEqual(before, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "A directional light's value is not read.");
+                Assert.AreEqual(before, PublishAndResolve(module), "A directional light's value is not read.");
 
                 var data = go.AddComponent<InfinityAdditionalLightData>();
-                Assert.AreEqual(before, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "0 adds no distance.");
                 data.shadowDistance = longer;
-                Assert.AreEqual(longer, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "An edit is seen.");
+                Assert.AreEqual(before, module.ResolveLongestShadowDistance(), "An unpublished light is not read.");
+                Assert.AreEqual(longer, PublishAndResolve(module), "A published light is read.");
+                data.shadowDistance = 0f;
+                Assert.AreEqual(before, module.ResolveLongestShadowDistance(), "0 adds no distance.");
+                data.shadowDistance = longer;
+                Assert.AreEqual(longer, module.ResolveLongestShadowDistance(), "An edit is seen.");
                 data.enabled = false;
-                Assert.AreEqual(before, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "A disabled light stops counting.");
+                Assert.AreEqual(longer, module.ResolveLongestShadowDistance(), "A disable is seen when the table publishes.");
+                Assert.AreEqual(before, PublishAndResolve(module), "A disabled light stops counting.");
                 data.enabled = true;
-                Assert.AreEqual(longer, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "A re-enabled light counts again.");
+                Assert.AreEqual(longer, PublishAndResolve(module), "A re-enabled light counts again.");
                 using (var serialized = new UnityEditor.SerializedObject(data))
                 {
                     serialized.FindProperty("m_ShadowDistance").floatValue = longer + 1f;
                     serialized.ApplyModifiedPropertiesWithoutUndo();
                 }
-                Assert.AreEqual(longer + 1f, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "An inspector edit is seen.");
+                Assert.AreEqual(longer + 1f, module.ResolveLongestShadowDistance(), "An inspector edit is seen.");
+
+                UnityEngine.Object.DestroyImmediate(go);
+                Assert.AreEqual(before, PublishAndResolve(module), "A destroyed light stops counting.");
             }
             finally
             {
-                UnityEngine.Object.DestroyImmediate(go);
+                if (go != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(go);
+                }
                 UnityEngine.Object.DestroyImmediate(sun);
+                module.Dispose();
+                pool.Dispose();
             }
-            Assert.AreEqual(before, InfinityAdditionalLightData.ResolveLongestShadowDistance(), "A destroyed light stops counting.");
         }
     }
 }

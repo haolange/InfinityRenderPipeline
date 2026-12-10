@@ -2,6 +2,13 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Committed light table for the longest local shadow distance — static gate only, 2026-12-10
+
+`LightModule.ResolveLongestShadowDistance` replaces the component-side static cache: culling now reads the published light table instead of the live registry. `InfinityAdditionalCameraData.attachedCamera` was removed. No Editor was available.
+
+- **Static check — PASS.** `static_check.py` reported 0 errors and 0 warnings, and its 61 tests passed.
+- `TODO(UNVERIFIED)`: compilation, and `ShadowBudgetTests.LongestShadowDistance_FollowsEditsEnablesAndDisables` rewritten to drive a `LightModule` through Prepare and Commit; the per-light shadow distance image check of 2026-12-09 on that path.
+
 ### Scene view wireframe — local Metal acceptance, 2026-12-10
 
 The 2026-12-09 macOS acceptance run reported Wireframe mode as a black image with large gray triangles and Shaded Wireframe with missing lines. `Render` now switches Unity's `GL.wireframe` off for the frame and back on after submission, and the pipeline draws the wireframe from its own opaque depth lists (`MeshComponent` included), composited onto the display color.
