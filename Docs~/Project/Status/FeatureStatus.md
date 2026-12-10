@@ -2,6 +2,14 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Global illumination core — offline harness, 2026-12-10
+
+`Runtime/GlobalIllumination/Core` (engine-free) holds the GPU records, B10G11R11 and L1/L0 ratio encodings, the probe basis, gather directions and lattice rotations, page and brick addressing, gather sources, the transport surfel mapping, the visibility resolve reference, light visibility hashing and the payload reader.
+
+- **Harness — PASS.** `dotnet build Tools/GlobalIllumination~/Core/Core.csproj` (.NET Standard 2.1, C# 9, warnings as errors) succeeded; `dotnet run --project Tools/GlobalIllumination~/Harness -- test` passed 33 of 33 on .NET 8: round trips and rounding of the radiance format, the exact ratio zero, unbiased spatial dither, |L1| ≤ L0 for non-negative radiance, constant and cosine-lobe projection within 1 %, the zonal second order, an exact toroidal tag over the whole coordinate range, thin-wall surfel mapping, PCF against a half-plane, hash stability and payload validation.
+- **Static check — PASS** (0 errors, 0 warnings; 62 static-check tests).
+- `TODO(UNVERIFIED)`: the same tests in the Unity Test Runner; `GpuRecordLayout` for the global illumination records.
+
 ### Ray tracing scene, instance table and caster set — static gate, 2026-12-10
 
 `InfinityRayTracingEnvironment` keeps an instance table whose slot is each instance's Unified Ray Tracing instance ID, sets instance mask `0x01` on every instance and `0x02` on the global illumination caster set (static `MeshComponent`s with Affect Indirect, native static shadow casters), and the frame-scope `RayTracingScenePass` uploads the table and builds the structure before the cameras. `AffectIndirect` is set only for static meshes. The raytracing encoder binds Unified Ray Tracing buffers and constant buffers.

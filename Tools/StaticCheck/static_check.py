@@ -500,7 +500,7 @@ def check_scalar_uploads(repo, out):
             out.append(('ERROR', 'scalarupload', f'{rel}: {unscoped} scalar SetCompute*Param calls (limit {SCALAR_UPLOAD_LIMIT}); write per-pass values as one record with WriteConstants'))
 
 FRAME_ALLOC_ROOTS = ('Runtime/Pipeline/', 'Runtime/Mesh/', 'Runtime/Lighting/', 'Runtime/RenderGraph/', 'Runtime/Atmosphere/', 'Runtime/GPUResource/',
-                     'Runtime/Decal/', 'Runtime/Reflection/')
+                     'Runtime/Decal/', 'Runtime/Reflection/', 'Runtime/GlobalIllumination/')
 FRAME_ALLOC_EXEMPT_FILES = re.compile(r'^Runtime/(?:Validation|Pipeline/Capture|Pipeline/Debug|Pipeline/Settings|Mesh/MeshComponent|Mesh/MeshAsset)')
 # Methods that run at frame or camera rate. Growth, construction and disposal run at change rate and are not scanned.
 FRAME_ALLOC_METHOD = re.compile(r'^(?:Record|Raster|Compute|Copy|Trace|Cull|Upload|Produce|Submit|Render|Prepare|Update|Execute|'
@@ -1479,6 +1479,8 @@ LAYERS['Runtime/Decal/'] = ('Pipeline', 'LightPipeline', 'Reflection', 'Volume',
 LAYERS['Runtime/AnalyticShadow/'] = ('Pipeline', 'LightPipeline', 'Reflection', 'Decal', 'Volume', 'Atmosphere')
 LAYERS['Runtime/Temporal/'] = ('Pipeline', 'LightPipeline', 'Reflection', 'Decal', 'AnalyticShadow', 'Volume', 'Atmosphere')
 LAYERS['Runtime/Scene/World/'] = ('Pipeline', 'Volume', 'Atmosphere')
+# Global illumination data, residency and the engine-free core sit below the pipeline like the lighting layer.
+LAYERS['Runtime/GlobalIllumination/'] = ('Pipeline', 'Volume', 'Atmosphere')
 
 
 STATIC_ID_INIT = re.compile(r'^\s*(?:(?:public|internal|private|protected)\s+)?static\s+(?!readonly\b)(?!const\b)[\w.<>\[\]]+\s+(\w+)\s*=\s*'
@@ -1491,7 +1493,8 @@ def check_static_ids(repo, out):
                 out.append(('ERROR', 'staticid', f'{os.path.relpath(p, repo)}: {m.group(1)} is a mutable static; make it static readonly'))
 
 
-HOT_PATH_DIRS = ('Runtime/Pipeline/Pass', 'Runtime/Mesh', 'Runtime/Lighting', 'Runtime/Reflection', 'Runtime/Decal', 'Runtime/AnalyticShadow', 'Runtime/Spatial', 'Runtime/Temporal')
+HOT_PATH_DIRS = ('Runtime/Pipeline/Pass', 'Runtime/Mesh', 'Runtime/Lighting', 'Runtime/Reflection', 'Runtime/Decal', 'Runtime/AnalyticShadow', 'Runtime/Spatial', 'Runtime/Temporal',
+                 'Runtime/GlobalIllumination')
 HOT_PATH_LOOKUPS = re.compile(r'\b(FindKernel|HasKernel|FindPass)\s*\(|\bnew\s+LocalKeyword\s*\(')
 DIAGNOSTICS_FILE = re.compile(r'^\ufeff?#if UNITY_EDITOR \|\| UNITY_ENABLE_CHECKS\s*$', re.M)
 

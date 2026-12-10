@@ -75,6 +75,21 @@ class StaticCheckTests(unittest.TestCase):
         self.assertEqual(['Runtime/Lighting/Leaky.cs:3', 'Runtime/Lighting/Leaky.cs:4', 'Runtime/Lighting/Leaky.cs:5',
                           'Runtime/Lighting/Leaky.cs:6', 'Runtime/Lighting/Leaky.cs:7'], [o[2].split(': ')[0] for o in out])
 
+    def test_global_illumination_sits_below_the_pipeline(self):
+        self.write('Runtime/GlobalIllumination/GlobalIlluminationModule.cs', 'using InfinityTech.Rendering.Pipeline;\nclass GlobalIlluminationModule { }\n')
+        self.write('Runtime/GlobalIllumination/Core/PageAddress.cs', 'namespace InfinityTech.Rendering.GlobalIllumination { class PageAddress { } }\n')
+        out = []
+        static_check.check_layering(str(self.repo), out)
+        self.assertEqual(['Runtime/GlobalIllumination/GlobalIlluminationModule.cs:1'], [o[2].split(': ')[0] for o in out])
+        self.write('Runtime/GlobalIllumination/Residency.cs', 'class Residency { void UpdateResidency(int count) { var pages = new int[count]; } }\n')
+        out = []
+        static_check.check_frame_allocations(str(self.repo), out)
+        self.assertEqual(['framealloc'], [o[1] for o in out])
+        self.write('Runtime/GlobalIllumination/Kernels.cs', 'class Kernels { void Record(ComputeShader s) { s.FindKernel("Gather"); } }\n')
+        out = []
+        static_check.check_hot_path_lookups(str(self.repo), out)
+        self.assertEqual(['hotpathlookup'], [o[1] for o in out])
+
     def test_mesh_graph_names_no_pipeline(self):
         self.write('Runtime/Mesh/Graph/MeshGraphExtension.cs', 'using InfinityTech.Rendering.RenderGraph;\nclass MeshGraphExtension { }\n')
         out = []

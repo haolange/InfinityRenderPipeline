@@ -13,9 +13,11 @@ Pending.txt*
 ExportedObj/
 .consulo/
 *.csproj
-# The offline composition harness keeps its project files as sources; only its build output is ignored.
+# The offline composition and global illumination harnesses keep their project files as sources; only their build output is ignored.
 !Tools/ShaderComposition~/**/*.csproj
+!Tools/GlobalIllumination~/**/*.csproj
 Tools/ShaderComposition~/**/bin/
+Tools/GlobalIllumination~/**/bin/
 *.unityproj
 *.sln
 *.suo

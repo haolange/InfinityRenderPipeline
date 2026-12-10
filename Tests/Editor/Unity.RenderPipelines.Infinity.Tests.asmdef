@@ -12,7 +12,8 @@
         "Unity.RenderPipelines.Infinity.Editor",
         "Unity.RenderPipelines.Infinity.ShaderComposition",
         "Unity.RenderPipelines.Core.Runtime",
-        "Unity.RenderPipelines.Core.Editor"
+        "Unity.RenderPipelines.Core.Editor",
+        "Unity.RenderPipelines.Infinity.GlobalIllumination.Core"
     ],
     "includePlatforms": [
         "Editor"
