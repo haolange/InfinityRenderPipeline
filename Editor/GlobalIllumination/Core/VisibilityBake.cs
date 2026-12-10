@@ -1,0 +1,56 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace InfinityTech.Rendering.GlobalIllumination.Editor
+{
+    /// <summary>
+    /// The cooked visibility of every shadow-casting light at every surfel: the fraction of shadow rays from the surfel
+    /// (offset half its radius along its normal) that reach the light, area-like lights with more rays spread over the source.
+    /// A light that casts no shadow stores no values (its runs are constant). The runtime's visibility backends produce the
+    /// same quantity into the same cache; a cooked run is its initial value.
+    /// </summary>
+    public static class VisibilityBake
+    {
+        public static void Bake(BakeScene scene, List<BakePage> pages, IRayCaster caster, in BakeSettings settings)
+        {
+            foreach (BakePage page in pages)
+            {
+                page.visibility.Clear();
+                foreach (BakeLight light in scene.lights)
+                {
+                    if (!light.castShadows)
+                    {
+                        page.visibility.Add(null);
+                        continue;
+                    }
+                    var values = new byte[page.surfels.Count];
+                    int rays = light.size > 0.0f ? settings.areaVisibilityRays : settings.punctualVisibilityRays;
+                    for (int s = 0; s < values.Length; ++s)
+                    {
+                        BakeSurfel surfel = page.surfels[s];
+                        Vector3 origin = surfel.position + surfel.normal * (0.5f * surfel.radius + 1e-3f);
+                        int lit = 0;
+                        for (int r = 0; r < rays; ++r)
+                        {
+                            Vector3 jitter = ProbeDirections.Fibonacci(r, rays) * light.size;
+                            if (light.kind == EBakeLightKind.Directional)
+                            {
+                                Vector3 toLight = Vector3.Normalize(-light.direction + jitter);
+                                lit += caster.TraceAny(origin, toLight, settings.transportDistance) ? 0 : 1;
+                            }
+                            else
+                            {
+                                Vector3 delta = light.position + jitter - origin;
+                                float distance = delta.Length();
+                                lit += distance <= 1e-4f || !caster.TraceAny(origin, delta / distance, distance - 1e-3f) ? 1 : 0;
+                            }
+                        }
+                        values[s] = (byte)Math.Clamp((int)MathF.Round(lit * 255.0f / rays), 0, 255);
+                    }
+                    page.visibility.Add(values);
+                }
+            }
+        }
+    }
+}

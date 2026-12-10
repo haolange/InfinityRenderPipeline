@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace InfinityTech.Rendering.GlobalIllumination.Editor
+{
+    /// <summary>
+    /// A probe on the face of a fine brick that borders a coarser brick, and does not lie on the coarser lattice, takes its
+    /// value from the coarser brick after every gather, so the field is continuous across the level change. A payload seam
+    /// record holds the destination as a page-local probe (brick * 125 + probe) and the source as the coarse page-local brick
+    /// (bits 0-19) with the destination's position in it in half coarse cells (3 x 4 bits from bit 20); the runtime replaces
+    /// both bricks by their pool slots.
+    /// </summary>
+    public static class SeamGeneration
+    {
+        public static void Generate(List<BakePage> pages, in GlobalIlluminationProfile profile)
+        {
+            int resolution = profile.indexResolution;
+            foreach (BakePage page in pages)
+            {
+                page.seams.Clear();
+                Vector3 pageOrigin = PageAddress.OriginOf(page.coord);
+                for (int b = 0; b < page.bricks.Count; ++b)
+                {
+                    BakeBrick brick = page.bricks[b];
+                    int span = 1 << brick.level;
+                    for (int p = 0; p < BrickLayout.ProbesPerBrick; ++p)
+                    {
+                        int x = p % 5, y = p / 5 % 5, z = p / 25;
+                        if (x != 0 && x != 4 && y != 0 && y != 4 && z != 0 && z != 4)
+                        {
+                            continue;
+                        }
+                        // The index cell just outside the face the probe lies on (the first face that borders a coarser brick).
+                        for (int axis = 0; axis < 3; ++axis)
+                        {
+                            int coordinate = axis == 0 ? x : axis == 1 ? y : z;
+                            if (coordinate != 0 && coordinate != 4)
+                            {
+                                continue;
+                            }
+                            int step = coordinate == 0 ? -1 : span;
+                            int cx = brick.originX + (axis == 0 ? step : 0) + (axis != 0 ? Math.Min(x * span / 4, span - 1) : 0);
+                            int cy = brick.originY + (axis == 1 ? step : 0) + (axis != 1 ? Math.Min(y * span / 4, span - 1) : 0);
+                            int cz = brick.originZ + (axis == 2 ? step : 0) + (axis != 2 ? Math.Min(z * span / 4, span - 1) : 0);
+                            if ((uint)cx >= (uint)resolution || (uint)cy >= (uint)resolution || (uint)cz >= (uint)resolution)
+                            {
+                                continue;
+                            }
+                            BrickLayout.TryDecodeIndexEntry(page.index[BrickLayout.IndexOf(cx, cy, cz, resolution)], out int coarseIndex, out int coarseLevel, out _);
+                            if (coarseLevel <= brick.level)
+                            {
+                                continue;
+                            }
+                            BakeBrick coarse = page.bricks[coarseIndex];
+                            float coarseSpacing = BrickLayout.Spacing(profile.finestSpacing, coarseLevel);
+                            Vector3 coarseOrigin = pageOrigin + new Vector3(coarse.originX, coarse.originY, coarse.originZ) * profile.finestBrickSize;
+                            Vector3 halfCells = (brick.probePositions[p] - coarseOrigin) / (0.5f * coarseSpacing);
+                            int hx = Math.Clamp((int)MathF.Round(halfCells.X), 0, 8);
+                            int hy = Math.Clamp((int)MathF.Round(halfCells.Y), 0, 8);
+                            int hz = Math.Clamp((int)MathF.Round(halfCells.Z), 0, 8);
+                            if (hx % 2 == 0 && hy % 2 == 0 && hz % 2 == 0)
+                            {
+                                // On the coarse lattice: both bricks gather the same position alike.
+                                break;
+                            }
+                            page.seams.Add(new ProbeSeamRecord
+                            {
+                                destinationTexel = (uint)(b * BrickLayout.ProbesPerBrick + p),
+                                source = (uint)coarseIndex | (uint)hx << 20 | (uint)hy << 24 | (uint)hz << 28,
+                            });
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

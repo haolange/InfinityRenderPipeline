@@ -1,0 +1,18 @@
+namespace InfinityTech.Rendering.GlobalIllumination.Editor
+{
+    // What a bake produced and what it could not represent; the Editor runner writes it beside the asset.
+    public sealed class BakeReport
+    {
+        public int pageCount;
+        public int brickCount;
+        public int probeCount;
+        public int invalidProbeCount;
+        public int surfelCount;
+        public int seamCount;
+        public int reflectionCaptureCount;
+        public long backFaceAbsorptions;
+        public long noSurfelAbsorptions;
+        public long outsideVolumeAbsorptions;
+        public int payloadBytes;
+    }
+}

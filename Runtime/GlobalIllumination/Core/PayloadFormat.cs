@@ -37,4 +37,47 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public uint length;
         public uint elementSize;
     }
+
+    // One page of the payload: its coordinate and the first element and count of its data in each per-page section. A page's
+    // index entries are indexResolution^3 from indexFirst, its probes ProbesPerBrick per brick from brickFirst * 125, its
+    // probe sources gatherDirectionCount per probe, its surfel cell ranges indexResolution^3 from indexFirst.
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PayloadPage
+    {
+        public uint coordPacked;
+        public uint indexFirst;
+        public uint brickFirst;
+        public uint brickCount;
+        public uint surfelFirst;
+        public uint surfelCount;
+        public uint runFirst;
+        public uint runCount;
+        public uint dependencyFirst;
+        public uint dependencyCount;
+        public uint seamFirst;
+        public uint seamCount;
+    }
+
+    // One brick of the payload: level and page-local origin index cell (ProbeBrickRecord packing with page slot 0) and its
+    // Boundary cells.
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PayloadBrick
+    {
+        public uint levelOrigin;
+        public uint boundaryLow;
+        public uint boundaryHigh;
+        public uint pad;
+    }
+
+    // One cooked visibility run of a page: the cooked light (index into CookedLightHashes) and its first value in
+    // VisibilityValues (one per surfel of the page).
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PayloadVisibilityRun
+    {
+        public uint cookedLight;
+        public uint valueFirst;
+        public uint surfelCount;
+        // 1 when the light casts no shadow (every value is 1 and none is stored).
+        public uint constant;
+    }
 }

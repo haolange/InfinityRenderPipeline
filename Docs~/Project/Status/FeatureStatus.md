@@ -2,6 +2,14 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Global illumination baker and reference solver — offline harness, 2026-12-10
+
+`Editor/GlobalIllumination/Core` (engine-free, Editor only) cooks a bake scene into pages, bricks, probe statics, transport sources, surfel bindings, sky transfer, light visibility runs, seams and reflection captures, writes the payload, and iterates the cooked loop on the CPU (`ReferenceSolver`, FP32 and quantized to the GPU formats). Surfels split by visibility inside a voxel and normal octant, so coplanar surfaces on both sides of a thin wall stay separate.
+
+- **Harness — PASS.** `dotnet run --project Tools/GlobalIllumination~/Harness -- test` passed 47 of 47 on .NET 8 (core and baker): a closed box (albedo 0.8, emission 0.1) converges to the furnace value 0.5 (FP32 0.50004, quantized 0.49700); with the emission off, 32 iterations leave 7.9e-4 (FP32) and 7.5e-4 (quantized) of the energy; doubling the emission doubles the result; the room behind a 0.05 m double wall stays at 0 while the lit room reaches 0.50004; a floor (albedo 0.5) under a uniform sky of radiance 1 sends 0.505 through probe feedback and 0.500 through the sky transfer (the sky is counted once); the BVH, surfel area, placement, transport and payload round trip.
+- **Static check — PASS** (0 errors, 0 warnings; 62 static-check tests; Roslyn parse 0 errors).
+- `TODO(UNVERIFIED)`: the same tests in the Unity Test Runner.
+
 ### World light set — static gate only, 2026-12-10
 
 `LightModule` packs one world `LightRecord` per committed light (`PackWorld`; poses by `LightPoseJob`), and `LightContext.Build` copies the visible lights' world records and patches the per-view fields (`ApplyView`); the per-camera `TryPack` is deleted. `radiance.a` carries the native indirect multiplier.
