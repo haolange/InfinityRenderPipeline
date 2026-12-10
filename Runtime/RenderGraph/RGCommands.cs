@@ -9,6 +9,7 @@ namespace InfinityTech.Rendering.RenderGraph
     {
         void SetBufferData<T>(GraphicsBuffer buffer, Unity.Collections.NativeArray<T> data) where T : struct;
         void SetBufferData(GraphicsBuffer buffer, System.Array data, int sourceIndex, int destinationIndex, int count);
+        void SetBufferData<T>(GraphicsBuffer buffer, Unity.Collections.NativeArray<T> data, int sourceIndex, int destinationIndex, int count) where T : struct;
         void CopyBuffer(GraphicsBuffer src, GraphicsBuffer dst);
         void CopyTexture(RGTextureHandle srcHandle, RGTextureHandle dstHandle);
         void CopyTexture(RGTextureHandle srcHandle, int srcElement, RGTextureHandle dstHandle, int dstElement);
