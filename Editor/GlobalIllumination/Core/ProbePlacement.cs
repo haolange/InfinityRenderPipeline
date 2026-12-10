@@ -42,17 +42,99 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
             int resolution = profile.indexResolution;
             float finestBrick = profile.finestBrickSize;
+            var levels = new int[resolution * resolution * resolution];
             foreach (BakePage page in pages)
             {
                 Vector3 origin = PageAddress.OriginOf(page.coord);
                 page.index = new uint[resolution * resolution * resolution];
-                Split(page, origin, profile.levelCount - 1, 0, 0, 0, profile, finestBrick);
+                Split(page, origin, profile.levelCount - 1, 0, 0, 0, profile, finestBrick, levels);
+                Balance(levels, resolution);
+                EmitBricks(page, origin, levels, profile, finestBrick);
                 SortSurfelsByCell(page, origin, finestBrick, resolution);
             }
             return pages;
         }
 
-        static void Split(BakePage page, Vector3 pageOrigin, int level, int cellX, int cellY, int cellZ, in GlobalIlluminationProfile profile, float finestBrick)
+        // Face neighbours differ by at most one level: a brick two or more levels coarser than a neighbour is split until they
+        // do. A fine face probe then lies on its coarser neighbour's half-cell lattice, which is what a seam record stores.
+        // levels holds the leaf level of every finest index cell.
+        static void Balance(int[] levels, int resolution)
+        {
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                for (int z = 0; z < resolution; ++z)
+                    for (int y = 0; y < resolution; ++y)
+                        for (int x = 0; x < resolution; ++x)
+                        {
+                            int level = levels[BrickLayout.IndexOf(x, y, z, resolution)];
+                            for (int face = 0; face < 6; ++face)
+                            {
+                                int nx = x + (face == 0 ? 1 : face == 1 ? -1 : 0), ny = y + (face == 2 ? 1 : face == 3 ? -1 : 0), nz = z + (face == 4 ? 1 : face == 5 ? -1 : 0);
+                                if (nx < 0 || ny < 0 || nz < 0 || nx >= resolution || ny >= resolution || nz >= resolution)
+                                {
+                                    continue;
+                                }
+                                int neighbour = levels[BrickLayout.IndexOf(nx, ny, nz, resolution)];
+                                if (neighbour <= level + 1)
+                                {
+                                    continue;
+                                }
+                                // Split the neighbour's leaf once: its cells drop one level (eight children).
+                                int span = 1 << neighbour;
+                                int ox = nx & ~(span - 1), oy = ny & ~(span - 1), oz = nz & ~(span - 1);
+                                for (int cz = oz; cz < oz + span; ++cz)
+                                    for (int cy = oy; cy < oy + span; ++cy)
+                                        for (int cx = ox; cx < ox + span; ++cx)
+                                        {
+                                            levels[BrickLayout.IndexOf(cx, cy, cz, resolution)] = neighbour - 1;
+                                        }
+                                changed = true;
+                            }
+                        }
+            }
+        }
+
+        // One brick per leaf, in index order of its origin cell.
+        static void EmitBricks(BakePage page, Vector3 pageOrigin, int[] levels, in GlobalIlluminationProfile profile, float finestBrick)
+        {
+            int resolution = profile.indexResolution;
+            for (int cellZ = 0; cellZ < resolution; ++cellZ)
+                for (int cellY = 0; cellY < resolution; ++cellY)
+                    for (int cellX = 0; cellX < resolution; ++cellX)
+                    {
+                        int level = levels[BrickLayout.IndexOf(cellX, cellY, cellZ, resolution)];
+                        int span = 1 << level;
+                        if ((cellX & (span - 1)) != 0 || (cellY & (span - 1)) != 0 || (cellZ & (span - 1)) != 0)
+                        {
+                            continue;
+                        }
+                        float spacing = BrickLayout.Spacing(profile.finestSpacing, level);
+                        var brick = new BakeBrick { level = level, originX = cellX, originY = cellY, originZ = cellZ };
+                        Vector3 brickOrigin = pageOrigin + new Vector3(cellX, cellY, cellZ) * finestBrick;
+                        for (int z = 0; z < BrickLayout.ProbesPerAxis; ++z)
+                            for (int y = 0; y < BrickLayout.ProbesPerAxis; ++y)
+                                for (int x = 0; x < BrickLayout.ProbesPerAxis; ++x)
+                                {
+                                    brick.probePositions[BrickLayout.ProbeIndex(x, y, z)] = brickOrigin + new Vector3(x, y, z) * spacing;
+                                }
+                        int brickIndex = page.bricks.Count;
+                        page.bricks.Add(brick);
+                        for (int z = cellZ; z < cellZ + span; ++z)
+                            for (int y = cellY; y < cellY + span; ++y)
+                                for (int x = cellX; x < cellX + span; ++x)
+                                {
+                                    // The All-Fast bit is written once the cells are classified.
+                                    page.index[BrickLayout.IndexOf(x, y, z, resolution)] = BrickLayout.IndexEntry(brickIndex, level, false);
+                                }
+                    }
+        }
+
+        // Writes the leaf level of every finest index cell below (cell, level): a brick above level 0 splits when a surfel
+        // lies within its bounds grown by one cell.
+        static void Split(BakePage page, Vector3 pageOrigin, int level, int cellX, int cellY, int cellZ, in GlobalIlluminationProfile profile, float finestBrick,
+            int[] levels)
         {
             float size = finestBrick * (1 << level);
             float spacing = BrickLayout.Spacing(profile.finestSpacing, level);
@@ -76,29 +158,17 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 int half = 1 << (level - 1);
                 for (int i = 0; i < 8; ++i)
                 {
-                    Split(page, pageOrigin, level - 1, cellX + ((i & 1) != 0 ? half : 0), cellY + ((i & 2) != 0 ? half : 0), cellZ + ((i & 4) != 0 ? half : 0), profile, finestBrick);
+                    Split(page, pageOrigin, level - 1, cellX + ((i & 1) != 0 ? half : 0), cellY + ((i & 2) != 0 ? half : 0), cellZ + ((i & 4) != 0 ? half : 0), profile, finestBrick, levels);
                 }
                 return;
             }
-
-            var brick = new BakeBrick { level = level, originX = cellX, originY = cellY, originZ = cellZ };
-            Vector3 brickOrigin = pageOrigin + new Vector3(cellX, cellY, cellZ) * finestBrick;
-            for (int z = 0; z < BrickLayout.ProbesPerAxis; ++z)
-                for (int y = 0; y < BrickLayout.ProbesPerAxis; ++y)
-                    for (int x = 0; x < BrickLayout.ProbesPerAxis; ++x)
-                    {
-                        brick.probePositions[BrickLayout.ProbeIndex(x, y, z)] = brickOrigin + new Vector3(x, y, z) * spacing;
-                    }
-            int brickIndex = page.bricks.Count;
-            page.bricks.Add(brick);
             int span = 1 << level;
             int resolution = profile.indexResolution;
             for (int z = cellZ; z < cellZ + span; ++z)
                 for (int y = cellY; y < cellY + span; ++y)
                     for (int x = cellX; x < cellX + span; ++x)
                     {
-                        // The All-Fast bit is written once the cells are classified.
-                        page.index[BrickLayout.IndexOf(x, y, z, resolution)] = BrickLayout.IndexEntry(brickIndex, level, false);
+                        levels[BrickLayout.IndexOf(x, y, z, resolution)] = level;
                     }
         }
 

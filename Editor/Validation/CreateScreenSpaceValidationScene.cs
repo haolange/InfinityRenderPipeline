@@ -1,5 +1,6 @@
 using UnityEditor;
 using UnityEngine;
+using InfinityTech.Component;
 using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.Pipeline;
 using InfinityTech.Rendering.Volume;

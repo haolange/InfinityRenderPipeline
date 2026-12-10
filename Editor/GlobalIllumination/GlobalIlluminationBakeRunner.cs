@@ -73,6 +73,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 BakeScene scene = GlobalIlluminationSceneExtraction.Extract(volume, out InfinityAdditionalLightData[] cookedLights);
                 BakeSettings settings = BakeSettings.Default(profile);
                 settings.transportDistance = Mathf.Min(volume.transportDistance, PageAddress.PageSize);
+                // No runtime relights reflection captures yet: cooking them would only cost bake time and add page
+                // dependencies the residency then has to satisfy.
+                settings.maxReflectionCaptures = 0;
                 s_Job = new Job
                 {
                     volume = volume,
@@ -131,7 +134,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             {
                 AssetDatabase.CreateFolder(parent, folderName);
             }
-            string stem = $"{folder}/{volume.name}_{job.profile}";
+            // The volume's object id keeps two volumes of one name apart, and the name is reduced to file-name characters.
+            var fileName = new System.Text.StringBuilder(volume.name.Length);
+            foreach (char character in volume.name)
+            {
+                fileName.Append(char.IsLetterOrDigit(character) || character == '-' || character == '_' ? character : '_');
+            }
+            ulong objectId = GlobalObjectId.GetGlobalObjectIdSlow(volume).targetObjectId;
+            string stem = $"{folder}/{fileName}_{objectId:X}_{job.profile}";
             File.WriteAllBytes(stem + ".bytes", result.payload);
             AssetDatabase.ImportAsset(stem + ".bytes", ImportAssetOptions.ForceSynchronousImport);
             TextAsset payload = AssetDatabase.LoadAssetAtPath<TextAsset>(stem + ".bytes");

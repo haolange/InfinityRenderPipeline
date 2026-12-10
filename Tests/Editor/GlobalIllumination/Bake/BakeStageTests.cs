@@ -81,6 +81,70 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.IsTrue(brick.valid[probe]);
         }
 
+        // The element types and slices the runtime upload reads (GlobalIlluminationModule.Frame.cs): a section written with
+        // another element size throws in PayloadReader.Read, on the first page that enters shading.
+        [Test]
+        public void Payload_SectionsMatchTheRuntimeUploadReads()
+        {
+            BakeResult result = BakeTestScenes.Bake(BakeTestScenes.TwoRooms(0.8f, 0.1f));
+            GlobalIlluminationProfile profile = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile);
+            var reader = new PayloadReader(result.payload);
+            int cells = profile.indexResolution * profile.indexResolution * profile.indexResolution;
+            int sourcesPerBrick = BrickLayout.ProbesPerBrick * profile.gatherDirectionCount;
+            ReadOnlySpan<PayloadPage> pages = reader.Read<PayloadPage>(EPayloadSection.Pages);
+            Assert.Greater(pages.Length, 0);
+            foreach (PayloadPage page in pages)
+            {
+                int bricks = (int)page.brickCount, probes = bricks * BrickLayout.ProbesPerBrick, surfels = (int)page.surfelCount;
+                Assert.AreEqual(cells, reader.Read<uint>(EPayloadSection.Index).Slice((int)page.indexFirst, cells).Length);
+                Assert.AreEqual(bricks, reader.Read<PayloadBrick>(EPayloadSection.Bricks).Slice((int)page.brickFirst, bricks).Length);
+                Assert.AreEqual(bricks * sourcesPerBrick, reader.Read<uint>(EPayloadSection.ProbeSources).Slice((int)page.brickFirst * sourcesPerBrick, bricks * sourcesPerBrick).Length);
+                Assert.AreEqual(probes, reader.Read<uint>(EPayloadSection.ProbeStatic).Slice((int)page.brickFirst * BrickLayout.ProbesPerBrick, probes).Length);
+                Assert.AreEqual(probes * 16, reader.Read<byte>(EPayloadSection.ProbeDepth).Slice((int)page.brickFirst * BrickLayout.ProbesPerBrick * 16, probes * 16).Length);
+                Assert.AreEqual(surfels, reader.Read<SurfelRecord>(EPayloadSection.Surfels).Slice((int)page.surfelFirst, surfels).Length);
+                Assert.AreEqual(surfels, reader.Read<uint>(EPayloadSection.SurfelAlbedo).Slice((int)page.surfelFirst, surfels).Length);
+                Assert.AreEqual(surfels, reader.Read<uint>(EPayloadSection.SurfelEmission).Slice((int)page.surfelFirst, surfels).Length);
+                Assert.AreEqual((int)page.seamCount, reader.Read<ProbeSeamRecord>(EPayloadSection.Seams).Slice((int)page.seamFirst, (int)page.seamCount).Length);
+                Assert.AreEqual((int)page.dependencyCount, reader.Read<uint>(EPayloadSection.Dependencies).Slice((int)page.dependencyFirst, (int)page.dependencyCount).Length);
+                ReadOnlySpan<PayloadVisibilityRun> runs = reader.Read<PayloadVisibilityRun>(EPayloadSection.VisibilityRuns).Slice((int)page.runFirst, (int)page.runCount);
+                foreach (PayloadVisibilityRun run in runs)
+                {
+                    Assert.AreEqual(page.surfelCount, run.surfelCount);
+                    if (run.constant == 0)
+                    {
+                        Assert.AreEqual(surfels, reader.Read<byte>(EPayloadSection.VisibilityValues).Slice((int)run.valueFirst, surfels).Length);
+                    }
+                }
+            }
+            Assert.AreEqual(0, reader.Read<ulong>(EPayloadSection.CookedLightHashes).Length, "The test scene has no lights.");
+        }
+
+        // A repaired probe gathers with its own lattice rotation: its sources are the valid probe's, picked by direction.
+        [Test]
+        public void RepairedProbes_TakeSourcesByDirection()
+        {
+            int count = 32;
+            var page = new BakePage();
+            var brick = new BakeBrick { sources = new uint[BrickLayout.ProbesPerBrick * count] };
+            for (int p = 0; p < BrickLayout.ProbesPerBrick; ++p)
+            {
+                brick.probePositions[p] = new Vector3(p % 5, p / 5 % 5, p / 25);
+            }
+            // Probe 0 is valid and stores its own direction index as each source; probe 1 is invalid.
+            brick.valid[0] = true;
+            for (int i = 0; i < count; ++i) brick.sources[i] = (uint)i;
+            page.bricks.Add(brick);
+            ProbeStaticBake.RepairInvalidProbes(page, count, 1.0f);
+            int rotation = TransportBake.LatticeRotation(brick.probePositions[1], 1.0f);
+            int sourceRotation = TransportBake.LatticeRotation(brick.probePositions[0], 1.0f);
+            for (int i = 0; i < count; ++i)
+            {
+                Vector3 own = ProbeDirections.Direction(i, count, rotation);
+                Vector3 taken = ProbeDirections.Direction((int)brick.sources[count + i], count, sourceRotation);
+                Assert.Greater(Vector3.Dot(own, taken), 0.8f, $"direction {i} takes a source traced along a near direction");
+            }
+        }
+
         [Test]
         public void Payload_RoundTripsThroughTheReader()
         {

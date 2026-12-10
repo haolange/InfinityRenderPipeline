@@ -58,6 +58,10 @@ RWTexture2D<float3> UAV_SurfelEmissive;
 RWTexture2D<float> UAV_VisibilityCache;
 RWStructuredBuffer<float4> UAV_GlobalIlluminationSeamValues;
 
+// Element index of a scatter or seam dispatch: rows of 65536 threads (1024 groups of 64), so a list longer than the
+// 65535-group limit of one axis still fits (GlobalIlluminationPass.DispatchList).
+uint ListIndex(uint3 id) { return id.y * 65536u + id.x; }
+
 float3 GISRGBToLinear(float3 value)
 {
     return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4);
@@ -106,11 +110,12 @@ float3 ProbeIrradiance(uint3 texel, float3 normal)
 [numthreads(64, 1, 1)]
 void UploadPageTable(uint3 id : SV_DispatchThreadID)
 {
-    if (id.x >= GlobalIlluminationUploadCount)
+    uint element = ListIndex(id);
+    if (element >= GlobalIlluminationUploadCount)
     {
         return;
     }
-    uint2 pair = SRV_GlobalIlluminationUploadPairs[id.x];
+    uint2 pair = SRV_GlobalIlluminationUploadPairs[element];
     UAV_GlobalIlluminationPageTable[UnpackTexel(pair.x)] = pair.y;
 }
 
@@ -149,11 +154,12 @@ void UploadProbeStatic(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadI
 [numthreads(64, 1, 1)]
 void UploadSurfelState(uint3 id : SV_DispatchThreadID)
 {
-    if (id.x >= GlobalIlluminationUploadCount)
+    uint element = ListIndex(id);
+    if (element >= GlobalIlluminationUploadCount)
     {
         return;
     }
-    uint4 entry = SRV_GlobalIlluminationUploadQuads[id.x];
+    uint4 entry = SRV_GlobalIlluminationUploadQuads[element];
     uint2 texel = SurfelStateTexel(entry.x);
     UAV_SurfelAlbedo[texel] = UnpackUNorm4(entry.y);
     UAV_SurfelEmissive[texel] = DecodePackedRadiance(entry.z);
@@ -164,11 +170,12 @@ void UploadSurfelState(uint3 id : SV_DispatchThreadID)
 [numthreads(64, 1, 1)]
 void UploadVisibility(uint3 id : SV_DispatchThreadID)
 {
-    if (id.x >= GlobalIlluminationUploadCount)
+    uint element = ListIndex(id);
+    if (element >= GlobalIlluminationUploadCount)
     {
         return;
     }
-    uint4 entry = SRV_GlobalIlluminationUploadQuads[id.x];
+    uint4 entry = SRV_GlobalIlluminationUploadQuads[element];
     float4 values = UnpackUNorm4(entry.y);
     for (uint i = 0; i < entry.z; ++i)
     {
@@ -227,10 +234,15 @@ void SurfelRelight(uint3 id : SV_DispatchThreadID)
                 continue;
             }
             LightSourceShapeSample shape = EvaluateLocalLightSourceShape(light, position, normal, normal, 1);
-            // A surfel is a disc: the point-to-light falloff saturates within its radius.
-            float3 toLight = light.positionRange.xyz - position;
-            float distanceSquared = dot(toLight, toLight);
-            float discFalloff = distanceSquared / max(distanceSquared, radius * radius);
+            // A surfel is a disc: the inverse-square falloff of a compact emitter saturates within its radius. Collimated and
+            // planar emitters have no such singularity at their origin.
+            float discFalloff = 1.0;
+            if (!LightHasFlag(light, LIGHT_FLAG_SPOT_BOX) && !LightHasFlag(light, LIGHT_FLAG_PLANAR))
+            {
+                float3 toLight = light.positionRange.xyz - position;
+                float distanceSquared = dot(toLight, toLight);
+                discFalloff = distanceSquared / max(distanceSquared, radius * radius);
+            }
             lightIrradiance = LightRadiance(light) * window * shape.diffuseIrradiance * LightDiffuseWeight(light) * discFalloff;
         }
         irradiance += lightIrradiance * (GI_INV_PI * visibility * light.radiance.a);
@@ -320,11 +332,12 @@ void ProbeGather(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadID)
 [numthreads(64, 1, 1)]
 void SeamResolve(uint3 id : SV_DispatchThreadID)
 {
-    if (id.x >= GlobalIlluminationUploadCount)
+    uint element = ListIndex(id);
+    if (element >= GlobalIlluminationUploadCount)
     {
         return;
     }
-    ProbeSeamRecord seam = SRV_GlobalIlluminationSeams[SRV_GlobalIlluminationWorkList[id.x]];
+    ProbeSeamRecord seam = SRV_GlobalIlluminationSeams[SRV_GlobalIlluminationWorkList[element]];
     uint sourceSlot = seam.source & 0xFFFFFu;
     float3 position = float3((seam.source >> 20) & 15u, (seam.source >> 24) & 15u, (seam.source >> 28) & 15u) * 0.5;
     uint3 origin = BrickAtlasOrigin(sourceSlot);
@@ -344,7 +357,7 @@ void SeamResolve(uint3 id : SV_DispatchThreadID)
         firstY += weight * l0 * DecodeRatio(SRV_ProbeL1Y[texel].rgb);
         firstZ += weight * l0 * DecodeRatio(SRV_ProbeL1Z[texel].rgb);
     }
-    uint index = id.x * 4u;
+    uint index = element * 4u;
     UAV_GlobalIlluminationSeamValues[index] = float4(zeroOrder, 0);
     UAV_GlobalIlluminationSeamValues[index + 1u] = float4(firstX, 0);
     UAV_GlobalIlluminationSeamValues[index + 2u] = float4(firstY, 0);
@@ -354,13 +367,14 @@ void SeamResolve(uint3 id : SV_DispatchThreadID)
 [numthreads(64, 1, 1)]
 void SeamApply(uint3 id : SV_DispatchThreadID)
 {
-    if (id.x >= GlobalIlluminationUploadCount)
+    uint element = ListIndex(id);
+    if (element >= GlobalIlluminationUploadCount)
     {
         return;
     }
-    ProbeSeamRecord seam = SRV_GlobalIlluminationSeams[SRV_GlobalIlluminationWorkList[id.x]];
+    ProbeSeamRecord seam = SRV_GlobalIlluminationSeams[SRV_GlobalIlluminationWorkList[element]];
     uint3 texel = UnpackTexel(seam.destinationTexel);
-    uint index = id.x * 4u;
+    uint index = element * 4u;
     float3 zeroOrder = UAV_GlobalIlluminationSeamValues[index].rgb;
     float3 firstX = UAV_GlobalIlluminationSeamValues[index + 1u].rgb;
     float3 firstY = UAV_GlobalIlluminationSeamValues[index + 2u].rgb;

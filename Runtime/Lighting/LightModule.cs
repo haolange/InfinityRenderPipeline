@@ -37,22 +37,29 @@ namespace InfinityTech.Rendering.LightPipeline
         int m_LongestShadowDistanceEditRevision = -1;
 
         // The world light set, in committed table order: its lights, their records and poses, and the index of each light id.
-        // Membership is rebuilt when the table publishes a new revision; records are packed again when a light is edited
-        // (InfinityAdditionalLightData.s_Revision); poses are read every frame.
+        // Membership (every committed light) is rebuilt when the table publishes a new revision; records are packed again
+        // when a light is edited (InfinityAdditionalLightData.s_Revision) or its native Light is switched on or off; poses,
+        // the component's public fields and the native enabled state are read every frame. A light whose shape is invalid
+        // stays a member without a usable record, so fixing the shape brings it back at the next edit revision.
         readonly List<InfinityAdditionalLightData> m_WorldLights = new List<InfinityAdditionalLightData>(64);
         readonly Dictionary<ulong, int> m_WorldIndexById = new Dictionary<ulong, int>(64);
         NativeList<LightRecord> m_WorldRecords = new NativeList<LightRecord>(64, Allocator.Persistent);
         // Per world light: the native culling mask (read again at repack, the edit rate) and the visibility hash of its pose.
         readonly List<int> m_WorldCullingMasks = new List<int>(64);
         readonly List<ulong> m_WorldVisibilityHashes = new List<ulong>(64);
+        // Per world light: the shape packed into a record, and the native Light is enabled (a disabled light keeps its
+        // record with zero radiance, so world readers that do not cull, such as global illumination, drop it).
+        readonly List<bool> m_WorldValid = new List<bool>(64);
+        readonly List<bool> m_WorldEnabled = new List<bool>(64);
+        int m_FirstDirectionalIndex = -1;
         NativeArray<float4x4> m_WorldPoses;
         TransformAccessArray m_WorldTransforms;
         int m_WorldTableRevision = -1;
         int m_WorldEditRevision = -1;
         int m_WorldSunIndex = -1;
 
-        // Committed lights with a valid shape, their records (world pose, no distance fade, no per-view fields) and the
-        // world sun: RenderSettings.sun when it is a light of the set, otherwise the first directional light; -1 without one.
+        // Committed lights, their records (world pose, no distance fade, no per-view fields) and the world sun:
+        // RenderSettings.sun when it is a usable directional light of the set, otherwise the first one; -1 without one.
         public IReadOnlyList<InfinityAdditionalLightData> worldLights => m_WorldLights;
         public NativeArray<LightRecord> worldRecords => m_WorldRecords.AsArray();
         public int worldSunIndex => m_WorldSunIndex;
@@ -60,6 +67,8 @@ namespace InfinityTech.Rendering.LightPipeline
         public IReadOnlyList<ulong> worldVisibilityHashes => m_WorldVisibilityHashes;
         // The native culling mask of each world light, read at repack.
         public IReadOnlyList<int> worldCullingMasks => m_WorldCullingMasks;
+        // False for a member whose shape packs no record (ResolveWorldIndex then returns -1 for it).
+        public IReadOnlyList<bool> worldValid => m_WorldValid;
 
         public LightModule(ResourcePool resourcePool, MeshPassId shadowCasterPass)
         {
@@ -85,7 +94,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
         // The world light set index of a committed light id, or -1 when the light is not in the set (not committed, or an
         // invalid shape).
-        public int ResolveWorldIndex(ulong lightId) => m_WorldIndexById.TryGetValue(lightId, out int index) ? index : -1;
+        public int ResolveWorldIndex(ulong lightId) => m_WorldIndexById.TryGetValue(lightId, out int index) && m_WorldValid[index] ? index : -1;
 
         /// <summary>
         /// Brings the world light set up to the committed table: membership on a new table revision, records on a light edit,
@@ -108,27 +117,52 @@ namespace InfinityTech.Rendering.LightPipeline
 
             new LightPoseJob { poses = m_WorldPoses }.Schedule(m_WorldTransforms).Complete();
             bool repack = membershipChanged || m_WorldEditRevision != editRevision;
+            if (repack)
+            {
+                m_FirstDirectionalIndex = -1;
+            }
             for (int i = 0; i < m_WorldLights.Count; ++i)
             {
                 Matrix4x4 pose = m_WorldPoses[i];
                 InfinityAdditionalLightData light = m_WorldLights[i];
-                LightRecord record;
-                if (repack)
+                // A light destroyed after the commit leaves the table at the next scene transaction.
+                if (!light)
                 {
-                    // Membership admitted only valid shapes; an edit can invalidate one, which then renders nothing until the
-                    // next membership change.
-                    LightRecordPack.PackWorld(light, pose, out record);
-                    m_WorldCullingMasks[i] = light.attachedLight.cullingMask;
+                    m_WorldValid[i] = false;
+                    continue;
+                }
+                Light native = light.attachedLight;
+                bool enabled = native.enabled;
+                LightRecord record;
+                if (repack || enabled != m_WorldEnabled[i])
+                {
+                    m_WorldValid[i] = LightRecordPack.PackWorld(light, pose, out record);
+                    m_WorldCullingMasks[i] = native.cullingMask;
+                    m_WorldEnabled[i] = enabled;
+                    if (!enabled)
+                    {
+                        record.radiance = new Vector4(0.0f, 0.0f, 0.0f, record.radiance.w);
+                    }
                 }
                 else
                 {
                     record = m_WorldRecords[i];
                     LightRecordPack.ApplyPose(ref record, pose);
+                    LightRecordPack.ApplyPublicFields(ref record, light);
                 }
                 m_WorldRecords[i] = record;
                 m_WorldVisibilityHashes[i] = LightRecordPack.ResolveVisibilityHash(record, light.castShadows, light.shadowLayer, m_WorldCullingMasks[i]);
+                if (repack && m_FirstDirectionalIndex < 0 && m_WorldValid[i] && record.IsDirectional)
+                {
+                    m_FirstDirectionalIndex = i;
+                }
             }
             m_WorldEditRevision = editRevision;
+
+            // The sun follows RenderSettings every frame: the setting changes without a light edit.
+            Light sun = RenderSettings.sun;
+            int sunIndex = sun != null ? ResolveWorldIndex(UnityEntityId.ToUInt64(sun)) : -1;
+            m_WorldSunIndex = sunIndex >= 0 && m_WorldRecords[sunIndex].IsDirectional ? sunIndex : m_FirstDirectionalIndex;
         }
 
         void RebuildWorldMembership()
@@ -138,37 +172,23 @@ namespace InfinityTech.Rendering.LightPipeline
             m_WorldRecords.Clear();
             m_WorldCullingMasks.Clear();
             m_WorldVisibilityHashes.Clear();
+            m_WorldValid.Clear();
+            m_WorldEnabled.Clear();
             m_WorldSunIndex = -1;
-            Light sun = RenderSettings.sun;
-            int firstDirectional = -1;
             foreach (InfinityAdditionalLightData data in table.components)
             {
                 // A light destroyed after the commit leaves the table at the next scene transaction; it no longer exists.
-                if (!data || !LightShapeUtility.IsValid(data.shape))
+                if (!data)
                 {
                     continue;
                 }
-                int index = m_WorldLights.Count;
+                m_WorldIndexById.Add(data.lightId, m_WorldLights.Count);
                 m_WorldLights.Add(data);
-                m_WorldIndexById.Add(data.lightId, index);
                 m_WorldRecords.Add(default);
                 m_WorldCullingMasks.Add(0);
                 m_WorldVisibilityHashes.Add(0);
-                if (data.shape.kind == ELightKind.Directional)
-                {
-                    if (firstDirectional < 0)
-                    {
-                        firstDirectional = index;
-                    }
-                    if (sun != null && data.attachedLight == sun)
-                    {
-                        m_WorldSunIndex = index;
-                    }
-                }
-            }
-            if (m_WorldSunIndex < 0)
-            {
-                m_WorldSunIndex = firstDirectional;
+                m_WorldValid.Add(false);
+                m_WorldEnabled.Add(false);
             }
 
             if (m_WorldPoses.IsCreated && m_WorldPoses.Length < m_WorldLights.Count)

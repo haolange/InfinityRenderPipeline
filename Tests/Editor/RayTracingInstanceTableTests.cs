@@ -35,8 +35,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     b.AddComponent<MeshRenderer>();
                     env.CollectGeometry(fixture.world);
                     int[] slots = env.Geometry.Where(x => x.mesh == mesh).Select(x => x.slot).OrderBy(x => x).ToArray();
-                    Assert.AreEqual(new[] { 0, 1 }, slots, "Slots are dense from zero.");
-                    Assert.AreEqual(2, env.InstanceRecords.Length);
+                    // Other renderers of the loaded scenes hold slots too: count from the table as it is.
+                    Assert.AreEqual(2, slots.Length);
+                    Assert.AreNotEqual(slots[0], slots[1], "Each instance has its own slot.");
+                    int tableLength = env.InstanceRecords.Length;
+                    Assert.Less(slots[1], tableLength);
 
                     int removedSlot = env.Geometry.Single(x => x.mesh == mesh && x.owner == UnityEntityId.ToUInt64(a.GetComponent<MeshRenderer>())).slot;
                     a.SetActive(false);
@@ -45,7 +48,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     env.CollectGeometry(fixture.world);
                     int readded = env.Geometry.Single(x => x.mesh == mesh && x.owner == UnityEntityId.ToUInt64(a.GetComponent<MeshRenderer>())).slot;
                     Assert.AreNotEqual(removedSlot, readded, "A slot an in-flight frame may still trace is not reused before the fence.");
-                    Assert.AreEqual(3, env.InstanceRecords.Length);
+                    Assert.AreEqual(tableLength + 1, env.InstanceRecords.Length);
 
                     env.FlushRetired(default);
                     b.SetActive(false);
@@ -54,7 +57,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     env.CollectGeometry(fixture.world);
                     int reused = env.Geometry.Single(x => x.mesh == mesh && x.owner == UnityEntityId.ToUInt64(b.GetComponent<MeshRenderer>())).slot;
                     Assert.AreEqual(removedSlot, reused, "After the fence the retired slot is reused.");
-                    Assert.AreEqual(3, env.InstanceRecords.Length, "Reuse does not grow the table.");
+                    Assert.AreEqual(tableLength + 1, env.InstanceRecords.Length, "Reuse does not grow the table.");
                 }
             }
             finally
@@ -113,7 +116,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Assert.AreEqual(RayTracingInstanceRecord.AllInstancesMask | RayTracingInstanceRecord.CasterMask, RayTracingInstanceRecord.InstanceMask(true));
                     Assert.AreEqual(RayTracingInstanceRecord.AllInstancesMask, RayTracingInstanceRecord.InstanceMask(false));
 
-                    // A caster that stops casting shadows leaves the set and keeps its slot.
+                    // A caster that stops casting shadows leaves the set and keeps its slot. The table counts as uploaded first,
+                    // so the dirty flag below comes from this change.
+                    env.instanceUploadObserver.OnQueued();
+                    Assert.IsFalse(env.InstanceRecordsDirty);
                     casterRenderer.shadowCastingMode = ShadowCastingMode.Off;
                     env.CollectGeometry(world);
                     var updated = env.Geometry.Single(x => x.native && x.owner == UnityEntityId.ToUInt64(casterRenderer));

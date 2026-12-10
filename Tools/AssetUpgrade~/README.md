@@ -41,7 +41,7 @@ tiles every map by `_BaseMap_ST`), a material variant whose overrides need revie
 3. Switch the project to the **new** package and wait for import. Materials show a missing shader until the next step.
 4. With the same scenes open, run **Tools > Infinity Asset Upgrade > 2. Apply (new package)**. It saves only the assets
    and scenes it changed and writes `apply-report.json` beside the manifest, listing every change and warning per asset.
-5. Run Apply again: the report must list no change (`changedAssets` 0).
+5. Run Apply again: the report must list no change (`changedAssets` 0). Apply writes the manifest's values, so run it before editing lights by hand: a later Apply (for example after opening a scene it reported as not loaded) overwrites edits made to lights the manifest holds.
 6. Compare against the baseline (`python3 Tools/AssetBaseline.py compare --run <baseline run>`): the delta is exactly the
    assets in the report. The composed shaders' main object identifier change in material `m_Shader` references is the
    approved part of that delta.

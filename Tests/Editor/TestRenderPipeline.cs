@@ -43,6 +43,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        // The test pipeline has no frame-scope work.
+        private protected override void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer)
+        {
+        }
+
         private protected override void RecordCamera(in ViewContext context, CommandBuffer cmdBuffer)
         {
             // One frustum view without motion: depth needs no previous transforms.

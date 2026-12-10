@@ -8,6 +8,7 @@ using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.MeshPipeline;
+using NVector3 = System.Numerics.Vector3;
 
 namespace InfinityTech.Rendering.SceneModules
 {
@@ -32,7 +33,14 @@ namespace InfinityTech.Rendering.SceneModules
 
         readonly PageResidency m_Residency;
         readonly VisibilityRunTable m_Runs;
-        readonly Vector3[] m_InterestPoints = new Vector3[1];
+        // The viewers residency follows: every Game or Scene view camera seen within the last InterestLifetime frames. Each
+        // view is its own Render call, so one call's cameras alone would move the residency back and forth between them.
+        const int MaxInterests = 8;
+        const int InterestLifetime = 8;
+        readonly ulong[] m_InterestViews = new ulong[MaxInterests];
+        readonly int[] m_InterestFrames = new int[MaxInterests];
+        readonly NVector3[] m_InterestPositions = new NVector3[MaxInterests];
+        int m_InterestCount;
         readonly List<(int residency, int runs, ResourceReuseFence fence)> m_RetireTickets = new List<(int, int, ResourceReuseFence)>(4);
         readonly Stack<List<int>> m_FreeRunLists = new Stack<List<int>>();
         readonly HashSet<ulong> m_PresentLights = new HashSet<ulong>();
@@ -130,8 +138,8 @@ namespace InfinityTech.Rendering.SceneModules
             backend == EVisibilityBackend.Ray && settings.visibilityRaysPerFrame > 0;
 
         /// <summary>
-        /// Stages this frame: the directory when the volume table changed, the residency around the interest point (kept when
-        /// the frame has no camera), the state of every run and the frame's GPU work. Stages nothing, and so publishes nothing,
+        /// Stages this frame: the directory when the volume table changed, the residency around the recent viewers (kept when
+        /// there is none), the state of every run and the frame's GPU work. Stages nothing, and so publishes nothing,
         /// when the solver cannot run this frame: the sky SH has not been committed yet, the visibility backend is Ray without a
         /// ready hardware environment (a configuration error, reported once; no other backend takes its place), or the device
         /// lacks a format.
@@ -139,7 +147,7 @@ namespace InfinityTech.Rendering.SceneModules
         /// <param name="skyCommitted">The sky SH the solver reads has been committed (false in a pipeline's first frames).</param>
         /// <param name="hardwareRayTracingReady">The pipeline's ray tracing environment is ready on a hardware backend.</param>
         /// <param name="raySceneBuilt">That environment's scene was built this frame (it has instances).</param>
-        public void StageFrame(bool hasInterestPoint, Vector3 interestPoint, LightModule lights, MeshWorld meshes, bool skyCommitted,
+        public void StageFrame(int frame, List<ViewInterestPoint> views, LightModule lights, MeshWorld meshes, bool skyCommitted,
             bool hardwareRayTracingReady, bool raySceneBuilt)
         {
             if (!enabled || !skyCommitted)
@@ -171,8 +179,8 @@ namespace InfinityTech.Rendering.SceneModules
                 m_DirectoryContentRevision = GlobalIlluminationComponent.s_ContentRevision;
             }
             m_StaticCasterRevision = meshes.staticGridRevision + s_StaticCasterEditRevision;
-            m_InterestPoints[0] = interestPoint;
-            m_Residency.Stage(new ReadOnlySpan<Vector3>(m_InterestPoints, 0, hasInterestPoint ? 1 : 0));
+            TrackInterests(frame, views);
+            m_Residency.Stage(new ReadOnlySpan<NVector3>(m_InterestPositions, 0, m_InterestCount));
             m_Staged = true;
 
             EVisibilityBackend backend = ResolveVisibilityBackend(settings.visibilityBackend, hardwareRayTracingReady);
@@ -201,19 +209,37 @@ namespace InfinityTech.Rendering.SceneModules
             m_Counters.pagesWaitingDependencies = m_Residency.pagesWaitingDependencies;
             m_Counters.pagesMissingDependencies = m_Residency.pagesMissingDependencies;
             m_Counters.residencyAllocationFailures = m_Residency.allocationFailures;
-            BuildFrame(lights, refreshing, ConsumeReseed());
+            m_Counters.pagesOverBudget = m_Residency.pagesOverBudget;
+            BuildFrame(lights, refreshing);
         }
 
         public void BeginFrame()
         {
-            m_Staged = false;
-            m_FrameBuilt = false;
+            // A stage the previous Render call never completed (its completion was skipped by an exception) is abandoned.
+            Unstage();
             m_Pools?.BeginFrame();
         }
 
+        // Abandons the staged frame: the residency and this frame's productions roll back and nothing of it is published.
+        void Unstage()
+        {
+            if (m_Staged)
+            {
+                m_Residency.Rollback();
+                m_Runs.Rollback();
+                m_UploadedCookedRuns = 0;
+            }
+            m_Staged = false;
+            m_FrameBuilt = false;
+        }
+
+        // A graph of this Render call failed. If it was the frame-scope graph, the staged uploads did not run; if it was a
+        // camera's, they did, and abandoning the stage is still right: page, dependency and run records are rewritten whole
+        // every frame, and a page the CPU forgets is uploaded again when it enters. Either way nothing is committed.
         public void GraphFailed(bool queueUncertain)
         {
             m_Pools?.GraphFailed(queueUncertain);
+            Unstage();
             if (!queueUncertain)
             {
                 return;
@@ -223,14 +249,6 @@ namespace InfinityTech.Rendering.SceneModules
             m_FieldPublished = false;
             m_ReseedPending = true;
             ++m_Counters.reseedCount;
-        }
-
-        /// <summary>Whether the resident pages' dynamic content must be written again from their cooked data.</summary>
-        public bool ConsumeReseed()
-        {
-            bool reseed = m_ReseedPending;
-            m_ReseedPending = false;
-            return reseed;
         }
 
         public void CommitFrame()
@@ -261,6 +279,8 @@ namespace InfinityTech.Rendering.SceneModules
                     m_Residency.MarkReady(page);
                 }
             }
+            // The upload from cooked data (if this frame carried one) is now on the queue with the rest.
+            m_ReseedPending = false;
             m_FieldPublished = true;
         }
 
@@ -270,11 +290,8 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 return;
             }
-            m_Staged = false;
-            m_Residency.Rollback();
-            m_Runs.Rollback();
+            Unstage();
             m_Pools?.RollbackPending();
-            m_UploadedCookedRuns = 0;
         }
 
         public void FlushRetired(ResourceReuseFence fence)
@@ -345,6 +362,11 @@ namespace InfinityTech.Rendering.SceneModules
         // influencing light, at most MaxRunsPerPage. A dropped run asks for its values again every frame.
         void ReconcileRuns(int page, LightModule lights)
         {
+            // A page without surfels has nothing a light could reach: it has no runs.
+            if (m_Directory.pages[page].surfelCount == 0)
+            {
+                return;
+            }
             List<int> pageRuns = m_PageRuns[page];
             bool queueCooked = false;
             if (pageRuns == null)
@@ -355,8 +377,8 @@ namespace InfinityTech.Rendering.SceneModules
                 queueCooked = true;
             }
             ResidencyPage entry = m_Directory.pages[page];
-            Vector3 pageMin = PageAddress.OriginOf(entry.coord);
-            Vector3 pageMax = pageMin + new Vector3(PageAddress.PageSize);
+            NVector3 pageMin = PageAddress.OriginOf(entry.coord);
+            NVector3 pageMax = pageMin + new NVector3(PageAddress.PageSize);
             NativeArray<LightRecord> records = lights.worldRecords;
             IReadOnlyList<InfinityAdditionalLightData> worldLights = lights.worldLights;
 
@@ -368,11 +390,19 @@ namespace InfinityTech.Rendering.SceneModules
                 int worldIndex = lights.ResolveWorldIndex(record.lightKey);
                 if (worldIndex < 0 || !Influences(records[worldIndex], pageMin, pageMax))
                 {
+                    // The run id may be reused at once: no pending cooked upload may still name it.
+                    RemoveCookedPending(run);
                     m_Runs.Remove(run);
                     pageRuns.RemoveAt(i);
                     continue;
                 }
-                m_Runs.SetCastsShadow(run, worldLights[worldIndex].castShadows);
+                bool castShadows = worldLights[worldIndex].castShadows;
+                if (castShadows != record.castsShadow)
+                {
+                    RemoveCookedPending(run);
+                    m_Runs.SetCastsShadow(run, castShadows);
+                    queueCooked = true;
+                }
                 VisibilityRun current = m_Runs.Run(run);
                 if (current.castsShadow && current.valueBase < 0)
                 {
@@ -382,6 +412,11 @@ namespace InfinityTech.Rendering.SceneModules
             }
             for (int worldIndex = 0; worldIndex < worldLights.Count; ++worldIndex)
             {
+                // A member without a usable record (an invalid shape, a destroyed light) reaches nothing.
+                if (!lights.worldValid[worldIndex])
+                {
+                    continue;
+                }
                 InfinityAdditionalLightData light = worldLights[worldIndex];
                 if (m_PresentLights.Contains(light.lightId) || !Influences(records[worldIndex], pageMin, pageMax))
                 {
@@ -393,6 +428,8 @@ namespace InfinityTech.Rendering.SceneModules
                     continue;
                 }
                 pageRuns.Add(m_Runs.Add(page, light.lightId, entry.surfelCount, light.castShadows));
+                // A light that comes back (re-enabled, shadows switched on again) takes its cooked values like a new page's.
+                queueCooked = true;
             }
             if (queueCooked)
             {
@@ -408,7 +445,7 @@ namespace InfinityTech.Rendering.SceneModules
             var reader = new PayloadReader(source.payload.AsReadOnlySpan());
             PayloadPage payloadPage = m_Directory.payloadPages[page];
             ReadOnlySpan<PayloadVisibilityRun> cookedRuns = reader.Read<PayloadVisibilityRun>(EPayloadSection.VisibilityRuns);
-            InfinityAdditionalLightData[] cookedLights = source.component.cookedLights;
+            InfinityAdditionalLightData[] cookedLights = source.component.ResolveCookedLights(profile.profile);
             for (int i = 0; i < payloadPage.runCount && pageRuns.Count < VisibilityRunTable.MaxRunsPerPage; ++i)
             {
                 PayloadVisibilityRun cooked = cookedRuns[(int)payloadPage.runFirst + i];
@@ -432,7 +469,7 @@ namespace InfinityTech.Rendering.SceneModules
             PayloadPage payloadPage = m_Directory.payloadPages[page];
             ReadOnlySpan<PayloadVisibilityRun> cookedRuns = reader.Read<PayloadVisibilityRun>(EPayloadSection.VisibilityRuns);
             ReadOnlySpan<ulong> cookedHashes = reader.Read<ulong>(EPayloadSection.CookedLightHashes);
-            InfinityAdditionalLightData[] cookedLights = source.component.cookedLights;
+            InfinityAdditionalLightData[] cookedLights = source.component.ResolveCookedLights(profile.profile);
             for (int i = 0; i < payloadPage.runCount; ++i)
             {
                 PayloadVisibilityRun cooked = cookedRuns[(int)payloadPage.runFirst + i];
@@ -467,6 +504,17 @@ namespace InfinityTech.Rendering.SceneModules
             return -1;
         }
 
+        void RemoveCookedPending(int run)
+        {
+            for (int i = m_PendingCookedRuns.Count - 1; i >= 0; --i)
+            {
+                if (m_PendingCookedRuns[i].run == run)
+                {
+                    m_PendingCookedRuns.RemoveAt(i);
+                }
+            }
+        }
+
         bool IsCookedPending(int run)
         {
             for (int i = 0; i < m_PendingCookedRuns.Count; ++i)
@@ -482,9 +530,10 @@ namespace InfinityTech.Rendering.SceneModules
         void CountRuns(int page, LightModule lights, bool refreshing)
         {
             List<int> pageRuns = m_PageRuns[page];
-            for (int i = 0; i < pageRuns.Count; ++i)
+            for (int i = 0; pageRuns != null && i < pageRuns.Count; ++i)
             {
                 int run = pageRuns[i];
+                // ReconcileRuns just kept only runs of lights with a usable world record.
                 int worldIndex = lights.ResolveWorldIndex(m_Runs.Run(run).lightKey);
                 switch (m_Runs.Evaluate(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision))
                 {
@@ -532,15 +581,62 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A directional light reaches every page; a local light the pages its range sphere touches.
-        static bool Influences(in LightRecord record, Vector3 pageMin, Vector3 pageMax)
+        static bool Influences(in LightRecord record, NVector3 pageMin, NVector3 pageMax)
         {
             if (record.IsDirectional)
             {
                 return true;
             }
-            var center = new Vector3(record.positionRange.x, record.positionRange.y, record.positionRange.z);
-            Vector3 outside = Vector3.Max(Vector3.Max(pageMin - center, center - pageMax), Vector3.zero);
-            return outside.sqrMagnitude <= record.positionRange.w * record.positionRange.w;
+            var center = new NVector3(record.positionRange.x, record.positionRange.y, record.positionRange.z);
+            NVector3 outside = NVector3.Max(NVector3.Max(pageMin - center, center - pageMax), NVector3.Zero);
+            return outside.LengthSquared() <= record.positionRange.w * record.positionRange.w;
+        }
+
+        // Updates the tracked viewers with this call's and forgets those not seen for InterestLifetime frames. A new viewer
+        // beyond MaxInterests replaces the one seen longest ago.
+        void TrackInterests(int frame, List<ViewInterestPoint> views)
+        {
+            for (int i = m_InterestCount - 1; i >= 0; --i)
+            {
+                if (frame - m_InterestFrames[i] > InterestLifetime || frame < m_InterestFrames[i])
+                {
+                    int last = --m_InterestCount;
+                    m_InterestViews[i] = m_InterestViews[last];
+                    m_InterestFrames[i] = m_InterestFrames[last];
+                    m_InterestPositions[i] = m_InterestPositions[last];
+                }
+            }
+            for (int v = 0; v < views.Count; ++v)
+            {
+                ViewInterestPoint view = views[v];
+                int slot = -1;
+                for (int i = 0; i < m_InterestCount; ++i)
+                {
+                    if (m_InterestViews[i] == view.viewId)
+                    {
+                        slot = i;
+                        break;
+                    }
+                }
+                if (slot < 0 && m_InterestCount < MaxInterests)
+                {
+                    slot = m_InterestCount++;
+                }
+                if (slot < 0)
+                {
+                    slot = 0;
+                    for (int i = 1; i < MaxInterests; ++i)
+                    {
+                        if (m_InterestFrames[i] < m_InterestFrames[slot])
+                        {
+                            slot = i;
+                        }
+                    }
+                }
+                m_InterestViews[slot] = view.viewId;
+                m_InterestFrames[slot] = frame;
+                m_InterestPositions[slot] = new NVector3(view.position.x, view.position.y, view.position.z);
+            }
         }
     }
 }

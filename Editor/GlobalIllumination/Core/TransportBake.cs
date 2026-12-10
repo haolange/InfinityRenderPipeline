@@ -43,11 +43,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                         for (int i = 0; i < count; ++i)
                         {
                             Vector3 direction = ProbeDirections.Direction(i, count, rotation);
-                            brick.sources[p * count + i] = Trace(page, origin, direction, caster, pagesByCoord, surfelPoints, profile, settings.transportDistance, report);
+                            // The reach counts from the probe, not from its offset origin: a source then lies within the
+                            // first ring of pages, which is what a resident page's dependency slots hold.
+                            float reach = MathF.Max(settings.transportDistance - brick.virtualOffsets[p].Length(), 0.0f);
+                            brick.sources[p * count + i] = Trace(page, origin, direction, caster, pagesByCoord, surfelPoints, profile, reach, report);
                         }
                     }
                 }
-                ProbeStaticBake.RepairInvalidProbes(page, count);
+                ProbeStaticBake.RepairInvalidProbes(page, count, profile.finestSpacing);
             }
         }
 
@@ -70,6 +73,11 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 return ProbeSourceReference.Absorb;
             }
             PageCoord hitPage = PageAddress.CoordOf(hit.position);
+            if (Math.Abs(hitPage.x - page.coord.x) > 1 || Math.Abs(hitPage.y - page.coord.y) > 1 || Math.Abs(hitPage.z - page.coord.z) > 1)
+            {
+                // A hit exactly at the reach of a probe on the page's far face: beyond the first ring, so sky like a miss.
+                return ProbeSourceReference.Sky;
+            }
             if (!pagesByCoord.TryGetValue(hitPage, out BakePage target))
             {
                 report.outsideVolumeAbsorptions++;

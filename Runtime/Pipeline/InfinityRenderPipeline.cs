@@ -4,6 +4,9 @@ using UnityEngine.Rendering;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.MeshPipeline;
 
+using InfinityTech.Rendering.GlobalIllumination;
+using InfinityTech.Rendering.SceneModules;
+
 namespace InfinityTech.Rendering.Pipeline
 {
     // The desktop deferred pipeline: every frame feature, deferred shading, async compute where the device has it.
@@ -160,7 +163,13 @@ namespace InfinityTech.Rendering.Pipeline
         // and writes (R18).
         private protected override void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer)
         {
-            m_RayTracingScenePass.BuildScene(context);
+            // The ray tracing scene is built here only for a frame-scope reader: global illumination's Ray visibility. Without
+            // one, the first camera pass that traces builds it, as before (P7).
+            GlobalIlluminationModule globalIllumination = context.sceneWorld.globalIllumination;
+            if (globalIllumination.enabled && globalIllumination.settings.visibilityBackend != EVisibilityBackend.ShadowMap)
+            {
+                m_RayTracingScenePass.BuildScene(context);
+            }
             m_GlobalIlluminationPass.Record(context);
         }
 

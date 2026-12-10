@@ -44,13 +44,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var go = new GameObject("GlobalIlluminationVolume");
             try
             {
-                go.AddComponent<GlobalIlluminationComponent>();
+                // The registry is the process's: an open scene may hold volumes too.
+                int before = GlobalIlluminationComponent.s_Registry.count;
+                var volume = go.AddComponent<GlobalIlluminationComponent>();
                 module.Prepare();
                 module.Commit();
-                Assert.AreEqual(1, module.table.count);
-                GlobalIlluminationDirectory directory = GlobalIlluminationDirectory.Create(module.table.components, module.profile);
+                Assert.AreEqual(before + 1, module.table.count);
+                GlobalIlluminationDirectory directory = GlobalIlluminationDirectory.Create(new[] { volume }, module.profile);
                 Assert.AreEqual(0, directory.pageCount);
                 Assert.AreEqual(1, directory.componentsWithoutAsset);
+                Assert.AreEqual(0, volume.ResolveCookedLights(EGlobalIlluminationProfile.Mobile).Length);
             }
             finally
             {

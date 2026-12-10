@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         ProbeSources = 4,
         // uint (RGBA8 SNorm: virtual offset / spacing, validity) per probe.
         ProbeStatic = 5,
-        // 16 bytes (4x4 octahedral R8 UNorm, distance / (2 sqrt3 spacing)) per probe.
+        // byte (R8 UNorm, distance / (2 sqrt3 spacing)): 16 per probe, a 4x4 octahedral map in row order.
         ProbeDepth = 6,
         // SurfelRecord per surfel (payload probe references).
         Surfels = 7,

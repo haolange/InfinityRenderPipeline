@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.UnifiedRayTracing;
 using InfinityTech.Component;
+using InfinityTech.Core;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.LightPipeline;
@@ -33,11 +34,11 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int SRV_UploadQuadsID = Shader.PropertyToID("SRV_GlobalIlluminationUploadQuads");
         internal static readonly int SRV_VisibilityWorkID = Shader.PropertyToID("SRV_GlobalIlluminationVisibilityWork");
         internal static readonly int UAV_SeamValuesID = Shader.PropertyToID("UAV_GlobalIlluminationSeamValues");
-        internal static readonly int UAV_PageTableID = Shader.PropertyToID("UAV_GlobalIlluminationPageTable");
-        // Pool texture bindings in EGlobalIlluminationTexture order (the page table binds as UAV_GlobalIlluminationPageTable).
+        internal static readonly int SRV_IndexID = Shader.PropertyToID("SRV_GlobalIlluminationIndex");
+        // Pool texture bindings in EGlobalIlluminationTexture order.
         internal static readonly int[] SRV_TextureIDs =
         {
-            Shader.PropertyToID("SRV_PageTable"),
+            Shader.PropertyToID("SRV_GlobalIlluminationPageTable"),
             Shader.PropertyToID("SRV_ProbeL0"),
             Shader.PropertyToID("SRV_ProbeL1X"),
             Shader.PropertyToID("SRV_ProbeL1Y"),
@@ -51,7 +52,7 @@ namespace InfinityTech.Rendering.Pipeline
         };
         internal static readonly int[] UAV_TextureIDs =
         {
-            Shader.PropertyToID("UAV_PageTable"),
+            Shader.PropertyToID("UAV_GlobalIlluminationPageTable"),
             Shader.PropertyToID("UAV_ProbeL0"),
             Shader.PropertyToID("UAV_ProbeL1X"),
             Shader.PropertyToID("UAV_ProbeL1Y"),
@@ -158,7 +159,7 @@ namespace InfinityTech.Rendering.Pipeline
                 && environment.GlobalIlluminationVisibilityShader != null;
             // RayTracingScenePass records the scene and its instance table only when the environment holds instances.
             bool raySceneBuilt = hardwareRayTracingReady && environment.InstanceCount > 0;
-            module.StageFrame(context.cameraCount > 0, context.interestPoint, context.sceneWorld.lights, context.sceneWorld.meshes, skyCommitted,
+            module.StageFrame(context.frame, context.interestPoints, context.sceneWorld.lights, context.sceneWorld.meshes, skyCommitted,
                 hardwareRayTracingReady, raySceneBuilt);
             if (!module.frameBuilt)
             {
@@ -314,8 +315,8 @@ namespace InfinityTech.Rendering.Pipeline
                         ComputeKernel kernel = data.uploadPageTable;
                         commands.SetComputeIntParam(shader, GlobalIlluminationPassUtilityData.UploadCountID, data.pairCount);
                         commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_UploadPairsID, data.uploadPairsHandle);
-                        commands.SetComputeTextureParam(shader, kernel.index, GlobalIlluminationPassUtilityData.UAV_PageTableID, data.pageTableHandle);
-                        commands.DispatchCompute(shader, kernel.index, kernel.GroupsX(data.pairCount), 1, 1);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.PageTable, data.pageTableHandle, true);
+                        DispatchList(commands, kernel, data.pairCount);
                     }
                     if (data.brickUploadCount > 0)
                     {
@@ -339,7 +340,7 @@ namespace InfinityTech.Rendering.Pipeline
                         BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelAlbedo, data.surfelAlbedoHandle, true);
                         BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelEmissive, data.surfelEmissiveHandle, true);
                         BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelIncoming, data.surfelIncomingHandle, true);
-                        commands.DispatchCompute(shader, kernel.index, kernel.GroupsX(data.surfelUploadCount), 1, 1);
+                        DispatchList(commands, kernel, data.surfelUploadCount);
                     }
                     if (data.visibilityUploadCount > 0)
                     {
@@ -347,7 +348,7 @@ namespace InfinityTech.Rendering.Pipeline
                         commands.SetComputeIntParam(shader, GlobalIlluminationPassUtilityData.UploadCountID, data.visibilityUploadCount);
                         commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_UploadQuadsID, data.uploadVisibilityQuadsHandle);
                         BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.VisibilityCache, data.visibilityCacheHandle, true);
-                        commands.DispatchCompute(shader, kernel.index, kernel.GroupsX(data.visibilityUploadCount), 1, 1);
+                        DispatchList(commands, kernel, data.visibilityUploadCount);
                     }
                 });
             }
@@ -526,9 +527,19 @@ namespace InfinityTech.Rendering.Pipeline
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1X, data.probeL1XHandle, !resolving);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Y, data.probeL1YHandle, !resolving);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Z, data.probeL1ZHandle, !resolving);
-                    commands.DispatchCompute(shader, kernel.index, kernel.GroupsX(data.count), 1, 1);
+                    DispatchList(commands, kernel, data.count);
                 });
             }
+        }
+
+        // A list kernel (64 threads per group) over count elements, in rows of 1024 groups: one axis holds at most 65535
+        // groups, and a reseed of a large profile is longer than that. The kernels index by ListIndex (row * 65536 + x).
+        const int ListGroupsPerRow = 1024;
+
+        static void DispatchList(in RGComputeEncoder commands, in ComputeKernel kernel, int count)
+        {
+            int groups = kernel.GroupsX(count);
+            commands.DispatchCompute(kernel.shader, kernel.index, Math.Min(groups, ListGroupsPerRow), (groups + ListGroupsPerRow - 1) / ListGroupsPerRow, 1);
         }
 
         static void BindTexture(in RGComputeEncoder commands, ComputeShader shader, int kernel, EGlobalIlluminationTexture texture, RGTextureHandle textureHandle, bool write)

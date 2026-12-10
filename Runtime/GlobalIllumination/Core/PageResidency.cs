@@ -80,6 +80,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public int pagesMissingDependencies { get; private set; }
         /// <summary>Pages the capacities admitted but whose ranges did not fit (fragmentation).</summary>
         public int allocationFailures { get; private set; }
+        /// <summary>Shading candidates held back this stage because a capacity is full (transport slots, surfels, bricks, seams).</summary>
+        public int pagesOverBudget { get; private set; }
 
         public int pageCount => m_PageCount;
 
@@ -176,6 +178,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Array.Copy(m_CommittedAllocations, m_StagedAllocations, m_PageCount);
             pagesWaitingDependencies = 0;
             allocationFailures = 0;
+            pagesOverBudget = 0;
             if (interestPoints.Length == 0 || m_PageCount == 0)
             {
                 return;
@@ -193,8 +196,13 @@ namespace InfinityTech.Rendering.GlobalIllumination
             for (int rank = 0; rank < m_PageCount && shadingCount < m_ShadingCapacity; ++rank)
             {
                 int page = m_Order[rank];
-                if (HasMissingDependency(page) || !ReserveTransport(page, ref transportCount, ref surfelSum))
+                if (HasMissingDependency(page))
                 {
+                    continue;
+                }
+                if (!ReserveTransport(page, ref transportCount, ref surfelSum))
+                {
+                    ++pagesOverBudget;
                     continue;
                 }
                 if (!DependenciesReady(page))
@@ -204,6 +212,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 }
                 if (brickSum + m_Pages[page].brickCount > m_Bricks.capacity || seamSum + m_Pages[page].seamCount > m_Seams.capacity)
                 {
+                    ++pagesOverBudget;
                     continue;
                 }
                 m_Staged[page] = EPageResidency.Shading;

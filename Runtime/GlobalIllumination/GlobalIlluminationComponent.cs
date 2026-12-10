@@ -5,9 +5,10 @@ using InfinityTech.Rendering.GlobalIllumination;
 namespace InfinityTech.Component
 {
     /// <summary>
-    /// A cooked global illumination volume: its bounds (centered on the transform, axis aligned), the cooked asset of each
-    /// profile, the lights its visibility was cooked for (the cooked light index is the position in this list) and the
-    /// transport distance it was cooked with. The pipeline reads the asset of the profile its asset selects.
+    /// A cooked global illumination volume: its bounds (centered on the transform, axis aligned), and per profile the cooked
+    /// asset and the lights its visibility was cooked for (a cooked light index is the position in that profile's list; each
+    /// bake writes both together, so baking one profile never remaps another's). The pipeline reads the profile its asset
+    /// selects. A cooked light in another scene cannot be referenced and keeps no cooked visibility.
     /// </summary>
     [ExecuteAlways]
     [AddComponentMenu("InfinityRenderer/Global Illumination Volume")]
@@ -16,7 +17,7 @@ namespace InfinityTech.Component
     {
         [SerializeField] private Vector3 m_Size = new Vector3(64.0f, 32.0f, 64.0f);
         [SerializeField] private GlobalIlluminationAsset[] m_Assets = new GlobalIlluminationAsset[3];
-        [SerializeField] private InfinityAdditionalLightData[] m_CookedLights = System.Array.Empty<InfinityAdditionalLightData>();
+        [SerializeField] private CookedLightList[] m_CookedLights = new CookedLightList[3];
         [Min(1.0f)]
         [SerializeField] private float m_TransportDistance = 32.0f;
 
@@ -30,8 +31,20 @@ namespace InfinityTech.Component
 
         public float transportDistance => m_TransportDistance;
 
-        // Index = cooked light index of the visibility runs; an entry may be missing (null) after the light was deleted.
-        public InfinityAdditionalLightData[] cookedLights => m_CookedLights;
+        [System.Serializable]
+        struct CookedLightList
+        {
+            public InfinityAdditionalLightData[] lights;
+        }
+
+        // The lights the profile's asset was cooked for: index = cooked light index of its visibility runs; an entry may be
+        // missing (null) after the light was deleted.
+        public InfinityAdditionalLightData[] ResolveCookedLights(EGlobalIlluminationProfile profile)
+        {
+            int index = (int)profile;
+            InfinityAdditionalLightData[] lights = m_CookedLights != null && index < m_CookedLights.Length ? m_CookedLights[index].lights : null;
+            return lights ?? System.Array.Empty<InfinityAdditionalLightData>();
+        }
 
         public Bounds ResolveBounds() => new Bounds(transform.position, m_Size);
 
@@ -61,8 +74,12 @@ namespace InfinityTech.Component
             {
                 System.Array.Resize(ref m_Assets, 3);
             }
+            if (m_CookedLights == null || m_CookedLights.Length < 3)
+            {
+                System.Array.Resize(ref m_CookedLights, 3);
+            }
             m_Assets[(int)profile] = asset;
-            m_CookedLights = lights;
+            m_CookedLights[(int)profile].lights = lights;
             ++s_ContentRevision;
         }
 

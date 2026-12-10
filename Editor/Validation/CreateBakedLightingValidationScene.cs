@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using InfinityTech.Component;
 using UnityEngine.Rendering;
 using InfinityTech.Rendering.LightPipeline;
 

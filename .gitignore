@@ -16,8 +16,10 @@ ExportedObj/
 # The offline composition and global illumination harnesses keep their project files as sources; only their build output is ignored.
 !Tools/ShaderComposition~/**/*.csproj
 !Tools/GlobalIllumination~/**/*.csproj
+!Tools/SemanticCheck~/*.csproj
 Tools/ShaderComposition~/**/bin/
 Tools/GlobalIllumination~/**/bin/
+Tools/SemanticCheck~/bin/
 *.unityproj
 *.sln
 *.suo

@@ -88,9 +88,13 @@ namespace InfinityTech.Rendering.LightPipeline
             {
                 Add(ref hash, record.positionRange, GlobalIllumination.LightVisibilityHash.LengthStep);
             }
-            Add(ref hash, record.forward, GlobalIllumination.LightVisibilityHash.DirectionStep);
-            // right.w is the inner cone's falloff scale: it shapes the radiance, not the reach.
-            Add(ref hash, new Vector4(record.right.x, record.right.y, record.right.z, 0.0f), GlobalIllumination.LightVisibilityHash.DirectionStep);
+            // A round source without a cone or a length reaches the same surfels however it is turned.
+            if ((record.flags & ShapeFlags) != 0 || record.shape.z > 0.0f)
+            {
+                Add(ref hash, record.forward, GlobalIllumination.LightVisibilityHash.DirectionStep);
+                // right.w is the inner cone's falloff scale: it shapes the radiance, not the reach.
+                Add(ref hash, new Vector4(record.right.x, record.right.y, record.right.z, 0.0f), GlobalIllumination.LightVisibilityHash.DirectionStep);
+            }
             Add(ref hash, record.shape, GlobalIllumination.LightVisibilityHash.DirectionStep);
             Add(ref hash, record.area, GlobalIllumination.LightVisibilityHash.DirectionStep);
             hash.Add(castShadows);
@@ -199,18 +203,7 @@ namespace InfinityTech.Rendering.LightPipeline
                 }
             }
 
-            if (data.enableContactShadow)
-            {
-                flags |= LightRecordFlags.EnableContactShadow;
-            }
-            if (data.enableVolumetric)
-            {
-                flags |= LightRecordFlags.EnableVolumetric;
-            }
-
-            record.weights = new Vector4(data.diffuse, data.specular, data.volumetricIntensity, data.volumetricOcclusion);
             record.misc = new Vector4(Mathf.Clamp01(data.shadowStrength), 1, 0, 0);
-            record.lightLayer = (int)RenderingLayerUtility.Validate((uint)data.lightLayer);
 
             LightBakingOutput baking = light.bakingOutput;
             // LightContext assigns the baked-visibility slot and the MixedShadowmask flag of a mixed directional light.
@@ -220,8 +213,27 @@ namespace InfinityTech.Rendering.LightPipeline
                 flags |= LightRecordFlags.Baked;
             }
             record.flags = flags;
-            record.shadowFilter = (int)data.shadowFilter;
+            ApplyPublicFields(ref record, data);
             return true;
+        }
+
+        // The component's public fields (layer, weights, contact shadow, volumetric, shadow filter) have no setter that
+        // could report an edit, so the world record takes them every frame, as the per-camera pack once did.
+        public static void ApplyPublicFields(ref LightRecord record, InfinityAdditionalLightData data)
+        {
+            int flags = record.flags & ~(LightRecordFlags.EnableContactShadow | LightRecordFlags.EnableVolumetric);
+            if (data.enableContactShadow)
+            {
+                flags |= LightRecordFlags.EnableContactShadow;
+            }
+            if (data.enableVolumetric)
+            {
+                flags |= LightRecordFlags.EnableVolumetric;
+            }
+            record.flags = flags;
+            record.weights = new Vector4(data.diffuse, data.specular, data.volumetricIntensity, data.volumetricOcclusion);
+            record.lightLayer = (int)RenderingLayerUtility.Validate((uint)data.lightLayer);
+            record.shadowFilter = (int)data.shadowFilter;
         }
 
         // Writes the pose of a world record: position (xyz of positionRange), emission axis and right axis; keeps the cone

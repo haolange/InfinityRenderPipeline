@@ -5,7 +5,8 @@ using UnityEngine.Jobs;
 
 namespace InfinityTech.Rendering.LightPipeline
 {
-    // Reads the world matrix of every light in the world light set once per frame (R5).
+    // Reads the world pose of every light in the world light set once per frame (R5): position and rotation without the
+    // hierarchy's scale, like VisibleLight.localToWorldMatrix; a scaled or mirrored parent does not skew the light's axes.
     [BurstCompile]
     internal struct LightPoseJob : IJobParallelForTransform
     {
@@ -13,7 +14,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
         public void Execute(int index, TransformAccess transform)
         {
-            poses[index] = transform.localToWorldMatrix;
+            poses[index] = float4x4.TRS(transform.position, transform.rotation, 1.0f);
         }
     }
 }

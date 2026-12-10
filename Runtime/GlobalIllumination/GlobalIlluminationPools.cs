@@ -64,6 +64,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Shader.PropertyToID("GlobalIlluminationTextureVisibilityCache"),
         };
 
+        // Resource names in enum order, resolved once (a per-acquire ToString would allocate at frame rate).
+        static readonly string[] s_BufferNames = Enum.GetNames(typeof(EGlobalIlluminationBuffer));
+        static readonly string[] s_TextureNames = Enum.GetNames(typeof(EGlobalIlluminationTexture));
+
         readonly HistoryCache m_History;
         readonly GlobalIlluminationProfile m_Profile;
 
@@ -106,14 +110,14 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 EGlobalIlluminationBuffer.Seams => new BufferDescriptor(Math.Max(1, m_Profile.seamCapacity), 8),
                 _ => throw new ArgumentOutOfRangeException(nameof(buffer), buffer, "Not a fixed global illumination buffer."),
             };
-            descriptor.name = buffer.ToString();
+            descriptor.name = s_BufferNames[(int)buffer];
             return m_History.GetBuffer(s_BufferIDs[(int)buffer], descriptor);
         }
 
         /// <summary>A buffer whose size follows its use (upload streams, work lists, lights): grown to a power of two.</summary>
         public BufferHandle AcquireBuffer(EGlobalIlluminationBuffer buffer, int count, int stride)
         {
-            var descriptor = new BufferDescriptor(Mathf.NextPowerOfTwo(Math.Max(64, count)), stride) { name = buffer.ToString() };
+            var descriptor = new BufferDescriptor(Mathf.NextPowerOfTwo(Math.Max(64, count)), stride) { name = s_BufferNames[(int)buffer] };
             return m_History.GetBuffer(s_BufferIDs[(int)buffer], descriptor);
         }
 
@@ -138,7 +142,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 EGlobalIlluminationTexture.VisibilityCache => Plane(GlobalIlluminationProfile.SurfelStateWidth, m_Profile.visibilityValueCapacity / GlobalIlluminationProfile.SurfelStateWidth, GraphicsFormat.R8_UNorm),
                 _ => throw new ArgumentOutOfRangeException(nameof(texture), texture, "Unknown global illumination texture."),
             };
-            descriptor.name = texture.ToString();
+            descriptor.name = s_TextureNames[(int)texture];
             return m_History.GetTexture(s_TextureIDs[(int)texture], descriptor, out created);
         }
 

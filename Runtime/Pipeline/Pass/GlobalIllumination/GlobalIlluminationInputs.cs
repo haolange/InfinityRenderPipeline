@@ -10,10 +10,6 @@ namespace InfinityTech.Rendering.Pipeline
     {
         // The receivers' variant of BakedLighting.hlsl; the asset's light probe system decides it, never per camera.
         internal static readonly GlobalKeyword ReceiverKeyword = GlobalKeyword.Create("GLOBAL_ILLUMINATION_L1");
-        internal static readonly int SRV_PageTable = Shader.PropertyToID("SRV_GlobalIlluminationPageTable");
-        internal static readonly int SRV_Pages = Shader.PropertyToID("SRV_GlobalIlluminationPages");
-        internal static readonly int SRV_Index = Shader.PropertyToID("SRV_GlobalIlluminationIndex");
-        internal static readonly int SRV_Bricks = Shader.PropertyToID("SRV_GlobalIlluminationBricks");
     }
 
     /// <summary>
@@ -77,16 +73,16 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 return;
             }
-            commands.SetGlobalTexture(GlobalIlluminationInputsShaderIDs.SRV_PageTable, pageTableHandle);
+            commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.PageTable], pageTableHandle);
             commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeL0], probeL0Handle);
             commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeL1X], probeL1XHandle);
             commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeL1Y], probeL1YHandle);
             commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeL1Z], probeL1ZHandle);
             commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeStatic], probeStaticHandle);
             commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeDepth], probeDepthHandle);
-            commands.SetGlobalBuffer(GlobalIlluminationInputsShaderIDs.SRV_Pages, pagesHandle);
-            commands.SetGlobalBuffer(GlobalIlluminationInputsShaderIDs.SRV_Index, indexHandle);
-            commands.SetGlobalBuffer(GlobalIlluminationInputsShaderIDs.SRV_Bricks, bricksHandle);
+            commands.SetGlobalBuffer(GlobalIlluminationPassUtilityData.SRV_PagesID, pagesHandle);
+            commands.SetGlobalBuffer(GlobalIlluminationPassUtilityData.SRV_IndexID, indexHandle);
+            commands.SetGlobalBuffer(GlobalIlluminationPassUtilityData.SRV_BricksID, bricksHandle);
         }
     }
 }

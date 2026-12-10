@@ -11,6 +11,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public int pagesWaitingDependencies;
         public int pagesMissingDependencies;
         public int residencyAllocationFailures;
+        // Pages near the viewers that stay out or stay transport-only because a capacity is full (bricks, seams, surfels,
+        // transport slots).
+        public int pagesOverBudget;
         public int visibilityRunsValid;
         public int visibilityRunsUnproduced;
         public int visibilityRunsStaleRefreshing;

@@ -48,7 +48,8 @@ namespace InfinityTech.Rendering.SceneModules
         NativeList<uint4> m_VisibilityWork;
         readonly List<uint> m_ShadingBricks = new List<uint>(1024);
         readonly HashSet<int> m_CookedThisFrame = new HashSet<int>();
-        int m_MaxRelightSurfels, m_MaxVisibilitySurfels, m_GatherCursor, m_VisibilityRaysUsed;
+        int m_MaxRelightSurfels, m_MaxVisibilitySurfels, m_GatherCursor, m_VisibilityRaysUsed, m_RefreshCursor;
+        bool m_RefreshRefused;
         bool m_FrameBuilt;
 
         public bool frameBuilt => m_FrameBuilt;
@@ -172,8 +173,10 @@ namespace InfinityTech.Rendering.SceneModules
 
         // reseed: every resident page is uploaded again from its cooked data (a pool texture was created, or the queue
         // became uncertain). Runs keep their values' ranges; they are unproduced and their cooked values are queued again.
-        void BuildFrame(LightModule lights, bool refreshing, bool reseed)
+        void BuildFrame(LightModule lights, bool refreshing)
         {
+            // The latch stays set until a frame that carries the upload commits (a rolled-back one must upload again).
+            bool reseed = m_ReseedPending;
             if (!m_PageRecords.IsCreated)
             {
                 CreateFrame();
@@ -184,6 +187,7 @@ namespace InfinityTech.Rendering.SceneModules
                 m_Pools.AcquireTexture((EGlobalIlluminationTexture)i, out bool created);
                 reseed |= created;
             }
+            m_ReseedPending = reseed;
             if (reseed)
             {
                 m_Runs.InvalidateAll();
@@ -204,8 +208,18 @@ namespace InfinityTech.Rendering.SceneModules
             }
 
             int indexCells = profile.indexResolution * profile.indexResolution * profile.indexResolution;
-            for (int page = 0; page < m_Directory.pageCount; ++page)
+            // Pages are visited from a cursor that moves to the first page whose refresh the ray budget refused, so a light
+            // that restales every run each frame (a moving sun) still refreshes every page in turn.
+            int pageCount = m_Directory.pageCount;
+            int firstRefused = -1;
+            if (m_RefreshCursor >= pageCount)
             {
+                m_RefreshCursor = 0;
+            }
+            for (int visit = 0; visit < pageCount; ++visit)
+            {
+                int page = (m_RefreshCursor + visit) % pageCount;
+                m_RefreshRefused = false;
                 EPageResidency level = m_Residency.StagedLevel(page);
                 if (level == EPageResidency.None)
                 {
@@ -246,6 +260,10 @@ namespace InfinityTech.Rendering.SceneModules
                         ? (uint)m_Residency.StagedAllocation(dependency).slot : 0u;
                 }
                 WriteRuns(allocation.slot, pageRuns, lights, refreshing);
+                if (m_RefreshRefused && firstRefused < 0)
+                {
+                    firstRefused = page;
+                }
 
                 m_RelightPages.Add((uint)allocation.slot);
                 m_MaxRelightSurfels = Math.Max(m_MaxRelightSurfels, entry.surfelCount);
@@ -273,6 +291,11 @@ namespace InfinityTech.Rendering.SceneModules
                         m_SeamIndices.Add((uint)(allocation.seamBase + s));
                     }
                 }
+            }
+
+            if (firstRefused >= 0)
+            {
+                m_RefreshCursor = firstRefused;
             }
 
             // Round-robin gather of the already published bricks within the budget.
@@ -310,21 +333,26 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        // The Ray producer refreshes stale and unproduced runs within the ray budget (surfels x samples).
+        // The Ray producer refreshes stale and unproduced runs within the ray budget (surfels x samples). A run is refreshed
+        // whole; the first run of a frame is taken even when it alone exceeds the budget, so a large page still refreshes.
         // TODO: the ShadowMap producer (transient light-view maps and the resolve kernel) is not implemented; until it is,
         // the ShadowMap backend refreshes nothing and moved lights keep their cooked visibility at weight 0.
         bool TryRefreshRun(int slot, int run, in VisibilityRun record, int worldIndex, LightModule lights)
         {
-            if (m_VisibilityBackend != EVisibilityBackend.Ray || !m_RaySceneBuilt || record.valueBase < 0)
+            if (m_VisibilityBackend != EVisibilityBackend.Ray || !m_RaySceneBuilt || record.valueBase < 0 || record.surfelCount == 0
+                || settings.visibilityRaysPerFrame <= 0)
             {
                 return false;
             }
             LightRecord light = lights.worldRecords[worldIndex];
-            bool extended = (light.flags & LightRecordFlags.Planar) != 0 || light.shape.x > 0.0f;
+            // An emitter with a size (a planar or round source, a sun with an angular radius) takes more samples for its
+            // penumbra; the shader spreads them over the source.
+            bool extended = (light.flags & LightRecordFlags.Planar) != 0 || light.shape.x > 0.0f || (light.IsDirectional && light.shape.w > 0.0f);
             int samples = extended ? 8 : 1;
             int rays = record.surfelCount * samples;
-            if (m_VisibilityRaysUsed + rays > settings.visibilityRaysPerFrame)
+            if (m_VisibilityRaysUsed > 0 && m_VisibilityRaysUsed + rays > settings.visibilityRaysPerFrame)
             {
+                m_RefreshRefused = true;
                 return false;
             }
             m_VisibilityRaysUsed += rays;

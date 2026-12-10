@@ -494,25 +494,40 @@ namespace InfinityTech.Rendering.Pipeline
         // The frame-scope graph: work of the whole frame that no camera owns, recorded by the derived RecordFrame and run
         // once before the first camera. A failure is a graph failure like a camera's: every frame transaction is told, the
         // cameras still render from the state published before it, and a queue submission failure aborts the frame.
+        // The viewers of the current Render call (FrameScopeContext.interestPoints), reused per call.
+        readonly List<ViewInterestPoint> m_InterestPoints = new List<ViewInterestPoint>(4);
+
         void RenderFrameScope(in FrameContext frameContext, List<Camera> cameras, CommandBuffer cmdBuffer, ref Exception firstCameraException)
         {
             RGBuilder graph = renderContext.graph;
-            Vector3 interestPoint = cameras.Count > 0 ? cameras[0].transform.position : Vector3.zero;
-            var context = new FrameScopeContext(frameContext, renderContext.sceneWorld, cameras.Count, interestPoint);
+            m_InterestPoints.Clear();
+            for (int i = 0; i < cameras.Count; ++i)
+            {
+                Camera camera = cameras[i];
+                if (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.SceneView || camera.cameraType == CameraType.VR)
+                {
+                    m_InterestPoints.Add(new ViewInterestPoint(UnityEntityId.ToUInt64(camera), camera.transform.position));
+                }
+            }
+            var context = new FrameScopeContext(frameContext, renderContext.sceneWorld, cameras.Count, m_InterestPoints);
             using (new ProfilingScope(cmdBuffer, ProfilingSampler.Get(EPipelineProfileId.FrameScope)))
             {
+                // The graph's queue-failure flag is reset when an Execute starts: before that it still holds the previous
+                // Execute's result, which is not this graph's.
+                bool executeStarted = false;
                 try
                 {
                     RecordFrame(context, cmdBuffer);
                     if (graph.passCount > 0)
                     {
                         graph.debugLabel = RGDebugSession.captureEnabled ? "FrameScope" : null;
+                        executeStarted = true;
                         graph.Execute(frameContext.scriptableRenderContext, cmdBuffer);
                     }
                 }
                 catch (Exception exception)
                 {
-                    bool queueUncertain = graph.HasQueueSubmissionFailure;
+                    bool queueUncertain = executeStarted && graph.HasQueueSubmissionFailure;
                     IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
                     for (int i = 0; i < frameTransactions.Length; ++i)
                     {
@@ -522,7 +537,7 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         firstCameraException = exception;
                     }
-                    if (graph.HasQueueSubmissionFailure) throw;
+                    if (queueUncertain) throw;
                 }
                 finally
                 {
@@ -542,6 +557,7 @@ namespace InfinityTech.Rendering.Pipeline
             using (new ProfilingScope(cmdBuffer, renderContext.cameras.GetSampler(camera, cameraData)))
             {
                 BeginCameraRendering(scriptableRenderContext, camera);
+                bool executeStarted = false;
                 try
                 {
                     CameraSetup setup = PrepareCamera(frameContext, camera, cameras, cameraData, state, newlyCreated, previousSeenFrame);
@@ -559,6 +575,7 @@ namespace InfinityTech.Rendering.Pipeline
                     using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.ExecuteRG)))
                     {
                         graph.debugLabel = RGDebugSession.captureEnabled ? camera.name : null;
+                        executeStarted = true;
                         graph.Execute(scriptableRenderContext, cmdBuffer);
                         state.executeSucceeded = true;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
@@ -571,8 +588,9 @@ namespace InfinityTech.Rendering.Pipeline
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     PipelineDiagnostics.AfterCamera(camera, false, exception);
 #endif
-                    // A queue failure may follow an accepted write but precede OnQueued; each owner decides what it keeps.
-                    bool queueUncertain = graph.HasQueueSubmissionFailure;
+                    // A queue failure may follow an accepted write but precede OnQueued; each owner decides what it keeps. Only
+                    // this camera's Execute can have failed a submission: the flag is stale until an Execute starts.
+                    bool queueUncertain = executeStarted && graph.HasQueueSubmissionFailure;
                     state.CameraFailed(queueUncertain);
                     IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
                     for (int i = 0; i < frameTransactions.Length; ++i)
@@ -583,7 +601,7 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         firstCameraException = exception;
                     }
-                    if (graph.HasQueueSubmissionFailure) throw;
+                    if (queueUncertain) throw;
                 }
                 finally
                 {

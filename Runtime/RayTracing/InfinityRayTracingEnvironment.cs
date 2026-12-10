@@ -320,6 +320,13 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     m_Shader = m_Context.CreateRayTracingShader(shaderAsset);
                 }
+#if UNITY_EDITOR
+                else
+                {
+                    m_Shader = m_Context.LoadRayTracingShader(VisibilityShaderPath);
+                }
+#endif
+                // The global illumination Ray producer; without its asset that backend is not ready and nothing else changes.
                 UnityEngine.Object visibilityAsset = rtShaders == null ? null : backend == RayTracingBackend.Hardware
                     ? (UnityEngine.Object)rtShaders.globalIlluminationVisibilityRayTracingShader
                     : rtShaders.globalIlluminationVisibilityComputeShader;
@@ -327,12 +334,6 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     m_GlobalIlluminationVisibilityShader = m_Context.CreateRayTracingShader(visibilityAsset);
                 }
-#if UNITY_EDITOR
-                else
-                {
-                    m_Shader = m_Context.LoadRayTracingShader(VisibilityShaderPath);
-                }
-#endif
                 if (m_Shader == null)
                 {
                     BlockReason = "VisibilityRTAO.urtshader failed to load.";

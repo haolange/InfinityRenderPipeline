@@ -11,8 +11,25 @@ namespace InfinityTech.Component.Editor
         static InfinityLightFactory()
         {
             ObjectFactory.componentWasAdded += OnComponentAdded;
-            // A bake rewrites every light's baking output, which the world light records read.
+            // The world light records read facts the native Light owns (baking output, indirect multiplier, culling mask): a
+            // bake, cleared lighting data and any published property edit (Inspector, Lighting Explorer, Preset, Undo) pack
+            // them again. Edit rate; the repack is the whole light set.
             Lightmapping.bakeCompleted += InfinityAdditionalLightData.NotifyNativeLightsChanged;
+            Lightmapping.lightingDataCleared += InfinityAdditionalLightData.NotifyNativeLightsChanged;
+            Lightmapping.lightingDataUpdated += InfinityAdditionalLightData.NotifyNativeLightsChanged;
+            ObjectChangeEvents.changesPublished += OnChangesPublished;
+        }
+
+        static void OnChangesPublished(ref ObjectChangeEventStream stream)
+        {
+            for (int i = 0; i < stream.length; ++i)
+            {
+                if (stream.GetEventType(i) == ObjectChangeKind.ChangeGameObjectOrComponentProperties)
+                {
+                    InfinityAdditionalLightData.NotifyNativeLightsChanged();
+                    return;
+                }
+            }
         }
 
         // Additional data is the only per-Camera/Light Infinity storage. It is added with Undo when the

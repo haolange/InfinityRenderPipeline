@@ -226,7 +226,7 @@ namespace InfinityTech.Rendering.LightPipeline
             LightUnit targetUnit)
         {
             float outerAngle = GetEffectiveSpotAngle(lightData);
-            float innerAngle = GetEffectiveInnerSpotAngle(light, outerAngle);
+            float innerAngle = GetEffectiveInnerSpotAngle(lightData, outerAngle);
             return ToDisplayIntensity(lightData.intensity, shape, targetUnit, innerAngle, outerAngle, GetEffectiveLuxDistance(lightData));
         }
 
@@ -275,7 +275,7 @@ namespace InfinityTech.Rendering.LightPipeline
             float displayIntensity)
         {
             float outerAngle = GetEffectiveSpotAngle(lightData);
-            float innerAngle = GetEffectiveInnerSpotAngle(light, outerAngle);
+            float innerAngle = GetEffectiveInnerSpotAngle(lightData, outerAngle);
             return ToCanonicalIntensity(displayIntensity, shape, sourceUnit, innerAngle, outerAngle, GetEffectiveLuxDistance(lightData));
         }
 

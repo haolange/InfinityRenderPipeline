@@ -50,7 +50,6 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             var solver = new ReferenceSolver(BakeTestScenes.ClosedBox(0.8f, 0.1f), result.pages, Mobile, false);
             solver.Iterate(40);
             double single = BakeTestScenes.MeanOutgoing(solver, result, p => true);
-            solver.SetEmissionScale(2.0f);
             var doubled = new ReferenceSolver(BakeTestScenes.ClosedBox(0.8f, 0.1f), result.pages, Mobile, false);
             doubled.SetEmissionScale(2.0f);
             doubled.Iterate(40);

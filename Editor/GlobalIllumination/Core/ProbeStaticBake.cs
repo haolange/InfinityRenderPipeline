@@ -142,9 +142,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return boundary;
         }
 
-        // Invalid probes take the gather sources of the nearest valid probe of their page (same brick first).
-        public static void RepairInvalidProbes(BakePage page, int gatherDirectionCount)
+        // Invalid probes take the gather sources of the nearest valid probe of their page (same brick first). The gather pairs
+        // source i with direction i of the probe's own lattice rotation, so each direction of the invalid probe takes the
+        // source the valid probe traced along its nearest direction.
+        public static void RepairInvalidProbes(BakePage page, int gatherDirectionCount, float finestSpacing)
         {
+            // One remap per (own rotation, source rotation): 64 pairs at most.
+            var remaps = new int[ProbeDirections.RotationCount * ProbeDirections.RotationCount][];
             foreach (BakeBrick brick in page.bricks)
             {
                 for (int p = 0; p < BrickLayout.ProbesPerBrick; ++p)
@@ -176,7 +180,32 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     }
                     if (sourceBrick != null)
                     {
-                        Array.Copy(sourceBrick.sources, sourceProbe * gatherDirectionCount, brick.sources, p * gatherDirectionCount, gatherDirectionCount);
+                        int rotation = TransportBake.LatticeRotation(brick.probePositions[p], finestSpacing);
+                        int sourceRotation = TransportBake.LatticeRotation(sourceBrick.probePositions[sourceProbe], finestSpacing);
+                        ref int[] remap = ref remaps[rotation * ProbeDirections.RotationCount + sourceRotation];
+                        if (remap == null)
+                        {
+                            remap = new int[gatherDirectionCount];
+                            for (int i = 0; i < gatherDirectionCount; ++i)
+                            {
+                                Vector3 direction = ProbeDirections.Direction(i, gatherDirectionCount, rotation);
+                                float nearest = float.MinValue;
+                                for (int j = 0; j < gatherDirectionCount; ++j)
+                                {
+                                    float alignment = Vector3.Dot(direction, ProbeDirections.Direction(j, gatherDirectionCount, sourceRotation));
+                                    if (alignment > nearest)
+                                    {
+                                        nearest = alignment;
+                                        remap[i] = j;
+                                    }
+                                }
+                            }
+                        }
+                        // The source probe is valid, so this pass never rewrites the entries it reads.
+                        for (int i = 0; i < gatherDirectionCount; ++i)
+                        {
+                            brick.sources[p * gatherDirectionCount + i] = sourceBrick.sources[sourceProbe * gatherDirectionCount + remap[i]];
+                        }
                     }
                 }
             }

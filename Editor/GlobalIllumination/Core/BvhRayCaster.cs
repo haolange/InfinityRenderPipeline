@@ -146,14 +146,30 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
+        // Slab test, one axis at a time. A ray parallel to an axis has an infinite inverse there: it hits the slab when its
+        // origin lies within it (bounds included), and never through the 0 * infinity a vectorized form would compute for an
+        // origin exactly on a bound, which is where lattice-aligned probes and grid-snapped geometry meet.
         static bool HitsBox(Vector3 origin, Vector3 inverse, Vector3 min, Vector3 max, float maxDistance)
         {
-            Vector3 t0 = (min - origin) * inverse;
-            Vector3 t1 = (max - origin) * inverse;
-            Vector3 near = Vector3.Min(t0, t1);
-            Vector3 far = Vector3.Max(t0, t1);
-            float enter = MathF.Max(MathF.Max(near.X, near.Y), MathF.Max(near.Z, 0.0f));
-            float exit = MathF.Min(MathF.Min(far.X, far.Y), MathF.Min(far.Z, maxDistance));
+            float enter = 0.0f, exit = maxDistance;
+            return Slab(origin.X, inverse.X, min.X, max.X, ref enter, ref exit)
+                && Slab(origin.Y, inverse.Y, min.Y, max.Y, ref enter, ref exit)
+                && Slab(origin.Z, inverse.Z, min.Z, max.Z, ref enter, ref exit);
+        }
+
+        static bool Slab(float origin, float inverse, float min, float max, ref float enter, ref float exit)
+        {
+            if (float.IsInfinity(inverse))
+            {
+                return origin >= min && origin <= max;
+            }
+            float t0 = (min - origin) * inverse, t1 = (max - origin) * inverse;
+            if (t0 > t1)
+            {
+                (t0, t1) = (t1, t0);
+            }
+            enter = MathF.Max(enter, t0);
+            exit = MathF.Min(exit, t1);
             return enter <= exit;
         }
 

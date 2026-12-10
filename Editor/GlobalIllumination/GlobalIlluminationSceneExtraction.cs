@@ -13,10 +13,11 @@ using NVector3 = System.Numerics.Vector3;
 namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
     /// <summary>
-    /// The bake scene of one volume, read once on the main thread: the static casters within the volume grown by twice its
-    /// transport distance (static MeshComponents that affect indirect light, and static shadow-casting MeshRenderers; the
-    /// same set the ray tracing environment masks as casters), their materials' base and emission colors, and every
-    /// enabled Infinity light with its visibility hash (LightRecordPack.ResolveVisibilityHash, the runtime's function). The
+    /// The bake scene of one volume, read once on the main thread: the static casters within the cooked pages (every page
+    /// the volume touches) grown by twice its transport distance (static MeshComponents that affect indirect light, and
+    /// static shadow-casting MeshRenderers that are not a lower level of a LODGroup; the set the ray tracing environment
+    /// masks as casters), their materials' base and emission colors, and every enabled Infinity light with its visibility
+    /// hash (LightRecordPack.ResolveVisibilityHash, the runtime's function). The
     /// cooked light index is the position in the returned light list.
     /// </summary>
     internal static class GlobalIlluminationSceneExtraction
@@ -29,7 +30,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         internal static BakeScene Extract(GlobalIlluminationComponent volume, out InfinityAdditionalLightData[] cookedLights)
         {
             Bounds bounds = volume.ResolveBounds();
-            Bounds reach = bounds;
+            // The baker cooks whole pages, which overhang the volume: the casters reach out from those pages.
+            Vector3 pageMin = new Vector3(Mathf.Floor(bounds.min.x / PageAddress.PageSize), Mathf.Floor(bounds.min.y / PageAddress.PageSize), Mathf.Floor(bounds.min.z / PageAddress.PageSize)) * PageAddress.PageSize;
+            Vector3 pageMax = new Vector3(Mathf.Ceil(bounds.max.x / PageAddress.PageSize), Mathf.Ceil(bounds.max.y / PageAddress.PageSize), Mathf.Ceil(bounds.max.z / PageAddress.PageSize)) * PageAddress.PageSize;
+            var reach = new Bounds((pageMin + pageMax) * 0.5f, pageMax - pageMin);
             reach.Expand(2.0f * volume.transportDistance);
             var scene = new BakeScene { volumeMin = ToNumerics(bounds.min), volumeMax = ToNumerics(bounds.max) };
             uint owner = 1;
@@ -42,6 +46,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     continue;
                 }
                 Mesh mesh = asset.Meshes[0];
+                if (mesh == null)
+                {
+                    continue;
+                }
                 ReadOnlySpan<Material> materials = asset.Materials;
                 var slots = new Material[mesh.subMeshCount];
                 for (int submesh = 0; submesh < slots.Length; ++submesh)
@@ -52,10 +60,28 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 AddMesh(scene, mesh, component.transform.localToWorldMatrix, slots, owner++, reach);
             }
 
+            // Only the finest level of a LODGroup is a caster: its lower levels would bake on top of it.
+            var lowerLevels = new HashSet<Renderer>();
+            foreach (LODGroup group in FindSorted<LODGroup>())
+            {
+                LOD[] lods = group.GetLODs();
+                Renderer[] finest = lods.Length > 0 && lods[0].renderers != null ? lods[0].renderers : Array.Empty<Renderer>();
+                for (int level = 1; level < lods.Length; ++level)
+                {
+                    foreach (Renderer lowerRenderer in lods[level].renderers ?? Array.Empty<Renderer>())
+                    {
+                        if (lowerRenderer != null && Array.IndexOf(finest, lowerRenderer) < 0)
+                        {
+                            lowerLevels.Add(lowerRenderer);
+                        }
+                    }
+                }
+            }
+
             foreach (MeshRenderer renderer in FindSorted<MeshRenderer>())
             {
                 if (!renderer.enabled || !renderer.staticShadowCaster || renderer.shadowCastingMode == ShadowCastingMode.Off
-                    || renderer.GetComponent<MeshComponent>() != null)
+                    || lowerLevels.Contains(renderer) || renderer.GetComponent<MeshComponent>() != null)
                 {
                     continue;
                 }
@@ -70,7 +96,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             var lights = new List<InfinityAdditionalLightData>();
             foreach (InfinityAdditionalLightData data in FindSorted<InfinityAdditionalLightData>())
             {
-                if (!data.isActiveAndEnabled || !LightRecordPack.PackWorld(data, data.transform.localToWorldMatrix, out LightRecord record))
+                // The runtime's pose is position and rotation without the hierarchy's scale (LightPoseJob), and a switched-off
+                // native Light contributes nothing.
+                if (!data.isActiveAndEnabled || !data.attachedLight.enabled || !LightRecordPack.PackWorld(data, Matrix4x4.TRS(data.transform.position, data.transform.rotation, Vector3.one), out LightRecord record))
                 {
                     continue;
                 }
@@ -102,6 +130,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
         static void AddMesh(BakeScene scene, Mesh mesh, Matrix4x4 localToWorld, Material[] materials, uint owner, Bounds reach)
         {
+            bool mirrored = localToWorld.determinant < 0.0f;
             using (Mesh.MeshDataArray meshData = Mesh.AcquireReadOnlyMeshData(mesh))
             {
                 Mesh.MeshData data = meshData[0];
@@ -121,9 +150,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                             data.GetIndices(indices, submesh);
                             for (int i = 0; i + 2 < indices.Length; i += 3)
                             {
+                                // A mirrored transform reverses the winding; the front face stays the authored one.
                                 Vector3 a = localToWorld.MultiplyPoint3x4(vertices[indices[i]]);
-                                Vector3 b = localToWorld.MultiplyPoint3x4(vertices[indices[i + 1]]);
-                                Vector3 c = localToWorld.MultiplyPoint3x4(vertices[indices[i + 2]]);
+                                Vector3 b = localToWorld.MultiplyPoint3x4(vertices[indices[mirrored ? i + 2 : i + 1]]);
+                                Vector3 c = localToWorld.MultiplyPoint3x4(vertices[indices[mirrored ? i + 1 : i + 2]]);
                                 var triangleBounds = new Bounds(a, Vector3.zero);
                                 triangleBounds.Encapsulate(b);
                                 triangleBounds.Encapsulate(c);
@@ -156,7 +186,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 }
                 if (material.HasProperty(s_EmissionColorID))
                 {
-                    emission = material.GetColor(s_EmissionColorID).linear;
+                    // An HDR color is stored linear; only the base color is authored in sRGB.
+                    emission = material.GetColor(s_EmissionColorID);
                 }
                 doubleSided = material.HasProperty(s_CullID) && material.GetFloat(s_CullID) == (float)CullMode.Off;
             }

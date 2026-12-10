@@ -5,8 +5,10 @@ using System.Numerics;
 namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
     /// <summary>
-    /// One surfel per mutually visible piece of caster surface inside a (voxel of edge surfelSpacing, dominant normal octant)
-    /// bin. The surface is sampled at a quarter of the spacing; samples gather into fragments (sub-voxel cell, triangle). A
+    /// One surfel per mutually visible piece of caster surface inside a (voxel of edge surfelSpacing, dominant normal axis)
+    /// bin: six axis bins, so a floor and the walls that stand on it never share a surfel. Only the surface inside the
+    /// cooked pages is sampled (each triangle is clipped to them first: a ground plane of a kilometre costs what its part
+    /// inside the volume costs), at a quarter of the spacing; samples gather into fragments (sub-voxel cell, triangle). A
     /// bin's fragments split into clusters by visibility from the largest remaining fragment, so the coplanar floors of two
     /// rooms that share a voxel across a thin wall stay two surfels. A surfel takes the area-weighted centroid projected on
     /// the triangle of the fragment nearest to it, the area-weighted normal, albedo and emission, the majority owner and the
@@ -29,32 +31,25 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         {
             var bins = new Dictionary<(int, int, int, int), Dictionary<(int, int), Fragment>>();
             float sampleSpacing = surfelSpacing / SubdivisionCount;
+            // The cooked pages: every page the volume touches (ProbePlacement.Place).
+            Vector3 cookMin = PageAddress.OriginOf(PageAddress.CoordOf(scene.volumeMin));
+            Vector3 cookMax = PageAddress.OriginOf(PageAddress.CoordOf(scene.volumeMax - new Vector3(1e-4f))) + new Vector3(PageAddress.PageSize);
+            Span<Vector3> polygon = stackalloc Vector3[BakeGeometry.MaxClippedVertices];
             for (int triangle = 0; triangle < scene.triangleCount; ++triangle)
             {
                 Vector3 a = scene.positions[scene.indices[3 * triangle]];
                 Vector3 b = scene.positions[scene.indices[3 * triangle + 1]];
                 Vector3 c = scene.positions[scene.indices[3 * triangle + 2]];
                 Vector3 cross = Vector3.Cross(b - a, c - a);
-                float area = cross.Length() * 0.5f;
-                if (area <= 1e-12f)
+                if (cross.Length() <= 2e-12f)
                 {
                     continue;
                 }
-                Vector3 normal = cross / (2.0f * area);
-                int octant = (normal.X >= 0 ? 1 : 0) | (normal.Y >= 0 ? 2 : 0) | (normal.Z >= 0 ? 4 : 0);
-                int steps = Math.Max(1, (int)MathF.Ceiling(MathF.Max((b - a).Length(), (c - a).Length()) / sampleSpacing));
-                float sampleArea = area / (steps * steps);
-                // Stratified barycentric samples: the centers of the steps x steps sub-triangles.
-                for (int i = 0; i < steps; ++i)
+                int axisBin = DominantAxis(Vector3.Normalize(cross));
+                int count = BakeGeometry.ClipTriangle(a, b, c, cookMin, cookMax, polygon);
+                for (int k = 1; k + 1 < count; ++k)
                 {
-                    for (int j = 0; j < steps - i; ++j)
-                    {
-                        AddSample(bins, a + (b - a) * ((i + 1.0f / 3.0f) / steps) + (c - a) * ((j + 1.0f / 3.0f) / steps), octant, sampleArea, triangle, sampleSpacing);
-                        if (j < steps - i - 1)
-                        {
-                            AddSample(bins, a + (b - a) * ((i + 2.0f / 3.0f) / steps) + (c - a) * ((j + 2.0f / 3.0f) / steps), octant, sampleArea, triangle, sampleSpacing);
-                        }
-                    }
+                    SampleTriangle(bins, polygon[0], polygon[k], polygon[k + 1], axisBin, triangle, sampleSpacing);
                 }
             }
 
@@ -88,6 +83,41 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             surfels.Sort((l, r) => l.position.X != r.position.X ? l.position.X.CompareTo(r.position.X)
                 : l.position.Y != r.position.Y ? l.position.Y.CompareTo(r.position.Y) : l.position.Z.CompareTo(r.position.Z));
             return surfels;
+        }
+
+        // +X, -X, +Y, -Y, +Z, -Z by the largest component of the normal.
+        static int DominantAxis(Vector3 normal)
+        {
+            float x = MathF.Abs(normal.X), y = MathF.Abs(normal.Y), z = MathF.Abs(normal.Z);
+            if (x >= y && x >= z)
+            {
+                return normal.X >= 0.0f ? 0 : 1;
+            }
+            return y >= z ? (normal.Y >= 0.0f ? 2 : 3) : (normal.Z >= 0.0f ? 4 : 5);
+        }
+
+        // Stratified barycentric samples: the centers of the steps x steps sub-triangles.
+        static void SampleTriangle(Dictionary<(int, int, int, int), Dictionary<(int, int), Fragment>> bins, Vector3 a, Vector3 b, Vector3 c, int axisBin,
+            int triangle, float sampleSpacing)
+        {
+            float area = Vector3.Cross(b - a, c - a).Length() * 0.5f;
+            if (area <= 1e-12f)
+            {
+                return;
+            }
+            int steps = Math.Max(1, (int)MathF.Ceiling(MathF.Max((b - a).Length(), (c - a).Length()) / sampleSpacing));
+            float sampleArea = area / (steps * steps);
+            for (int i = 0; i < steps; ++i)
+            {
+                for (int j = 0; j < steps - i; ++j)
+                {
+                    AddSample(bins, a + (b - a) * ((i + 1.0f / 3.0f) / steps) + (c - a) * ((j + 1.0f / 3.0f) / steps), axisBin, sampleArea, triangle, sampleSpacing);
+                    if (j < steps - i - 1)
+                    {
+                        AddSample(bins, a + (b - a) * ((i + 2.0f / 3.0f) / steps) + (c - a) * ((j + 2.0f / 3.0f) / steps), axisBin, sampleArea, triangle, sampleSpacing);
+                    }
+                }
+            }
         }
 
         static void AddSample(Dictionary<(int, int, int, int), Dictionary<(int, int), Fragment>> bins, Vector3 p, int octant, float area, int triangle, float sampleSpacing)

@@ -126,7 +126,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 Section(EPayloadSection.Bricks, bricks),
                 Section(EPayloadSection.ProbeSources, sources),
                 Section(EPayloadSection.ProbeStatic, statics),
-                (EPayloadSection.ProbeDepth, depth.ToArray(), 16),
+                (EPayloadSection.ProbeDepth, depth.ToArray(), 1),
                 Section(EPayloadSection.Surfels, surfels),
                 Section(EPayloadSection.SurfelCaptures, captureRecords),
                 Section(EPayloadSection.SurfelAlbedo, surfelAlbedo),
@@ -143,6 +143,15 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
             int headerSize = Marshal.SizeOf<PayloadHeader>();
             int entrySize = Marshal.SizeOf<PayloadSectionEntry>();
+            long total = headerSize + entrySize * sections.Count;
+            foreach ((EPayloadSection section, byte[] bytes, int elementSize) section in sections)
+            {
+                total += section.bytes.Length + PayloadFormat.Alignment;
+            }
+            if (total > int.MaxValue)
+            {
+                throw new InvalidOperationException($"The cooked payload would be {total / 1048576} MiB; one payload holds at most 2047 MiB. Split the volume or bake a coarser profile.");
+            }
             int offset = Align(headerSize + entrySize * sections.Count);
             var entries = new PayloadSectionEntry[sections.Count];
             for (int i = 0; i < sections.Count; ++i)
