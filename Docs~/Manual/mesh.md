@@ -67,5 +67,6 @@ Ordinary material properties need no notification.
 - MeshComponent translucency and native translucent renderers are sorted in two lists. Each list is back to front, but there is no distance order between them.
 - Shader Graph materials have no mesh-instancing path and are not drawn by `MeshComponent`.
 - LOD selection works per object. There is no per-submesh or per-cluster LOD.
-- Receive Shadow and Affect Indirect Lighting are stored on the entity, but no pass reads them yet.
+- Receive Shadow is stored on the entity, but no pass reads it yet.
+- Affect Indirect Lighting applies to Static meshes only (the toggle is disabled for Dynamic ones): such a mesh casts into and bounces global illumination — it is in the ray tracing caster set and the global illumination visibility and transport.
 

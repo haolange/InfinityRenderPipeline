@@ -448,7 +448,9 @@ namespace InfinityTech.Component
             {
                 flags |= EMeshEntityFlags.CastShadow;
             }
-            if (affectIndirectLighting)
+            // Only static geometry takes part in global illumination transport and light visibility: a moving caster would
+            // restale every visibility run it crosses each frame.
+            if (affectIndirectLighting && mobility == EMeshMobility.Static)
             {
                 flags |= EMeshEntityFlags.AffectIndirect;
             }

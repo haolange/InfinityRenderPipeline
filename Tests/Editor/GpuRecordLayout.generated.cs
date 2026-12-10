@@ -156,6 +156,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void RayTracingInstanceRecord_MatchesHlslByteSize()
+        {
+            // RayTracingInstanceRecord in Shaders/Library/RayTracing/RayTracingInstances.hlsl
+            Assert.AreEqual(12, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.RayTracingInstanceRecord>());
+        }
+
+        [Test]
         public void SSGIParameters_MatchesHlslByteSize()
         {
             // CBV_SSGIParameters in Shaders/Pass/ScreenSpace/Compute_ScreenSpaceIndirectDiffuse.compute

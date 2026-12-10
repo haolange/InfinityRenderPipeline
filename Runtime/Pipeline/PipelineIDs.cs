@@ -34,6 +34,8 @@ namespace InfinityTech.Rendering.Pipeline
         ComputeGroundTruthOcclusion,
         ComputeRayTracedOcclusion,
         RayTracingOcclusion,
+        UploadRayTracingInstances,
+        BuildRayTracingScene,
         ComputeAmbientOcclusionDenoise,
         ComputeContactShadow,
         ComputeScreenSpaceReflection,

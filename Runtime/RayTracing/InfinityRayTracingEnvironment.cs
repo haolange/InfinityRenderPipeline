@@ -35,14 +35,19 @@ namespace InfinityTech.Rendering.Pipeline
             internal readonly Mesh mesh;
             internal readonly int section;
             internal readonly Matrix4x4 matrix;
+            // The instance's slot in the instance table (its instance ID) and its caster set membership.
+            internal readonly int slot;
+            internal readonly bool caster;
 
-            internal GeometryInstance(ulong owner, bool native, Mesh mesh, int section, Matrix4x4 matrix)
+            internal GeometryInstance(ulong owner, bool native, Mesh mesh, int section, Matrix4x4 matrix, int slot, bool caster)
             {
                 this.owner = owner;
                 this.native = native;
                 this.mesh = mesh;
                 this.section = section;
                 this.matrix = matrix;
+                this.slot = slot;
+                this.caster = caster;
             }
 
             public bool Equals(GeometryInstance other) => owner == other.owner && native == other.native
@@ -86,6 +91,10 @@ namespace InfinityTech.Rendering.Pipeline
         struct TrackedCustomInstance
         {
             public int accelHandle;
+            // The instance's slot in the instance table, which is also its instance ID.
+            public int slot;
+            public bool caster;
+            public RayTracingInstanceRecord record;
             public int entityIndex;
             public ulong meshId;
             public Mesh mesh;
@@ -96,6 +105,10 @@ namespace InfinityTech.Rendering.Pipeline
         struct TrackedNativeInstance
         {
             public int accelHandle;
+            // Valid while active: the instance's slot in the instance table, which is also its instance ID.
+            public int slot;
+            public bool caster;
+            public RayTracingInstanceRecord record;
             public bool active;
             public MeshRenderer renderer;
             public MeshFilter filter;
@@ -152,6 +165,17 @@ namespace InfinityTech.Rendering.Pipeline
         readonly List<NativeInstanceKey> m_RefreshNativeScratch = new List<NativeInstanceKey>(64);
         readonly List<NativeMatrixUpdate> m_UpdateNativeScratch = new List<NativeMatrixUpdate>(64);
 
+        // The instance table (RayTracingInstanceRecord by instance ID). A removed instance's slot is reused only after the
+        // reuse fence of the frame that removed it, since in-flight frames may still trace the old structure.
+        NativeList<RayTracingInstanceRecord> m_InstanceRecords = new NativeList<RayTracingInstanceRecord>(256, Allocator.Persistent);
+        readonly List<int> m_FreeInstanceSlots = new List<int>(64);
+        readonly List<int> m_RetiredInstanceSlots = new List<int>(64);
+        BufferHandle m_InstanceRecordBufferHandle;
+        readonly List<BufferHandle> m_RetiredInstanceRecordBufferHandles = new List<BufferHandle>(2);
+        bool m_InstanceRecordsDirty;
+        bool m_InstanceUploadQueued;
+        readonly InstanceUploadObserver m_InstanceUploadObserver;
+
         readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>(128);
         readonly List<GameObject> m_Roots = new List<GameObject>(64);
         readonly List<MeshRenderer> m_Renderers = new List<MeshRenderer>(128);
@@ -172,6 +196,9 @@ namespace InfinityTech.Rendering.Pipeline
         bool m_Disposed;
 
         internal IReadOnlyList<GeometryInstance> Geometry => m_CollectedGeometry;
+        // The instance table changed since its last upload.
+        internal bool InstanceRecordsDirty => m_InstanceRecordsDirty;
+        internal NativeArray<RayTracingInstanceRecord> InstanceRecords => m_InstanceRecords.AsArray();
         internal bool NeedsBuild => m_NeedsBuild && !m_BuildQueued;
         public ERayTracingBackend BackendKind { get; private set; } = ERayTracingBackend.Unavailable;
         public string BlockReason { get; private set; } = "URT context is not created.";
@@ -196,6 +223,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal InfinityRayTracingEnvironment(ResourcePool resourcePool)
         {
             m_ResourcePool = resourcePool;
+            m_InstanceUploadObserver = new InstanceUploadObserver(this);
             SceneManager.sceneLoaded += OnSceneLoaded;
             SceneManager.sceneUnloaded += OnSceneUnloaded;
 #if UNITY_EDITOR
@@ -318,7 +346,7 @@ namespace InfinityTech.Rendering.Pipeline
             foreach (KeyValuePair<CustomInstanceKey, TrackedCustomInstance> pair in m_CustomInstances)
             {
                 TrackedCustomInstance inst = pair.Value;
-                m_CollectedGeometry.Add(new GeometryInstance(pair.Key.entityHandle, false, inst.mesh, inst.section, inst.matrix));
+                m_CollectedGeometry.Add(new GeometryInstance(pair.Key.entityHandle, false, inst.mesh, inst.section, inst.matrix, inst.slot, inst.caster));
             }
             foreach (KeyValuePair<NativeInstanceKey, TrackedNativeInstance> pair in m_NativeInstances)
             {
@@ -327,7 +355,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     continue;
                 }
-                m_CollectedGeometry.Add(new GeometryInstance(pair.Key.rendererId, true, inst.mesh, inst.subMesh, inst.matrix));
+                m_CollectedGeometry.Add(new GeometryInstance(pair.Key.rendererId, true, inst.mesh, inst.subMesh, inst.matrix, inst.slot, inst.caster));
             }
         }
 
@@ -403,6 +431,17 @@ namespace InfinityTech.Rendering.Pipeline
             }
             m_Accel?.ClearInstances();
             ClearCount++;
+            foreach (TrackedCustomInstance instance in m_CustomInstances.Values)
+            {
+                m_RetiredInstanceSlots.Add(instance.slot);
+            }
+            foreach (TrackedNativeInstance instance in m_NativeInstances.Values)
+            {
+                if (instance.active)
+                {
+                    m_RetiredInstanceSlots.Add(instance.slot);
+                }
+            }
             m_CustomInstances.Clear();
             m_NativeInstances.Clear();
             m_SyncedStructural = -1;
@@ -452,6 +491,8 @@ namespace InfinityTech.Rendering.Pipeline
                     set.GetLevelRange(0, out int levelOffset, out int levelCount);
                     ulong entityHandle = ((ulong)entityGenerations[entity] << 32) | (uint)entity;
                     Matrix4x4 matrix = transforms[entity];
+                    bool caster = (entityRecord.desc.flags & EMeshEntityFlags.AffectIndirect) != 0;
+                    RayTracingInstanceRecord record = RayTracingInstanceRecord.Create(math.tzcnt(entityRecord.desc.layerMask), entityRecord.desc.renderingLayerMask);
 
                     for (int elemIndex = 0; elemIndex < levelCount; ++elemIndex)
                     {
@@ -471,6 +512,14 @@ namespace InfinityTech.Rendering.Pipeline
                             if (existing.meshId == section.meshId && existing.section == section.submesh && ReferenceEquals(existing.mesh, mesh))
                             {
                                 existing.entityIndex = entity;
+                                if (existing.caster != caster || !existing.record.Equals(record))
+                                {
+                                    UpdateAccelRecord(existing.accelHandle, existing.slot, caster, in record);
+                                    existing.caster = caster;
+                                    existing.record = record;
+                                    IncrementalUpdateCount++;
+                                    mutated = true;
+                                }
                                 if (!existing.matrix.Equals(matrix))
                                 {
                                     UpdateAccelTransform(existing.accelHandle, in matrix);
@@ -482,14 +531,17 @@ namespace InfinityTech.Rendering.Pipeline
                             }
                             else
                             {
-                                RemoveAccelInstance(existing.accelHandle);
+                                RemoveAccelInstance(existing.accelHandle, existing.slot);
                                 IncrementalRemoveCount++;
-                                int replacementHandle = AddAccelInstance(mesh, section.submesh, in matrix);
+                                int replacementHandle = AddAccelInstance(mesh, section.submesh, in matrix, caster, in record, out int replacementSlot);
                                 IncrementalAddCount++;
                                 mutated = true;
                                 m_CustomInstances[key] = new TrackedCustomInstance
                                 {
                                     accelHandle = replacementHandle,
+                                    slot = replacementSlot,
+                                    caster = caster,
+                                    record = record,
                                     entityIndex = entity,
                                     meshId = section.meshId,
                                     mesh = mesh,
@@ -500,12 +552,15 @@ namespace InfinityTech.Rendering.Pipeline
                         }
                         else
                         {
-                            int newHandle = AddAccelInstance(mesh, section.submesh, in matrix);
+                            int newHandle = AddAccelInstance(mesh, section.submesh, in matrix, caster, in record, out int newSlot);
                             IncrementalAddCount++;
                             mutated = true;
                             m_CustomInstances.Add(key, new TrackedCustomInstance
                             {
                                 accelHandle = newHandle,
+                                slot = newSlot,
+                                caster = caster,
+                                record = record,
                                 entityIndex = entity,
                                 meshId = section.meshId,
                                 mesh = mesh,
@@ -528,7 +583,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     CustomInstanceKey deadKey = m_RemoveCustomScratch[i];
                     TrackedCustomInstance removed = m_CustomInstances[deadKey];
-                    RemoveAccelInstance(removed.accelHandle);
+                    RemoveAccelInstance(removed.accelHandle, removed.slot);
                     m_CustomInstances.Remove(deadKey);
                     IncrementalRemoveCount++;
                     mutated = true;
@@ -602,6 +657,17 @@ namespace InfinityTech.Rendering.Pipeline
                         continue;
                     }
 
+                    // A changed caster membership or filter (static flag, shadow casting mode, layer) goes through a full scan.
+                    if (shouldBeActive)
+                    {
+                        NativeRecord(inst.renderer, out bool caster, out RayTracingInstanceRecord record);
+                        if (caster != inst.caster || !record.Equals(inst.record))
+                        {
+                            meshChanged = true;
+                            break;
+                        }
+                    }
+
                     if (shouldBeActive)
                     {
                         Matrix4x4 nextMatrix = inst.renderer.localToWorldMatrix;
@@ -621,7 +687,7 @@ namespace InfinityTech.Rendering.Pipeline
                         TrackedNativeInstance inst = m_NativeInstances[deadKey];
                         if (inst.active)
                         {
-                            RemoveAccelInstance(inst.accelHandle);
+                            RemoveAccelInstance(inst.accelHandle, inst.slot);
                             IncrementalRemoveCount++;
                             mutated = true;
                         }
@@ -633,14 +699,15 @@ namespace InfinityTech.Rendering.Pipeline
                         TrackedNativeInstance inst = m_NativeInstances[key];
                         if (inst.active)
                         {
-                            RemoveAccelInstance(inst.accelHandle);
+                            RemoveAccelInstance(inst.accelHandle, inst.slot);
                             inst.active = false;
                             IncrementalRemoveCount++;
                         }
                         else
                         {
                             Matrix4x4 matrix = inst.renderer.localToWorldMatrix;
-                            inst.accelHandle = AddAccelInstance(inst.mesh, inst.subMesh, in matrix);
+                            NativeRecord(inst.renderer, out inst.caster, out inst.record);
+                            inst.accelHandle = AddAccelInstance(inst.mesh, inst.subMesh, in matrix, inst.caster, in inst.record, out inst.slot);
                             inst.active = true;
                             inst.matrix = matrix;
                             IncrementalAddCount++;
@@ -693,7 +760,7 @@ namespace InfinityTech.Rendering.Pipeline
                 TrackedNativeInstance removed = m_NativeInstances[deadKey];
                 if (removed.active)
                 {
-                    RemoveAccelInstance(removed.accelHandle);
+                    RemoveAccelInstance(removed.accelHandle, removed.slot);
                     IncrementalRemoveCount++;
                     changed = true;
                 }
@@ -738,6 +805,7 @@ namespace InfinityTech.Rendering.Pipeline
                     bool isActiveAndVisible = renderer.gameObject.activeInHierarchy && renderer.enabled && !renderer.forceRenderingOff;
                     ulong owner = UnityEntityId.ToUInt64(renderer);
                     Matrix4x4 matrix = renderer.localToWorldMatrix;
+                    NativeRecord(renderer, out bool caster, out RayTracingInstanceRecord record);
 
                     for (int section = 0; section < mesh.subMeshCount; ++section)
                     {
@@ -750,11 +818,12 @@ namespace InfinityTech.Rendering.Pipeline
                             {
                                 if (existing.active)
                                 {
-                                    RemoveAccelInstance(existing.accelHandle);
+                                    RemoveAccelInstance(existing.accelHandle, existing.slot);
                                     IncrementalRemoveCount++;
                                     changed = true;
                                 }
-                                int handle = isActiveAndVisible ? AddAccelInstance(mesh, section, in matrix) : 0;
+                                int slot = -1;
+                                int handle = isActiveAndVisible ? AddAccelInstance(mesh, section, in matrix, caster, in record, out slot) : 0;
                                 if (isActiveAndVisible)
                                 {
                                     IncrementalAddCount++;
@@ -763,6 +832,9 @@ namespace InfinityTech.Rendering.Pipeline
                                 m_NativeInstances[key] = new TrackedNativeInstance
                                 {
                                     accelHandle = handle,
+                                    slot = slot,
+                                    caster = caster,
+                                    record = record,
                                     active = isActiveAndVisible,
                                     renderer = renderer,
                                     filter = filter,
@@ -775,20 +847,36 @@ namespace InfinityTech.Rendering.Pipeline
                             {
                                 if (isActiveAndVisible)
                                 {
-                                    existing.accelHandle = AddAccelInstance(mesh, section, in matrix);
+                                    existing.accelHandle = AddAccelInstance(mesh, section, in matrix, caster, in record, out existing.slot);
+                                    existing.caster = caster;
+                                    existing.record = record;
                                     existing.active = true;
                                     existing.matrix = matrix;
                                     IncrementalAddCount++;
                                 }
                                 else
                                 {
-                                    RemoveAccelInstance(existing.accelHandle);
+                                    RemoveAccelInstance(existing.accelHandle, existing.slot);
                                     existing.active = false;
                                     IncrementalRemoveCount++;
                                 }
                                 existing.renderer = renderer;
                                 existing.filter = filter;
                                 m_NativeInstances[key] = existing;
+                                changed = true;
+                            }
+                            else if (isActiveAndVisible && (existing.caster != caster || !existing.record.Equals(record)))
+                            {
+                                UpdateAccelRecord(existing.accelHandle, existing.slot, caster, in record);
+                                existing.caster = caster;
+                                existing.record = record;
+                                if (!existing.matrix.Equals(matrix))
+                                {
+                                    UpdateAccelTransform(existing.accelHandle, in matrix);
+                                    existing.matrix = matrix;
+                                }
+                                m_NativeInstances[key] = existing;
+                                IncrementalUpdateCount++;
                                 changed = true;
                             }
                             else if (isActiveAndVisible && !existing.matrix.Equals(matrix))
@@ -802,7 +890,8 @@ namespace InfinityTech.Rendering.Pipeline
                         }
                         else
                         {
-                            int handle = isActiveAndVisible ? AddAccelInstance(mesh, section, in matrix) : 0;
+                            int slot = -1;
+                            int handle = isActiveAndVisible ? AddAccelInstance(mesh, section, in matrix, caster, in record, out slot) : 0;
                             if (isActiveAndVisible)
                             {
                                 IncrementalAddCount++;
@@ -811,6 +900,9 @@ namespace InfinityTech.Rendering.Pipeline
                             m_NativeInstances.Add(key, new TrackedNativeInstance
                             {
                                 accelHandle = handle,
+                                slot = slot,
+                                caster = caster,
+                                record = record,
                                 active = isActiveAndVisible,
                                 renderer = renderer,
                                 filter = filter,
@@ -857,8 +949,35 @@ namespace InfinityTech.Rendering.Pipeline
             return resolved;
         }
 
-        int AddAccelInstance(Mesh mesh, int subMesh, in Matrix4x4 matrix)
+        // A native renderer is a global illumination caster when it is a static shadow caster that casts shadows; its record
+        // carries its layer and rendering layers.
+        static void NativeRecord(MeshRenderer renderer, out bool caster, out RayTracingInstanceRecord record)
         {
+            caster = renderer.staticShadowCaster && renderer.shadowCastingMode != ShadowCastingMode.Off;
+            record = RayTracingInstanceRecord.Create(renderer.gameObject.layer, renderer.renderingLayerMask);
+        }
+
+        int AllocateInstanceSlot(in RayTracingInstanceRecord record)
+        {
+            int slot;
+            if (m_FreeInstanceSlots.Count > 0)
+            {
+                slot = m_FreeInstanceSlots[m_FreeInstanceSlots.Count - 1];
+                m_FreeInstanceSlots.RemoveAt(m_FreeInstanceSlots.Count - 1);
+                m_InstanceRecords[slot] = record;
+            }
+            else
+            {
+                slot = m_InstanceRecords.Length;
+                m_InstanceRecords.Add(record);
+            }
+            m_InstanceRecordsDirty = true;
+            return slot;
+        }
+
+        int AddAccelInstance(Mesh mesh, int subMesh, in Matrix4x4 matrix, bool caster, in RayTracingInstanceRecord record, out int slot)
+        {
+            slot = AllocateInstanceSlot(record);
             if (m_Accel == null)
             {
                 return m_NextFakeHandle++;
@@ -866,10 +985,21 @@ namespace InfinityTech.Rendering.Pipeline
             var desc = new MeshInstanceDesc(mesh, subMesh)
             {
                 localToWorldMatrix = matrix,
-                mask = 0xFF,
+                mask = RayTracingInstanceRecord.InstanceMask(caster),
+                instanceID = (uint)slot,
                 opaqueGeometry = true
             };
             return m_Accel.AddInstance(desc);
+        }
+
+        void UpdateAccelRecord(int handle, int slot, bool caster, in RayTracingInstanceRecord record)
+        {
+            m_InstanceRecords[slot] = record;
+            m_InstanceRecordsDirty = true;
+            if (m_Accel != null)
+            {
+                m_Accel.UpdateInstanceMask(handle, RayTracingInstanceRecord.InstanceMask(caster));
+            }
         }
 
         void UpdateAccelTransform(int handle, in Matrix4x4 matrix)
@@ -880,12 +1010,58 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void RemoveAccelInstance(int handle)
+        void RemoveAccelInstance(int handle, int slot)
         {
+            m_RetiredInstanceSlots.Add(slot);
             if (m_Accel != null)
             {
                 m_Accel.RemoveInstance(handle);
             }
+        }
+
+        // The instance table's GPU buffer, grown to hold every slot; the frame-scope scene pass uploads the table into it
+        // when it changed and binds it for the kernels that read hits.
+        internal GraphicsBuffer PrepareInstanceRecordBuffer()
+        {
+            if (m_ResourcePool == null)
+            {
+                throw new InvalidOperationException("The ray tracing instance table needs the render context's resource pool.");
+            }
+            int required = Mathf.Max(1, m_InstanceRecords.Length);
+            if (m_InstanceRecordBufferHandle.buffer == null || m_InstanceRecordBufferHandle.buffer.count < required)
+            {
+                if (m_InstanceRecordBufferHandle.buffer != null)
+                {
+                    m_RetiredInstanceRecordBufferHandles.Add(m_InstanceRecordBufferHandle);
+                }
+                int stride = System.Runtime.InteropServices.Marshal.SizeOf<RayTracingInstanceRecord>();
+                var descriptor = new BufferDescriptor(Mathf.NextPowerOfTwo(Mathf.Max(256, required)), stride, GraphicsBuffer.Target.Structured) { name = "RayTracingInstances" };
+                m_InstanceRecordBufferHandle = m_ResourcePool.GetBuffer(descriptor);
+                m_InstanceRecordsDirty = true;
+            }
+            return m_InstanceRecordBufferHandle.buffer;
+        }
+
+        // The queue observer of the instance table upload: a queued upload cleans the table, a failed queue or a frame that
+        // is not accepted leaves it dirty, so the next frame uploads again.
+        internal IRGPassQueueObserver instanceUploadObserver => m_InstanceUploadObserver;
+
+        sealed class InstanceUploadObserver : IRGPassQueueObserver
+        {
+            readonly InfinityRayTracingEnvironment m_Owner;
+
+            internal InstanceUploadObserver(InfinityRayTracingEnvironment owner)
+            {
+                m_Owner = owner;
+            }
+
+            public void OnQueued()
+            {
+                m_Owner.m_InstanceRecordsDirty = false;
+                m_Owner.m_InstanceUploadQueued = true;
+            }
+
+            public void OnQueueFailed() => m_Owner.m_InstanceRecordsDirty = true;
         }
 
         void IRGPassQueueObserver.OnQueued() => m_BuildQueued = true;
@@ -898,6 +1074,11 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal void CompleteFrame(bool accepted)
         {
+            if (m_InstanceUploadQueued && !accepted)
+            {
+                m_InstanceRecordsDirty = true;
+            }
+            m_InstanceUploadQueued = false;
             if (m_BuildQueued)
             {
                 m_NeedsBuild = !accepted;
@@ -947,7 +1128,10 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal void FlushRetired(ResourceReuseFence reuseFence)
         {
-            if (m_ResourcePool == null || m_RetiredScratchBufferHandles.Count == 0)
+            // Every frame that traced a removed instance's structure precedes this fence.
+            m_FreeInstanceSlots.AddRange(m_RetiredInstanceSlots);
+            m_RetiredInstanceSlots.Clear();
+            if (m_ResourcePool == null)
             {
                 return;
             }
@@ -956,6 +1140,11 @@ namespace InfinityTech.Rendering.Pipeline
                 m_ResourcePool.ReleaseBuffer(m_RetiredScratchBufferHandles[i], reuseFence);
             }
             m_RetiredScratchBufferHandles.Clear();
+            for (int i = 0; i < m_RetiredInstanceRecordBufferHandles.Count; ++i)
+            {
+                m_ResourcePool.ReleaseBuffer(m_RetiredInstanceRecordBufferHandles[i], reuseFence);
+            }
+            m_RetiredInstanceRecordBufferHandles.Clear();
         }
 
         public void Dispose()
@@ -990,6 +1179,15 @@ namespace InfinityTech.Rendering.Pipeline
             m_MeshCache.Clear();
             m_CollectedGeometry.Clear();
             DisposeContextOnly();
+            if (m_InstanceRecords.IsCreated)
+            {
+                m_InstanceRecords.Dispose();
+            }
+            if (m_ResourcePool != null && m_InstanceRecordBufferHandle.buffer != null)
+            {
+                m_ResourcePool.ReleaseBuffer(m_InstanceRecordBufferHandle, default);
+                m_InstanceRecordBufferHandle = default;
+            }
 
             BackendKind = ERayTracingBackend.Unavailable;
             BlockReason = "URT environment was disposed.";

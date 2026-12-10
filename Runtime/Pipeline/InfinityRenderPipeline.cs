@@ -37,6 +37,7 @@ namespace InfinityTech.Rendering.Pipeline
         readonly RenderCapturePass m_RenderCapturePass;
         readonly DebugViewPass m_DebugViewPass;
 #endif
+        readonly RayTracingScenePass m_RayTracingScenePass;
         readonly RTAOPass m_RTAOPass;
         readonly GTAOPass m_GTAOPass;
         readonly ContactShadowPass m_ContactShadowPass;
@@ -88,6 +89,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_RenderCapturePass = new RenderCapturePass(graph, resources);
                 m_DebugViewPass = new DebugViewPass(graph, resources);
 #endif
+                m_RayTracingScenePass = new RayTracingScenePass(graph, renderContext.rayTracing);
                 m_RTAOPass = new RTAOPass(graph, resources, renderContext.rayTracing
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_RenderCapturePass
@@ -155,6 +157,7 @@ namespace InfinityTech.Rendering.Pipeline
         // and writes (R18).
         private protected override void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer)
         {
+            m_RayTracingScenePass.BuildScene(context);
         }
 
         // The camera's pass list in submission order. Each record call has its own CPU marker.

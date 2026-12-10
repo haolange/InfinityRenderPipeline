@@ -70,6 +70,9 @@ namespace InfinityTech.Rendering.RenderGraph
         void SetUnifiedTexture(IRayTracingShader shader, int nameID, RGTextureHandle textureHandle);
         void SetUnifiedTexture(IRayTracingShader shader, int nameID, RenderTargetIdentifier rt);
         void SetUnifiedTexture(IRayTracingShader shader, int nameID, RenderTargetIdentifier rt, in TextureView view);
+        void SetUnifiedBuffer(IRayTracingShader shader, int nameID, RGBufferHandle bufferHandle);
+        void SetUnifiedBuffer(IRayTracingShader shader, int nameID, GraphicsBuffer buffer);
+        void SetUnifiedConstantBuffer(IRayTracingShader shader, int nameID, in RGConstantsHandle constantsHandle);
         void DispatchUnified(IRayTracingShader shader, GraphicsBuffer scratch, uint width, uint height, uint depth);
     }
 

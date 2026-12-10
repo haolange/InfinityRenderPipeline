@@ -2,6 +2,13 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Ray tracing scene, instance table and caster set — static gate, 2026-12-10
+
+`InfinityRayTracingEnvironment` keeps an instance table whose slot is each instance's Unified Ray Tracing instance ID, sets instance mask `0x01` on every instance and `0x02` on the global illumination caster set (static `MeshComponent`s with Affect Indirect, native static shadow casters), and the frame-scope `RayTracingScenePass` uploads the table and builds the structure before the cameras. `AffectIndirect` is set only for static meshes. The raytracing encoder binds Unified Ray Tracing buffers and constant buffers.
+
+- **Static check — PASS** (0 errors, 0 warnings; Roslyn parse 0 errors). **API check — PASS:** `IRayTracingShader.SetBufferParam` / `SetConstantBufferParam`, `IRayTracingAccelStruct.UpdateInstanceMask`, `MeshInstanceDesc.instanceID` and `mask`, and the HLSL `UnifiedRT::Hit` fields match the `com.unity.render-pipelines.core` 17.6.0 sources (`6000.6/staging`).
+- `TODO(UNVERIFIED)`: compilation; `RayTracingInstanceTableTests`; RTAO unchanged after the build moved to the frame-scope graph, on the hardware and the compute backend; that both backends report the user instance ID in `hit.instanceID` and honour the 8-bit mask.
+
 ### Frame-scope graph and energy-exact sky SH — static gate and DXC, 2026-12-10
 
 The frame-scope graph runs once per Render call before the cameras (`RecordFrame(in FrameScopeContext, CommandBuffer)`); its failure reaches every frame transaction as `GraphFailed` (renamed from `CameraFailed`). The sky SH projection weights each cube texel by its exact solid angle, normalizes the total to 4π and stores irradiance over π: the sky ambient of every scene drops to about 1/2.61 of its previous value. `AtmosphereSharedCache.TryGetCommittedSkySH` gives frame-scope readers the last committed sky SH.
