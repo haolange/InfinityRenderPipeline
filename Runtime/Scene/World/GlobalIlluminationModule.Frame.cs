@@ -465,6 +465,8 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        public GlobalIlluminationUniform ResolveUniform(bool sampling, int frameIndex) => GlobalIlluminationUniform.Create(profile, sampling, frameIndex);
+        // Receivers sample once the module has pools and a directory; a position outside the shading pages is a miss.
+        public GlobalIlluminationUniform ResolveUniform(int frameIndex) =>
+            GlobalIlluminationUniform.Create(profile, enabled && m_Pools != null && m_Directory.pageCount > 0, frameIndex);
     }
 }

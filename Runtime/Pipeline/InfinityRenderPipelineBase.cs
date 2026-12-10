@@ -406,6 +406,7 @@ namespace InfinityTech.Rendering.Pipeline
                     // pass that draws a _WIND surface reads it.
                     renderContext.sceneWorld.wind.Update(frameContext.frame, WindModule.SceneTime());
                     renderContext.windUniform.Upload(cmdBuffer, renderContext.sceneWorld.wind.ResolveUniform());
+                    renderContext.globalIlluminationUniform.Upload(cmdBuffer, renderContext.sceneWorld.globalIllumination.ResolveUniform(frameContext.frame));
                     // The world light set follows the committed light table once per frame, before any graph reads it.
                     renderContext.sceneWorld.lights.UpdateWorld();
                     scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);

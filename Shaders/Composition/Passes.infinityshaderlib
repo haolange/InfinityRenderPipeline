@@ -70,7 +70,7 @@ pass GBuffer
     }
     pragmas "multi_compile _ INFINITY_LOD_DITHER", "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS",
         "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
-        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_SIDEBAND";
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2 GLOBAL_ILLUMINATION_L1", "multi_compile _ INFINITY_SIDEBAND";
     stages surface, shading;
     requires fragment position, normal, uv1;
     include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
@@ -89,7 +89,7 @@ pass Forward
     state "ZTest Equal", "ZWrite Off", "Cull [_CullMode|Back]", "ColorMask R 1";
     pragmas "multi_compile _ INFINITY_LOD_DITHER", "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS",
         "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
-        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_SIDEBAND",
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2 GLOBAL_ILLUMINATION_L1", "multi_compile _ INFINITY_SIDEBAND",
         "multi_compile _ INFINITY_AO", "multi_compile _ INFINITY_SSGI", "multi_compile _ INFINITY_SSR",
         "multi_compile _ INFINITY_CONTACT_SUN", "multi_compile _ INFINITY_CONTACT_MASK", "multi_compile _ INFINITY_RASTER_REFLECTION",
         "multi_compile _ INFINITY_ANALYTIC_SHADOW", "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP",
@@ -179,7 +179,7 @@ pass TranslucentT0
     state "ZTest LEqual", "ZWrite Off", "Cull [_CullMode|Back]", "Blend 0 One OneMinusSrcAlpha", "Blend 1 One Zero", "Blend 2 One Zero";
     pragmas "multi_compile _ INFINITY_WRITE_REACTIVE_MASK", "multi_compile _ _VOLUMETRIC_FOG", "multi_compile _ _AERIAL_PERSPECTIVE",
         "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
-        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_ANALYTIC_SHADOW",
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2 GLOBAL_ILLUMINATION_L1", "multi_compile _ INFINITY_ANALYTIC_SHADOW",
         "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP", "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS",
         "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG", "multi_compile _ INFINITY_LIGHT_COOKIES",
         "multi_compile _ INFINITY_REFLECTION_PROBES";
@@ -201,7 +201,7 @@ pass TranslucentT1
     state "ZTest LEqual", "ZWrite Off", "Cull [_CullMode|Back]", "Blend 0 One OneMinusSrcAlpha", "Blend 1 One Zero", "Blend 2 One Zero";
     pragmas "multi_compile _ INFINITY_WRITE_REACTIVE_MASK", "multi_compile _ _REFRACTION_PYRAMID",
         "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
-        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_ANALYTIC_SHADOW",
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2 GLOBAL_ILLUMINATION_L1", "multi_compile _ INFINITY_ANALYTIC_SHADOW",
         "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP", "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS",
         "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG", "multi_compile _ INFINITY_LIGHT_COOKIES",
         "multi_compile _ INFINITY_REFLECTION_PROBES";
@@ -223,7 +223,7 @@ pass TranslucentT2
     state "ZTest LEqual", "ZWrite Off", "Cull [_CullMode|Back]", "Blend 0 One OneMinusSrcAlpha", "Blend 1 One Zero", "Blend 2 One Zero";
     pragmas "multi_compile _ INFINITY_WRITE_REACTIVE_MASK",
         "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
-        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_ANALYTIC_SHADOW",
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2 GLOBAL_ILLUMINATION_L1", "multi_compile _ INFINITY_ANALYTIC_SHADOW",
         "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP", "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS",
         "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG", "multi_compile _ INFINITY_LIGHT_COOKIES",
         "multi_compile _ INFINITY_REFLECTION_PROBES";

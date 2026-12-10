@@ -2,7 +2,7 @@
 // compiler 342c17d2fd17e023fbf7372ffbb361ba53e420d49966651d8fa12665b4414e6a
 // version 4
 // input Packages/com.infinity.render-pipeline/Shaders/Surface/TerrainLit.infinityshader f0480c0aeb869ad885e8b981e96263459f86cc4b5da284f8cbc7d621169927bb
-// input Packages/com.infinity.render-pipeline/Shaders/Composition/Terrain.infinityshaderlib 2d80f87f33ed33603d6656055a706cd936aa2535d2ce5dcf32133b75909699a7
+// input Packages/com.infinity.render-pipeline/Shaders/Composition/Terrain.infinityshaderlib c0b45ee59ff4199ab014cac3cbc168b6c0a74c99c3057bc9731edb70a526ddce
 // input Packages/com.infinity.render-pipeline/Shaders/Surface/TerrainLitBase.infinityshader f99313fdf6c2c063579ca199f24a722130c2c4abd45c24f604f8ee1b727980d7
 // input Packages/com.infinity.render-pipeline/Shaders/Surface/TerrainLitBasemapGen.infinityshader ee8cbf03b5cf0e954e4ab0929a687935623b3c365b64c7a105ad5ee5e45c6260
 // input Packages/com.infinity.render-pipeline/Shaders/Surface/TerrainLitAdd.infinityshader c1725ffbe6361d1ba7f0a46494fa07989fed868a4b7f3121dcb40fdabec6d3e5
@@ -127,7 +127,7 @@ Shader "InfinityPipeline/TerrainLit"
             #pragma multi_compile _ LIGHTMAP_ON
             #pragma multi_compile _ DIRLIGHTMAP_COMBINED
             #pragma multi_compile _ SHADOWS_SHADOWMASK
-            #pragma multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2
+            #pragma multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2 GLOBAL_ILLUMINATION_L1
             #pragma multi_compile _ INFINITY_SIDEBAND
             #pragma shader_feature_local_fragment _ _NORMALMAP
             #pragma shader_feature_local_fragment _ _MASKMAP

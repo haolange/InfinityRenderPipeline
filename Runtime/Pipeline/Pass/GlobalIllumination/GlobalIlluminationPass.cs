@@ -14,7 +14,7 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal static class GlobalIlluminationPassUtilityData
     {
-        internal static readonly int CBV_GlobalIlluminationUniformID = Shader.PropertyToID("CBV_GlobalIlluminationUniform");
+        internal static readonly int GlobalIlluminationUniformID = Shader.PropertyToID("GlobalIlluminationUniform");
         internal static readonly int UploadCountID = Shader.PropertyToID("GlobalIlluminationUploadCount");
         internal static readonly int FrameIndexID = Shader.PropertyToID("GlobalIlluminationFrameIndex");
         internal static readonly int SRV_WorkListID = Shader.PropertyToID("SRV_GlobalIlluminationWorkList");
@@ -132,7 +132,7 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
             GlobalIlluminationPools pools = module.pools;
-            GlobalIlluminationUniform uniform = module.ResolveUniform(true, context.frame);
+            GlobalIlluminationUniform uniform = module.ResolveUniform(context.frame);
 
             RGBufferHandle Import(EGlobalIlluminationBuffer buffer, out GraphicsBuffer graphicsBuffer)
             {
@@ -275,7 +275,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passHandle.SetExecuteFunc((in GlobalIlluminationComputePassData data, in RGComputeEncoder commands) =>
                 {
                     ComputeShader shader = data.kernel.shader;
-                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.CBV_GlobalIlluminationUniformID, data.uniformHandle);
+                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.GlobalIlluminationUniformID, data.uniformHandle);
                     if (data.pairCount > 0)
                     {
                         ComputeKernel kernel = data.uploadPageTable;
@@ -342,7 +342,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passHandle.SetExecuteFunc((in GlobalIlluminationVisibilityPassData data, in RGRaytracingEncoder commands) =>
                 {
                     commands.SetUnifiedAccelerationStructure(data.shader, "g_SceneAccelStruct", data.accel);
-                    commands.SetUnifiedConstantBuffer(data.shader, GlobalIlluminationPassUtilityData.CBV_GlobalIlluminationUniformID, data.uniformHandle);
+                    commands.SetUnifiedConstantBuffer(data.shader, GlobalIlluminationPassUtilityData.GlobalIlluminationUniformID, data.uniformHandle);
                     commands.SetUnifiedInt(data.shader, GlobalIlluminationPassUtilityData.FrameIndexID, data.frameIndex);
                     commands.SetUnifiedBuffer(data.shader, GlobalIlluminationPassUtilityData.SRV_PagesID, data.pagesHandle);
                     commands.SetUnifiedBuffer(data.shader, GlobalIlluminationPassUtilityData.SRV_SurfelsID, data.surfelsHandle);
@@ -379,7 +379,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     ComputeKernel kernel = data.kernel;
                     ComputeShader shader = kernel.shader;
-                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.CBV_GlobalIlluminationUniformID, data.uniformHandle);
+                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.GlobalIlluminationUniformID, data.uniformHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_WorkListID, data.workListHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_PagesID, data.pagesHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SurfelsID, data.surfelsHandle);
@@ -422,7 +422,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     ComputeKernel kernel = data.kernel;
                     ComputeShader shader = kernel.shader;
-                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.CBV_GlobalIlluminationUniformID, data.uniformHandle);
+                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.GlobalIlluminationUniformID, data.uniformHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_WorkListID, data.workListHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_PagesID, data.pagesHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_BricksID, data.bricksHandle);
@@ -484,7 +484,7 @@ namespace InfinityTech.Rendering.Pipeline
                     ComputeKernel kernel = data.kernel;
                     ComputeShader shader = kernel.shader;
                     bool resolving = data.resolve;
-                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.CBV_GlobalIlluminationUniformID, data.uniformHandle);
+                    commands.SetComputeConstantBufferParam(shader, GlobalIlluminationPassUtilityData.GlobalIlluminationUniformID, data.uniformHandle);
                     commands.SetComputeIntParam(shader, GlobalIlluminationPassUtilityData.UploadCountID, data.count);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_WorkListID, data.workListHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SeamsID, data.seamsHandle);

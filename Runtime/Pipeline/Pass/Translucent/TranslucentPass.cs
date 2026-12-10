@@ -5,6 +5,8 @@ using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
 using UnityEngine.Experimental.Rendering;
 
+using InfinityTech.Rendering.SceneModules;
+
 namespace InfinityTech.Rendering.Pipeline
 {
     internal static class TranslucentPassUtilityData
@@ -19,12 +21,14 @@ namespace InfinityTech.Rendering.Pipeline
     internal sealed class TranslucentPass
     {
         readonly RGBuilder m_RGBuilder;
+        readonly GlobalIlluminationModule m_GlobalIllumination;
         readonly InfinityRenderPipelineAsset.Settings m_Settings;
         readonly MeshPassId m_TranslucentDepthMeshPass, m_TranslucentT0MeshPass, m_TranslucentT1MeshPass, m_TranslucentT2MeshPass;
 
         internal TranslucentPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId translucentDepthMeshPass,
-            MeshPassId translucentT0MeshPass, MeshPassId translucentT1MeshPass, MeshPassId translucentT2MeshPass)
+            MeshPassId translucentT0MeshPass, MeshPassId translucentT1MeshPass, MeshPassId translucentT2MeshPass, GlobalIlluminationModule globalIllumination)
         {
+            m_GlobalIllumination = globalIllumination;
             m_RGBuilder = graph;
             m_Settings = settings;
             m_TranslucentDepthMeshPass = translucentDepthMeshPass;
@@ -194,6 +198,7 @@ namespace InfinityTech.Rendering.Pipeline
                 }
                 passData.translucentDepthHandle = passHandle.ReadTexture(translucentDepthHandle);
                 SurfaceLightingInputs lighting = SurfaceLightingInputs.Query(m_RGBuilder, context, ESurfaceLightingConsumer.Translucent);
+                lighting.globalIllumination = GlobalIlluminationInputs.Query(m_RGBuilder, m_GlobalIllumination);
                 lighting.Read(passHandle);
                 passData.lighting = lighting;
 

@@ -46,7 +46,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void GlobalIlluminationUniform_MatchesHlslByteSize()
         {
-            // CBV_GlobalIlluminationUniform in Shaders/Library/GlobalIllumination/GlobalIlluminationCommon.hlsl
+            // GlobalIlluminationUniform in Shaders/Library/GlobalIllumination/GlobalIlluminationCommon.hlsl
             Assert.AreEqual(64, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.GlobalIlluminationUniform>());
         }
 

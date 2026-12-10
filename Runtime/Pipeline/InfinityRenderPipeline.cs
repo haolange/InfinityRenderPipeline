@@ -85,7 +85,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_MeshOcclusionPass = new MeshOcclusionPass(graph, m_HiZPass, InfinityMeshPasses.Depth);
                 m_DepthPass = new DepthPass(graph, settings, InfinityMeshPasses.Depth);
                 m_DBufferPass = new DBufferPass(graph, resources, settings, renderContext.sceneWorld.decals.textures);
-                m_GBufferPass = new GBufferPass(graph, settings, InfinityMeshPasses.GBuffer);
+                m_GBufferPass = new GBufferPass(graph, settings, InfinityMeshPasses.GBuffer, renderContext.sceneWorld.globalIllumination);
                 m_MotionPass = new MotionPass(graph, resources, settings, InfinityMeshPasses.Motion);
                 m_HalfResDownsamplePass = new HalfResDownsamplePass(graph, resources);
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
@@ -114,11 +114,11 @@ namespace InfinityTech.Rendering.Pipeline
                 m_ShadowMomentPass = new ShadowMomentPass(graph, resources, settings);
                 m_DeferredShadingPass = new DeferredShadingPass(graph, resources, settings);
                 m_EmissivePass = new EmissivePass(graph, settings, InfinityMeshPasses.Emissive);
-                m_ForwardPass = new ForwardPass(graph, settings, InfinityMeshPasses.Forward);
+                m_ForwardPass = new ForwardPass(graph, settings, InfinityMeshPasses.Forward, renderContext.sceneWorld.globalIllumination);
                 m_SubsurfacePass = new SubsurfacePass(graph, resources, settings);
                 m_AtmosphericSkyFogPass = new AtmosphericSkyFogPass(graph, resources);
                 m_TranslucentPass = new TranslucentPass(graph, settings, InfinityMeshPasses.TranslucentDepth,
-                    InfinityMeshPasses.TranslucentT0, InfinityMeshPasses.TranslucentT1, InfinityMeshPasses.TranslucentT2);
+                    InfinityMeshPasses.TranslucentT0, InfinityMeshPasses.TranslucentT1, InfinityMeshPasses.TranslucentT2, renderContext.sceneWorld.globalIllumination);
                 m_VolumetricCloudPass = new VolumetricCloudPass(graph, resources);
                 m_VolumetricFogPass = new VolumetricFogPass(graph, resources);
                 m_FogCompositePass = new FogCompositePass(graph, resources, settings);

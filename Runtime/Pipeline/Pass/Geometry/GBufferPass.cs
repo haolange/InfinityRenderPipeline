@@ -4,6 +4,8 @@ using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
 
+using InfinityTech.Rendering.SceneModules;
+
 namespace InfinityTech.Rendering.Pipeline
 {
     internal static class GBufferPassUtilityData
@@ -36,11 +38,13 @@ namespace InfinityTech.Rendering.Pipeline
     internal sealed class GBufferPass
     {
         readonly RGBuilder m_RGBuilder;
+        readonly GlobalIlluminationModule m_GlobalIllumination;
         readonly InfinityRenderPipelineAsset.Settings m_Settings;
         readonly MeshPassId m_GBufferMeshPass;
 
-        internal GBufferPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId gbufferMeshPass)
+        internal GBufferPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId gbufferMeshPass, GlobalIlluminationModule globalIllumination)
         {
+            m_GlobalIllumination = globalIllumination;
             m_RGBuilder = graph;
             m_Settings = settings;
             m_GBufferMeshPass = gbufferMeshPass;
@@ -60,6 +64,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle dBufferCHandle;
             public RGBufferHandle atmosphereSkySHHandle;
             public RGTextureHandle shadingLookupHandle;
+            public GlobalIlluminationInputs globalIllumination;
         }
 
         internal void RasterGBuffer(in ViewContext context, in RGMeshViewHandle viewHandle)
@@ -163,6 +168,8 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.rendererListHandle = passHandle.UseRendererList(gbufferRendererListHandle);
                     passData.atmosphereSkySHHandle = passHandle.ReadBuffer(atmosphereSkySHHandle);
                     passData.shadingLookupHandle = passHandle.ReadTexture(shadingLookupHandle);
+                    passData.globalIllumination = GlobalIlluminationInputs.Query(m_RGBuilder, m_GlobalIllumination);
+                    passData.globalIllumination.Read(passHandle);
                     if (bindDBuffer)
                     {
                         passData.dBufferAHandle = passHandle.ReadTexture(dBufferAHandle);
@@ -183,6 +190,7 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetGlobalVector(GBufferPassUtilityData.MixedLightChannelsID, passData.mixedLightChannels);
                     cmdEncoder.SetGlobalBuffer(InfinityShaderIDs.AtmosphereSkySH, passData.atmosphereSkySHHandle);
                     cmdEncoder.SetGlobalTexture(PassShaderIDs.SRV_ShadingLookup, passData.shadingLookupHandle);
+                    passData.globalIllumination.BindGlobal(cmdEncoder);
                     if (passData.bindDBuffer)
                     {
                         cmdEncoder.SetGlobalTexture(InfinityShaderIDs.DBufferA, passData.dBufferAHandle);

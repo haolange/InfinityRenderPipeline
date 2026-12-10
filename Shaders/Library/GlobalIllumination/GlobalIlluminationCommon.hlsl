@@ -18,8 +18,9 @@
 #define GI_DEPENDENCY_STRIDE 32u
 #define GI_MAX_RUNS_PER_PAGE 64u
 
-// GlobalIlluminationUniform (Runtime/GlobalIllumination/GlobalIlluminationUniform.cs).
-cbuffer CBV_GlobalIlluminationUniform
+// GlobalIlluminationUniform (Runtime/GlobalIllumination/GlobalIlluminationUniform.cs), bound globally once per render call
+// and by the solver's passes.
+cbuffer GlobalIlluminationUniform
 {
     // x = 1 / page size, y = index resolution, z = finest brick size, w = finest probe spacing.
     float4 pageParams;
@@ -58,6 +59,8 @@ int PageSlotOf(uint entry, int3 coord)
 }
 
 uint3 PageTableTexel(int3 coord) { return (uint3)coord & (GI_TABLE_SIZE - 1u); }
+
+uint PackPageCoord(int3 coord) { uint3 c = (uint3)coord & 1023u; return c.x | (c.y << 10) | (c.z << 20); }
 
 uint3 BrickAtlasOrigin(uint slot)
 {

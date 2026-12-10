@@ -22,15 +22,23 @@ int _EnableProbeVolumes;
 #define INFINITY_BAKED_PROBE_VOLUMES
 #include "Packages/com.unity.render-pipelines.core/Runtime/Lighting/ProbeVolume/ProbeVolume.hlsl"
 #endif
+// The pipeline's own light field (ELightProbeSystem.GlobalIllumination); the asset selects it or Adaptive Probe Volumes,
+// never both, so it takes the probe volumes' place in the order.
+#if defined(GLOBAL_ILLUMINATION_L1)
+#define INFINITY_BAKED_GLOBAL_ILLUMINATION
+#include "../GlobalIllumination/GlobalIlluminationSampling.hlsl"
+#endif
 
-// A surface's baked indirect source in priority order: lightmap, Adaptive Probe Volumes, Light Probe Proxy Volume, light
-// probe SH. A procedurally instanced draw (the mesh pipeline) has no per-renderer lightmap, proxy volume or probe SH, so
-// it reads probe volumes only. With no source the sky lights the surface (EnvironmentQuery).
+// A surface's baked indirect source in priority order: lightmap, Adaptive Probe Volumes or the Global Illumination field,
+// Light Probe Proxy Volume, light probe SH. A procedurally instanced draw (the mesh pipeline) has no per-renderer lightmap,
+// proxy volume or probe SH, so it reads the light field only. With no source the sky lights the surface
+// (EnvironmentQuery). A position outside the field's shading pages goes on in this order.
 #define BAKED_SOURCE_NONE 0
 #define BAKED_SOURCE_LIGHTMAP 1
 #define BAKED_SOURCE_PROBE_VOLUMES 2
 #define BAKED_SOURCE_PROXY_VOLUME 3
 #define BAKED_SOURCE_LIGHT_PROBES 4
+#define BAKED_SOURCE_GLOBAL_ILLUMINATION 5
 
 // Fetched once per pixel; EvaluateBakedIrradiance evaluates it for any normal, so a shading model asks for its back face
 // or a second lobe without fetching again.
@@ -43,6 +51,9 @@ struct BakedLighting
     float4 direction;
 #if defined(INFINITY_BAKED_PROBE_VOLUMES)
     APVSample probeVolume;
+#endif
+#if defined(INFINITY_BAKED_GLOBAL_ILLUMINATION)
+    GlobalIlluminationSample globalIllumination;
 #endif
     // Shadowmask of a lightmapped renderer, else the probe occlusion of the mixed lights.
     float4 shadowmask;
@@ -89,6 +100,13 @@ BakedLighting FetchBakedLighting(float2 lightmapUV, float3 positionWS, float3 no
         return baked;
     }
 #endif
+#if defined(INFINITY_BAKED_GLOBAL_ILLUMINATION)
+    if (SampleGlobalIllumination(positionWS, normalWS, viewDir, baked.globalIllumination))
+    {
+        baked.source = BAKED_SOURCE_GLOBAL_ILLUMINATION;
+        return baked;
+    }
+#endif
 #if !defined(UNITY_PROCEDURAL_INSTANCING_ENABLED)
     if (unity_ProbeVolumeParams.x == 1.0)
     {
@@ -128,6 +146,12 @@ float3 EvaluateBakedIrradiance(BakedLighting baked, float3 normalWS)
     else if (baked.source == BAKED_SOURCE_PROBE_VOLUMES)
     {
         EvaluateAdaptiveProbeVolume(baked.probeVolume, normalWS, irradiance);
+    }
+#endif
+#if defined(INFINITY_BAKED_GLOBAL_ILLUMINATION)
+    else if (baked.source == BAKED_SOURCE_GLOBAL_ILLUMINATION)
+    {
+        irradiance = EvaluateGlobalIllumination(baked.globalIllumination, normalWS);
     }
 #endif
 #if !defined(UNITY_PROCEDURAL_INSTANCING_ENABLED)

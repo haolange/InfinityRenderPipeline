@@ -207,7 +207,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             { new PragmaDescriptor { value = "multi_compile _ LIGHTMAP_ON" } },
             { new PragmaDescriptor { value = "multi_compile _ DIRLIGHTMAP_COMBINED" } },
             { new PragmaDescriptor { value = "multi_compile _ SHADOWS_SHADOWMASK" } },
-            { new PragmaDescriptor { value = "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2" } },
+            { new PragmaDescriptor { value = "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2 GLOBAL_ILLUMINATION_L1" } },
         };
 
         static readonly string[] LightingKeywords =

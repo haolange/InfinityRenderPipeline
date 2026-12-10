@@ -26,6 +26,9 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly CameraStateTable cameras;
         // The scene wind (SceneWorld.wind), uploaded once per render call for every camera.
         internal readonly UniformBuffer<WindUniform> windUniform;
+        // The global illumination constants (SceneWorld.globalIllumination), uploaded once per render call before the
+        // frame-scope graph; receivers and the solver read them.
+        internal readonly UniformBuffer<GlobalIllumination.GlobalIlluminationUniform> globalIlluminationUniform;
         // Pipeline-wide frame transactions in completion order; camera-owned ones live in CameraFrameState.
         internal readonly IFrameTransaction[] frameTransactions;
 
@@ -46,6 +49,7 @@ namespace InfinityTech.Rendering.Pipeline
                 rayTracing = settings.enableRayTrace ? new InfinityRayTracingEnvironment(resourcePool) : null;
                 cameras = new CameraStateTable(resourcePool);
                 windUniform = new UniformBuffer<WindUniform>();
+                globalIlluminationUniform = new UniformBuffer<GlobalIllumination.GlobalIlluminationUniform>();
                 frameTransactions = new IFrameTransaction[]
                 {
                     atmosphereCache, shadingLookup, sceneWorld.lights.shadowCache, sceneWorld.lights.cookieAtlas, sceneWorld.probes.atlas,
@@ -71,6 +75,7 @@ namespace InfinityTech.Rendering.Pipeline
                 catch (Exception error) { failures.Add(error); }
             }
             if (graph != null) Release(graph.ClearRecordedGraph);
+            if (globalIlluminationUniform != null) Release(globalIlluminationUniform.Dispose);
             if (windUniform != null) Release(windUniform.Dispose);
             if (cameras != null) Release(cameras.Dispose);
             if (rayTracing != null) Release(rayTracing.Dispose);

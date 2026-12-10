@@ -5,7 +5,7 @@ using UnityEngine;
 namespace InfinityTech.Rendering.GlobalIllumination
 {
     /// <summary>The solver's and the receivers' constants: page and brick addressing, atlas size, gather count and biases.</summary>
-    // GPU-RECORD: CBV_GlobalIlluminationUniform Shaders/Library/GlobalIllumination/GlobalIlluminationCommon.hlsl
+    // GPU-RECORD: GlobalIlluminationUniform Shaders/Library/GlobalIllumination/GlobalIlluminationCommon.hlsl
     [StructLayout(LayoutKind.Sequential)]
     public struct GlobalIlluminationUniform
     {

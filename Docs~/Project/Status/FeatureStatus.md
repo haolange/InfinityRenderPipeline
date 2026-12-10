@@ -2,6 +2,14 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Global illumination receivers — shader compile and static gate, 2026-12-10
+
+Surfaces sample the field in `FetchBakedLighting` under `GLOBAL_ILLUMINATION_L1` (page table with coordinate check, page index, brick atlas; Fast cells trilinear, Boundary cells weighted by validity, directional depth and normal facing). GBuffer, Forward and Translucent bind it through `GlobalIlluminationInputs`; the stripper drops the variant when no asset selects Global Illumination.
+
+- **Shader compile — PASS.** Composition snapshots regenerated (`Tools/ShaderComposition~/Harness -- check` exit 0); 78 vertex and fragment compiles of Surface, TerrainLit, Hair and LayeredSurface (base and `GLOBAL_ILLUMINATION_L1`) pass with DXC; the solver and the visibility shader compile after the uniform rename.
+- **Static check — PASS** (0 errors, 0 warnings; Roslyn parse 0 errors).
+- `TODO(UNVERIFIED)`: compilation; `ShaderStrippingTests` with the new keyword; the image of a baked volume (L0 fade-in, no seam at brick levels, thin walls, positions outside the field falling back to light probes and sky).
+
 ### Global illumination solver and Ray visibility — shader compile and static gate, 2026-12-10
 
 `GlobalIlluminationPass` (frame scope) uploads the staged residency and runs, scatters into the pool textures, refreshes visibility with shadow rays, relights surfels, gathers probes and fixes seams. Payloads carry the cooked surfel albedo and emission as initial values.

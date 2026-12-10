@@ -4,6 +4,8 @@ using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
 
+using InfinityTech.Rendering.SceneModules;
+
 namespace InfinityTech.Rendering.Pipeline
 {
     // Forward materials complete their shading in one execution: Scene Color takes the whole result with blending off,
@@ -13,11 +15,13 @@ namespace InfinityTech.Rendering.Pipeline
     internal sealed class ForwardPass
     {
         readonly RGBuilder m_RGBuilder;
+        readonly GlobalIlluminationModule m_GlobalIllumination;
         readonly InfinityRenderPipelineAsset.Settings m_Settings;
         readonly MeshPassId m_ForwardMeshPass;
 
-        internal ForwardPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId forwardMeshPass)
+        internal ForwardPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId forwardMeshPass, GlobalIlluminationModule globalIllumination)
         {
+            m_GlobalIllumination = globalIllumination;
             m_RGBuilder = graph;
             m_Settings = settings;
             m_ForwardMeshPass = forwardMeshPass;
@@ -75,6 +79,7 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.meshDrawListHandle = passHandle.UseMeshDrawList(forwardMeshDrawListHandle);
                     passData.rendererListHandle = passHandle.UseRendererList(forwardRendererListHandle);
                     SurfaceLightingInputs lighting = SurfaceLightingInputs.Query(m_RGBuilder, context, ESurfaceLightingConsumer.Forward);
+                    lighting.globalIllumination = GlobalIlluminationInputs.Query(m_RGBuilder, m_GlobalIllumination);
                     lighting.Read(passHandle);
                     passData.lighting = lighting;
                     passData.bindDBuffer = context.features.IsProduced(EFrameFeature.DBuffer);

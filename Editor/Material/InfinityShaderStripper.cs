@@ -143,30 +143,47 @@ namespace InfinityTech.Rendering.Editor.Build
             s_Kept += data.Count;
         }
 
-        // PROBE_VOLUMES_L1 / L2 variants exist for Adaptive Probe Volumes; a build keeps a band only when an Infinity
-        // asset of the build (Graphics default or any Quality level) uses Adaptive Probe Volumes with that band.
+        // PROBE_VOLUMES_L1 / L2 variants exist for Adaptive Probe Volumes and GLOBAL_ILLUMINATION_L1 for the pipeline's light
+        // field; a build keeps one only when an Infinity asset of the build (Graphics default or any Quality level) uses that
+        // light probe system (with that band for Adaptive Probe Volumes).
         static void StripUnusedProbeVolumeVariants(Shader shader, IList<ShaderCompilerData> data)
         {
             bool hasL1 = shader.keywordSpace.FindKeyword("PROBE_VOLUMES_L1").isValid;
             bool hasL2 = shader.keywordSpace.FindKeyword("PROBE_VOLUMES_L2").isValid;
-            // System and unlit shaders without these declarations have no APV variants to strip.
-            if (!hasL1 && !hasL2)
+            bool hasField = shader.keywordSpace.FindKeyword("GLOBAL_ILLUMINATION_L1").isValid;
+            // System and unlit shaders without these declarations have no light field variants to strip.
+            if (!hasL1 && !hasL2 && !hasField)
             {
                 return;
             }
             UsedProbeVolumeBands(out bool l1, out bool l2);
-            // These multi_compile keywords are global, matching ProbeVolumeIntegration's bindings.
+            bool field = UsesGlobalIllumination();
+            // These multi_compile keywords are global, matching ProbeVolumeIntegration's and GlobalIlluminationInputs' bindings.
             var keywordL1 = new ShaderKeyword("PROBE_VOLUMES_L1");
             var keywordL2 = new ShaderKeyword("PROBE_VOLUMES_L2");
+            var keywordField = new ShaderKeyword("GLOBAL_ILLUMINATION_L1");
             for (int i = data.Count - 1; i >= 0; --i)
             {
                 ShaderKeywordSet keywords = data[i].shaderKeywordSet;
-                if ((hasL1 && !l1 && keywords.IsEnabled(keywordL1)) || (hasL2 && !l2 && keywords.IsEnabled(keywordL2)))
+                if ((hasL1 && !l1 && keywords.IsEnabled(keywordL1)) || (hasL2 && !l2 && keywords.IsEnabled(keywordL2))
+                    || (hasField && !field && keywords.IsEnabled(keywordField)))
                 {
                     data.RemoveAt(i);
                     s_StrippedProbeVolume++;
                 }
             }
+        }
+
+        static bool UsesGlobalIllumination()
+        {
+            foreach (InfinityRenderPipelineAsset asset in CollectInfinityAssets())
+            {
+                if (asset.supportGlobalIllumination)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         internal static List<InfinityRenderPipelineAsset> CollectInfinityAssets()
