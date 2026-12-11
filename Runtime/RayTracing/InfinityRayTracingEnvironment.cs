@@ -354,6 +354,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_SyncedMeshImportEpoch = s_MeshImportEpoch;
             }
 #endif
+            anyMutation |= RemoveDestroyedMeshInstances();
             anyMutation |= SyncCustomInstances(world);
             anyMutation |= SyncNativeInstances();
 
@@ -381,6 +382,53 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 BlockReason = string.Empty;
             }
+        }
+
+        // Unity's hardware acceleration structure can remove instances when their Mesh is destroyed and reuse those
+        // handles immediately. Retire our corresponding records before either collector adds replacement instances.
+        bool RemoveDestroyedMeshInstances()
+        {
+            bool mutated = false;
+            m_RemoveCustomScratch.Clear();
+            foreach (KeyValuePair<CustomInstanceKey, TrackedCustomInstance> pair in m_CustomInstances)
+            {
+                if (pair.Value.mesh == null)
+                    m_RemoveCustomScratch.Add(pair.Key);
+            }
+            for (int i = 0; i < m_RemoveCustomScratch.Count; ++i)
+            {
+                CustomInstanceKey key = m_RemoveCustomScratch[i];
+                TrackedCustomInstance instance = m_CustomInstances[key];
+                RemoveAccelInstance(instance.accelHandle);
+                m_MeshCache.Remove(instance.meshId);
+                m_CustomInstances.Remove(key);
+                IncrementalRemoveCount++;
+                mutated = true;
+            }
+            if (m_RemoveCustomScratch.Count > 0)
+                m_SyncedStructural = -1;
+
+            m_RemoveNativeScratch.Clear();
+            foreach (KeyValuePair<NativeInstanceKey, TrackedNativeInstance> pair in m_NativeInstances)
+            {
+                if (pair.Value.mesh == null)
+                    m_RemoveNativeScratch.Add(pair.Key);
+            }
+            for (int i = 0; i < m_RemoveNativeScratch.Count; ++i)
+            {
+                NativeInstanceKey key = m_RemoveNativeScratch[i];
+                TrackedNativeInstance instance = m_NativeInstances[key];
+                if (instance.active)
+                {
+                    RemoveAccelInstance(instance.accelHandle);
+                    IncrementalRemoveCount++;
+                    mutated = true;
+                }
+                m_NativeInstances.Remove(key);
+            }
+            if (m_RemoveNativeScratch.Count > 0)
+                m_NativeStructureDirty = true;
+            return mutated;
         }
 
 #if UNITY_EDITOR
