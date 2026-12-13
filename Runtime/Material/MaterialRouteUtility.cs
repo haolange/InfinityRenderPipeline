@@ -13,6 +13,9 @@ namespace InfinityTech.Rendering.MaterialPipeline
             internal int route, stage, queue, emissive;
             internal float displacement;
             internal Shader shader;
+            // The shader's ShadowCaster and SurfelCapture pass indices, -1 when it has none (global illumination draws native
+            // occluders with the first and captures surfel materials with the second).
+            internal int shadowCasterPass, surfelCapturePass;
         }
         public const string EmissivePassName = "RasterEmissivePass";
         private static readonly string[] s_RoutedPasses = { "RasterGBufferPass", "RasterForwardPass", EmissivePassName, "RasterDepthPass", "RasterShadowPass", "ShadowCaster", "MotionVectors",
@@ -59,9 +62,17 @@ namespace InfinityTech.Rendering.MaterialPipeline
             return new MeshRoute
             {
                 route = route, stage = stage, queue = material.renderQueue, shader = material.shader, emissive = EmissionActive(material) ? 1 : 0,
-                displacement = VertexDisplacement(material, ResolveRouting(material.shader))
+                displacement = VertexDisplacement(material, ResolveRouting(material.shader)),
+                shadowCasterPass = material.FindPass("ShadowCaster"),
+                surfelCapturePass = material.FindPass("RasterSurfelCapturePass"),
             };
         }
+
+        // The material's SurfelCapture pass index as of the last routing notification, -1 when its shader has none.
+        internal static int ReadSurfelCapturePass(Material material) => s_MeshRoutes.GetValue(material, s_CreateMeshRoute).surfelCapturePass;
+
+        // The material's ShadowCaster pass index as of the last routing notification, -1 when its shader has none.
+        internal static int ReadShadowCasterPass(Material material) => s_MeshRoutes.GetValue(material, s_CreateMeshRoute).shadowCasterPass;
         internal static void ReadMeshRoute(Material material, out int route, out int stage, out int queue, out Shader shader)
         {
             var state = s_MeshRoutes.GetValue(material, s_CreateMeshRoute);

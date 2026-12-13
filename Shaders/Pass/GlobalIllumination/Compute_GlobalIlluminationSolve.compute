@@ -10,6 +10,7 @@
 #pragma kernel ProbeGather
 #pragma kernel SeamResolve
 #pragma kernel SeamApply
+#pragma kernel ResolveShadowVisibility
 
 #include "../../Library/Common.hlsl"
 #include "../../Library/SphericalHarmonic.hlsl"
@@ -59,6 +60,12 @@ RWTexture2D<float3> UAV_SurfelIncoming;
 RWTexture2D<float4> UAV_SurfelAlbedo;
 RWTexture2D<float3> UAV_SurfelEmissive;
 RWTexture2D<float> UAV_VisibilityCache;
+
+// The ShadowMap visibility producer: two uint4 per segment, (page slot, first cache value of the run, world light index,
+// first view), (view count, first surfel, surfel count, 0); the light views and the frame's transient depth atlas.
+StructuredBuffer<uint4> SRV_GlobalIlluminationShadowWork;
+StructuredBuffer<GlobalIlluminationShadowView> SRV_GlobalIlluminationShadowViews;
+Texture2D<float> SRV_GlobalIlluminationShadowAtlas;
 RWStructuredBuffer<float4> UAV_GlobalIlluminationSeamValues;
 
 // Element index of a scatter or seam dispatch: rows of 65536 threads (1024 groups of 64), so a list longer than the
@@ -427,4 +434,74 @@ void SeamApply(uint3 id : SV_DispatchThreadID)
     value.green = UAV_GlobalIlluminationSeamValues[index + 1u];
     value.blue = UAV_GlobalIlluminationSeamValues[index + 2u];
     StoreProbe(UnpackTexel(seam.destinationTexel), value);
+}
+
+// ---- ShadowMap visibility ------------------------------------------------------------------------------------------------
+
+// The cube face of a point light toward a direction, in the local shadow order +X, -X, +Y, -Y, +Z, -Z.
+uint PointShadowFace(float3 direction)
+{
+    float3 a = abs(direction);
+    if (a.x >= a.y && a.x >= a.z)
+    {
+        return direction.x >= 0.0 ? 0u : 1u;
+    }
+    return a.y >= a.z ? (direction.y >= 0.0 ? 2u : 3u) : (direction.z >= 0.0 ? 4u : 5u);
+}
+
+// One thread per surfel of a segment (x) and one row per segment (y): the fraction of a 3 x 3 footprint over the surfel's
+// disc in the light's depth that does not occlude the surfel, lifted 1.5 texels along its normal and one toward the light
+// (VisibilityResolve is the CPU reference). A surfel outside every view has no occluder recorded: 1.
+[numthreads(64, 1, 1)]
+void ResolveShadowVisibility(uint3 id : SV_DispatchThreadID)
+{
+    uint4 header = SRV_GlobalIlluminationShadowWork[id.y * 2u];
+    uint4 segment = SRV_GlobalIlluminationShadowWork[id.y * 2u + 1u];
+    if (id.x >= segment.z)
+    {
+        return;
+    }
+    ProbePageRecord page = SRV_GlobalIlluminationPages[header.x];
+    uint pageSurfel = segment.y + id.x;
+    SurfelRecord surfel = SRV_GlobalIlluminationSurfels[page.surfelBase + pageSurfel];
+    float3 normal = SurfelNormal(surfel);
+    float3 position = SurfelPosition(surfel, UnpackPageCoord(page.coordPacked));
+    LightRecord light = SRV_GlobalIlluminationLights[header.z];
+    bool directional = IsDirectionalLight(light);
+    float3 toLight = directional ? DirectionalLightL(light) : normalize(light.positionRange.xyz - position);
+    uint viewIndex = header.w + (segment.x == 6u ? PointShadowFace(position - light.positionRange.xyz) : 0u);
+    GlobalIlluminationShadowView view = SRV_GlobalIlluminationShadowViews[viewIndex];
+    float texel = view.parameters.x * (view.parameters.y > 0.5 ? 1.0 : max(length(light.positionRange.xyz - position), 1e-3));
+    float3 receiver = position + normal * (1.5 * texel) + toLight * texel;
+    float4 clip = mul(view.worldToShadow, float4(receiver, 1.0));
+    float visibility = 1.0;
+    if (clip.w > 0.0)
+    {
+        float3 ndc = clip.xyz / clip.w;
+        float2 uv = ndc.xy * 0.5 + 0.5;
+        uint flags = (uint)view.parameters.w;
+        uv.y = (flags & 2u) != 0u ? 1.0 - uv.y : uv.y;
+        if (all(uv >= 0.0) && all(uv <= 1.0))
+        {
+            float resolution = view.parameters.z;
+            float2 tileOrigin = view.tileRect.xy / view.tileRect.zw * resolution;
+            float2 center = uv * resolution;
+            float footprint = clamp(SurfelRadius(surfel) / texel * 0.5, 1.0, 4.0);
+            bool reversed = (flags & 1u) != 0u;
+            float unoccluded = 0.0;
+            [unroll]
+            for (int j = -1; j <= 1; ++j)
+            {
+                [unroll]
+                for (int i = -1; i <= 1; ++i)
+                {
+                    float2 tap = clamp(center + float2(i, j) * footprint, 0.0, resolution - 1.0);
+                    float depth = SRV_GlobalIlluminationShadowAtlas.Load(int3((int2)(tileOrigin + tap), 0));
+                    unoccluded += (reversed ? ndc.z >= depth : ndc.z <= depth) ? 1.0 : 0.0;
+                }
+            }
+            visibility = unoccluded / 9.0;
+        }
+    }
+    UAV_VisibilityCache[SurfelStateTexel(header.y + pageSurfel)] = visibility;
 }

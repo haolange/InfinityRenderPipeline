@@ -255,6 +255,25 @@ pass Meta
     include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/MetaPass.hlsl";
 }
 
+// Global illumination's material capture: one point per surfel into the surfel state targets (SurfelCapturePass.hlsl).
+pass SurfelCapture
+{
+    name "RasterSurfelCapturePass";
+    lightmode "RasterSurfelCapturePass";
+    kind capture;
+    state "Cull Off", "ZTest Always", "ZWrite Off";
+    stages surface;
+    requires fragment uv0;
+    vertex "SurfelCaptureVertex";
+    fragment "SurfelCaptureFragment";
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
+    include shading;
+    include material;
+    include geometry;
+    include surface;
+    include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/SurfelCapturePass.hlsl";
+}
+
 // Unity's unlit pass and the T2 stage of an unlit surface: straight alpha on every target.
 pass Unlit
 {

@@ -85,6 +85,13 @@ struct ReflectionBinding
     uint detail;
 };
 
+struct GlobalIlluminationShadowView
+{
+    float4x4 worldToShadow;
+    float4 tileRect;
+    float4 parameters;
+};
+
 #define PROBE_PAGE_SHADING_RESIDENT 1u
 #define PROBE_PAGE_TRANSPORT_RESIDENT 2u
 #define SURFEL_DISABLED (1u << 24)

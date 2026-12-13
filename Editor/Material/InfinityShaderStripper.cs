@@ -237,6 +237,11 @@ namespace InfinityTech.Rendering.Editor.Build
                 return false;
             }
             ShaderTagId lightMode = shader.FindPassTagValue(subshader, (int)snippet.pass.PassIndex, s_LightModeTag);
+            // Global illumination's material capture is drawn only when an asset of the build selects it.
+            if (lightMode == InfinityPassIDs.RasterSurfelCapturePass)
+            {
+                return !UsesGlobalIllumination();
+            }
             return !s_UsedLightModes.Contains(lightMode);
         }
 

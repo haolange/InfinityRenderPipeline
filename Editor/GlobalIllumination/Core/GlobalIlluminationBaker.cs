@@ -13,11 +13,20 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
     /// <summary>
     /// Cooks a bake scene in stage order: surfels, probe placement, probe statics, transport (with invalid-probe repair),
-    /// surfel binding, sky transfer, light visibility, seams, reflection captures, payload.
+    /// surfel binding, sky transfer, light visibility, seams, reflection captures (<see cref="BakeTransport"/>, the ray stages,
+    /// free of any engine), then the materials at the surfels and the payload (<see cref="WritePayload"/>). The Editor runs the
+    /// ray stages on a worker thread and the rest on the main thread, where its material evaluator renders.
     /// </summary>
     public static class GlobalIlluminationBaker
     {
         public static BakeResult Bake(BakeScene scene, IRayCaster caster, in BakeSettings settings)
+        {
+            BakeResult result = BakeTransport(scene, caster, settings);
+            WritePayload(result, scene, settings, null);
+            return result;
+        }
+
+        public static BakeResult BakeTransport(BakeScene scene, IRayCaster caster, in BakeSettings settings)
         {
             GlobalIlluminationProfile profile = GlobalIlluminationProfile.Create(settings.profile);
             var report = new BakeReport();
@@ -30,12 +39,6 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             VisibilityBake.Bake(scene, pages, caster, settings);
             SeamGeneration.Generate(pages, profile);
             List<BakeReflectionCapture> captures = ReflectionPlacement.Place(scene, pages, caster, profile, settings.maxReflectionCaptures);
-            var hashes = new List<ulong>(scene.lights.Count);
-            foreach (BakeLight light in scene.lights)
-            {
-                hashes.Add(light.visibilityHash);
-            }
-            byte[] payload = PayloadWriter.Write(pages, captures, hashes, profile);
 
             report.pageCount = pages.Count;
             foreach (BakePage page in pages)
@@ -53,8 +56,20 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
             report.probeCount = report.brickCount * BrickLayout.ProbesPerBrick;
             report.reflectionCaptureCount = captures.Count;
-            report.payloadBytes = payload.Length;
-            return new BakeResult { pages = pages, captures = captures, payload = payload, report = report };
+            return new BakeResult { pages = pages, captures = captures, report = report };
+        }
+
+        /// <param name="materials">Evaluates the materials at the surfels first; null keeps the constants.</param>
+        public static void WritePayload(BakeResult result, BakeScene scene, in BakeSettings settings, IMaterialEvaluator materials)
+        {
+            materials?.Evaluate(result.pages);
+            var hashes = new List<ulong>(scene.lights.Count);
+            foreach (BakeLight light in scene.lights)
+            {
+                hashes.Add(light.visibilityHash);
+            }
+            result.payload = PayloadWriter.Write(result.pages, result.captures, hashes, GlobalIlluminationProfile.Create(settings.profile));
+            result.report.payloadBytes = result.payload.Length;
         }
     }
 }

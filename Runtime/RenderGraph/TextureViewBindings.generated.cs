@@ -46,6 +46,7 @@ namespace InfinityTech.Rendering.RenderGraph
             { Shader.PropertyToID("SRV_GBufferTextureA"), Shader.PropertyToID("SRV_GBufferTextureA_InfinityView") },
             { Shader.PropertyToID("SRV_GBufferTextureB"), Shader.PropertyToID("SRV_GBufferTextureB_InfinityView") },
             { Shader.PropertyToID("SRV_GlobalIlluminationPageTable"), Shader.PropertyToID("SRV_GlobalIlluminationPageTable_InfinityView") },
+            { Shader.PropertyToID("SRV_GlobalIlluminationShadowAtlas"), Shader.PropertyToID("SRV_GlobalIlluminationShadowAtlas_InfinityView") },
             { Shader.PropertyToID("SRV_HalfResDepthTexture"), Shader.PropertyToID("SRV_HalfResDepthTexture_InfinityView") },
             { Shader.PropertyToID("SRV_HalfResNormalTexture"), Shader.PropertyToID("SRV_HalfResNormalTexture_InfinityView") },
             { Shader.PropertyToID("SRV_HiZClosestTexture"), Shader.PropertyToID("SRV_HiZClosestTexture_InfinityView") },

@@ -1,0 +1,373 @@
+using System;
+using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Mathematics;
+using UnityEngine;
+using InfinityTech.Component;
+using InfinityTech.Core;
+using InfinityTech.Core.Geometry;
+using InfinityTech.Rendering.GlobalIllumination;
+using InfinityTech.Rendering.LightPipeline;
+using InfinityTech.Rendering.MeshPipeline;
+using NVector3 = System.Numerics.Vector3;
+
+namespace InfinityTech.Rendering.SceneModules
+{
+    // Light visibility beyond the cooked values: the occluders whose change restales runs, and the ShadowMap producer's light
+    // views. The occluders of V(surfel, light) are one set for every producer: geometry that affects indirect lighting and
+    // casts shadows (mesh entities flagged AffectIndirect and CastShadow, native renderers that cast shadows), filtered by
+    // the light's culling mask and caster layers; the bake cooks its static part, the runtime producers see all of it.
+    internal sealed partial class GlobalIlluminationModule
+    {
+        // Changed boxes beyond this many restale runs as their union: the test stays bounded however much moves at once.
+        const int MaxChangedOccluders = 32;
+        // The ShadowMap producer's views per frame (one point light's six faces, a spot light's one, or one per page of a
+        // directional light) and how far toward a directional light its view reaches for occluders.
+        public const int MaxShadowViews = 6;
+        const float DirectionalOccluderReach = 1000.0f;
+
+        struct NativeOccluderSeen
+        {
+            public uint generation;
+            public int contentVersion, recordVersion, poseVersion;
+            public bool occluder;
+            public Bounds bounds;
+        }
+
+        readonly Dictionary<ulong, BoundingBox> m_DynamicOccluders = new Dictionary<ulong, BoundingBox>(256);
+        readonly HashSet<ulong> m_SeenDynamicOccluders = new HashSet<ulong>();
+        readonly List<ulong> m_LeftDynamicOccluders = new List<ulong>(16);
+        readonly List<NativeOccluderSeen> m_NativeOccluders = new List<NativeOccluderSeen>(128);
+        readonly List<(NVector3 min, NVector3 max)> m_ChangedOccluders = new List<(NVector3, NVector3)>(MaxChangedOccluders);
+        int m_SeenDynamicGridRevision = -1, m_SeenStructuralRevision = -1, m_SeenNativeRevision = -1;
+
+        NativeArray<GlobalIlluminationShadowView> m_ShadowViews;
+        readonly Matrix4x4[] m_ShadowCullingMatrices = new Matrix4x4[MaxShadowViews];
+        readonly Vector4[] m_ShadowCasterLights = new Vector4[MaxShadowViews];
+        int m_ShadowViewCount;
+        // The world light the ShadowMap producer refreshes this frame (-1: none) and the next one it considers.
+        int m_ShadowLight = -1, m_ShadowLightCursor;
+        // Per directory page: its view of a directional shadow light this frame, -1 when it has none.
+        int[] m_ShadowPageViews = Array.Empty<int>();
+        NativeList<uint4> m_ShadowWork;
+        int m_MaxShadowSegment;
+
+        public NativeArray<GlobalIlluminationShadowView> shadowViews => m_ShadowViews.GetSubArray(0, m_ShadowViewCount);
+        public int shadowLight => m_ShadowLight;
+        public NativeArray<uint4> shadowWork => m_ShadowWork.AsArray();
+        public int maxShadowSegment => m_MaxShadowSegment;
+        public Matrix4x4 ShadowCullingMatrix(int view) => m_ShadowCullingMatrices[view];
+        public Vector4 ShadowCasterLight(int view) => m_ShadowCasterLights[view];
+
+        // ---- Occluder changes ------------------------------------------------------------------------------------------
+
+        // The boxes (old and new poses) of every occluder that appeared, left, moved or changed since the last frame.
+        void CollectOccluderChanges(MeshWorld meshes, NativeRendererTable natives)
+        {
+            m_ChangedOccluders.Clear();
+            if (meshes.dynamicGridRevision != m_SeenDynamicGridRevision || meshes.structuralRevision != m_SeenStructuralRevision)
+            {
+                m_SeenDynamicGridRevision = meshes.dynamicGridRevision;
+                m_SeenStructuralRevision = meshes.structuralRevision;
+                CollectDynamicOccluders(meshes);
+            }
+            if (natives.revision != m_SeenNativeRevision)
+            {
+                m_SeenNativeRevision = natives.revision;
+                CollectNativeOccluders(natives);
+            }
+            if (m_ChangedOccluders.Count > MaxChangedOccluders)
+            {
+                NVector3 min = m_ChangedOccluders[0].min, max = m_ChangedOccluders[0].max;
+                foreach ((NVector3 boxMin, NVector3 boxMax) in m_ChangedOccluders)
+                {
+                    min = NVector3.Min(min, boxMin);
+                    max = NVector3.Max(max, boxMax);
+                }
+                m_ChangedOccluders.Clear();
+                m_ChangedOccluders.Add((min, max));
+            }
+        }
+
+        void CollectDynamicOccluders(MeshWorld meshes)
+        {
+            NativeArray<MeshEntity> entities = meshes.entities;
+            NativeArray<uint> generations = meshes.entityGenerations;
+            NativeArray<BoundingBox> bounds = meshes.entityBounds;
+            NativeArray<int> dynamicToEntity = meshes.dynamicToEntity;
+            const EMeshEntityFlags occluder = EMeshEntityFlags.Visible | EMeshEntityFlags.AffectIndirect | EMeshEntityFlags.CastShadow;
+            m_SeenDynamicOccluders.Clear();
+            for (int d = 0; d < dynamicToEntity.Length; ++d)
+            {
+                int entity = dynamicToEntity[d];
+                if ((entities[entity].desc.flags & occluder) != occluder)
+                {
+                    continue;
+                }
+                ulong handle = ((ulong)generations[entity] << 32) | (uint)entity;
+                BoundingBox box = bounds[entity];
+                m_SeenDynamicOccluders.Add(handle);
+                if (m_DynamicOccluders.TryGetValue(handle, out BoundingBox previous))
+                {
+                    if (previous.Equals(box))
+                    {
+                        continue;
+                    }
+                    AddChanged(previous);
+                }
+                AddChanged(box);
+                m_DynamicOccluders[handle] = box;
+            }
+            m_LeftDynamicOccluders.Clear();
+            foreach (KeyValuePair<ulong, BoundingBox> pair in m_DynamicOccluders)
+            {
+                if (!m_SeenDynamicOccluders.Contains(pair.Key))
+                {
+                    m_LeftDynamicOccluders.Add(pair.Key);
+                    AddChanged(pair.Value);
+                }
+            }
+            foreach (ulong handle in m_LeftDynamicOccluders)
+            {
+                m_DynamicOccluders.Remove(handle);
+            }
+        }
+
+        void CollectNativeOccluders(NativeRendererTable natives)
+        {
+            for (int slot = 0; slot < natives.slotCount; ++slot)
+            {
+                if (slot == m_NativeOccluders.Count)
+                {
+                    m_NativeOccluders.Add(default);
+                }
+                NativeRenderer entry = natives[slot];
+                NativeOccluderSeen seen = m_NativeOccluders[slot];
+                if (seen.generation == entry.generation && seen.contentVersion == entry.contentVersion && seen.recordVersion == entry.recordVersion
+                    && seen.poseVersion == entry.poseVersion)
+                {
+                    continue;
+                }
+                bool occluder = entry.live && entry.active && entry.castsShadow;
+                if (seen.occluder)
+                {
+                    AddChanged(seen.bounds);
+                }
+                if (occluder)
+                {
+                    AddChanged(entry.bounds);
+                }
+                m_NativeOccluders[slot] = new NativeOccluderSeen
+                {
+                    generation = entry.generation,
+                    contentVersion = entry.contentVersion,
+                    recordVersion = entry.recordVersion,
+                    poseVersion = entry.poseVersion,
+                    occluder = occluder,
+                    bounds = entry.bounds,
+                };
+            }
+        }
+
+        void AddChanged(in BoundingBox box)
+        {
+            m_ChangedOccluders.Add((ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents)));
+        }
+
+        void AddChanged(in Bounds box)
+        {
+            m_ChangedOccluders.Add((new NVector3(box.min.x, box.min.y, box.min.z), new NVector3(box.max.x, box.max.y, box.max.z)));
+        }
+
+        static NVector3 ToNumerics(float3 value) => new NVector3(value.x, value.y, value.z);
+
+        // Every run of a resident page whose light a changed occluder may shadow there is no longer current.
+        void RestaleOccludedRuns(LightModule lights)
+        {
+            if (m_ChangedOccluders.Count == 0)
+            {
+                return;
+            }
+            NativeArray<LightRecord> records = lights.worldRecords;
+            for (int page = 0; page < m_Directory.pageCount; ++page)
+            {
+                List<int> pageRuns = m_PageRuns[page];
+                if (pageRuns == null || m_Residency.StagedLevel(page) == EPageResidency.None)
+                {
+                    continue;
+                }
+                NVector3 pageMin = PageAddress.OriginOf(m_Directory.pages[page].coord);
+                NVector3 pageMax = pageMin + new NVector3(PageAddress.PageSize);
+                foreach (int run in pageRuns)
+                {
+                    VisibilityRun record = m_Runs.Run(run);
+                    int worldIndex = lights.ResolveWorldIndex(record.lightKey);
+                    if (!record.castsShadow || worldIndex < 0)
+                    {
+                        continue;
+                    }
+                    LightRecord light = records[worldIndex];
+                    foreach ((NVector3 min, NVector3 max) in m_ChangedOccluders)
+                    {
+                        bool affects = light.IsDirectional
+                            ? VisibilityDirty.AffectsDirectional(-new NVector3(light.forward.x, light.forward.y, light.forward.z), light.shape.w, pageMin, pageMax, min, max)
+                            : VisibilityDirty.AffectsLocal(new NVector3(light.positionRange.x, light.positionRange.y, light.positionRange.z), Math.Max(light.shape.x, 0.0f), pageMin, pageMax, min, max);
+                        if (affects)
+                        {
+                            m_Runs.MarkOccludersChanged(run);
+                            ++m_Counters.visibilityRunsRestaledByOccluders;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- ShadowMap producer --------------------------------------------------------------------------------------
+
+        void CreateShadowFrame()
+        {
+            m_ShadowViews = new NativeArray<GlobalIlluminationShadowView>(MaxShadowViews, Allocator.Persistent);
+            m_ShadowWork = new NativeList<uint4>(64, Allocator.Persistent);
+        }
+
+        void DisposeShadowFrame()
+        {
+            if (m_ShadowViews.IsCreated)
+            {
+                m_ShadowViews.Dispose();
+                m_ShadowWork.Dispose();
+            }
+        }
+
+        // Picks the light the ShadowMap producer refreshes this frame, the next after the last one in world order that has a
+        // stale or unproduced run on a resident page, and builds its views (a local light's whole frustum; a directional
+        // light's views are added per page as its segments are taken).
+        void BeginShadowFrame(LightModule lights)
+        {
+            m_ShadowWork.Clear();
+            m_ShadowViewCount = 0;
+            m_MaxShadowSegment = 0;
+            m_ShadowLight = -1;
+            if (m_VisibilityBackend != EVisibilityBackend.ShadowMap || settings.visibilitySurfelsPerFrame <= 0)
+            {
+                return;
+            }
+            if (m_ShadowPageViews.Length != m_Directory.pageCount)
+            {
+                m_ShadowPageViews = new int[m_Directory.pageCount];
+            }
+            Array.Fill(m_ShadowPageViews, -1);
+            int best = -1, wrapped = -1;
+            for (int page = 0; page < m_Directory.pageCount; ++page)
+            {
+                List<int> pageRuns = m_PageRuns[page];
+                if (pageRuns == null || m_Residency.StagedLevel(page) == EPageResidency.None)
+                {
+                    continue;
+                }
+                foreach (int run in pageRuns)
+                {
+                    VisibilityRun record = m_Runs.Run(run);
+                    int worldIndex = lights.ResolveWorldIndex(record.lightKey);
+                    if (worldIndex < 0 || record.valueBase < 0)
+                    {
+                        continue;
+                    }
+                    EVisibilityRunState state = m_Runs.Evaluate(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision);
+                    if (state != EVisibilityRunState.Stale && state != EVisibilityRunState.Unproduced)
+                    {
+                        continue;
+                    }
+                    if (worldIndex >= m_ShadowLightCursor && (best < 0 || worldIndex < best))
+                    {
+                        best = worldIndex;
+                    }
+                    if (wrapped < 0 || worldIndex < wrapped)
+                    {
+                        wrapped = worldIndex;
+                    }
+                }
+            }
+            m_ShadowLight = best >= 0 ? best : wrapped;
+            if (m_ShadowLight < 0)
+            {
+                return;
+            }
+            m_ShadowLightCursor = m_ShadowLight + 1;
+            LightRecord light = lights.worldRecords[m_ShadowLight];
+            if (light.IsDirectional)
+            {
+                return;
+            }
+            InfinityAdditionalLightData data = lights.worldLights[m_ShadowLight];
+            int faces = LightRecordPack.LocalShadowSliceCount(light);
+            for (int face = 0; face < faces; ++face)
+            {
+                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(light, data.shadowNearPlane, data.spotAngle, face, settings.visibilityMapResolution, 1.0f);
+                AddShadowView(frustum.view, frustum.projection, frustum.orthographic,
+                    new Vector4(light.positionRange.x, light.positionRange.y, light.positionRange.z, 1.0f));
+            }
+        }
+
+        // A directional light's view of one page: an orthographic box around the page that reaches toward the light.
+        int ResolveDirectionalView(int page, in LightRecord light)
+        {
+            if (m_ShadowPageViews[page] >= 0 || m_ShadowViewCount >= MaxShadowViews)
+            {
+                return m_ShadowPageViews[page];
+            }
+            NVector3 origin = PageAddress.OriginOf(m_Directory.pages[page].coord);
+            float half = 0.5f * PageAddress.PageSize;
+            var center = new Vector3(origin.X + half, origin.Y + half, origin.Z + half);
+            var forward = new Vector3(light.forward.x, light.forward.y, light.forward.z);
+            Vector3 up = Mathf.Abs(forward.y) < 0.9f ? Vector3.up : Vector3.right;
+            float radius = Mathf.Sqrt(3.0f) * half;
+            Matrix4x4 view = ShadowAllocator.WorldToView(center - forward * (DirectionalOccluderReach + radius), forward, up);
+            Matrix4x4 projection = Matrix4x4.Ortho(-radius, radius, -radius, radius, 0.0f, DirectionalOccluderReach + 2.0f * radius);
+            m_ShadowPageViews[page] = AddShadowView(view, projection, true, new Vector4(-forward.x, -forward.y, -forward.z, 0.0f));
+            return m_ShadowPageViews[page];
+        }
+
+        int AddShadowView(in Matrix4x4 view, in Matrix4x4 projection, bool orthographic, Vector4 casterLight)
+        {
+            int index = m_ShadowViewCount++;
+            int resolution = settings.visibilityMapResolution;
+            m_ShadowViews[index] = new GlobalIlluminationShadowView
+            {
+                worldToShadow = ShadowAllocator.MakeShadowMatrix(projection, view),
+                tileRect = new Vector4((float)index / MaxShadowViews, 0.0f, 1.0f / MaxShadowViews, 1.0f),
+                parameters = new Vector4(2.0f / (Mathf.Abs(projection.m11) * resolution), orthographic ? 1.0f : 0.0f, resolution,
+                    (SystemInfo.usesReversedZBuffer ? 1.0f : 0.0f) + (SystemInfo.graphicsUVStartsAtTop ? 2.0f : 0.0f)),
+            };
+            m_ShadowCullingMatrices[index] = projection * view;
+            m_ShadowCasterLights[index] = casterLight;
+            return index;
+        }
+
+        // A segment of a stale or unproduced run of this frame's shadow light: its surfels resolve against the light's views
+        // (a local light's face by direction, a directional light's view of the run's page).
+        bool TryShadowSegment(int slot, int page, in VisibilityRun record, int worldIndex, LightModule lights, int count)
+        {
+            if (worldIndex != m_ShadowLight)
+            {
+                return false;
+            }
+            LightRecord light = lights.worldRecords[worldIndex];
+            int firstView = 0, viewCount = m_ShadowViewCount;
+            if (light.IsDirectional)
+            {
+                firstView = ResolveDirectionalView(page, light);
+                viewCount = 1;
+                if (firstView < 0)
+                {
+                    return false;
+                }
+            }
+            m_ShadowWork.Add(new uint4((uint)slot, (uint)record.valueBase, (uint)worldIndex, (uint)firstView));
+            m_ShadowWork.Add(new uint4((uint)viewCount, (uint)record.sweepCursor, (uint)count, 0u));
+            m_MaxShadowSegment = Math.Max(m_MaxShadowSegment, count);
+            return true;
+        }
+    }
+}

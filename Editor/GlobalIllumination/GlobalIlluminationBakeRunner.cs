@@ -13,8 +13,9 @@ using Object = UnityEngine.Object;
 namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
     /// <summary>
-    /// Bakes global illumination volumes on request: the scene is extracted on the main thread, the engine-free baker runs on
-    /// a worker thread, and the result is written on the main thread as a payload (.bytes, a TextAsset) and a
+    /// Bakes global illumination volumes on request: the scene is extracted on the main thread, the engine-free baker's ray
+    /// stages run on a worker thread, and on the main thread the materials are captured at the surfels by the runtime's capture
+    /// pass (GlobalIlluminationMaterialEvaluator) and the result is written as a payload (.bytes, a TextAsset) and a
     /// GlobalIlluminationAsset next to the scene, then assigned to the volume with its cooked lights (undoable; the scene is
     /// marked dirty, never saved). Cancelling abandons the running bake's result. One bake runs at a time; the others wait.
     /// </summary>
@@ -26,6 +27,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             public EGlobalIlluminationProfile profile;
             public InfinityAdditionalLightData[] cookedLights;
             public GlobalIlluminationComponent.CookedOwner[] cookedOwners;
+            public BakeScene scene;
+            public BakeSettings settings;
             public Task<BakeResult> task;
             public double startTime;
         }
@@ -84,8 +87,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     profile = profile,
                     cookedLights = cookedLights,
                     cookedOwners = cookedOwners,
+                    scene = scene,
+                    settings = settings,
                     startTime = EditorApplication.timeSinceStartup,
-                    task = Task.Run(() => GlobalIlluminationBaker.Bake(scene, new BvhRayCaster(scene), settings)),
+                    task = Task.Run(() => GlobalIlluminationBaker.BakeTransport(scene, new BvhRayCaster(scene), settings)),
                 };
                 EditorApplication.update += Poll;
                 return;
@@ -114,7 +119,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
             else if (job.volume != null)
             {
-                Write(job, job.task.Result);
+                // The materials render here, on the main thread, before the payload is written.
+                BakeResult result = job.task.Result;
+                GlobalIlluminationBaker.WritePayload(result, job.scene, job.settings, new GlobalIlluminationMaterialEvaluator(job.cookedOwners));
+                Write(job, result);
             }
             StartNext();
         }

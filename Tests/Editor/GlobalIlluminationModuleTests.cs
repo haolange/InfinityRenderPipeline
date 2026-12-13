@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             GlobalIlluminationSettings settings = GlobalIlluminationSettings.Defaults(EGlobalIlluminationProfile.High).Normalize();
             Assert.IsTrue(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.Ray, settings));
-            Assert.IsFalse(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.ShadowMap, settings), "The shadow map producer refreshes nothing yet.");
+            Assert.IsTrue(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.ShadowMap, settings), "Both producers refresh within the budget.");
             settings.visibilitySurfelsPerFrame = 0;
             Assert.IsFalse(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.Ray, settings));
         }

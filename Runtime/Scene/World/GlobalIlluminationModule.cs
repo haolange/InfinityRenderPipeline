@@ -71,11 +71,6 @@ namespace InfinityTech.Rendering.SceneModules
         // Pending cooked runs this frame's upload wrote (the first ones of the list).
         int m_UploadedCookedRuns;
 
-        // Editor edits of static native casters (GlobalIlluminationCasterWatcher); the mesh world counts its own static edits.
-        static int s_StaticCasterEditRevision;
-
-        public static void NotifyStaticCastersChanged() => ++s_StaticCasterEditRevision;
-
         public GlobalIlluminationCounters counters => m_Counters;
 
         public GlobalIlluminationDirectory directory => m_Directory;
@@ -136,11 +131,9 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        /// <summary>Whether a stale run keeps weight 1 while the backend refreshes it.</summary>
-        // TODO: the ShadowMap producer is not implemented (GlobalIlluminationModule.Frame.cs TryRefreshRun); until it is, the
-        // ShadowMap backend refreshes nothing and its stale runs weigh 0.
+        /// <summary>Whether a stale run keeps weight 1 while a backend refreshes it: either backend refreshes within the budget.</summary>
         public static bool ResolveRefreshing(EVisibilityBackend backend, in GlobalIlluminationSettings settings) =>
-            backend == EVisibilityBackend.Ray && settings.visibilitySurfelsPerFrame > 0;
+            (backend == EVisibilityBackend.Ray || backend == EVisibilityBackend.ShadowMap) && settings.visibilitySurfelsPerFrame > 0;
 
         /// <summary>
         /// Stages this frame: the directory when the volume table changed, the residency around the recent viewers (kept when
@@ -152,7 +145,8 @@ namespace InfinityTech.Rendering.SceneModules
         /// <param name="skyCommitted">The sky SH the solver reads has been committed (false in a pipeline's first frames).</param>
         /// <param name="hardwareRayTracingReady">The pipeline's ray tracing environment is ready on a hardware backend.</param>
         /// <param name="raySceneBuilt">That environment's scene was built this frame (it has instances).</param>
-        public void StageFrame(int frame, List<ViewInterestPoint> views, LightModule lights, MeshWorld meshes, bool skyCommitted,
+        /// <param name="natives">The scene's native renderers (synced this frame): their occluders' changes restale runs.</param>
+        public void StageFrame(int frame, List<ViewInterestPoint> views, LightModule lights, MeshWorld meshes, NativeRendererTable natives, bool skyCommitted,
             bool hardwareRayTracingReady, bool raySceneBuilt)
         {
             if (!enabled || !skyCommitted)
@@ -184,7 +178,9 @@ namespace InfinityTech.Rendering.SceneModules
                 m_DirectoryRevision = table.revision;
                 m_DirectoryContentRevision = GlobalIlluminationComponent.s_ContentRevision;
             }
-            m_StaticCasterRevision = meshes.staticGridRevision + s_StaticCasterEditRevision;
+            // Static mesh entity edits restale every run; native renderers reach runs as occluder changes (CollectOccluderChanges).
+            m_StaticCasterRevision = meshes.staticGridRevision;
+            CollectChangedMaterials();
             TrackInterests(frame, views);
             m_Residency.Stage(new ReadOnlySpan<NVector3>(m_InterestPositions, 0, m_InterestCount));
             m_Staged = true;
@@ -200,6 +196,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_Counters.visibilityRunsStaleNoRefresh = 0;
             m_Counters.visibilityRunsDropped = 0;
             m_Counters.visibilityRunsOverPageLimit = 0;
+            m_Counters.visibilityRunsRestaledByOccluders = 0;
             for (int page = 0; page < m_Directory.pageCount; ++page)
             {
                 EPageResidency level = m_Residency.Level(page);
@@ -210,7 +207,15 @@ namespace InfinityTech.Rendering.SceneModules
                 m_Counters.transportPages += 1;
                 m_Counters.shadingPages += level == EPageResidency.Shading ? 1 : 0;
                 ReconcileRuns(page, lights);
-                CountRuns(page, lights, refreshing);
+            }
+            CollectOccluderChanges(meshes, natives);
+            RestaleOccludedRuns(lights);
+            for (int page = 0; page < m_Directory.pageCount; ++page)
+            {
+                if (m_Residency.Level(page) != EPageResidency.None)
+                {
+                    CountRuns(page, lights, refreshing);
+                }
             }
             m_Counters.pagesWaitingDependencies = m_Residency.pagesWaitingDependencies;
             m_Counters.pagesMissingDependencies = m_Residency.pagesMissingDependencies;
@@ -278,6 +283,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_Runs.Commit();
             m_RelightSchedule.Commit();
             m_GatherSchedule.Commit();
+            CommitCapture();
             m_Pools?.CommitFrame();
             // A transport page whose every surfel was relit since it entered (after its upload in the same queue) may feed
             // shading.
@@ -378,6 +384,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_Residency.SetDirectory(m_Directory.pages, m_Directory.pageCount, m_Directory.dependencies);
             m_PageRuns = new List<int>[m_Directory.pageCount];
             m_RelightSchedule.Resize(m_Directory.pageCount);
+            ResizeCapture(m_Directory.pageCount);
             m_GatherSchedule.Resize(m_Directory.pageCount);
             m_ScheduledPages = new int[m_Directory.pageCount];
             m_ScheduledUnits = new int[m_Directory.pageCount];

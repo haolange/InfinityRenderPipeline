@@ -1,8 +1,9 @@
 #pragma only_renderers dx12 vulkan metal
 
 // The Ray producer of the global illumination light visibility cache: for each refreshed run (one light at the surfels of
-// one page) the fraction of shadow rays from each surfel that reach the light past the static caster set (instance mask
-// 0x02). A caster the light's culling mask or caster layers exclude is passed through, at most four times.
+// one page) the fraction of shadow rays from each surfel that reach the light past the global illumination occluders
+// (static and dynamic, RAY_TRACING_MASK_OCCLUDERS). An occluder the light's culling mask or caster layers exclude is passed
+// through, at most four times.
 
 #define UNIFIED_RT_GROUP_SIZE_X 64
 #define UNIFIED_RT_GROUP_SIZE_Y 1
@@ -119,7 +120,7 @@ void VisibilityTrace(UnifiedRT::DispatchInfo dispatchInfo)
         bool blocked = false;
         for (uint attempt = 0; attempt < VISIBILITY_FILTER_PASSES; ++attempt)
         {
-            UnifiedRT::Hit hit = UnifiedRT::TraceRayClosestHit(dispatchInfo, accel, RAY_TRACING_MASK_CASTERS, ray, 0u);
+            UnifiedRT::Hit hit = UnifiedRT::TraceRayClosestHit(dispatchInfo, accel, RAY_TRACING_MASK_OCCLUDERS, ray, 0u);
             if (!hit.IsValid())
             {
                 break;

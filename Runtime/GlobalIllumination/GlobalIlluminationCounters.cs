@@ -20,6 +20,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public int visibilityRunsStaleNoRefresh;
         public int visibilityRunsDropped;
         public int visibilityRunsOverPageLimit;
+        // Runs a changed occluder made Stale this frame (it may shadow their light at their page).
+        public int visibilityRunsRestaledByOccluders;
         public int componentsWithoutAsset;
         public int componentsRejected;
         public int reseedCount;

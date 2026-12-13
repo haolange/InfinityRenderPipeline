@@ -380,10 +380,15 @@ namespace InfinityTech.Rendering.Pipeline
 
                     InvokeProxyUpdate();
                     renderContext.sceneWorld.meshes.UpdateResidency();
+                    // The native renderer scan has two readers: the ray tracing scene and global illumination's occluders.
+                    if (m_Settings.enableRayTrace || renderContext.sceneWorld.globalIllumination.enabled)
+                    {
+                        renderContext.sceneWorld.natives.Sync();
+                    }
                     if (m_Settings.enableRayTrace && renderContext.rayTracing != null)
                     {
                         renderContext.rayTracing.TryInitialize();
-                        renderContext.rayTracing.SyncGeometry(renderContext.sceneWorld.meshes);
+                        renderContext.rayTracing.SyncGeometry(renderContext.sceneWorld.meshes, renderContext.sceneWorld.natives);
                     }
                 CommandBuffer cmdBuffer = CommandBufferPool.Get();
                 cmdBuffer.SetExecutionFlags(CommandBufferExecutionFlags.None);

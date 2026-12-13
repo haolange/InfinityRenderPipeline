@@ -11,6 +11,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         Pages, Index, Bricks, Sources, Dependencies, Surfels, Runs, Seams, Lights, SeamValues,
         // Upload streams, grown to the next power of two of their use.
         UploadPairs, UploadWords, UploadQuads, UploadSurfelQuads, UploadVisibilityQuads, UploadBrickSlots, WorkRelightChunks, WorkBricks, WorkSeams, VisibilityWork,
+        ShadowWork, ShadowViews, CapturePoints,
     }
 
     public enum EGlobalIlluminationTexture
@@ -50,6 +51,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Shader.PropertyToID("GlobalIlluminationBufferWorkBricks"),
             Shader.PropertyToID("GlobalIlluminationBufferWorkSeams"),
             Shader.PropertyToID("GlobalIlluminationBufferVisibilityWork"),
+            Shader.PropertyToID("GlobalIlluminationBufferShadowWork"),
+            Shader.PropertyToID("GlobalIlluminationBufferShadowViews"),
+            Shader.PropertyToID("GlobalIlluminationBufferCapturePoints"),
         };
         static readonly int[] s_TextureIDs =
         {

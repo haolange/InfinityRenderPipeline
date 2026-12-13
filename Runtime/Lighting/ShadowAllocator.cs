@@ -912,7 +912,7 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // Unity view space looks down -Z.
-        static Matrix4x4 WorldToView(Vector3 position, Vector3 forward, Vector3 up)
+        internal static Matrix4x4 WorldToView(Vector3 position, Vector3 forward, Vector3 up)
         {
             Matrix4x4 lookAt = Matrix4x4.TRS(position, Quaternion.LookRotation(forward, up), new Vector3(1, 1, -1));
             return lookAt.inverse;
@@ -933,7 +933,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return split;
         }
 
-        static Matrix4x4 MakeShadowMatrix(Matrix4x4 projection, Matrix4x4 view) => GL.GetGPUProjectionMatrix(projection, true) * view;
+        internal static Matrix4x4 MakeShadowMatrix(Matrix4x4 projection, Matrix4x4 view) => GL.GetGPUProjectionMatrix(projection, true) * view;
 
         void EnsureLocalCapacity(int sliceCount)
         {

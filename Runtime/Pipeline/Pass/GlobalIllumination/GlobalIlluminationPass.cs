@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.UnifiedRayTracing;
 using InfinityTech.Component;
@@ -9,6 +11,8 @@ using InfinityTech.Core;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.LightPipeline;
+using InfinityTech.Rendering.MaterialPipeline;
+using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.SceneModules;
 
@@ -37,6 +41,13 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int SRV_VisibilityWorkID = Shader.PropertyToID("SRV_GlobalIlluminationVisibilityWork");
         internal static readonly int UAV_SeamValuesID = Shader.PropertyToID("UAV_GlobalIlluminationSeamValues");
         internal static readonly int SRV_IndexID = Shader.PropertyToID("SRV_GlobalIlluminationIndex");
+        internal static readonly int SRV_ShadowWorkID = Shader.PropertyToID("SRV_GlobalIlluminationShadowWork");
+        internal static readonly int SRV_ShadowViewsID = Shader.PropertyToID("SRV_GlobalIlluminationShadowViews");
+        internal static readonly int SRV_ShadowAtlasID = Shader.PropertyToID("SRV_GlobalIlluminationShadowAtlas");
+        internal const string ShadowAtlasName = "GlobalIlluminationShadowAtlas";
+        internal static readonly int SRV_CapturePointsID = Shader.PropertyToID("SRV_GlobalIlluminationCapturePoints");
+        internal static readonly int CaptureFirstID = Shader.PropertyToID("GlobalIlluminationCaptureFirst");
+        internal static readonly int CaptureTargetID = Shader.PropertyToID("GlobalIlluminationCaptureTarget");
         // Pool texture bindings in EGlobalIlluminationTexture order.
         internal static readonly int[] SRV_TextureIDs =
         {
@@ -79,14 +90,26 @@ namespace InfinityTech.Rendering.Pipeline
         readonly InfinityRenderPipelineResources m_Resources;
         readonly InfinityRayTracingEnvironment m_RayTracing;
         readonly AtmosphereSharedCache m_Atmosphere;
+        readonly MeshPassId m_OccluderPass;
+        // The ShadowMap producer's per-frame scratch: the mesh views of its light views and the native occluders it draws.
+        readonly MeshViewDesc[] m_ShadowViewDescs = new MeshViewDesc[GlobalIlluminationModule.MaxShadowViews];
+        readonly RGMeshViewHandle[] m_ShadowViewsHandle = new RGMeshViewHandle[GlobalIlluminationModule.MaxShadowViews];
+        readonly Plane[] m_ShadowPlanes = new Plane[6];
+        readonly List<(Renderer renderer, Material material, int submesh, int pass)> m_NativeDraws = new List<(Renderer, Material, int, int)>(64);
+        // One property block per capture draw (its first point), kept across frames up to the most draws one frame took.
+        readonly List<MaterialPropertyBlock> m_CaptureProperties = new List<MaterialPropertyBlock>(8);
+        static readonly MeshLODProjection s_ShadowLod = new MeshLODProjection { origin = float3.zero, scale = 1.0f, bias = 1.0f };
 
+        /// <param name="occluderPass">The mesh pass of global illumination's occluders (the ShadowMap producer draws it).</param>
         /// <param name="enabled">The asset's light probe system is Global Illumination: the solver's kernels are then required.</param>
-        internal GlobalIlluminationPass(RGBuilder graph, InfinityRenderPipelineResources resources, InfinityRayTracingEnvironment rayTracing, AtmosphereSharedCache atmosphere, bool enabled)
+        internal GlobalIlluminationPass(RGBuilder graph, InfinityRenderPipelineResources resources, InfinityRayTracingEnvironment rayTracing, AtmosphereSharedCache atmosphere,
+            MeshPassId occluderPass, bool enabled)
         {
             m_RGBuilder = graph;
             m_Resources = resources;
             m_RayTracing = rayTracing;
             m_Atmosphere = atmosphere;
+            m_OccluderPass = occluderPass;
             if (enabled)
             {
                 PipelineKernels kernels = resources.kernels;
@@ -98,6 +121,7 @@ namespace InfinityTech.Rendering.Pipeline
                 ThrowIfMissing(kernels.globalIlluminationProbeGather);
                 ThrowIfMissing(kernels.globalIlluminationSeamResolve);
                 ThrowIfMissing(kernels.globalIlluminationSeamApply);
+                ThrowIfMissing(kernels.globalIlluminationResolveShadowVisibility);
             }
         }
 
@@ -114,7 +138,7 @@ namespace InfinityTech.Rendering.Pipeline
             public GlobalIlluminationModule module;
             public GraphicsBuffer pages, dependencies, runs, lights, surfels, index, bricks, sources, seams;
             public GraphicsBuffer uploadPairs, uploadWords, uploadQuads, uploadSurfelQuads, uploadVisibilityQuads, uploadBrickSlots;
-            public GraphicsBuffer workChunks, workBricks, workSeams, visibilityWork;
+            public GraphicsBuffer workChunks, workBricks, workSeams, visibilityWork, shadowWork, shadowViews, capturePoints;
         }
 
         struct GlobalIlluminationComputePassData
@@ -145,6 +169,36 @@ namespace InfinityTech.Rendering.Pipeline
             public int width, height, frameIndex;
         }
 
+        struct GlobalIlluminationShadowPassData
+        {
+            public int viewCount, resolution;
+            public Matrix4x4[] shadowMatrices;
+            public Vector4[] casterLights;
+            public RGMeshDrawListHandle[] meshDrawListsHandle;
+            public int[] nativeFirst, nativeCount;
+            public Renderer[] nativeRenderers;
+            public Material[] nativeMaterials;
+            public int[] nativeSubmeshes, nativePasses;
+        }
+
+        struct GlobalIlluminationCapturePassData
+        {
+            public int drawCount;
+            public Vector4 target;
+            public Material[] materials;
+            public int[] passes, counts;
+            public MaterialPropertyBlock[] properties;
+            public RGBufferHandle pointsHandle, surfelsHandle;
+        }
+
+        struct GlobalIlluminationShadowResolvePassData
+        {
+            public ComputeKernel kernel;
+            public int width, height;
+            public RGBufferHandle workHandle, viewsHandle, pagesHandle, surfelsHandle, lightsHandle;
+            public RGTextureHandle atlasHandle, visibilityCacheHandle;
+        }
+
         internal void Record(in FrameScopeContext context)
         {
             GlobalIlluminationModule module = context.sceneWorld.globalIllumination;
@@ -164,7 +218,7 @@ namespace InfinityTech.Rendering.Pipeline
                 && environment.GlobalIlluminationVisibilityShader != null;
             // RayTracingScenePass records the scene and its instance table only when the environment holds instances.
             bool raySceneBuilt = hardwareRayTracingReady && environment.InstanceCount > 0;
-            module.StageFrame(context.frame, context.interestPoints, context.sceneWorld.lights, context.sceneWorld.meshes, skyCommitted,
+            module.StageFrame(context.frame, context.interestPoints, context.sceneWorld.lights, context.sceneWorld.meshes, context.sceneWorld.natives, skyCommitted,
                 hardwareRayTracingReady, raySceneBuilt);
             if (!module.frameBuilt)
             {
@@ -206,6 +260,9 @@ namespace InfinityTech.Rendering.Pipeline
             RGBufferHandle workBricksHandle = ImportSized(EGlobalIlluminationBuffer.WorkBricks, module.gatherBricks.Length, 4, out GraphicsBuffer workBricks);
             RGBufferHandle workSeamsHandle = ImportSized(EGlobalIlluminationBuffer.WorkSeams, module.seamIndices.Length, 4, out GraphicsBuffer workSeams);
             RGBufferHandle visibilityWorkHandle = ImportSized(EGlobalIlluminationBuffer.VisibilityWork, module.visibilityWork.Length, 16, out GraphicsBuffer visibilityWork);
+            RGBufferHandle shadowWorkHandle = ImportSized(EGlobalIlluminationBuffer.ShadowWork, module.shadowWork.Length, 16, out GraphicsBuffer shadowWork);
+            RGBufferHandle shadowViewsHandle = ImportSized(EGlobalIlluminationBuffer.ShadowViews, module.shadowViews.Length, UnsafeStride<GlobalIlluminationShadowView>(), out GraphicsBuffer shadowViews);
+            RGBufferHandle capturePointsHandle = ImportSized(EGlobalIlluminationBuffer.CapturePoints, module.capturePoints.Length, 16, out GraphicsBuffer capturePoints);
             RGBufferHandle seamValuesHandle = ImportSized(EGlobalIlluminationBuffer.SeamValues, module.seamIndices.Length * 3, 16, out _);
             RGBufferHandle skyHandle = m_RGBuilder.ImportBuffer(skyBufferHandle);
 
@@ -229,7 +286,7 @@ namespace InfinityTech.Rendering.Pipeline
                     module = module, pages = pages, dependencies = dependencies, runs = runs, lights = lights, surfels = surfels, index = index, bricks = bricks,
                     sources = sources, seams = seams, uploadPairs = uploadPairs, uploadWords = uploadWords, uploadQuads = uploadQuads, uploadSurfelQuads = uploadSurfelQuads,
                     uploadVisibilityQuads = uploadVisibilityQuads, uploadBrickSlots = uploadBrickSlots, workChunks = workChunks, workBricks = workBricks,
-                    workSeams = workSeams, visibilityWork = visibilityWork,
+                    workSeams = workSeams, visibilityWork = visibilityWork, shadowWork = shadowWork, shadowViews = shadowViews, capturePoints = capturePoints,
                 };
                 pagesHandle = passHandle.WriteBuffer(pagesHandle);
                 indexHandle = passHandle.WriteBuffer(indexHandle);
@@ -250,6 +307,9 @@ namespace InfinityTech.Rendering.Pipeline
                 workBricksHandle = passHandle.WriteBuffer(workBricksHandle);
                 workSeamsHandle = passHandle.WriteBuffer(workSeamsHandle);
                 visibilityWorkHandle = passHandle.WriteBuffer(visibilityWorkHandle);
+                shadowWorkHandle = passHandle.WriteBuffer(shadowWorkHandle);
+                shadowViewsHandle = passHandle.WriteBuffer(shadowViewsHandle);
+                capturePointsHandle = passHandle.WriteBuffer(capturePointsHandle);
                 passHandle.EnablePassCulling(false);
                 passHandle.SetExecuteFunc((in GlobalIlluminationUploadPassData data, in RGTransferEncoder commands) =>
                 {
@@ -273,6 +333,9 @@ namespace InfinityTech.Rendering.Pipeline
                     SetIfAny(commands, data.workBricks, source.gatherBricks);
                     SetIfAny(commands, data.workSeams, source.seamIndices);
                     SetIfAny(commands, data.visibilityWork, source.visibilityWork);
+                    SetIfAny(commands, data.shadowWork, source.shadowWork);
+                    SetIfAny(commands, data.shadowViews, source.shadowViews);
+                    SetIfAny(commands, data.capturePoints, source.capturePoints);
                 });
             }
 
@@ -355,6 +418,12 @@ namespace InfinityTech.Rendering.Pipeline
                 });
             }
 
+            // 2b. Material capture: the changed owners' surfels drawn with their materials into the surfel state targets.
+            if (module.captureDraws.Count > 0)
+            {
+                RecordCapture(module, capturePointsHandle, surfelsHandle, ref surfelAlbedoHandle, ref surfelEmissiveHandle);
+            }
+
             // 3. Ray visibility refresh: the module queues work only for a built ray tracing scene.
             if (module.visibilityWork.Length > 0)
             {
@@ -387,6 +456,13 @@ namespace InfinityTech.Rendering.Pipeline
                     commands.SetUnifiedTexture(data.shader, GlobalIlluminationPassUtilityData.UAV_TextureIDs[(int)EGlobalIlluminationTexture.VisibilityCache], data.visibilityCacheHandle);
                     commands.DispatchUnified(data.shader, data.traceScratch, (uint)data.width, (uint)data.height, 1u);
                 });
+            }
+
+            // 3b. ShadowMap visibility refresh: the shadow light's views, then the resolve of its segments.
+            if (module.shadowWork.Length > 0)
+            {
+                visibilityCacheHandle = RecordShadowVisibility(context, module, shadowWorkHandle, shadowViewsHandle, pagesHandle, surfelsHandle, lightsHandle,
+                    visibilityCacheHandle, kernels);
             }
 
             // 4. Relight: the budgeted 64-surfel chunks from the world lights, the probes and the sky transfer.
@@ -486,6 +562,184 @@ namespace InfinityTech.Rendering.Pipeline
                 RecordSeams(module.seamIndices.Length, uniform, workSeamsHandle, seamsHandle, seamValuesHandle, pagesHandle, bricksHandle, pageTableHandle,
                     ref probeRedHandle, ref probeGreenHandle, ref probeBlueHandle, kernels);
             }
+        }
+
+        // The shadow light's views drawn into one transient depth atlas (one tile per view): the occluder mesh pass of the
+        // mesh world and the native renderers that occlude, through their ShadowCaster pass, both with the shadow passes'
+        // caster projection. The resolve then reads the atlas into the visibility cache, its last reader.
+        RGTextureHandle RecordShadowVisibility(in FrameScopeContext context, GlobalIlluminationModule module, RGBufferHandle workHandle, RGBufferHandle viewsHandle,
+            RGBufferHandle pagesHandle, RGBufferHandle surfelsHandle, RGBufferHandle lightsHandle, RGTextureHandle visibilityCacheHandle, PipelineKernels kernels)
+        {
+            LightModule lights = context.sceneWorld.lights;
+            int lightIndex = module.shadowLight;
+            int viewCount = module.shadowViews.Length;
+            int resolution = module.settings.visibilityMapResolution;
+            int cullingMask = lights.worldCullingMasks[lightIndex];
+            uint casterLayers = (uint)lights.worldLights[lightIndex].shadowLayer;
+
+            var atlasDescriptor = new TextureDescriptor(resolution * GlobalIlluminationModule.MaxShadowViews, resolution)
+            {
+                name = GlobalIlluminationPassUtilityData.ShadowAtlasName,
+                dimension = TextureDimension.Tex2D,
+                colorFormat = GraphicsFormat.None,
+                depthStencilFormat = GraphicsFormat.D32_SFloat,
+                filterMode = FilterMode.Point,
+            };
+            RGTextureHandle atlasHandle = m_RGBuilder.CreateTexture(atlasDescriptor);
+
+            for (int view = 0; view < viewCount; ++view)
+            {
+                GeometryUtility.CalculateFrustumPlanes(module.ShadowCullingMatrix(view), m_ShadowPlanes);
+                m_ShadowViewDescs[view] = new MeshViewDesc(MeshCullingContext.Create(m_ShadowPlanes, cullingMask, ulong.MaxValue, casterLayers, true, s_ShadowLod), default);
+            }
+            m_RGBuilder.CullMeshViews(new ReadOnlySpan<MeshViewDesc>(m_ShadowViewDescs, 0, viewCount), new Span<RGMeshViewHandle>(m_ShadowViewsHandle, 0, viewCount));
+
+            RGRasterPassHandle<GlobalIlluminationShadowPassData> passHandle = m_RGBuilder.AddRasterPass<GlobalIlluminationShadowPassData>(ProfilingSampler.Get(CustomSamplerId.RasterGlobalIlluminationShadow));
+            passHandle.EnablePassCulling(false);
+            passHandle.SetDepthStencilAttachment(atlasHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+            ref GlobalIlluminationShadowPassData passData = ref passHandle.GetPassData();
+            passData.viewCount = viewCount;
+            passData.resolution = resolution;
+            passData.shadowMatrices = m_RGBuilder.GetRecordingArray<Matrix4x4>(viewCount);
+            passData.casterLights = m_RGBuilder.GetRecordingArray<Vector4>(viewCount);
+            passData.meshDrawListsHandle = m_RGBuilder.GetRecordingArray<RGMeshDrawListHandle>(viewCount);
+            passData.nativeFirst = m_RGBuilder.GetRecordingArray<int>(viewCount);
+            passData.nativeCount = m_RGBuilder.GetRecordingArray<int>(viewCount);
+            NativeRendererTable natives = context.sceneWorld.natives;
+            m_NativeDraws.Clear();
+            for (int view = 0; view < viewCount; ++view)
+            {
+                passData.shadowMatrices[view] = module.shadowViews[view].worldToShadow;
+                passData.casterLights[view] = module.ShadowCasterLight(view);
+                passData.meshDrawListsHandle[view] = passHandle.UseMeshDrawList(m_RGBuilder.CreateMeshDrawList(m_ShadowViewsHandle[view], m_OccluderPass));
+                passData.nativeFirst[view] = m_NativeDraws.Count;
+                GeometryUtility.CalculateFrustumPlanes(module.ShadowCullingMatrix(view), m_ShadowPlanes);
+                for (int slot = 0; slot < natives.slotCount; ++slot)
+                {
+                    NativeRenderer entry = natives[slot];
+                    if (!entry.live || !entry.active || !entry.castsShadow || (cullingMask & (1 << entry.layer)) == 0 || (entry.renderingLayers & casterLayers) == 0
+                        || !GeometryUtility.TestPlanesAABB(m_ShadowPlanes, entry.bounds))
+                    {
+                        continue;
+                    }
+                    Material[] materials = entry.renderer.sharedMaterials;
+                    for (int submesh = 0; submesh < entry.mesh.subMeshCount && submesh < materials.Length; ++submesh)
+                    {
+                        Material material = materials[submesh];
+                        int pass = material != null ? MaterialRouteUtility.ReadShadowCasterPass(material) : -1;
+                        if (pass >= 0)
+                        {
+                            m_NativeDraws.Add((entry.renderer, material, submesh, pass));
+                        }
+                    }
+                }
+                passData.nativeCount[view] = m_NativeDraws.Count - passData.nativeFirst[view];
+            }
+            int drawCount = m_NativeDraws.Count;
+            passData.nativeRenderers = m_RGBuilder.GetRecordingArray<Renderer>(drawCount);
+            passData.nativeMaterials = m_RGBuilder.GetRecordingArray<Material>(drawCount);
+            passData.nativeSubmeshes = m_RGBuilder.GetRecordingArray<int>(drawCount);
+            passData.nativePasses = m_RGBuilder.GetRecordingArray<int>(drawCount);
+            for (int i = 0; i < drawCount; ++i)
+            {
+                (passData.nativeRenderers[i], passData.nativeMaterials[i], passData.nativeSubmeshes[i], passData.nativePasses[i]) = m_NativeDraws[i];
+            }
+            passHandle.SetExecuteFunc((in GlobalIlluminationShadowPassData data, in RGRasterEncoder commands) =>
+            {
+                for (int view = 0; view < data.viewCount; ++view)
+                {
+                    commands.SetViewport(new Rect(view * data.resolution, 0, data.resolution, data.resolution));
+                    commands.SetGlobalDepthBias(0.0f, 0.0f);
+                    commands.SetGlobalVector(PassShaderIDs.ShadowCasterBias, Vector4.zero);
+                    commands.SetGlobalVector(PassShaderIDs.ShadowCasterLight, data.casterLights[view]);
+                    commands.SetGlobalMatrix(PassShaderIDs.ShadowCasterViewProj, data.shadowMatrices[view]);
+                    commands.SubmitMeshDrawList(data.meshDrawListsHandle[view]);
+                    for (int i = data.nativeFirst[view]; i < data.nativeFirst[view] + data.nativeCount[view]; ++i)
+                    {
+                        commands.DrawRenderer(data.nativeRenderers[i], data.nativeMaterials[i], data.nativeSubmeshes[i], data.nativePasses[i]);
+                    }
+                }
+            });
+
+            RGComputePassHandle<GlobalIlluminationShadowResolvePassData> resolveHandle = m_RGBuilder.AddComputePass<GlobalIlluminationShadowResolvePassData>(ProfilingSampler.Get(CustomSamplerId.ResolveGlobalIlluminationShadow));
+            ref GlobalIlluminationShadowResolvePassData resolveData = ref resolveHandle.GetPassData();
+            resolveData.kernel = kernels.globalIlluminationResolveShadowVisibility;
+            resolveData.width = resolveData.kernel.GroupsX(module.maxShadowSegment);
+            resolveData.height = module.shadowWork.Length / 2;
+            resolveData.workHandle = resolveHandle.ReadBuffer(workHandle);
+            resolveData.viewsHandle = resolveHandle.ReadBuffer(viewsHandle);
+            resolveData.pagesHandle = resolveHandle.ReadBuffer(pagesHandle);
+            resolveData.surfelsHandle = resolveHandle.ReadBuffer(surfelsHandle);
+            resolveData.lightsHandle = resolveHandle.ReadBuffer(lightsHandle);
+            resolveData.atlasHandle = resolveHandle.ReadTexture(atlasHandle);
+            resolveData.visibilityCacheHandle = visibilityCacheHandle = resolveHandle.WriteTexture(visibilityCacheHandle);
+            resolveHandle.EnablePassCulling(false);
+            resolveHandle.SetExecuteFunc((in GlobalIlluminationShadowResolvePassData data, in RGComputeEncoder commands) =>
+            {
+                ComputeKernel kernel = data.kernel;
+                ComputeShader shader = kernel.shader;
+                commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_ShadowWorkID, data.workHandle);
+                commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_ShadowViewsID, data.viewsHandle);
+                commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_PagesID, data.pagesHandle);
+                commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SurfelsID, data.surfelsHandle);
+                commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_LightsID, data.lightsHandle);
+                commands.SetComputeTextureParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_ShadowAtlasID, data.atlasHandle);
+                BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.VisibilityCache, data.visibilityCacheHandle, true);
+                commands.DispatchCompute(shader, kernel.index, data.width, data.height, 1);
+            });
+            return visibilityCacheHandle;
+        }
+
+        // One point per surfel into the albedo and emission state targets, one draw per material (its SurfelCapture pass).
+        void RecordCapture(GlobalIlluminationModule module, RGBufferHandle pointsHandle, RGBufferHandle surfelsHandle,
+            ref RGTextureHandle surfelAlbedoHandle, ref RGTextureHandle surfelEmissiveHandle)
+        {
+            IReadOnlyList<(Material material, int first, int count)> draws = module.captureDraws;
+            RGRasterPassHandle<GlobalIlluminationCapturePassData> passHandle = m_RGBuilder.AddRasterPass<GlobalIlluminationCapturePassData>(ProfilingSampler.Get(CustomSamplerId.CaptureGlobalIlluminationMaterials));
+            passHandle.EnablePassCulling(false);
+            surfelAlbedoHandle = passHandle.SetColorAttachment(surfelAlbedoHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+            surfelEmissiveHandle = passHandle.SetColorAttachment(surfelEmissiveHandle, 1, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+            ref GlobalIlluminationCapturePassData passData = ref passHandle.GetPassData();
+            passData.pointsHandle = passHandle.ReadBuffer(pointsHandle);
+            passData.surfelsHandle = passHandle.ReadBuffer(surfelsHandle);
+            passData.target = new Vector4(GlobalIlluminationProfile.SurfelStateWidth, module.capacity.surfels / GlobalIlluminationProfile.SurfelStateWidth, 0.0f, 0.0f);
+            passData.materials = m_RGBuilder.GetRecordingArray<Material>(draws.Count);
+            passData.passes = m_RGBuilder.GetRecordingArray<int>(draws.Count);
+            passData.counts = m_RGBuilder.GetRecordingArray<int>(draws.Count);
+            passData.properties = m_RGBuilder.GetRecordingArray<MaterialPropertyBlock>(draws.Count);
+            int drawCount = 0;
+            foreach ((Material material, int first, int count) in draws)
+            {
+                // A shader without the pass keeps its surfels' cooked values.
+                int pass = MaterialRouteUtility.ReadSurfelCapturePass(material);
+                if (pass < 0)
+                {
+                    continue;
+                }
+                if (drawCount == m_CaptureProperties.Count)
+                {
+                    m_CaptureProperties.Add(new MaterialPropertyBlock());
+                }
+                MaterialPropertyBlock properties = m_CaptureProperties[drawCount];
+                properties.SetInt(GlobalIlluminationPassUtilityData.CaptureFirstID, first);
+                passData.materials[drawCount] = material;
+                passData.passes[drawCount] = pass;
+                passData.counts[drawCount] = count;
+                passData.properties[drawCount] = properties;
+                ++drawCount;
+            }
+            passData.drawCount = drawCount;
+            passHandle.SetExecuteFunc((in GlobalIlluminationCapturePassData data, in RGRasterEncoder commands) =>
+            {
+                commands.SetViewport(new Rect(0.0f, 0.0f, data.target.x, data.target.y));
+                commands.SetGlobalVector(GlobalIlluminationPassUtilityData.CaptureTargetID, data.target);
+                commands.SetGlobalBuffer(GlobalIlluminationPassUtilityData.SRV_CapturePointsID, data.pointsHandle);
+                commands.SetGlobalBuffer(GlobalIlluminationPassUtilityData.SRV_SurfelsID, data.surfelsHandle);
+                for (int i = 0; i < data.drawCount; ++i)
+                {
+                    commands.DrawProcedural(Matrix4x4.identity, data.materials[i], data.passes[i], MeshTopology.Points, data.counts[i], 1, data.properties[i]);
+                }
+            });
         }
 
         void RecordSeams(int seamCount, in GlobalIlluminationUniform uniform, RGBufferHandle workSeamsHandle, RGBufferHandle seamsHandle, RGBufferHandle seamValuesHandle,

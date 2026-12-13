@@ -15,6 +15,7 @@ using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.MeshPipeline.Tests;
 using InfinityTech.Rendering.RenderGraph;
+using InfinityTech.Rendering.SceneModules;
 using Unity.Mathematics;
 using Object = UnityEngine.Object;
 
@@ -28,6 +29,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var mesh = new Mesh { vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
             var a = new GameObject("NativeA"); var b = new GameObject("NativeB");
             var env = new InfinityRayTracingEnvironment();
+            var natives = new NativeRendererTable();
             try
             {
                 using (var fixture = new MeshWorldFixture())
@@ -44,50 +46,57 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         }
                         update.Commit();
                     }
-                    env.CollectGeometry(world);
+                    natives.Sync();
+                    env.CollectGeometry(world, natives);
                     Assert.AreEqual(2, env.Geometry.Count(x => x.mesh == mesh && x.native));
                     Assert.AreEqual(2, env.Geometry.Count(x => x.mesh == mesh && !x.native));
                     Assert.AreEqual(0, env.ClearCount);
 
                     rendererA.enabled = false;
-                    env.CollectGeometry(world);
+                    natives.Sync();
+                    env.CollectGeometry(world, natives);
                     Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == mesh && x.native));
                     Assert.AreEqual(1, env.IncrementalRemoveCount);
                     Assert.AreEqual(0, env.ClearCount);
 
                     rendererA.enabled = true; rendererA.forceRenderingOff = true;
-                    env.CollectGeometry(world);
+                    natives.Sync();
+                    env.CollectGeometry(world, natives);
                     Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == mesh && x.native));
 
                     b.SetActive(false);
-                    env.CollectGeometry(world);
+                    natives.Sync();
+                    env.CollectGeometry(world, natives);
                     Assert.AreEqual(0, env.Geometry.Count(x => x.mesh == mesh && x.native));
                     Assert.AreEqual(2, env.Geometry.Count(x => x.mesh == mesh && !x.native), "Custom entities do not follow native renderer state.");
 
                     b.SetActive(true);
-                    env.CollectGeometry(world);
+                    natives.Sync();
+                    env.CollectGeometry(world, natives);
                     Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == mesh && x.native));
                     Assert.AreEqual(1, env.IncrementalAddCount);
                     Assert.AreEqual(0, env.ClearCount);
                 }
             }
-            finally { env.Dispose(); Object.DestroyImmediate(a); Object.DestroyImmediate(b); Object.DestroyImmediate(mesh); }
+            finally { env.Dispose(); natives.Dispose(); Object.DestroyImmediate(a); Object.DestroyImmediate(b); Object.DestroyImmediate(mesh); }
         }
 
         [Test]
         public void NativeTransformChangesDoNotNeedCustomSceneRevision()
         {
             var mesh = new Mesh { vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
-            var go = new GameObject("MovingNative"); var env = new InfinityRayTracingEnvironment();
+            var go = new GameObject("MovingNative"); var env = new InfinityRayTracingEnvironment(); var natives = new NativeRendererTable();
             try
             {
                 using (var fixture = new MeshWorldFixture())
                 {
                     go.AddComponent<MeshFilter>().sharedMesh = mesh; go.AddComponent<MeshRenderer>();
-                    env.CollectGeometry(fixture.world);
+                    natives.Sync();
+                    env.CollectGeometry(fixture.world, natives);
                     var previous = env.Geometry.Single(x => x.mesh == mesh).matrix;
                     go.transform.position = new Vector3(3, 2, 1);
-                    env.CollectGeometry(fixture.world);
+                    natives.Sync();
+                    env.CollectGeometry(fixture.world, natives);
                     Assert.AreNotEqual(previous, env.Geometry.Single(x => x.mesh == mesh).matrix);
                     Assert.AreEqual(0, env.IncrementalAddCount);
                     Assert.AreEqual(0, env.IncrementalRemoveCount);
@@ -95,13 +104,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Assert.AreEqual(0, env.ClearCount);
 
                     // Idle sync triggers zero acceleration-structure mutations or builds.
-                    env.CollectGeometry(fixture.world);
+                    natives.Sync();
+                    env.CollectGeometry(fixture.world, natives);
                     Assert.AreEqual(0, env.IncrementalAddCount);
                     Assert.AreEqual(0, env.IncrementalRemoveCount);
                     Assert.AreEqual(0, env.IncrementalUpdateCount);
                 }
             }
-            finally { env.Dispose(); Object.DestroyImmediate(go); Object.DestroyImmediate(mesh); }
+            finally { env.Dispose(); natives.Dispose(); Object.DestroyImmediate(go); Object.DestroyImmediate(mesh); }
         }
 
         // The compute backend XORs every instance handle with a random value drawn from UnityEngine.Random when the
@@ -182,25 +192,30 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 GameObject first = CreateNative("NativeWithDestroyedMesh", destroyedMesh);
                 GameObject second = null;
                 InfinityRayTracingEnvironment env = null;
+                NativeRendererTable natives = null;
                 try
                 {
                     env = CreateComputeEnvironment(seed);
+                    natives = new NativeRendererTable();
                     using (var fixture = new MeshWorldFixture())
                     {
-                        env.CollectGeometry(fixture.world);
+                        natives.Sync();
+                        env.CollectGeometry(fixture.world, natives);
                         Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == destroyedMesh));
                         AssertAccelMatchesTracking(env, ref sawNegativeHandle, "Initial native registration, seed " + seed);
 
                         Object.DestroyImmediate(destroyedMesh);
                         second = CreateNative("NativeAfterDestroyedMesh", replacementMesh);
-                        env.CollectGeometry(fixture.world);
+                        natives.Sync();
+                        env.CollectGeometry(fixture.world, natives);
                         Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == replacementMesh));
                         Assert.IsFalse(env.Geometry.Any(x => x.native && x.owner == UnityEntityId.ToUInt64(first.GetComponent<MeshRenderer>())));
                         AssertAccelMatchesTracking(env, ref sawNegativeHandle, "Destroyed mesh left the structure, seed " + seed);
 
                         List<object> transformsBeforeMove = AccelInstanceValues(env, "localToWorldTransform");
                         second.transform.position = new Vector3(2, 0, 0);
-                        env.CollectGeometry(fixture.world);
+                        natives.Sync();
+                        env.CollectGeometry(fixture.world, natives);
                         List<object> transformsAfterMove = AccelInstanceValues(env, "localToWorldTransform");
                         Assert.IsTrue(transformsAfterMove.Any(after => !transformsBeforeMove.Any(before => before.Equals(after))),
                             "A moved native instance updates its transform in the structure, seed " + seed);
@@ -209,6 +224,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 finally
                 {
                     env?.Dispose();
+                    natives?.Dispose();
                     Object.DestroyImmediate(first);
                     if (second != null) Object.DestroyImmediate(second);
                     if (destroyedMesh != null) Object.DestroyImmediate(destroyedMesh);
@@ -229,13 +245,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 GameObject a = CreateNative("SharedNativeA", sharedMesh);
                 GameObject b = CreateNative("SharedNativeB", sharedMesh);
                 InfinityRayTracingEnvironment env = null;
+                NativeRendererTable natives = null;
                 try
                 {
                     env = CreateComputeEnvironment(seed);
+                    natives = new NativeRendererTable();
                     using (var fixture = new MeshWorldFixture())
                     {
                         MeshWorld world = fixture.world;
-                        env.CollectGeometry(world);
+                        natives.Sync();
+                        env.CollectGeometry(world, natives);
                         Assert.AreEqual(2, env.Geometry.Count(x => x.mesh == sharedMesh));
                         AssertAccelMatchesTracking(env, ref sawNegativeHandle, "Shared native registration, seed " + seed);
 
@@ -246,7 +265,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                             MeshTestUtility.SetSingleElement(update, entity, UnityEntityId.ToUInt64(customMesh), 0, 0, default);
                             update.Commit();
                         }
-                        env.CollectGeometry(world);
+                        natives.Sync();
+                        env.CollectGeometry(world, natives);
                         Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == customMesh && !x.native));
                         AssertAccelMatchesTracking(env, ref sawNegativeHandle, "Shared mesh left the structure, seed " + seed);
                     }
@@ -254,6 +274,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 finally
                 {
                     env?.Dispose();
+                    natives?.Dispose();
                     Object.DestroyImmediate(a);
                     Object.DestroyImmediate(b);
                     if (sharedMesh != null) Object.DestroyImmediate(sharedMesh);
@@ -269,9 +290,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Mesh mesh = CreateTriangle("ImportedMesh");
             GameObject go = CreateNative("NativeWithImportedMesh", mesh);
             InfinityRayTracingEnvironment env = null;
+            NativeRendererTable natives = null;
             try
             {
                 env = CreateComputeEnvironment(s_HandleSeeds[0]);
+                natives = new NativeRendererTable();
                 using (var fixture = new MeshWorldFixture())
                 {
                     MeshWorld world = fixture.world;
@@ -281,18 +304,23 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         MeshTestUtility.SetSingleElement(update, entity, UnityEntityId.ToUInt64(mesh), 0, 0, default);
                         update.Commit();
                     }
-                    env.CollectGeometry(world);
+                    natives.Sync();
+                    env.CollectGeometry(world, natives);
                     int registered = env.InstanceCount;
                     Assert.AreEqual(0, env.ClearCount);
 
-                    env.CollectGeometry(world);
+
+                    natives.Sync();
+
+                    env.CollectGeometry(world, natives);
                     Assert.AreEqual(0, env.IncrementalAddCount, "An idle sync registers nothing again.");
 
                     var blasBeforeImport = new List<object>();
                     foreach (object blas in AccelDictionary(env, "m_MeshBlases").Values) blasBeforeImport.Add(blas);
 
                     InfinityRayTracingEnvironment.NotifyMeshesImported();
-                    env.CollectGeometry(world);
+                    natives.Sync();
+                    env.CollectGeometry(world, natives);
                     foreach (object blas in AccelDictionary(env, "m_MeshBlases").Values)
                         Assert.IsFalse(blasBeforeImport.Any(before => ReferenceEquals(before, blas)), "Every BLAS is rebuilt from the imported mesh.");
                     Assert.AreEqual(1, env.ClearCount, "An import releases every instance once.");
@@ -303,7 +331,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     bool unused = false;
                     AssertAccelMatchesTracking(env, ref unused, "Reregistered after import");
 
-                    env.CollectGeometry(world);
+
+                    natives.Sync();
+
+                    env.CollectGeometry(world, natives);
                     Assert.AreEqual(1, env.ClearCount, "One import releases once.");
                     Assert.AreEqual(0, env.IncrementalAddCount);
                 }
@@ -311,6 +342,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally
             {
                 env?.Dispose();
+                natives?.Dispose();
                 Object.DestroyImmediate(go);
                 Object.DestroyImmediate(mesh);
             }
@@ -464,6 +496,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
             var pool = new ResourcePool();
             var env = new InfinityRayTracingEnvironment(pool);
+            var natives = new NativeRendererTable();
             env.TryInitialize();
             if (!env.IsReady)
             {
@@ -472,6 +505,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 RTHandles.Release(occlusionRTHandle);
                 RTHandles.Release(hitDistanceRTHandle);
                 env.Dispose();
+                natives.Dispose();
                 pool.Dispose();
                 Object.DestroyImmediate(depthRt);
                 Object.DestroyImmediate(normalRt);
@@ -482,7 +516,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Object.DestroyImmediate(canopyMesh);
                 Assert.Ignore("UnifiedRayTracing is unavailable: " + env.BlockReason);
             }
-            env.SyncGeometry(null);
+            natives.Sync();
+            env.SyncGeometry(null, natives);
             Assert.Greater(env.InstanceCount, 0);
 
             var graph = new RGBuilder("RTAOBlueNoiseContract", pool);
@@ -559,6 +594,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 RTHandles.Release(occlusionRTHandle);
                 RTHandles.Release(hitDistanceRTHandle);
                 env.Dispose();
+                natives.Dispose();
                 pool.Dispose();
                 Object.DestroyImmediate(depthRt);
                 Object.DestroyImmediate(normalRt);

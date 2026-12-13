@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.ShaderComposition
     // The pass kinds a feature keyword can reach; each pass declares exactly one kind.
     internal static class CompositionPassKinds
     {
-        internal static readonly string[] all = { "shadow", "depth", "gbuffer", "forward", "emissive", "motion", "translucent", "meta", "unlit", "basemap" };
+        internal static readonly string[] all = { "shadow", "depth", "gbuffer", "forward", "emissive", "motion", "translucent", "meta", "unlit", "basemap", "capture" };
 
         internal static bool IsKnown(string kind)
         {

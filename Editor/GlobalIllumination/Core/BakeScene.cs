@@ -90,6 +90,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public uint owner;
         // A double-sided surface has front faces both ways (no absorbing back face).
         public bool doubleSided;
+        // Occluder of light visibility: whether it casts shadows, and the layer and rendering layers a light's culling mask
+        // and caster layers filter (RayTracingInstancePassesCasterFilter's rule).
+        public bool castsShadow;
+        public int layer;
+        public uint renderingLayers;
+
+        public bool Occludes(in BakeLight light) => castsShadow && (light.cullingMask & (1 << layer)) != 0 && (renderingLayers & light.casterLayers) != 0;
     }
 
     public enum EBakeLightKind
@@ -110,6 +117,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         // Angular radius (directional) or source radius (point) for soft visibility.
         public float size;
         public bool castShadows;
+        // The light's culling mask and caster layers: which occluders it takes (BakeSurface.Occludes).
+        public int cullingMask;
+        public uint casterLayers;
         // The LightVisibilityHash the Editor computed; the payload stores it with the cooked runs.
         public ulong visibilityHash;
     }

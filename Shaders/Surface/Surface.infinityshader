@@ -13,7 +13,7 @@ shader "InfinityPipeline/Surface"
     surface Standard;
     shading Surface;
     feature NormalMap, MaskMap, OcclusionMap, EmissionMap, AlphaClip, Wind, Anisotropy, Coating, Sheen, Subsurface, Transmission, MultiLobe, Iridescence;
-    passes Opaque, Emissive, Translucent, Meta;
+    passes Opaque, Emissive, Translucent, Meta, SurfelCapture;
     meshinstancing;
     instancing "procedural:SetupInfinityInstance renderinglayer";
     tag "RenderType" = "Opaque";

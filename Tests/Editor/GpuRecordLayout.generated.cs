@@ -44,6 +44,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void GlobalIlluminationShadowView_MatchesHlslByteSize()
+        {
+            // GlobalIlluminationShadowView in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(96, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.GlobalIlluminationShadowView>());
+        }
+
+        [Test]
         public void GlobalIlluminationUniform_MatchesHlslByteSize()
         {
             // GlobalIlluminationUniform in Shaders/Library/GlobalIllumination/GlobalIlluminationCommon.hlsl

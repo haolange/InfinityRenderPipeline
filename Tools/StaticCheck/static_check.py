@@ -1280,6 +1280,9 @@ def check_sg_parity(repo, out):
         return
     graph = graph_pass_keywords(read(passes_path), read(subtarget_path))
     surface = snapshot_pass_keywords(read(surface_path))
+    # Global illumination's material capture evaluates composed surfaces only; a Shader Graph material keeps its cooked
+    # surfel values (ARCHITECTURE section 16), so the capture pass is not a pipeline draw both must share.
+    surface.pop('RasterSurfelCapturePass', None)
     for light in sorted(set(graph) ^ set(surface)):
         owner = 'Shader Graph Lit' if light in graph else 'InfinityPipeline/Surface'
         out.append(('ERROR', 'sgparity', f'{light} exists only in {owner}'))

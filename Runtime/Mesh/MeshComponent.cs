@@ -448,9 +448,9 @@ namespace InfinityTech.Component
             {
                 flags |= EMeshEntityFlags.CastShadow;
             }
-            // Only static geometry takes part in global illumination transport and light visibility: a moving caster would
-            // restale every visibility run it crosses each frame.
-            if (affectIndirectLighting && mobility == EMeshMobility.Static)
+            // Static and moving geometry take part in global illumination: a bake cooks the static, the runtime producers see
+            // both (a moving occluder restales only the visibility runs whose light it can shadow).
+            if (affectIndirectLighting)
             {
                 flags |= EMeshEntityFlags.AffectIndirect;
             }

@@ -115,6 +115,8 @@ namespace InfinityTech.Rendering.SceneModules
             m_GatherBricks = new NativeList<uint>(1024, Allocator.Persistent);
             m_SeamIndices = new NativeList<uint>(1024, Allocator.Persistent);
             m_VisibilityWork = new NativeList<uint4>(256, Allocator.Persistent);
+            CreateShadowFrame();
+            m_CapturePoints = new NativeList<uint4>(256, Allocator.Persistent);
         }
 
         void DisposeFrame()
@@ -147,6 +149,8 @@ namespace InfinityTech.Rendering.SceneModules
             m_GatherBricks.Dispose();
             m_SeamIndices.Dispose();
             m_VisibilityWork.Dispose();
+            DisposeShadowFrame();
+            m_CapturePoints.Dispose();
         }
 
         void ClearFrame()
@@ -211,6 +215,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
             m_LightRecords.AddRange(lights.worldRecords);
             UploadCookedRuns(lights);
+            BeginShadowFrame(lights);
             for (int i = 0; i < m_PageRecords.Length; ++i)
             {
                 m_PageRecords[i] = default;
@@ -219,6 +224,7 @@ namespace InfinityTech.Rendering.SceneModules
             int indexCells = profile.indexResolution * profile.indexResolution * profile.indexResolution;
             m_RelightSchedule.Begin();
             m_GatherSchedule.Begin();
+            BeginCaptureFrame();
             // Pages are visited from a cursor that moves to the first page whose refresh the visibility budget cut short, so a
             // light that restales every run each frame (a moving sun) still refreshes every page in turn.
             int pageCount = m_Directory.pageCount;
@@ -247,6 +253,7 @@ namespace InfinityTech.Rendering.SceneModules
                 if (enteredTransport)
                 {
                     m_RelightSchedule.Enter(page, RelightChunks(entry.surfelCount));
+                    EnterCapture(page);
                 }
                 if (enteredShading)
                 {
@@ -281,7 +288,7 @@ namespace InfinityTech.Rendering.SceneModules
                     m_DependencySlots[dependencyBase + 1 + d] = dependency >= 0 && m_Residency.StagedLevel(dependency) != EPageResidency.None
                         ? (uint)m_Residency.StagedAllocation(dependency).slot : 0u;
                 }
-                if (WriteRuns(allocation.slot, pageRuns, lights, refreshing))
+                if (WriteRuns(allocation.slot, page, pageRuns, lights, refreshing))
                 {
                     m_RelightSchedule.MarkDirty(page);
                 }
@@ -305,6 +312,7 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 m_RefreshCursor = firstRefused;
             }
+            ScheduleCapture();
 
             // Relight: 64-surfel chunks within the budget (owed passes of entered pages first, then the longest unrelit).
             m_ScheduledWork.Clear();
@@ -343,7 +351,7 @@ namespace InfinityTech.Rendering.SceneModules
         // The page's run records: world light index, cache offset, count and the weight of its state this frame (a run this
         // frame produces, cooked or refreshed to its end, is written before the relight in the same queue). True when any
         // run of the page was written this frame.
-        bool WriteRuns(int slot, List<int> pageRuns, LightModule lights, bool refreshing)
+        bool WriteRuns(int slot, int page, List<int> pageRuns, LightModule lights, bool refreshing)
         {
             int runBase = slot * VisibilityRunTable.MaxRunsPerPage;
             int count = pageRuns?.Count ?? 0;
@@ -358,7 +366,7 @@ namespace InfinityTech.Rendering.SceneModules
                 bool refreshed = false, completed = false;
                 if (!cooked && (state == EVisibilityRunState.Stale || state == EVisibilityRunState.Unproduced))
                 {
-                    refreshed = TryRefreshRun(slot, run, record, worldIndex, lights, out completed);
+                    refreshed = TryRefreshRun(slot, page, run, record, worldIndex, lights, out completed);
                 }
                 written |= cooked || refreshed;
                 bool weight = cooked || completed || VisibilityRunTable.Weight(state, refreshing);
@@ -374,25 +382,31 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A runtime producer refreshes stale and unproduced runs within the visibility budget, in segments that continue the
-        // run's sweep (VisibilityRunTable): the budget holds exactly, a large page refreshes over several frames.
-        // TODO: the ShadowMap producer (transient light-view maps and the resolve kernel) is not implemented; until it is,
-        // the ShadowMap backend refreshes nothing and moved lights keep their cooked visibility at weight 0.
-        bool TryRefreshRun(int slot, int run, in VisibilityRun record, int worldIndex, LightModule lights, out bool completed)
+        // run's sweep (VisibilityRunTable): the budget holds exactly, a large page refreshes over several frames. The Ray
+        // producer takes any light's runs; the ShadowMap producer this frame's shadow light's (BeginShadowFrame).
+        bool TryRefreshRun(int slot, int page, int run, in VisibilityRun record, int worldIndex, LightModule lights, out bool completed)
         {
             completed = false;
-            if (m_VisibilityBackend != EVisibilityBackend.Ray || !m_RaySceneBuilt || record.valueBase < 0 || record.surfelCount == 0)
+            bool ray = m_VisibilityBackend == EVisibilityBackend.Ray && m_RaySceneBuilt;
+            bool shadowMap = m_VisibilityBackend == EVisibilityBackend.ShadowMap && worldIndex == m_ShadowLight;
+            if ((!ray && !shadowMap) || record.valueBase < 0 || record.surfelCount == 0)
             {
                 return false;
             }
             int left = settings.visibilitySurfelsPerFrame - m_VisibilitySurfelsUsed;
             int count = Math.Min(record.surfelCount - record.sweepCursor, left);
-            if (count <= 0)
+            if (count <= 0 || (shadowMap && !TryShadowSegment(slot, page, record, worldIndex, lights, count)))
             {
                 m_RefreshRefused = true;
                 return false;
             }
             m_RefreshRefused |= count < record.surfelCount - record.sweepCursor;
             m_VisibilitySurfelsUsed += count;
+            if (shadowMap)
+            {
+                completed = m_Runs.StageSegment(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision, count);
+                return true;
+            }
             LightRecord light = lights.worldRecords[worldIndex];
             // An emitter with a size (a planar or round source, a sun with an angular radius) takes more samples for its
             // penumbra; the shader spreads them over the source.

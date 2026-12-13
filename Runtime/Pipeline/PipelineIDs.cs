@@ -39,6 +39,9 @@ namespace InfinityTech.Rendering.Pipeline
         UploadGlobalIllumination,
         ScatterGlobalIllumination,
         TraceGlobalIlluminationVisibility,
+        RasterGlobalIlluminationShadow,
+        CaptureGlobalIlluminationMaterials,
+        ResolveGlobalIlluminationShadow,
         RelightGlobalIlluminationSurfels,
         GatherGlobalIlluminationProbes,
         ResolveGlobalIlluminationSeams,
@@ -205,6 +208,7 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly ShaderTagId RasterDirectDecalReplaceBPass = new ShaderTagId("RasterDirectDecalReplaceBPass");
         public static readonly ShaderTagId RasterGBufferPass = new ShaderTagId("RasterGBufferPass");
         public static readonly ShaderTagId RasterShadowPass = new ShaderTagId("RasterShadowPass");
+        public static readonly ShaderTagId RasterSurfelCapturePass = new ShaderTagId("RasterSurfelCapturePass");
         public static readonly ShaderTagId RasterEmissivePass = new ShaderTagId("RasterEmissivePass");
         public static readonly ShaderTagId RasterForwardPass = new ShaderTagId("RasterForwardPass");
         public static readonly ShaderTagId RasterReflectionPass = new ShaderTagId("RasterReflectionPass");
@@ -236,7 +240,10 @@ namespace InfinityTech.Rendering.Pipeline
                 requirePreviousTransforms: true, sortKey: EMeshSortKey.TranslucentColor),
             new MeshPassDesc("RasterTranslucentT2Pass", "TranslucentT2", TranslucentQueueMin, TranslucentQueueMax,
                 requirePreviousTransforms: true, sortKey: EMeshSortKey.TranslucentColor),
-            new MeshPassDesc("RasterEmissivePass", "Emissive", 0, OpaqueQueueMax)
+            new MeshPassDesc("RasterEmissivePass", "Emissive", 0, OpaqueQueueMax),
+            // Global illumination's occluders of light visibility (the ShadowMap producer): the shadow pass of the entities
+            // that affect indirect lighting and cast shadows, the same set the ray tracing scene masks as occluders.
+            new MeshPassDesc("RasterShadowPass", "GlobalIlluminationOccluder", 0, OpaqueQueueMax, EMeshEntityFlags.CastShadow | EMeshEntityFlags.AffectIndirect),
         };
 
         internal static readonly MeshPassId Depth = new MeshPassId(0);
@@ -249,6 +256,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly MeshPassId TranslucentT0 = new MeshPassId(6);
         internal static readonly MeshPassId TranslucentT1 = new MeshPassId(7);
         internal static readonly MeshPassId TranslucentT2 = new MeshPassId(8);
+        internal static readonly MeshPassId GlobalIlluminationOccluder = new MeshPassId(10);
     }
 
     public static class InfinityRenderQueue

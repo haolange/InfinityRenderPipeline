@@ -16,7 +16,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// The bake scene of one volume, read once on the main thread: the static casters within the cooked pages (every page
     /// the volume touches) grown by twice its transport distance (static MeshComponents that affect indirect light, and
     /// static shadow-casting MeshRenderers that are not a lower level of a LODGroup; the set the ray tracing environment
-    /// masks as casters), their texture coordinates and vertex colors, their materials' diffuse reflectance (base color times
+    /// masks as static transport geometry, with whether each casts shadows, its layer and rendering layers), their texture
+    /// coordinates and vertex colors, their materials' diffuse reflectance (base color times
     /// one minus metallic) and emission colors as constants, and every enabled Infinity light with its visibility hash
     /// (LightRecordPack.ResolveVisibilityHash, the runtime's function). The cooked light index is the position in the
     /// returned light list. Each renderer's submesh is one owner, numbered from 1 in the returned owner list's order.
@@ -60,7 +61,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     int slot = asset.GetMaterialSlot(0, submesh);
                     slots[submesh] = slot >= 0 && slot < materials.Length ? materials[slot] : null;
                 }
-                AddMesh(scene, mesh, component.transform.localToWorldMatrix, slots, component, owners, reach);
+                AddMesh(scene, mesh, component.transform.localToWorldMatrix, slots, component, component.CastShadow != ECastShadowMethod.Off,
+                    (uint)component.RenderingLayer, owners, reach);
             }
 
             // Only the finest level of a LODGroup is a caster: its lower levels would bake on top of it.
@@ -93,7 +95,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 {
                     continue;
                 }
-                AddMesh(scene, filter.sharedMesh, renderer.localToWorldMatrix, renderer.sharedMaterials, renderer, owners, reach);
+                AddMesh(scene, filter.sharedMesh, renderer.localToWorldMatrix, renderer.sharedMaterials, renderer, true, renderer.renderingLayerMask, owners, reach);
             }
 
             var lights = new List<InfinityAdditionalLightData>();
@@ -115,6 +117,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     range = record.positionRange.w,
                     size = directional ? record.shape.w : record.shape.x,
                     castShadows = data.castShadows,
+                    cullingMask = data.attachedLight.cullingMask,
+                    casterLayers = (uint)data.shadowLayer,
                     visibilityHash = LightRecordPack.ResolveVisibilityHash(record, data.castShadows, data.shadowLayer, data.attachedLight.cullingMask),
                 });
                 lights.Add(data);
@@ -132,8 +136,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return found;
         }
 
-        static void AddMesh(BakeScene scene, Mesh mesh, Matrix4x4 localToWorld, Material[] materials, UnityEngine.Component renderer,
-            List<GlobalIlluminationComponent.CookedOwner> owners, Bounds reach)
+        static void AddMesh(BakeScene scene, Mesh mesh, Matrix4x4 localToWorld, Material[] materials, UnityEngine.Component renderer, bool castsShadow,
+            uint renderingLayers, List<GlobalIlluminationComponent.CookedOwner> owners, Bounds reach)
         {
             bool mirrored = localToWorld.determinant < 0.0f;
             using (Mesh.MeshDataArray meshData = Mesh.AcquireReadOnlyMeshData(mesh))
@@ -162,6 +166,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                         Material material = materials != null && materials.Length > 0 ? materials[Mathf.Min(submesh, materials.Length - 1)] : null;
                         owners.Add(new GlobalIlluminationComponent.CookedOwner { renderer = renderer, submesh = submesh });
                         BakeSurface surface = ResolveSurface(material, (uint)owners.Count);
+                        surface.castsShadow = castsShadow;
+                        surface.layer = renderer.gameObject.layer;
+                        surface.renderingLayers = renderingLayers;
                         using (var indices = new NativeArray<int>(data.GetSubMesh(submesh).indexCount, Allocator.Temp))
                         {
                             data.GetIndices(indices, submesh);

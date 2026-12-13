@@ -33,6 +33,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel globalIlluminationProbeGather;
         internal readonly ComputeKernel globalIlluminationSeamResolve;
         internal readonly ComputeKernel globalIlluminationSeamApply;
+        internal readonly ComputeKernel globalIlluminationResolveShadowVisibility;
         internal readonly ComputeKernel momentFromDepth;
         internal readonly ComputeKernel momentBlurH;
         internal readonly ComputeKernel momentBlurV;
@@ -173,6 +174,7 @@ namespace InfinityTech.Rendering.Pipeline
             globalIlluminationProbeGather = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "ProbeGather");
             globalIlluminationSeamResolve = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "SeamResolve");
             globalIlluminationSeamApply = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "SeamApply");
+            globalIlluminationResolveShadowVisibility = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "ResolveShadowVisibility");
             const string moment = Source + nameof(InfinityRenderPipelineRuntimeShaders.shadowMomentShader);
             momentFromDepth = ComputeKernel.Resolve(shaders.shadowMomentShader, moment, "MomentFromDepth");
             momentBlurH = ComputeKernel.Resolve(shaders.shadowMomentShader, moment, "MomentBlurH");

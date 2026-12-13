@@ -33,6 +33,8 @@ namespace InfinityTech.Rendering.SceneModules
         public readonly TerrainModule terrains;
         public readonly WindModule wind;
         public readonly GlobalIlluminationModule globalIllumination;
+        // The loaded scenes' native MeshRenderers, synced once per frame by the pipeline when a reader needs them.
+        public readonly NativeRendererTable natives = new NativeRendererTable();
 
         readonly List<MeshEntityId> m_PendingRemovals = new List<MeshEntityId>(64);
 
@@ -190,6 +192,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         public void Dispose()
         {
+            natives.Dispose();
             foreach (MeshComponent component in MeshComponent.s_PendingPoses)
             {
                 if (component)

@@ -277,6 +277,19 @@ namespace InfinityTech.Rendering.GlobalIllumination
             m_StagedSegments.Clear();
         }
 
+        /// <summary>
+        /// An occluder changed where it can shadow the run's light on its page (VisibilityDirty): the values are no longer
+        /// current. A produced run turns Stale (weighed with lag while a producer refreshes it), and a sweep in progress can
+        /// no longer complete clean.
+        /// </summary>
+        public void MarkOccludersChanged(int run)
+        {
+            VisibilityRun record = m_Runs[run];
+            record.producedClean = false;
+            record.sweepClean = false;
+            m_Runs[run] = record;
+        }
+
         /// <summary>The queue may have written any run: every produced run becomes Unproduced.</summary>
         public void InvalidateAll()
         {

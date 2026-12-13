@@ -95,7 +95,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
                 m_RayTracingScenePass = new RayTracingScenePass(graph, renderContext.rayTracing);
                 m_GlobalIlluminationPass = new GlobalIlluminationPass(graph, resources, renderContext.rayTracing, renderContext.atmosphereCache,
-                    renderContext.sceneWorld.globalIllumination.enabled);
+                    InfinityMeshPasses.GlobalIlluminationOccluder, renderContext.sceneWorld.globalIllumination.enabled);
                 m_RTAOPass = new RTAOPass(graph, resources, renderContext.rayTracing
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_RenderCapturePass

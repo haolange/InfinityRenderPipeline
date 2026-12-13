@@ -40,6 +40,7 @@ float4 SRV_GBufferB_InfinityView;
 float4 SRV_GBufferTextureA_InfinityView;
 float4 SRV_GBufferTextureB_InfinityView;
 float4 SRV_GlobalIlluminationPageTable_InfinityView;
+float4 SRV_GlobalIlluminationShadowAtlas_InfinityView;
 float4 SRV_HalfResDepthTexture_InfinityView;
 float4 SRV_HalfResNormalTexture_InfinityView;
 float4 SRV_HiZClosestTexture_InfinityView;
