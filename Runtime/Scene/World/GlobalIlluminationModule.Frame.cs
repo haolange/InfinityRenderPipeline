@@ -250,9 +250,13 @@ namespace InfinityTech.Rendering.SceneModules
                 bool enteredShading = shading && (reseed || m_Residency.Level(page) != EPageResidency.Shading);
                 bool published = IsPublished(page, reseed);
                 ResidencyPage entry = m_Directory.pages[page];
-                if (enteredTransport)
+                // A page owes a complete relight when it enters and again when its runs are created (the frame after it entered).
+                if (enteredTransport || m_RunsCreatedFrames[page] == m_FrameIndex)
                 {
                     m_RelightSchedule.Enter(page, RelightChunks(entry.surfelCount));
+                }
+                if (enteredTransport)
+                {
                     EnterCapture(page);
                 }
                 if (enteredShading)
@@ -545,7 +549,8 @@ namespace InfinityTech.Rendering.SceneModules
         static uint PackTexels(ReadOnlySpan<ushort> texels, int start) => texels[start] | (uint)texels[start + 1] << 16;
 
         // Cooked values of runs whose light still has its cooked hash: written into the cache before the relight and staged
-        // produced for the light's hash and the current static caster revision.
+        // produced for the light's hash and the current static caster revision; unclean (Stale, refreshed by the producers)
+        // when an occluder the bake did not see may shadow the light there.
         void UploadCookedRuns(LightModule lights)
         {
             m_UploadedCookedRuns = m_PendingCookedRuns.Count;
@@ -573,7 +578,8 @@ namespace InfinityTech.Rendering.SceneModules
                     }
                     m_VisibilityQuads.Add(new uint4((uint)(record.valueBase + i), packed, (uint)count, 0u));
                 }
-                m_Runs.StageProduced(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision);
+                bool clean = !RuntimeOccludersAffect(record.page, lights.worldRecords[worldIndex]);
+                m_Runs.StageProduced(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision, clean);
                 m_CookedThisFrame.Add(run);
             }
         }

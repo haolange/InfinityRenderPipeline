@@ -31,6 +31,8 @@ namespace InfinityTech.Rendering.SceneModules
             public uint generation;
             public int contentVersion, recordVersion, poseVersion;
             public bool occluder;
+            // A static shadow caster is in the bake's occluder set; any other occluder only the runtime producers see.
+            public bool staticShadowCaster;
             public Bounds bounds;
         }
 
@@ -45,6 +47,9 @@ namespace InfinityTech.Rendering.SceneModules
         readonly Matrix4x4[] m_ShadowCullingMatrices = new Matrix4x4[MaxShadowViews];
         readonly Vector4[] m_ShadowCasterLights = new Vector4[MaxShadowViews];
         int m_ShadowViewCount;
+        // The face resolution of this frame's views: the setting, lowered so the views' row (MaxShadowViews faces side by
+        // side) fits the device's texture size.
+        int m_ShadowResolution;
         // The world light the ShadowMap producer refreshes this frame (-1: none) and the next one it considers.
         int m_ShadowLight = -1, m_ShadowLightCursor;
         // Per directory page: its view of a directional shadow light this frame, -1 when it has none.
@@ -56,6 +61,7 @@ namespace InfinityTech.Rendering.SceneModules
         public int shadowLight => m_ShadowLight;
         public NativeArray<uint4> shadowWork => m_ShadowWork.AsArray();
         public int maxShadowSegment => m_MaxShadowSegment;
+        public int shadowResolution => m_ShadowResolution;
         public Matrix4x4 ShadowCullingMatrix(int view) => m_ShadowCullingMatrices[view];
         public Vector4 ShadowCasterLight(int view) => m_ShadowCasterLights[view];
 
@@ -164,6 +170,7 @@ namespace InfinityTech.Rendering.SceneModules
                     recordVersion = entry.recordVersion,
                     poseVersion = entry.poseVersion,
                     occluder = occluder,
+                    staticShadowCaster = entry.staticShadowCaster,
                     bounds = entry.bounds,
                 };
             }
@@ -209,10 +216,7 @@ namespace InfinityTech.Rendering.SceneModules
                     LightRecord light = records[worldIndex];
                     foreach ((NVector3 min, NVector3 max) in m_ChangedOccluders)
                     {
-                        bool affects = light.IsDirectional
-                            ? VisibilityDirty.AffectsDirectional(-new NVector3(light.forward.x, light.forward.y, light.forward.z), light.shape.w, pageMin, pageMax, min, max)
-                            : VisibilityDirty.AffectsLocal(new NVector3(light.positionRange.x, light.positionRange.y, light.positionRange.z), Math.Max(light.shape.x, 0.0f), pageMin, pageMax, min, max);
-                        if (affects)
+                        if (Affects(light, pageMin, pageMax, min, max))
                         {
                             m_Runs.MarkOccludersChanged(run);
                             ++m_Counters.visibilityRunsRestaledByOccluders;
@@ -221,6 +225,47 @@ namespace InfinityTech.Rendering.SceneModules
                     }
                 }
             }
+        }
+
+        // Whether an occluder only the runtime producers see (a moving mesh entity, a native renderer that is not a static
+        // shadow caster) may shadow the light at the page: cooked values there miss it.
+        bool RuntimeOccludersAffect(int page, in LightRecord light)
+        {
+            NVector3 pageMin = PageAddress.OriginOf(m_Directory.pages[page].coord);
+            NVector3 pageMax = pageMin + new NVector3(PageAddress.PageSize);
+            foreach (BoundingBox box in m_DynamicOccluders.Values)
+            {
+                if (Affects(light, pageMin, pageMax, ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents)))
+                {
+                    return true;
+                }
+            }
+            foreach (NativeOccluderSeen seen in m_NativeOccluders)
+            {
+                if (seen.occluder && !seen.staticShadowCaster
+                    && Affects(light, pageMin, pageMax, new NVector3(seen.bounds.min.x, seen.bounds.min.y, seen.bounds.min.z), new NVector3(seen.bounds.max.x, seen.bounds.max.y, seen.bounds.max.z)))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // VisibilityDirty for one light: a directional light by its direction and angular radius, a local one by a sphere
+        // around its position that holds the whole emitter (disc or sphere radius, half a tube's length, half a rect's or a
+        // box spot's diagonal).
+        static bool Affects(in LightRecord light, NVector3 pageMin, NVector3 pageMax, NVector3 min, NVector3 max)
+        {
+            if (light.IsDirectional)
+            {
+                return VisibilityDirty.AffectsDirectional(-new NVector3(light.forward.x, light.forward.y, light.forward.z), light.shape.w, pageMin, pageMax, min, max);
+            }
+            float emitter = Math.Max(light.shape.x, 0.0f) + 0.5f * Math.Max(light.shape.z, 0.0f);
+            if ((light.flags & (LightRecordFlags.Planar | LightRecordFlags.SpotBox)) != 0)
+            {
+                emitter = Math.Max(emitter, 0.5f * MathF.Sqrt(light.area.x * light.area.x + light.area.y * light.area.y));
+            }
+            return VisibilityDirty.AffectsLocal(new NVector3(light.positionRange.x, light.positionRange.y, light.positionRange.z), emitter, pageMin, pageMax, min, max);
         }
 
         // ---- ShadowMap producer --------------------------------------------------------------------------------------
@@ -253,6 +298,7 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 return;
             }
+            m_ShadowResolution = Math.Min(settings.visibilityMapResolution, SystemInfo.maxTextureSize / MaxShadowViews);
             if (m_ShadowPageViews.Length != m_Directory.pageCount)
             {
                 m_ShadowPageViews = new int[m_Directory.pageCount];
@@ -274,8 +320,9 @@ namespace InfinityTech.Rendering.SceneModules
                     {
                         continue;
                     }
+                    // A run that takes its cooked values this frame needs no refresh.
                     EVisibilityRunState state = m_Runs.Evaluate(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision);
-                    if (state != EVisibilityRunState.Stale && state != EVisibilityRunState.Unproduced)
+                    if ((state != EVisibilityRunState.Stale && state != EVisibilityRunState.Unproduced) || m_CookedThisFrame.Contains(run))
                     {
                         continue;
                     }
@@ -304,7 +351,7 @@ namespace InfinityTech.Rendering.SceneModules
             int faces = LightRecordPack.LocalShadowSliceCount(light);
             for (int face = 0; face < faces; ++face)
             {
-                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(light, data.shadowNearPlane, data.spotAngle, face, settings.visibilityMapResolution, 1.0f);
+                ShadowAllocator.LocalShadowViewProjection frustum = ShadowAllocator.LocalShadowFrustum(light, data.shadowNearPlane, data.spotAngle, face, m_ShadowResolution, 1.0f);
                 AddShadowView(frustum.view, frustum.projection, frustum.orthographic,
                     new Vector4(light.positionRange.x, light.positionRange.y, light.positionRange.z, 1.0f));
             }
@@ -332,11 +379,12 @@ namespace InfinityTech.Rendering.SceneModules
         int AddShadowView(in Matrix4x4 view, in Matrix4x4 projection, bool orthographic, Vector4 casterLight)
         {
             int index = m_ShadowViewCount++;
-            int resolution = settings.visibilityMapResolution;
+            int resolution = m_ShadowResolution;
             m_ShadowViews[index] = new GlobalIlluminationShadowView
             {
                 worldToShadow = ShadowAllocator.MakeShadowMatrix(projection, view),
-                tileRect = new Vector4((float)index / MaxShadowViews, 0.0f, 1.0f / MaxShadowViews, 1.0f),
+                // The view's tile in atlas pixels: the views lie side by side in one row.
+                tileRect = new Vector4(index * resolution, 0.0f, resolution, resolution),
                 parameters = new Vector4(2.0f / (Mathf.Abs(projection.m11) * resolution), orthographic ? 1.0f : 0.0f, resolution,
                     (SystemInfo.usesReversedZBuffer ? 1.0f : 0.0f) + (SystemInfo.graphicsUVStartsAtTop ? 2.0f : 0.0f)),
             };

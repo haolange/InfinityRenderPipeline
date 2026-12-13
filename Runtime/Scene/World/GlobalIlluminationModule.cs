@@ -51,6 +51,8 @@ namespace InfinityTech.Rendering.SceneModules
 
         GlobalIlluminationDirectory m_Directory = GlobalIlluminationDirectory.Empty;
         List<int>[] m_PageRuns = Array.Empty<List<int>>();
+        // Per directory page: the frame its runs were created (it then owes a relight with them before it is ready).
+        int[] m_RunsCreatedFrames = Array.Empty<int>();
         int m_DirectoryRevision = -1;
         int m_DirectoryContentRevision = -1;
         bool m_Staged;
@@ -281,16 +283,21 @@ namespace InfinityTech.Rendering.SceneModules
             }
             m_Residency.Commit();
             m_Runs.Commit();
+            // An upload from cooked data reset every resident surfel's incoming light: nothing is ready until relit again.
+            if (m_ReseedPending)
+            {
+                m_Residency.ClearReady();
+            }
             m_RelightSchedule.Commit();
             m_GatherSchedule.Commit();
             CommitCapture();
             CommitReflections();
             m_Pools?.CommitFrame();
-            // A transport page whose every surfel was relit since it entered (after its upload in the same queue) may feed
-            // shading.
+            // A transport page whose every surfel was relit since it entered (after its upload in the same queue), by a pass
+            // that started once its runs existed (an entering page's runs come a frame later), may feed shading.
             for (int page = 0; page < m_Directory.pageCount; ++page)
             {
-                if (m_Residency.Level(page) != EPageResidency.None && m_RelightSchedule.IsComplete(page))
+                if (m_Residency.Level(page) != EPageResidency.None && m_RelightSchedule.IsComplete(page) && RelitWithRuns(page))
                 {
                     m_Residency.MarkReady(page);
                 }
@@ -299,6 +306,9 @@ namespace InfinityTech.Rendering.SceneModules
             m_ReseedPending = false;
             m_FieldPublished = true;
         }
+
+        bool RelitWithRuns(int page) => m_Directory.pages[page].surfelCount == 0
+            || (m_PageRuns[page] != null && m_RelightSchedule.LastCompleted(page) >= m_RunsCreatedFrames[page]);
 
         public void RollbackPending()
         {
@@ -384,6 +394,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
             m_Residency.SetDirectory(m_Directory.pages, m_Directory.pageCount, m_Directory.dependencies);
             m_PageRuns = new List<int>[m_Directory.pageCount];
+            m_RunsCreatedFrames = new int[m_Directory.pageCount];
             m_RelightSchedule.Resize(m_Directory.pageCount);
             ResizeCapture(m_Directory.pageCount);
             m_GatherSchedule.Resize(m_Directory.pageCount);
@@ -411,6 +422,7 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 pageRuns = m_FreeRunLists.Count > 0 ? m_FreeRunLists.Pop() : new List<int>(VisibilityRunTable.MaxRunsPerPage);
                 m_PageRuns[page] = pageRuns;
+                m_RunsCreatedFrames[page] = m_FrameIndex;
                 AddCookedRuns(page, pageRuns, lights);
                 queueCooked = true;
             }

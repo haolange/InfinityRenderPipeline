@@ -131,7 +131,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             var table = new VisibilityRunTable(100);
             int run = table.Add(page: 0, lightKey: 7, surfelCount: 40, castsShadow: true);
             Assert.AreEqual(EVisibilityRunState.Unproduced, table.Evaluate(run, 11, 1));
-            table.StageProduced(run, 11, 1);
+            table.StageProduced(run, 11, 1, true);
             table.Commit();
             Assert.AreEqual(EVisibilityRunState.Valid, table.Evaluate(run, 11, 1));
             Assert.AreEqual(EVisibilityRunState.Stale, table.Evaluate(run, 12, 1), "The light moved.");
@@ -139,7 +139,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.IsTrue(VisibilityRunTable.Weight(EVisibilityRunState.Stale, refreshing: true));
             Assert.IsFalse(VisibilityRunTable.Weight(EVisibilityRunState.Stale, refreshing: false));
 
-            table.StageProduced(run, 12, 1);
+            table.StageProduced(run, 12, 1, true);
             table.Rollback();
             Assert.AreEqual(EVisibilityRunState.Unproduced, table.Evaluate(run, 12, 1), "A rolled-back production may be half written.");
 
@@ -181,7 +181,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         {
             var table = new VisibilityRunTable(100);
             int run = table.Add(page: 0, lightKey: 1, surfelCount: 90, castsShadow: true);
-            table.StageProduced(run, 3, 1);
+            table.StageProduced(run, 3, 1, true);
             table.Commit();
             int valueBase = table.Run(run).valueBase;
             table.InvalidateAll();

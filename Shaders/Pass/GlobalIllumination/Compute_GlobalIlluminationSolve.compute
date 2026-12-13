@@ -16,6 +16,7 @@
 #include "../../Library/Common.hlsl"
 #include "../../Library/SphericalHarmonic.hlsl"
 #include "../../Library/Lighting/LightShapes.hlsl"
+#include "../../Library/Lighting/PointShadowFace.hlsl"
 #include "../../Library/Lighting/SkyRotation.hlsl"
 #include "../../Library/AtmosphereCommon.hlsl"
 #include "../../Library/GlobalIllumination/GlobalIlluminationCommon.hlsl"
@@ -453,17 +454,6 @@ void SeamApply(uint3 id : SV_DispatchThreadID)
 
 // ---- ShadowMap visibility ------------------------------------------------------------------------------------------------
 
-// The cube face of a point light toward a direction, in the local shadow order +X, -X, +Y, -Y, +Z, -Z.
-uint PointShadowFace(float3 direction)
-{
-    float3 a = abs(direction);
-    if (a.x >= a.y && a.x >= a.z)
-    {
-        return direction.x >= 0.0 ? 0u : 1u;
-    }
-    return a.y >= a.z ? (direction.y >= 0.0 ? 2u : 3u) : (direction.z >= 0.0 ? 4u : 5u);
-}
-
 // One thread per surfel of a segment (x) and one row per segment (y): the fraction of a 3 x 3 footprint over the surfel's
 // disc in the light's depth that does not occlude the surfel, lifted 1.5 texels along its normal and one toward the light
 // (VisibilityResolve is the CPU reference). A surfel outside every view has no occluder recorded: 1.
@@ -484,7 +474,7 @@ void ResolveShadowVisibility(uint3 id : SV_DispatchThreadID)
     LightRecord light = SRV_GlobalIlluminationLights[header.z];
     bool directional = IsDirectionalLight(light);
     float3 toLight = directional ? DirectionalLightL(light) : normalize(light.positionRange.xyz - position);
-    uint viewIndex = header.w + (segment.x == 6u ? PointShadowFace(position - light.positionRange.xyz) : 0u);
+    uint viewIndex = header.w + (segment.x == 6u ? (uint)SelectPointShadowFace(position - light.positionRange.xyz) : 0u);
     GlobalIlluminationShadowView view = SRV_GlobalIlluminationShadowViews[viewIndex];
     float texel = view.parameters.x * (view.parameters.y > 0.5 ? 1.0 : max(length(light.positionRange.xyz - position), 1e-3));
     float3 receiver = position + normal * (1.5 * texel) + toLight * texel;
@@ -499,7 +489,7 @@ void ResolveShadowVisibility(uint3 id : SV_DispatchThreadID)
         if (all(uv >= 0.0) && all(uv <= 1.0))
         {
             float resolution = view.parameters.z;
-            float2 tileOrigin = view.tileRect.xy / view.tileRect.zw * resolution;
+            float2 tileOrigin = view.tileRect.xy;
             float2 center = uv * resolution;
             float footprint = clamp(SurfelRadius(surfel) / texel * 0.5, 1.0, 4.0);
             bool reversed = (flags & 1u) != 0u;

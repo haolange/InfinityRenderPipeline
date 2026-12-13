@@ -100,11 +100,13 @@ namespace InfinityTech.Rendering.Pipeline
         readonly RGMeshViewHandle[] m_ShadowViewsHandle = new RGMeshViewHandle[GlobalIlluminationModule.MaxShadowViews];
         readonly Plane[] m_ShadowPlanes = new Plane[6];
         readonly List<(Renderer renderer, Material material, int submesh, int pass)> m_NativeDraws = new List<(Renderer, Material, int, int)>(64);
+        readonly List<Material> m_SharedMaterials = new List<Material>(8);
         // One property block per capture draw (its first point), kept across frames up to the most draws one frame took.
         readonly List<MaterialPropertyBlock> m_CaptureProperties = new List<MaterialPropertyBlock>(8);
         // The relit reflection cubes of this frame's work entries.
         readonly RGTextureHandle[] m_ReflectionTargetsHandle = new RGTextureHandle[GlobalIlluminationCapacity.MaxResidentReflections];
-        static readonly MeshLODProjection s_ShadowLod = new MeshLODProjection { origin = float3.zero, scale = 1.0f, bias = 1.0f };
+        // Selects level 0 of every occluder whatever its size or place, as the bake and the Ray producer see it (one occluder set).
+        static readonly MeshLODProjection s_ShadowLod = new MeshLODProjection { origin = float3.zero, scale = 1e6f, bias = 1.0f, orthographic = true };
 
         /// <param name="occluderPass">The mesh pass of global illumination's occluders (the ShadowMap producer draws it).</param>
         /// <param name="enabled">The asset's light probe system is Global Illumination: the solver's kernels are then required.</param>
@@ -655,11 +657,11 @@ namespace InfinityTech.Rendering.Pipeline
             LightModule lights = context.sceneWorld.lights;
             int lightIndex = module.shadowLight;
             int viewCount = module.shadowViews.Length;
-            int resolution = module.settings.visibilityMapResolution;
+            int resolution = module.shadowResolution;
             int cullingMask = lights.worldCullingMasks[lightIndex];
             uint casterLayers = (uint)lights.worldLights[lightIndex].shadowLayer;
 
-            var atlasDescriptor = new TextureDescriptor(resolution * GlobalIlluminationModule.MaxShadowViews, resolution)
+            var atlasDescriptor = new TextureDescriptor(resolution * viewCount, resolution)
             {
                 name = GlobalIlluminationPassUtilityData.ShadowAtlasName,
                 dimension = TextureDimension.Tex2D,
@@ -704,10 +706,10 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         continue;
                     }
-                    Material[] materials = entry.renderer.sharedMaterials;
-                    for (int submesh = 0; submesh < entry.mesh.subMeshCount && submesh < materials.Length; ++submesh)
+                    entry.renderer.GetSharedMaterials(m_SharedMaterials);
+                    for (int submesh = 0; submesh < entry.mesh.subMeshCount && submesh < m_SharedMaterials.Count; ++submesh)
                     {
-                        Material material = materials[submesh];
+                        Material material = m_SharedMaterials[submesh];
                         int pass = material != null ? MaterialRouteUtility.ReadShadowCasterPass(material) : -1;
                         if (pass >= 0)
                         {

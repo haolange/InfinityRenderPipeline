@@ -14,7 +14,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
     {
         // GL.GetGPUProjectionMatrix(projection, true) * view.
         public Matrix4x4 worldToShadow;
-        // xy = tile offset, zw = tile scale, in atlas uv.
+        // xy = the tile's first texel, zw = its size, in atlas texels (whole numbers: the resolve loads texels).
         public Vector4 tileRect;
         // x = world size of one texel at unit distance (perspective) or anywhere (orthographic), y = 1 orthographic,
         // z = tile resolution in texels, w = platform flags (1: reversed depth, 2: uv starts at the top).

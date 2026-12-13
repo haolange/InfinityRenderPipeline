@@ -173,7 +173,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             var table = new VisibilityRunTable(64);
 
             int whole = table.Add(0, 1, 10, true);
-            table.StageProduced(whole, hash, revision);
+            table.StageProduced(whole, hash, revision, true);
             table.Commit();
             Assert.AreEqual(EVisibilityRunState.Valid, table.Evaluate(whole, hash, revision));
             table.MarkOccludersChanged(whole);

@@ -163,6 +163,12 @@ namespace InfinityTech.Rendering.GlobalIllumination
             m_Ready[page] = true;
         }
 
+        /// <summary>
+        /// The resident surfels' incoming light was reset (an upload from cooked data): no page is ready until it is relit again,
+        /// so no shading page gathers from unrelit surfels.
+        /// </summary>
+        public void ClearReady() => Array.Clear(m_Ready, 0, m_PageCount);
+
         /// <summary>Stages the residency around the interest points. With none, the committed residency stays.</summary>
         public void Stage(ReadOnlySpan<Vector3> interestPoints)
         {

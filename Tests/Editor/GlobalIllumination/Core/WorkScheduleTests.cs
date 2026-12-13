@@ -277,25 +277,54 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.AreEqual(EVisibilityRunState.Valid, table.Evaluate(run, 1ul, 0u));
         }
 
+        // The rolled-back segment may have written its surfels for its own target: the run stays produced, but not Valid for
+        // the target it was produced for.
         [Test]
-        public void RolledBackSegment_KeepsAProducedRunProduced()
+        public void RolledBackSegment_LeavesAProducedRunProducedButStale()
         {
             (VisibilityRunTable table, int run) = CreateRun();
-            table.StageProduced(run, 1ul, 0u);
+            table.StageProduced(run, 1ul, 0u, true);
             table.Commit();
             Assert.AreEqual(EVisibilityRunState.Valid, table.Evaluate(run, 1ul, 0u));
 
             table.StageSegment(run, 2ul, 0u, 4);
             table.Rollback();
             Assert.AreEqual(0, table.Run(run).sweepCursor);
+            Assert.IsTrue(table.Run(run).produced);
+            Assert.AreEqual(EVisibilityRunState.Stale, table.Evaluate(run, 1ul, 0u));
+        }
+
+        // A light that moves away and back: the partial sweep for the other pose wrote some surfels, so the run is refreshed
+        // again instead of turning Valid with mixed values.
+        [Test]
+        public void PartialSweepForAnotherTarget_KeepsTheRunStaleWhenTheTargetReturns()
+        {
+            (VisibilityRunTable table, int run) = CreateRun();
+            table.StageProduced(run, 1ul, 0u, true);
+            table.Commit();
+            Sweep(table, run, 2ul, 0u, 4);
+            Assert.AreEqual(EVisibilityRunState.Stale, table.Evaluate(run, 1ul, 0u));
+            Assert.IsTrue(Sweep(table, run, 1ul, 0u, 6));
+            Assert.AreEqual(EVisibilityRunState.Stale, table.Evaluate(run, 1ul, 0u), "the completed sweep mixed two targets");
+            Assert.IsTrue(Sweep(table, run, 1ul, 0u, 10));
             Assert.AreEqual(EVisibilityRunState.Valid, table.Evaluate(run, 1ul, 0u));
+        }
+
+        // Cooked values under an occluder the bake did not see are produced but Stale.
+        [Test]
+        public void UncleanProduction_IsStaleForItsOwnTarget()
+        {
+            (VisibilityRunTable table, int run) = CreateRun();
+            table.StageProduced(run, 1ul, 0u, false);
+            table.Commit();
+            Assert.AreEqual(EVisibilityRunState.Stale, table.Evaluate(run, 1ul, 0u));
         }
 
         [Test]
         public void InvalidateAll_ResetsTheSweepAndUnproducesTheRun()
         {
             (VisibilityRunTable table, int run) = CreateRun();
-            table.StageProduced(run, 1ul, 0u);
+            table.StageProduced(run, 1ul, 0u, true);
             table.Commit();
             Sweep(table, run, 2ul, 0u, 4);
             Assert.AreEqual(4, table.Run(run).sweepCursor);

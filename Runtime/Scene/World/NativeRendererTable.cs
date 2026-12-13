@@ -218,7 +218,8 @@ namespace InfinityTech.Rendering.SceneModules
             Mesh mesh = filter.sharedMesh;
             bool active = renderer.gameObject.activeInHierarchy && renderer.enabled && !renderer.forceRenderingOff && mesh != null;
             bool changed = false;
-            if (!ReferenceEquals(mesh, entry.mesh) || active != entry.active)
+            bool contentChanged = !ReferenceEquals(mesh, entry.mesh) || active != entry.active;
+            if (contentChanged)
             {
                 entry.mesh = mesh;
                 entry.active = active;
@@ -240,11 +241,16 @@ namespace InfinityTech.Rendering.SceneModules
             }
             if (active)
             {
+                // The world box follows the pose and the mesh: a swapped mesh or a renderer that became active has a new one.
                 Matrix4x4 localToWorld = renderer.localToWorldMatrix;
-                if (!localToWorld.Equals(entry.localToWorld))
+                bool moved = !localToWorld.Equals(entry.localToWorld);
+                if (moved || contentChanged)
+                {
+                    entry.bounds = renderer.bounds;
+                }
+                if (moved)
                 {
                     entry.localToWorld = localToWorld;
-                    entry.bounds = renderer.bounds;
                     ++entry.poseVersion;
                     changed = true;
                 }
