@@ -346,8 +346,7 @@ bool TouchRuntimeSurfel(uint source, ProbePageRecord page)
     {
         return false;
     }
-    // The uniform's frame index (biasParams.w), exact for 2^24 frames; the sweep's ages tolerate the rounding beyond.
-    UAV_GlobalIlluminationSurfelRuntime[surfelIndex].y = (generation << 26) | ((uint)biasParams.w & 0x3FFFFFFu);
+    UAV_GlobalIlluminationSurfelRuntime[surfelIndex].y = (generation << 26) | (frameParams.x & 0x3FFFFFFu);
     return true;
 }
 

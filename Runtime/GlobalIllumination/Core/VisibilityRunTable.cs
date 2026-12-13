@@ -63,6 +63,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
         readonly List<(int run, ulong hash, uint revision, bool clean)> m_StagedProduced = new List<(int, ulong, uint, bool)>();
         readonly List<(int run, ulong hash, uint revision, int count)> m_StagedSegments = new List<(int, ulong, uint, int)>();
         readonly RetireQueue<(int start, int length)> m_Retired = new RetireQueue<(int, int)>();
+        // Runs restaled this frame: a production staged in the same frame (before the change was seen) is not clean.
+        readonly HashSet<int> m_RestaledThisFrame = new HashSet<int>();
 
         public VisibilityRunTable(int valueCapacity)
         {
@@ -228,7 +230,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 record.produced = true;
                 record.producedHash = hash;
                 record.producedRevision = revision;
-                record.producedClean = clean;
+                record.producedClean = clean && !m_RestaledThisFrame.Contains(run);
                 record.sweepCursor = 0;
                 m_Runs[run] = record;
             }
@@ -264,6 +266,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 m_Runs[run] = record;
             }
             m_StagedSegments.Clear();
+            m_RestaledThisFrame.Clear();
         }
 
         // The GPU may have written part of a staged run: it is Unproduced until a producer writes it again. A rolled-back
@@ -292,6 +295,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 m_Runs[run] = record;
             }
             m_StagedSegments.Clear();
+            m_RestaledThisFrame.Clear();
         }
 
         static bool WritesAnotherTarget(in VisibilityRun record, ulong hash, uint revision) =>
@@ -304,6 +308,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         /// </summary>
         public void Restale(int run)
         {
+            m_RestaledThisFrame.Add(run);
             VisibilityRun record = m_Runs[run];
             record.producedClean = false;
             record.sweepClean = false;

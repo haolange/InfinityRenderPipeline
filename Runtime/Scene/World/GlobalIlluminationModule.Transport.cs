@@ -38,6 +38,7 @@ namespace InfinityTech.Rendering.SceneModules
         // The changed boxes of transport geometry this frame (mesh entities that affect indirect lighting, native static
         // shadow casters), merged like the occluder boxes.
         readonly List<(NVector3 min, NVector3 max)> m_ChangedTransport = new List<(NVector3, NVector3)>(MaxChangedOccluders);
+        readonly List<(NVector3 min, NVector3 max)> m_DynamicTransportBoxes = new List<(NVector3, NVector3)>(64);
         int m_SeenStaticGridRevision = -1;
         // This frame's shading pages in transport priority (nearest viewer first) and their keys.
         int[] m_TransportPages = Array.Empty<int>();
@@ -144,7 +145,12 @@ namespace InfinityTech.Rendering.SceneModules
         // hold (their residency, runs, schedules and brick states).
         void UpdateSynthesizedPages()
         {
-            PageSynthesis.Collect(new ReadOnlySpan<NVector3>(m_InterestPositions, 0, m_InterestCount), m_CookedCoords, m_SynthesisScratch);
+            // Without a viewer the residency keeps what it holds; so do the synthesized pages.
+            if (m_InterestCount == 0)
+            {
+                return;
+            }
+            PageSynthesis.Collect(new ReadOnlySpan<NVector3>(m_InterestPositions, 0, m_InterestCount), PageSynthesis.Radius + 1, m_CookedCoords, m_SynthesisScratch);
             if (m_SynthesisScratch.SetEquals(m_SynthesizedCoords))
             {
                 return;
@@ -238,52 +244,67 @@ namespace InfinityTech.Rendering.SceneModules
                 {
                     continue;
                 }
-                float reach = TransportReach(page);
-                NVector3 pageOrigin = PageAddress.OriginOf(m_Directory.pages[page].coord);
-                int brickCount = m_Directory.pages[page].brickCount;
-                for (int brick = 0; brick < brickCount; ++brick)
+                if (staticEdit)
                 {
-                    if (staticEdit)
+                    for (int brick = 0; brick < m_Directory.pages[page].brickCount; ++brick)
                     {
                         m_Transport.MarkStale(page, brick);
-                        continue;
                     }
-                    (NVector3 brickMin, NVector3 brickMax) = BrickBounds(page, brick, pageOrigin);
-                    brickMin -= new NVector3(reach);
-                    brickMax += new NVector3(reach);
-                    foreach ((NVector3 min, NVector3 max) in m_ChangedTransport)
-                    {
-                        if (brickMin.X <= max.X && brickMax.X >= min.X && brickMin.Y <= max.Y && brickMax.Y >= min.Y && brickMin.Z <= max.Z && brickMax.Z >= min.Z)
-                        {
-                            m_Transport.MarkStale(page, brick);
-                            break;
-                        }
-                    }
+                    continue;
                 }
+                RestaleBricksNear(page, m_ChangedTransport);
             }
             m_ChangedTransport.Clear();
         }
 
-        // A brick's world box from its level and origin cell.
-        (NVector3 min, NVector3 max) BrickBounds(int page, int brick, NVector3 pageOrigin)
+        // A cooked page that starts shading: the bake did not see the moving transport geometry standing within its reach.
+        void RestaleBricksNearDynamicTransport(int page)
         {
-            uint levelOrigin = BrickLevelOrigin(page, brick);
-            int level = (int)((levelOrigin >> 12) & 7u);
-            var origin = new NVector3((levelOrigin >> 15) & 31u, (levelOrigin >> 20) & 31u, (levelOrigin >> 25) & 31u) * profile.finestBrickSize;
-            float span = BrickLayout.CellsPerAxis * BrickLayout.Spacing(profile.finestSpacing, level);
-            NVector3 min = pageOrigin + origin;
-            return (min, min + new NVector3(span));
+            m_DynamicTransportBoxes.Clear();
+            foreach ((BoundingBox box, bool _) in m_DynamicOccluders.Values)
+            {
+                m_DynamicTransportBoxes.Add((ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents)));
+            }
+            if (m_DynamicTransportBoxes.Count > 0)
+            {
+                RestaleBricksNear(page, m_DynamicTransportBoxes);
+            }
         }
 
-        uint BrickLevelOrigin(int page, int brick)
+        // Every brick of the page whose box grown by the reach overlaps a box becomes Stale (the page's bricks read once).
+        void RestaleBricksNear(int page, List<(NVector3 min, NVector3 max)> boxes)
+        {
+            float reach = TransportReach(page);
+            NVector3 pageOrigin = PageAddress.OriginOf(m_Directory.pages[page].coord);
+            ReadOnlySpan<PayloadBrick> bricks = PageBricks(page);
+            for (int brick = 0; brick < bricks.Length; ++brick)
+            {
+                uint levelOrigin = bricks[brick].levelOrigin;
+                int level = (int)((levelOrigin >> 12) & 7u);
+                NVector3 brickMin = pageOrigin + new NVector3((levelOrigin >> 15) & 31u, (levelOrigin >> 20) & 31u, (levelOrigin >> 25) & 31u) * profile.finestBrickSize;
+                NVector3 brickMax = brickMin + new NVector3(BrickLayout.CellsPerAxis * BrickLayout.Spacing(profile.finestSpacing, level) + reach);
+                brickMin -= new NVector3(reach);
+                foreach ((NVector3 min, NVector3 max) in boxes)
+                {
+                    if (brickMin.X <= max.X && brickMax.X >= min.X && brickMin.Y <= max.Y && brickMax.Y >= min.Y && brickMin.Z <= max.Z && brickMax.Z >= min.Z)
+                    {
+                        m_Transport.MarkStale(page, brick);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // A page's bricks in brick order: its payload entries, or the synthesized layout.
+        ReadOnlySpan<PayloadBrick> PageBricks(int page)
         {
             if (m_Directory.IsSynthesized(page))
             {
-                return m_SynthesizedBricks[brick].levelOrigin;
+                return m_SynthesizedBricks;
             }
             GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
             var reader = new PayloadReader(m_Directory.sources[origin.source].payload.AsReadOnlySpan());
-            return reader.Read<PayloadBrick>(EPayloadSection.Bricks)[(int)m_Directory.payloadPages[page].brickFirst + brick].levelOrigin;
+            return reader.Read<PayloadBrick>(EPayloadSection.Bricks).Slice((int)m_Directory.payloadPages[page].brickFirst, m_Directory.pages[page].brickCount);
         }
 
         // How far a page's probes trace: the reach its bricks were cooked with, or the synthesized pages' setting.
@@ -310,7 +331,8 @@ namespace InfinityTech.Rendering.SceneModules
         // pages whose runtime slots they may fill are due again.
         void ScheduleTransport()
         {
-            if (!m_RuntimeTransport || settings.transportProbesPerFrame <= 0)
+            // Like the Ray visibility producer, transport traces only a ray tracing scene built this frame (it has instances).
+            if (!m_RuntimeTransport || settings.transportProbesPerFrame <= 0 || !m_RaySceneBuilt)
             {
                 return;
             }
@@ -428,8 +450,12 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 return;
             }
+            // A surfel lives at least four gather cycles, plus twice the frames the transport takes to trace every shading brick
+            // (a synthesized page gathers only after its last brick, so its first bricks' surfels wait that long unread).
             int gatherCycle = (shadingBricks + settings.gatherBricksPerFrame - 1) / settings.gatherBricksPerFrame;
-            uint minAge = (uint)Math.Max(MinRuntimeSurfelAge, 4 * gatherCycle);
+            int transportBricksPerFrame = Math.Max(1, settings.transportProbesPerFrame / BrickLayout.ProbesPerBrick);
+            int transportCycle = (shadingBricks + transportBricksPerFrame - 1) / transportBricksPerFrame;
+            uint minAge = (uint)Math.Max(MinRuntimeSurfelAge, 4 * gatherCycle + 2 * transportCycle);
             int pageCount = m_Directory.pageCount;
             int start = m_SweepCursor % pageCount;
             for (int visit = 0; visit < pageCount && m_SweepWork.Length < SweepPagesPerFrame; ++visit)

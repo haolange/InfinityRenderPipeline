@@ -16,7 +16,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         public void Synthesis_Collect_TakesTheRadiusOneCubeAroundTheViewerPage()
         {
             var output = new HashSet<PageCoord>();
-            PageSynthesis.Collect(new[] { CenterOf(4, 5, 6) }, new HashSet<PageCoord>(), output);
+            PageSynthesis.Collect(new[] { CenterOf(4, 5, 6) }, 1, new HashSet<PageCoord>(), output);
             Assert.AreEqual(27, output.Count);
             for (int z = 5; z <= 7; ++z)
                 for (int y = 4; y <= 6; ++y)
@@ -29,7 +29,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         public void Synthesis_Collect_NegativePositionsFloorToTheirPage()
         {
             var output = new HashSet<PageCoord>();
-            PageSynthesis.Collect(new[] { new Vector3(-1.0f, -0.5f, -31.5f) }, new HashSet<PageCoord>(), output);
+            PageSynthesis.Collect(new[] { new Vector3(-1.0f, -0.5f, -31.5f) }, 1, new HashSet<PageCoord>(), output);
             Assert.AreEqual(27, output.Count);
             Assert.IsTrue(output.Contains(new PageCoord(-1, -1, -1)), "The viewer's own page.");
             Assert.IsTrue(output.Contains(new PageCoord(-2, -2, -2)));
@@ -42,7 +42,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         {
             var cooked = new HashSet<PageCoord> { new PageCoord(0, 0, 0), new PageCoord(1, 0, 0), new PageCoord(9, 9, 9) };
             var output = new HashSet<PageCoord>();
-            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0) }, cooked, output);
+            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0) }, 1, cooked, output);
             Assert.AreEqual(25, output.Count, "Two cooked pages inside the cube, one outside it that changes nothing.");
             Assert.IsFalse(output.Contains(new PageCoord(0, 0, 0)));
             Assert.IsFalse(output.Contains(new PageCoord(1, 0, 0)));
@@ -53,14 +53,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         public void Synthesis_Collect_SeveralViewersUnionAndOutputIsReplaced()
         {
             var output = new HashSet<PageCoord> { new PageCoord(100, 100, 100) };
-            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0), CenterOf(1, 0, 0) }, new HashSet<PageCoord>(), output);
+            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0), CenterOf(1, 0, 0) }, 1, new HashSet<PageCoord>(), output);
             Assert.AreEqual(36, output.Count, "Overlapping cubes of 27 share 18 pages: a 4 x 3 x 3 block.");
             Assert.IsFalse(output.Contains(new PageCoord(100, 100, 100)), "A previous result does not survive.");
 
-            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0), CenterOf(10, 0, 0) }, new HashSet<PageCoord>(), output);
+            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0), CenterOf(10, 0, 0) }, 1, new HashSet<PageCoord>(), output);
             Assert.AreEqual(54, output.Count, "Distant viewers do not share pages.");
 
-            PageSynthesis.Collect(ReadOnlySpan<Vector3>.Empty, new HashSet<PageCoord>(), output);
+            PageSynthesis.Collect(ReadOnlySpan<Vector3>.Empty, 1, new HashSet<PageCoord>(), output);
             Assert.AreEqual(0, output.Count, "No viewer synthesizes nothing.");
         }
 
@@ -622,9 +622,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.AreEqual(EVisibilityRunState.Stale, table.Evaluate(run, 5, 1), "Same hash and revision, yet an input changed.");
             Assert.IsTrue(VisibilityRunTable.Weight(EVisibilityRunState.Stale, refreshing: true));
             Assert.IsFalse(VisibilityRunTable.Weight(EVisibilityRunState.Stale, refreshing: false));
+            // A production staged in the frame of the change was made before the change was seen: it stays Stale.
             table.StageProduced(run, 5, 1, true);
             table.Commit();
-            Assert.AreEqual(EVisibilityRunState.Valid, table.Evaluate(run, 5, 1), "A new production for the target makes it Valid again.");
+            Assert.AreEqual(EVisibilityRunState.Stale, table.Evaluate(run, 5, 1), "A production in the restale's own frame is not clean.");
+            table.StageProduced(run, 5, 1, true);
+            table.Commit();
+            Assert.AreEqual(EVisibilityRunState.Valid, table.Evaluate(run, 5, 1), "A new production in a later frame makes it Valid again.");
         }
 
         [Test]

@@ -3,7 +3,6 @@
 #ifndef INFINITY_SURFEL_CAPTURE_PASS_INCLUDED
 #define INFINITY_SURFEL_CAPTURE_PASS_INCLUDED
 
-#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 #include "../GlobalIllumination/GlobalIlluminationCommon.hlsl"
 
 // SurfelCapture: the global illumination material capture (GlobalIlluminationCapturePass, and the bake's material
@@ -73,8 +72,7 @@ SurfelCaptureTargets SurfelCaptureFragment(SurfelCaptureVaryings input)
     SurfaceData surface = EvaluateSurface(geometry);
 
     SurfelCaptureTargets output;
-    float3 reflectance = min(saturate(surface.baseColor * (1.0 - surface.metallic)), 0.95);
-    output.albedo = float4(LinearToSRGB(reflectance), 1.0);
+    output.albedo = float4(EncodeSurfelAlbedo(surface.baseColor * (1.0 - surface.metallic)), 1.0);
     output.emission = float4(max(surface.emission, 0.0), 1.0);
     return output;
 }

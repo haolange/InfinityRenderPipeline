@@ -211,14 +211,16 @@ namespace InfinityTech.Rendering.GlobalIllumination
             {
                 int page = cookedPageCount + i;
                 PageCoord coord = synthesized[i];
+                // One dependency per direction, in a fixed order, -1 for a neighbour the directory does not hold (the page then
+                // never shades): a source's dependency index names the same neighbour whatever the directory holds.
                 int first = dependencyList.Count;
                 for (int z = -1; z <= 1; ++z)
                     for (int y = -1; y <= 1; ++y)
                         for (int x = -1; x <= 1; ++x)
                         {
-                            if ((x | y | z) != 0 && indexByCoord.TryGetValue(new PageCoord(coord.x + x, coord.y + y, coord.z + z), out int neighbour))
+                            if ((x | y | z) != 0)
                             {
-                                dependencyList.Add(neighbour);
+                                dependencyList.Add(indexByCoord.TryGetValue(new PageCoord(coord.x + x, coord.y + y, coord.z + z), out int neighbour) ? neighbour : -1);
                             }
                         }
                 directory.pages[page] = new ResidencyPage

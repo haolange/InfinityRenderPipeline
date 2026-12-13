@@ -15,8 +15,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public Vector4 atlasParams;
         // xyz = brick atlas size in bricks, w = level count.
         public uint4 atlasBricks;
-        // x = normal bias, y = view bias (finest spacings), z = 1 when receivers sample the field, w = frame index.
+        // x = normal bias, y = view bias (finest spacings), z = 1 when receivers sample the field, w unused.
         public Vector4 biasParams;
+        // x = frame index (exact: a runtime surfel's use stamp), yzw unused.
+        public uint4 frameParams;
 
         public static GlobalIlluminationUniform Create(in GlobalIlluminationProfile profile, in GlobalIlluminationCapacity capacity, bool sampling, int frameIndex)
         {
@@ -28,7 +30,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 pageParams = new Vector4(1.0f / PageAddress.PageSize, profile.indexResolution, profile.finestBrickSize, profile.finestSpacing),
                 atlasParams = new Vector4(1.0f / texelsX, 1.0f / texelsY, 1.0f / texelsZ, profile.gatherDirectionCount),
                 atlasBricks = new uint4((uint)capacity.atlasBricksX, (uint)capacity.atlasBricksY, (uint)capacity.atlasBricksZ, (uint)profile.levelCount),
-                biasParams = new Vector4(0.3f, 0.1f, sampling ? 1.0f : 0.0f, frameIndex),
+                biasParams = new Vector4(0.3f, 0.1f, sampling ? 1.0f : 0.0f, 0.0f),
+                frameParams = new uint4((uint)frameIndex, 0u, 0u, 0u),
             };
         }
     }

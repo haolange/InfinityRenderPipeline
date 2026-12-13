@@ -9,20 +9,32 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 // A semantic gate without Unity: one compilation of every .cs file of the repository against the .NET reference assemblies
 // plus a stub of the Unity vector types. Unity and package types are unresolved (error types, whose follow-on errors Roslyn
-// suppresses), so the report keeps only what the repository's own declarations can decide.
-var options = new CSharpParseOptions(LanguageVersion.CSharp9, preprocessorSymbols: new[] { "UNITY_EDITOR", "UNITY_ENABLE_CHECKS", "UNITY_INCLUDE_TESTS", "INFINITY_UNITY_CLI" });
+// suppresses), so the report keeps only what the repository's own declarations can decide. With --player it compiles as a
+// Player build does: no Editor or diagnostics defines, and no Editor or test folder.
 if (args.Length < 1)
 {
-    Console.Error.WriteLine("usage: SemanticCheck <repository root>");
+    Console.Error.WriteLine("usage: SemanticCheck <repository root> [--player]");
     return 2;
 }
+bool player = args.Contains("--player");
+var options = new CSharpParseOptions(LanguageVersion.CSharp9, preprocessorSymbols: player
+    ? Array.Empty<string>()
+    : new[] { "UNITY_EDITOR", "UNITY_ENABLE_CHECKS", "UNITY_INCLUDE_TESTS", "INFINITY_UNITY_CLI" });
 string root = args[0];
+// A Player build compiles no assembly with define constraints a Player does not define (every constraint here names an
+// Editor or test symbol): its folder is left out.
+var constrained = player
+    ? Directory.EnumerateFiles(root, "*.asmdef", SearchOption.AllDirectories)
+        .Where(p => Regex.IsMatch(File.ReadAllText(p), "\"defineConstraints\"\\s*:\\s*\\[\\s*\""))
+        .Select(p => Path.GetRelativePath(root, Path.GetDirectoryName(p)).Replace('\\', '/') + "/").ToList()
+    : new List<string>();
 var trees = new List<SyntaxTree>();
 foreach (string path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
 {
     string rel = Path.GetRelativePath(root, path).Replace('\\', '/');
     // Unity imports no folder whose name ends with ~ or starts with a dot (.git, .claude worktrees), and Tools holds no package code.
     if (rel.Contains("/obj/") || rel.Contains("/bin/") || rel.StartsWith("Tools/") || rel.Contains("~/") || rel.StartsWith(".") || rel.Contains("/.")) continue;
+    if (player && (rel.StartsWith("Editor/") || rel.StartsWith("Tests/") || rel.Contains("/Editor/") || constrained.Any(folder => rel.StartsWith(folder)))) continue;
     trees.Add(CSharpSyntaxTree.ParseText(File.ReadAllText(path), options, rel));
 }
 trees.Add(CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "UnityStubs.cs")), options, "<stubs>"));

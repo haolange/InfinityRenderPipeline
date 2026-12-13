@@ -182,10 +182,8 @@ namespace InfinityTech.Rendering.Pipeline
         // The material constants read during one sync, by the material's entity ID (0: no material). Records are built from a
         // material's state when they are built: a material is read once per sync that builds a record from it.
         readonly Dictionary<ulong, RayTracingMaterialConstants> m_MaterialConstants = new Dictionary<ulong, RayTracingMaterialConstants>(64);
-#if UNITY_EDITOR
-        // A material asset's properties changed in the Editor since the last sync: every record is built again.
+        // This environment's cursor into MaterialChanges: a later change rebuilds every record.
         int m_MaterialChangeCursor;
-#endif
 
         readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>(128);
 

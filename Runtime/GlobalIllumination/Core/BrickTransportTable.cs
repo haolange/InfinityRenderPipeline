@@ -108,6 +108,14 @@ namespace InfinityTech.Rendering.GlobalIllumination
         /// <summary>Whether the page has bricks, every one of them traced at least once, as of the last committed frame.</summary>
         public bool IsProduced(int page) => m_Committed[page] != null && m_ProducedFrames[page] != int.MaxValue;
 
+        /// <summary>
+        /// Whether the page has bricks, every one traced at least once, in this frame's staged state (an entered or reseeded
+        /// page is not, whatever was committed).
+        /// </summary>
+        public bool IsStagedProduced(int page) => m_Touched[page]
+            ? !m_StagedAbsent[page] && m_StagedProducedFrames[page] != int.MaxValue
+            : IsProduced(page);
+
         /// <summary>The frame the page's last Unproduced brick was traced (committed).</summary>
         public int ProducedFrame(int page) => m_ProducedFrames[page];
 

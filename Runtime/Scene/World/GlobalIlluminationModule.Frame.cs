@@ -269,8 +269,13 @@ namespace InfinityTech.Rendering.SceneModules
                     m_GatherSchedule.Enter(page, entry.brickCount);
                     if (m_RuntimeTransport)
                     {
-                        // A cooked page's bricks hold their cooked transport; a synthesized page's are traced first.
+                        // A cooked page's bricks hold their cooked transport, except within the reach of moving transport
+                        // geometry the bake did not see; a synthesized page's are traced first.
                         m_Transport.Enter(page, entry.brickCount, !synthesized, m_FrameIndex);
+                        if (!synthesized)
+                        {
+                            RestaleBricksNearDynamicTransport(page);
+                        }
                     }
                 }
 
@@ -300,8 +305,9 @@ namespace InfinityTech.Rendering.SceneModules
                 {
                     int dependency = m_Directory.dependencies[entry.dependencyFirst + d];
                     // A shading page's dependencies are transport resident (PageResidency); a transport page reads none.
+                    // A dependency that is not resident names no page (a shading page's are resident; PageResidency).
                     m_DependencySlots[dependencyBase + 1 + d] = dependency >= 0 && m_Residency.StagedLevel(dependency) != EPageResidency.None
-                        ? (uint)m_Residency.StagedAllocation(dependency).slot : 0u;
+                        ? (uint)m_Residency.StagedAllocation(dependency).slot : uint.MaxValue;
                 }
                 // Unused slots name no page: the transport producer searches the whole list for a hit's page.
                 for (int d = entry.dependencyCount; d < PayloadFormat.MaxDependencies; ++d)
@@ -323,7 +329,7 @@ namespace InfinityTech.Rendering.SceneModules
                 m_ScheduledPages[m_ScheduledCount] = page;
                 m_ScheduledUnits[m_ScheduledCount++] = RelightChunks(entry.surfelCount);
                 // A synthesized page gathers once its bricks were all traced (none reads a source no trace wrote).
-                if (shading && (!synthesized || m_Transport.IsProduced(page)))
+                if (shading && (!synthesized || m_Transport.IsStagedProduced(page)))
                 {
                     m_ShadingPages[m_ShadingCount] = page;
                     m_ShadingBrickCounts[m_ShadingCount++] = entry.brickCount;
@@ -423,7 +429,8 @@ namespace InfinityTech.Rendering.SceneModules
                 m_RunRecords[runBase + i] = new SurfelVisibilityRun
                 {
                     lightIndex = (uint)worldIndex,
-                    offset = (uint)Math.Max(0, record.valueBase),
+                    // A dropped run has no values: all ones, which no reader indexes (its weight is 0).
+                    offset = record.valueBase >= 0 ? (uint)record.valueBase : uint.MaxValue,
                     countState = (uint)record.surfelCount | (weight ? SurfelVisibilityRun.WeightBit : 0u) | (state == EVisibilityRunState.Constant ? SurfelVisibilityRun.ConstantBit : 0u),
                     pageSlot = (uint)slot,
                 };

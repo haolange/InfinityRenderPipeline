@@ -50,6 +50,9 @@ namespace InfinityTech.Rendering.SceneModules
             m_StagedCaptureCursors = new int[pageCount];
             m_ChangedOwners.Clear();
             m_MaterialRevision = 0;
+            // The new directory starts from cooked values: every change so far is read again (MaterialChanges keeps each
+            // material's latest revision).
+            m_MaterialChangeCursor = 0;
         }
 
         // A directory whose pages moved (synthesized pages added or removed; cooked pages keep their index).

@@ -28,22 +28,12 @@ uint GlobalIlluminationFrameIndex;
 
 #define VISIBILITY_FILTER_PASSES 4
 
-uint VisibilityHash(uint value)
-{
-    value ^= value >> 16;
-    value *= 0x85EBCA6Bu;
-    value ^= value >> 13;
-    value *= 0xC2B2AE35u;
-    value ^= value >> 16;
-    return value;
-}
-
 // R2 sequence with a per-surfel offset. Indices are reduced in integers first, so the sequence keeps its resolution however
 // large the frame index and the surfel index grow.
 float2 VisibilitySample(uint surfel, uint sampleIndex)
 {
     uint index = (sampleIndex + GlobalIlluminationFrameIndex * 7u) & 0xFFFFu;
-    uint hash = VisibilityHash(surfel);
+    uint hash = HashFinalize(surfel);
     float2 offset = float2(hash & 0xFFFFu, hash >> 16) / 65536.0;
     return frac(float2(0.7548776662, 0.5698402910) * index + offset);
 }

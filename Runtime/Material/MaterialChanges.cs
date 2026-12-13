@@ -13,6 +13,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
     public static class MaterialChanges
     {
         static readonly Dictionary<Material, int> s_Revisions = new Dictionary<Material, int>();
+        static readonly List<Material> s_Destroyed = new List<Material>();
         static int s_Revision;
 
         /// <summary>The revision of the latest change.</summary>
@@ -27,16 +28,28 @@ namespace InfinityTech.Rendering.MaterialPipeline
             }
         }
 
-        /// <summary>Adds the live materials changed after cursor to changed and moves cursor to the latest revision.</summary>
+        /// <summary>
+        /// Adds the live materials changed after cursor to changed and moves cursor to the latest revision. A destroyed
+        /// material leaves the log: no reader can read it again.
+        /// </summary>
         internal static void Read(ref int cursor, HashSet<Material> changed)
         {
             foreach (KeyValuePair<Material, int> pair in s_Revisions)
             {
-                if (pair.Value > cursor && pair.Key != null)
+                if (pair.Key == null)
+                {
+                    s_Destroyed.Add(pair.Key);
+                }
+                else if (pair.Value > cursor)
                 {
                     changed.Add(pair.Key);
                 }
             }
+            foreach (Material material in s_Destroyed)
+            {
+                s_Revisions.Remove(material);
+            }
+            s_Destroyed.Clear();
             cursor = s_Revision;
         }
     }

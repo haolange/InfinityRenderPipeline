@@ -29,8 +29,10 @@ cbuffer GlobalIlluminationUniform
     float4 atlasParams;
     // xyz = brick atlas size in bricks, w = level count.
     uint4 atlasBricks;
-    // x = normal bias, y = view bias (in finest spacings), z = 1 when receivers sample the field, w = frame index.
+    // x = normal bias, y = view bias (in finest spacings), z = 1 when receivers sample the field, w unused.
     float4 biasParams;
+    // x = frame index (exact: a runtime surfel's use stamp), yzw unused.
+    uint4 frameParams;
 };
 
 // ---- Addressing --------------------------------------------------------------------------------------------------------
@@ -99,16 +101,29 @@ float3 RotateGatherDirection(float3 direction, uint rotation)
     return direction * c + cross(axis, direction) * s + axis * (dot(axis, direction) * (1.0 - c));
 }
 
+// The Murmur3 finalizer: the solver's one integer hash (lattice rotations, sample offsets, runtime surfel keys).
+uint HashFinalize(uint value)
+{
+    value ^= value >> 16;
+    value *= 0x85EBCA6Bu;
+    value ^= value >> 13;
+    value *= 0xC2B2AE35u;
+    value ^= value >> 16;
+    return value;
+}
+
 uint LatticeRotation(int3 lattice)
 {
     uint3 l = (uint3)lattice;
-    uint hash = l.x * 73856093u ^ l.y * 19349663u ^ l.z * 83492791u;
-    hash ^= hash >> 16;
-    hash *= 0x85EBCA6Bu;
-    hash ^= hash >> 13;
-    hash *= 0xC2B2AE35u;
-    hash ^= hash >> 16;
-    return hash & (GI_ROTATION_COUNT - 1u);
+    return HashFinalize(l.x * 73856093u ^ l.y * 19349663u ^ l.z * 83492791u) & (GI_ROTATION_COUNT - 1u);
+}
+
+// A surfel's albedo state texel (SurfelAlbedo, RGBA8): its diffuse reflectance clamped to 0.95 (every bounce loses at least
+// 5 %), sRGB encoded. The material capture and the transport producer both write it.
+float3 EncodeSurfelAlbedo(float3 reflectance)
+{
+    float3 value = clamp(reflectance, 0.0, 0.95);
+    return value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1.0 / 2.4) - 0.055;
 }
 
 // ---- Probe radiance moments (ProbeCoefficientEncoding) ------------------------------------------------------------------

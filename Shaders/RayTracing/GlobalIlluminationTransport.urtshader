@@ -53,16 +53,6 @@ uint GlobalIlluminationFrameIndex;
 // The geometry every transport and sky ray sees: transport geometry and every global illumination occluder.
 #define TRANSPORT_SKY_MASK (RAY_TRACING_MASK_TRANSPORT | RAY_TRACING_MASK_OCCLUDERS)
 
-uint TransportHash(uint value)
-{
-    value ^= value >> 16;
-    value *= 0x85EBCA6Bu;
-    value ^= value >> 13;
-    value *= 0xC2B2AE35u;
-    value ^= value >> 16;
-    return value;
-}
-
 uint UNorm16(float value) { return (uint)round(saturate(value) * 65535.0); }
 uint SNorm16Bits(float value) { return (uint)((int)round(clamp(value, -1.0, 1.0) * 32767.0)) & 0xFFFFu; }
 uint SNorm8Bits(float value) { return (uint)((int)round(clamp(value, -1.0, 1.0) * 127.0)) & 0xFFu; }
@@ -139,7 +129,7 @@ uint TraceSkyTransfer(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracin
     uint rays = max((uint)GlobalIlluminationTransportParams.y, 1u);
     float3 tangent = normalize(abs(normal.y) < 0.99 ? cross(normal, float3(0, 1, 0)) : cross(normal, float3(1, 0, 0)));
     float3 bitangent = cross(normal, tangent);
-    float rotation = (TransportHash(seed) & 0xFFFFu) / 65536.0;
+    float rotation = (HashFinalize(seed) & 0xFFFFu) / 65536.0;
     float4 sum = 0;
     for (uint i = 0; i < rays; ++i)
     {
@@ -161,12 +151,6 @@ uint TraceSkyTransfer(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracin
     return SNorm8Bits(transfer.x) | (SNorm8Bits(transfer.y) << 8) | (SNorm8Bits(transfer.z) << 16) | (SNorm8Bits(transfer.w) << 24);
 }
 
-float3 EncodeAlbedoSRGB(float3 albedo)
-{
-    float3 value = clamp(albedo, 0.0, 0.95);
-    return value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1.0 / 2.4) - 0.055;
-}
-
 // Finds the runtime surfel of the key in the target page's runtime slots (open addressing from the key's hash), or takes the
 // first free slot for it: a new surfel is written whole (record, material, no incoming light yet). False when the probed
 // slots all hold other keys.
@@ -181,7 +165,7 @@ bool FindOrAllocateRuntimeSurfel(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT
     float3 a = abs(normal);
     uint axis = a.x >= a.y && a.x >= a.z ? (normal.x >= 0 ? 0u : 1u) : (a.y >= a.z ? (normal.y >= 0 ? 2u : 3u) : (normal.z >= 0 ? 4u : 5u));
     uint key = 0x80000000u | cell.x | (cell.y << 7) | (cell.z << 14) | (axis << 21) | ((instanceID & 0x7Fu) << 24);
-    uint start = TransportHash(key) % capacity;
+    uint start = HashFinalize(key) % capacity;
     uint frame = GlobalIlluminationFrameIndex & RUNTIME_SURFEL_FRAME_MASK;
     for (uint attempt = 0; attempt < min(TRANSPORT_HASH_PROBES, capacity); ++attempt)
     {
@@ -210,7 +194,7 @@ bool FindOrAllocateRuntimeSurfel(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT
             record.skyTransfer = TraceSkyTransfer(dispatchInfo, accel, position, normal, index);
             UAV_GlobalIlluminationSurfels[index] = record;
             uint2 stateTexel = SurfelStateTexel(index);
-            UAV_SurfelAlbedo[stateTexel] = float4(EncodeAlbedoSRGB(InstanceAlbedo(instanceID)), 1.0);
+            UAV_SurfelAlbedo[stateTexel] = float4(EncodeSurfelAlbedo(InstanceAlbedo(instanceID)), 1.0);
             UAV_SurfelEmissive[stateTexel] = InstanceEmission(instanceID);
             UAV_SurfelIncoming[stateTexel] = 0;
             // No producer has seen the new surfel: it is shadowed from every light until its page's runs refresh (the module
@@ -218,7 +202,8 @@ bool FindOrAllocateRuntimeSurfel(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT
             for (uint r = 0; r < target.runCount; ++r)
             {
                 SurfelVisibilityRun run = SRV_GlobalIlluminationRuns[target.runBase + r];
-                if ((run.countState & VISIBILITY_RUN_CONSTANT) == 0u)
+                // A dropped run has no values (offset all ones).
+                if ((run.countState & VISIBILITY_RUN_CONSTANT) == 0u && run.offset != 0xFFFFFFFFu)
                 {
                     UAV_VisibilityCache[SurfelStateTexel(run.offset + pageSurfel)] = 0.0;
                 }
@@ -264,8 +249,11 @@ uint TraceSource(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAcce
     {
         return PROBE_SOURCE_ABSORB;
     }
+    // A table texel no upload wrote holds whatever the texture was created with: its slot may lie outside the records.
     int hitSlot = PageSlotOf(SRV_GlobalIlluminationPageTable[PageTableTexel(hitCoord)], hitCoord);
-    if (hitSlot < 0)
+    uint pageCapacity, pageStride;
+    SRV_GlobalIlluminationPages.GetDimensions(pageCapacity, pageStride);
+    if (hitSlot < 0 || (uint)hitSlot >= pageCapacity)
     {
         return PROBE_SOURCE_ABSORB;
     }
@@ -319,6 +307,11 @@ void TransportTrace(UnifiedRT::DispatchInfo dispatchInfo)
     if (!synthesized)
     {
         uint word = SRV_GlobalIlluminationTransportStatics[entry * GI_PROBES_PER_BRICK + probe];
+        // An invalid cooked probe keeps what the bake repaired it with (a valid neighbour's sources, ProbeStaticBake).
+        if ((word >> 24) == 0u)
+        {
+            return;
+        }
         offset = float3(SNorm8(word & 0xFFu), SNorm8((word >> 8) & 0xFFu), SNorm8((word >> 16) & 0xFFu)) * spacing;
     }
     float3 origin = lattice + offset;

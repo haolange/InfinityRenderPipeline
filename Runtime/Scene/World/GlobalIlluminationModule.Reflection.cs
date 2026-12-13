@@ -36,7 +36,8 @@ namespace InfinityTech.Rendering.SceneModules
         readonly uint[] m_ReflectionFaceMasks = new uint[ReflectionSlots];
         // Captures of published pages without a slot this frame: (squared distance to the nearest viewer, capture).
         readonly List<(float distance, int capture)> m_ReflectionCandidates = new List<(float, int)>(64);
-        static readonly Comparison<(float distance, int capture)> s_NearestFirst = (left, right) => left.distance.CompareTo(right.distance);
+        // A comparer object, not a Comparison: List.Sort(Comparison) wraps the delegate in a new comparer at every call.
+        static readonly IComparer<(float distance, int capture)> s_NearestFirst = Comparer<(float distance, int capture)>.Create((left, right) => left.distance.CompareTo(right.distance));
         readonly List<ReflectionCubeSource> m_ReflectionCubes = new List<ReflectionCubeSource>(ReflectionSlots);
 
         NativeList<ReflectionBinding> m_ReflectionBindingUploads;

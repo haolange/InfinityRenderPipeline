@@ -5,8 +5,9 @@ using System.Numerics;
 namespace InfinityTech.Rendering.GlobalIllumination
 {
     /// <summary>
-    /// The pages runtime transport synthesizes: every page within <see cref="Radius"/> (Chebyshev, in pages) of a viewer's
-    /// page that no cooked volume holds. Every synthesized page has the same layout: bricks of <see cref="Level"/> (twice the
+    /// The pages runtime transport synthesizes: every page within <see cref="Radius"/> + 1 (Chebyshev, in pages) of a viewer's
+    /// page that no cooked volume holds; the outer ring gives every page within the radius its whole neighbourhood, so such a
+    /// page may shade, and its dependencies (one per direction) never change while it stays. Every synthesized page has the same layout: bricks of <see cref="Level"/> (twice the
     /// finest spacing) tile the page, every cell Boundary (no bake classified it, so receivers weigh each corner by its
     /// validity and depth moments), and no seams (neighbouring synthesized pages share the level; seams to a cooked volume are
     /// not generated, as between two volumes). Its surfels are all runtime surfels and its probes are traced at run time, so
@@ -17,19 +18,22 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public const int Radius = 1;
         public const int Level = 1;
 
-        /// <summary>The coordinates to synthesize around the viewers: within the radius of each viewer's page and not cooked.</summary>
-        public static void Collect(ReadOnlySpan<Vector3> viewers, HashSet<PageCoord> cooked, HashSet<PageCoord> output)
+        /// <summary>
+        /// The coordinates to synthesize around the viewers: within radius of each viewer's page (the module passes
+        /// <see cref="Radius"/> + 1), representable and not cooked.
+        /// </summary>
+        public static void Collect(ReadOnlySpan<Vector3> viewers, int radius, HashSet<PageCoord> cooked, HashSet<PageCoord> output)
         {
             output.Clear();
             foreach (Vector3 viewer in viewers)
             {
                 PageCoord center = PageAddress.CoordOf(viewer);
-                for (int z = -Radius; z <= Radius; ++z)
-                    for (int y = -Radius; y <= Radius; ++y)
-                        for (int x = -Radius; x <= Radius; ++x)
+                for (int z = -radius; z <= radius; ++z)
+                    for (int y = -radius; y <= radius; ++y)
+                        for (int x = -radius; x <= radius; ++x)
                         {
                             var coord = new PageCoord(center.x + x, center.y + y, center.z + z);
-                            if (!cooked.Contains(coord))
+                            if (PageAddress.IsRepresentable(coord) && !cooked.Contains(coord))
                             {
                                 output.Add(coord);
                             }
