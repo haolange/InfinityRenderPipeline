@@ -317,6 +317,16 @@ namespace InfinityTech.Rendering.GPUResource
         // graph's own tracking; the owner disposes before the pool does.
         internal void Dispose(ResourceReuseFence fence)
         {
+            RetireAll();
+            FlushRetired(fence);
+        }
+
+        /// <summary>
+        /// Retires every slot: the next acquire of an id creates its resource again, and the old ones return to the pool with
+        /// the next FlushRetired fence. For an owner whose whole layout changed (a new capacity), outside a pending frame.
+        /// </summary>
+        internal void RetireAll()
+        {
             foreach (TextureSlot slot in m_Textures.Values)
             {
                 Retire(slot.committedHandle);
@@ -329,7 +339,6 @@ namespace InfinityTech.Rendering.GPUResource
                 Retire(slot.pendingHandle);
             }
             m_Buffers.Clear();
-            FlushRetired(fence);
         }
 
         TextureSlot GetOrCreateTextureSlot(in int id)

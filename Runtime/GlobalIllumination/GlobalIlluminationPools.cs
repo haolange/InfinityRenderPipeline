@@ -15,13 +15,15 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
     public enum EGlobalIlluminationTexture
     {
-        PageTable, ProbeL0, ProbeL1X, ProbeL1Y, ProbeL1Z, ProbeStatic, ProbeDepth, SurfelIncoming, SurfelAlbedo, SurfelEmissive, VisibilityCache,
+        // The probe radiance moments: one texture per color channel, (L0, L1x, L1y, L1z) of that channel (ProbeCoefficientEncoding).
+        PageTable, ProbeRadianceRed, ProbeRadianceGreen, ProbeRadianceBlue, ProbeStatic, ProbeDepth, SurfelIncoming, SurfelAlbedo, SurfelEmissive, VisibilityCache,
     }
 
     /// <summary>
-    /// The persistent GPU resources of the global illumination field, sized by the profile and owned through one history
-    /// cache (its frame transaction retires replaced resources after the reuse fence). A texture created again lost its
-    /// content: <see cref="AcquireTexture"/> reports it and the module reseeds from cooked data.
+    /// The persistent GPU resources of the global illumination field, sized by the directory's capacity (never above the
+    /// profile's) and owned through one history cache (its frame transaction retires replaced resources after the reuse
+    /// fence). A texture created again lost its content: <see cref="AcquireTexture"/> reports it and the module reseeds from
+    /// cooked data; a new capacity creates every resource again.
     /// </summary>
     internal sealed class GlobalIlluminationPools : IFrameTransaction, IDisposable
     {
@@ -52,10 +54,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
         static readonly int[] s_TextureIDs =
         {
             Shader.PropertyToID("GlobalIlluminationTexturePageTable"),
-            Shader.PropertyToID("GlobalIlluminationTextureProbeL0"),
-            Shader.PropertyToID("GlobalIlluminationTextureProbeL1X"),
-            Shader.PropertyToID("GlobalIlluminationTextureProbeL1Y"),
-            Shader.PropertyToID("GlobalIlluminationTextureProbeL1Z"),
+            Shader.PropertyToID("GlobalIlluminationTextureProbeRadianceRed"),
+            Shader.PropertyToID("GlobalIlluminationTextureProbeRadianceGreen"),
+            Shader.PropertyToID("GlobalIlluminationTextureProbeRadianceBlue"),
             Shader.PropertyToID("GlobalIlluminationTextureProbeStatic"),
             Shader.PropertyToID("GlobalIlluminationTextureProbeDepth"),
             Shader.PropertyToID("GlobalIlluminationTextureSurfelIncoming"),
@@ -70,20 +71,42 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         readonly HistoryCache m_History;
         readonly GlobalIlluminationProfile m_Profile;
+        GlobalIlluminationCapacity m_Capacity;
 
-        public GlobalIlluminationPools(ResourcePool pool, in GlobalIlluminationProfile profile)
+        public GlobalIlluminationPools(ResourcePool pool, in GlobalIlluminationProfile profile, in GlobalIlluminationCapacity capacity)
         {
             m_History = new HistoryCache(pool);
             m_Profile = profile;
+            m_Capacity = capacity;
+        }
+
+        public GlobalIlluminationCapacity capacity => m_Capacity;
+
+        /// <summary>
+        /// Sizes every resource for a new capacity: the current ones retire (they return after the reuse fence) and each is
+        /// created again at its next acquire, which reports the textures created, so the module reseeds. Between frames.
+        /// </summary>
+        public void SetCapacity(in GlobalIlluminationCapacity capacity)
+        {
+            if (capacity.Equals(m_Capacity))
+            {
+                return;
+            }
+            m_Capacity = capacity;
+            m_History.RetireAll();
         }
 
         /// <summary>
-        /// The formats of the field: B10G11R11 and RGBA8 (UNorm and SNorm) in 3D and 2D, R8 and R32_UInt, each sampled and
-        /// written by compute on every graphics API. Null when all are supported, else the first missing one.
+        /// The formats of the field: RGBA16 float, B10G11R11, RGBA8 (UNorm and SNorm) in 3D and 2D, RG8, R8 and R32_UInt, each
+        /// sampled and written by compute on every graphics API. Null when all are supported, else the first missing one.
         /// </summary>
         public static string ResolveUnsupportedFormat()
         {
-            GraphicsFormat[] formats = { GraphicsFormat.B10G11R11_UFloatPack32, GraphicsFormat.R8G8B8A8_UNorm, GraphicsFormat.R8G8B8A8_SNorm, GraphicsFormat.R8_UNorm, GraphicsFormat.R32_UInt };
+            GraphicsFormat[] formats =
+            {
+                GraphicsFormat.R16G16B16A16_SFloat, GraphicsFormat.B10G11R11_UFloatPack32, GraphicsFormat.R8G8B8A8_UNorm, GraphicsFormat.R8G8B8A8_SNorm,
+                GraphicsFormat.R8G8_UNorm, GraphicsFormat.R8_UNorm, GraphicsFormat.R32_UInt,
+            };
             foreach (GraphicsFormat format in formats)
             {
                 if (!SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.LoadStore) || !SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.Sample))
@@ -96,18 +119,18 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         public BufferHandle AcquireBuffer(EGlobalIlluminationBuffer buffer)
         {
-            int transport = m_Profile.transportPageCapacity;
+            int transport = m_Capacity.transportPages;
             int indexCells = m_Profile.indexResolution * m_Profile.indexResolution * m_Profile.indexResolution;
             BufferDescriptor descriptor = buffer switch
             {
                 EGlobalIlluminationBuffer.Pages => new BufferDescriptor(transport, 48),
                 EGlobalIlluminationBuffer.Index => new BufferDescriptor(transport * indexCells, 4),
-                EGlobalIlluminationBuffer.Bricks => new BufferDescriptor(m_Profile.atlasBrickCount, 16),
-                EGlobalIlluminationBuffer.Sources => new BufferDescriptor(m_Profile.atlasBrickCount * BrickLayout.ProbesPerBrick * m_Profile.gatherDirectionCount, 4),
+                EGlobalIlluminationBuffer.Bricks => new BufferDescriptor(m_Capacity.atlasBrickCount, 16),
+                EGlobalIlluminationBuffer.Sources => new BufferDescriptor(m_Capacity.atlasBrickCount * BrickLayout.ProbesPerBrick * m_Profile.gatherDirectionCount, 4),
                 EGlobalIlluminationBuffer.Dependencies => new BufferDescriptor(transport * (PayloadFormat.MaxDependencies + 1), 4),
-                EGlobalIlluminationBuffer.Surfels => new BufferDescriptor(m_Profile.surfelCapacity, 40),
+                EGlobalIlluminationBuffer.Surfels => new BufferDescriptor(m_Capacity.surfels, 40),
                 EGlobalIlluminationBuffer.Runs => new BufferDescriptor(transport * VisibilityRunTable.MaxRunsPerPage, 16),
-                EGlobalIlluminationBuffer.Seams => new BufferDescriptor(Math.Max(1, m_Profile.seamCapacity), 8),
+                EGlobalIlluminationBuffer.Seams => new BufferDescriptor(Math.Max(1, m_Capacity.seams), 8),
                 _ => throw new ArgumentOutOfRangeException(nameof(buffer), buffer, "Not a fixed global illumination buffer."),
             };
             descriptor.name = s_BufferNames[(int)buffer];
@@ -123,23 +146,23 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         public TextureHandle AcquireTexture(EGlobalIlluminationTexture texture, out bool created)
         {
-            int atlasX = m_Profile.atlasBricksX * BrickLayout.ProbesPerAxis;
-            int atlasY = m_Profile.atlasBricksY * BrickLayout.ProbesPerAxis;
-            int atlasZ = m_Profile.atlasBricksZ * BrickLayout.ProbesPerAxis;
-            int surfelRows = m_Profile.surfelCapacity / GlobalIlluminationProfile.SurfelStateWidth;
-            int probeRows = (m_Profile.atlasBrickCount * BrickLayout.ProbesPerBrick + 1023) / 1024;
+            int atlasX = m_Capacity.atlasBricksX * BrickLayout.ProbesPerAxis;
+            int atlasY = m_Capacity.atlasBricksY * BrickLayout.ProbesPerAxis;
+            int atlasZ = m_Capacity.atlasBricksZ * BrickLayout.ProbesPerAxis;
+            int surfelRows = m_Capacity.surfels / GlobalIlluminationProfile.SurfelStateWidth;
+            int probeRows = (m_Capacity.atlasBrickCount * BrickLayout.ProbesPerBrick + 1023) / 1024;
             TextureDescriptor descriptor = texture switch
             {
                 EGlobalIlluminationTexture.PageTable => Volume(PageAddress.TableSizeX, PageAddress.TableSizeY, PageAddress.TableSizeZ, GraphicsFormat.R32_UInt, FilterMode.Point),
-                EGlobalIlluminationTexture.ProbeL0 => Volume(atlasX, atlasY, atlasZ, GraphicsFormat.B10G11R11_UFloatPack32, FilterMode.Bilinear),
-                EGlobalIlluminationTexture.ProbeL1X or EGlobalIlluminationTexture.ProbeL1Y or EGlobalIlluminationTexture.ProbeL1Z
-                    => Volume(atlasX, atlasY, atlasZ, GraphicsFormat.R8G8B8A8_UNorm, FilterMode.Bilinear),
+                EGlobalIlluminationTexture.ProbeRadianceRed or EGlobalIlluminationTexture.ProbeRadianceGreen or EGlobalIlluminationTexture.ProbeRadianceBlue
+                    => Volume(atlasX, atlasY, atlasZ, GraphicsFormat.R16G16B16A16_SFloat, FilterMode.Bilinear),
                 EGlobalIlluminationTexture.ProbeStatic => Volume(atlasX, atlasY, atlasZ, GraphicsFormat.R8G8B8A8_SNorm, FilterMode.Point),
-                EGlobalIlluminationTexture.ProbeDepth => Plane(4096, probeRows * 4, GraphicsFormat.R8_UNorm),
+                // Two hit distance moments per texel (EPayloadSection.ProbeDepth).
+                EGlobalIlluminationTexture.ProbeDepth => Plane(4096, probeRows * 4, GraphicsFormat.R8G8_UNorm),
                 EGlobalIlluminationTexture.SurfelIncoming or EGlobalIlluminationTexture.SurfelEmissive
                     => Plane(GlobalIlluminationProfile.SurfelStateWidth, surfelRows, GraphicsFormat.B10G11R11_UFloatPack32),
                 EGlobalIlluminationTexture.SurfelAlbedo => Plane(GlobalIlluminationProfile.SurfelStateWidth, surfelRows, GraphicsFormat.R8G8B8A8_UNorm),
-                EGlobalIlluminationTexture.VisibilityCache => Plane(GlobalIlluminationProfile.SurfelStateWidth, m_Profile.visibilityValueCapacity / GlobalIlluminationProfile.SurfelStateWidth, GraphicsFormat.R8_UNorm),
+                EGlobalIlluminationTexture.VisibilityCache => Plane(GlobalIlluminationProfile.SurfelStateWidth, m_Capacity.visibilityValues / GlobalIlluminationProfile.SurfelStateWidth, GraphicsFormat.R8_UNorm),
                 _ => throw new ArgumentOutOfRangeException(nameof(texture), texture, "Unknown global illumination texture."),
             };
             descriptor.name = s_TextureNames[(int)texture];

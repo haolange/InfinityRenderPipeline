@@ -72,14 +72,18 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public const float RadiusRange = 4.0f;
     }
 
-    /// <summary>The surface attributes a material capture evaluates at a surfel.</summary>
+    /// <summary>
+    /// The surface attributes a material capture evaluates at a surfel: the area-weighted texture coordinate of its dominant
+    /// owner's fragments, the texture coordinate units per meter of that surface (the capture filters textures over
+    /// radius x uvDensity) and the RGBA8 vertex color.
+    /// </summary>
     // GPU-RECORD: SurfelCaptureRecord Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
     [StructLayout(LayoutKind.Sequential)]
     public struct SurfelCaptureRecord
     {
         public float u;
         public float v;
-        // RGBA8 vertex color.
+        public float uvDensity;
         public uint vertexColor;
     }
 

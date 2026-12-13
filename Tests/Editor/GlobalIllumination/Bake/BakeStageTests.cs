@@ -100,7 +100,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
                 Assert.AreEqual(bricks, reader.Read<PayloadBrick>(EPayloadSection.Bricks).Slice((int)page.brickFirst, bricks).Length);
                 Assert.AreEqual(bricks * sourcesPerBrick, reader.Read<uint>(EPayloadSection.ProbeSources).Slice((int)page.brickFirst * sourcesPerBrick, bricks * sourcesPerBrick).Length);
                 Assert.AreEqual(probes, reader.Read<uint>(EPayloadSection.ProbeStatic).Slice((int)page.brickFirst * BrickLayout.ProbesPerBrick, probes).Length);
-                Assert.AreEqual(probes * 16, reader.Read<byte>(EPayloadSection.ProbeDepth).Slice((int)page.brickFirst * BrickLayout.ProbesPerBrick * 16, probes * 16).Length);
+                Assert.AreEqual(probes * 16, reader.Read<ushort>(EPayloadSection.ProbeDepth).Slice((int)page.brickFirst * BrickLayout.ProbesPerBrick * 16, probes * 16).Length);
                 Assert.AreEqual(surfels, reader.Read<SurfelRecord>(EPayloadSection.Surfels).Slice((int)page.surfelFirst, surfels).Length);
                 Assert.AreEqual(surfels, reader.Read<uint>(EPayloadSection.SurfelAlbedo).Slice((int)page.surfelFirst, surfels).Length);
                 Assert.AreEqual(surfels, reader.Read<uint>(EPayloadSection.SurfelEmission).Slice((int)page.surfelFirst, surfels).Length);

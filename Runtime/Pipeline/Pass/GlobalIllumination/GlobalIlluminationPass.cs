@@ -39,10 +39,9 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int[] SRV_TextureIDs =
         {
             Shader.PropertyToID("SRV_GlobalIlluminationPageTable"),
-            Shader.PropertyToID("SRV_ProbeL0"),
-            Shader.PropertyToID("SRV_ProbeL1X"),
-            Shader.PropertyToID("SRV_ProbeL1Y"),
-            Shader.PropertyToID("SRV_ProbeL1Z"),
+            Shader.PropertyToID("SRV_ProbeRadianceRed"),
+            Shader.PropertyToID("SRV_ProbeRadianceGreen"),
+            Shader.PropertyToID("SRV_ProbeRadianceBlue"),
             Shader.PropertyToID("SRV_ProbeStatic"),
             Shader.PropertyToID("SRV_ProbeDepth"),
             Shader.PropertyToID("SRV_SurfelIncoming"),
@@ -53,10 +52,9 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int[] UAV_TextureIDs =
         {
             Shader.PropertyToID("UAV_GlobalIlluminationPageTable"),
-            Shader.PropertyToID("UAV_ProbeL0"),
-            Shader.PropertyToID("UAV_ProbeL1X"),
-            Shader.PropertyToID("UAV_ProbeL1Y"),
-            Shader.PropertyToID("UAV_ProbeL1Z"),
+            Shader.PropertyToID("UAV_ProbeRadianceRed"),
+            Shader.PropertyToID("UAV_ProbeRadianceGreen"),
+            Shader.PropertyToID("UAV_ProbeRadianceBlue"),
             Shader.PropertyToID("UAV_ProbeStatic"),
             Shader.PropertyToID("UAV_ProbeDepth"),
             Shader.PropertyToID("UAV_SurfelIncoming"),
@@ -128,7 +126,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGBufferHandle workListHandle, pagesHandle, bricksHandle, sourcesHandle, dependenciesHandle, surfelsHandle, runsHandle, seamsHandle, lightsHandle, skyHandle;
             public RGBufferHandle uploadPairsHandle, uploadWordsHandle, uploadQuadsHandle, uploadSurfelQuadsHandle, uploadVisibilityQuadsHandle, seamValuesHandle;
             public int pairCount, brickUploadCount, surfelUploadCount, visibilityUploadCount;
-            public RGTextureHandle pageTableHandle, probeL0Handle, probeL1XHandle, probeL1YHandle, probeL1ZHandle, probeStaticHandle, probeDepthHandle;
+            public RGTextureHandle pageTableHandle, probeRedHandle, probeGreenHandle, probeBlueHandle, probeStaticHandle, probeDepthHandle;
             public RGTextureHandle surfelIncomingHandle, surfelAlbedoHandle, surfelEmissiveHandle, visibilityCacheHandle;
         }
 
@@ -201,14 +199,13 @@ namespace InfinityTech.Rendering.Pipeline
             RGBufferHandle workBricksHandle = ImportSized(EGlobalIlluminationBuffer.WorkBricks, module.gatherBricks.Length, 4, out GraphicsBuffer workBricks);
             RGBufferHandle workSeamsHandle = ImportSized(EGlobalIlluminationBuffer.WorkSeams, module.seamIndices.Length, 4, out GraphicsBuffer workSeams);
             RGBufferHandle visibilityWorkHandle = ImportSized(EGlobalIlluminationBuffer.VisibilityWork, module.visibilityWork.Length, 16, out GraphicsBuffer visibilityWork);
-            RGBufferHandle seamValuesHandle = ImportSized(EGlobalIlluminationBuffer.SeamValues, module.seamIndices.Length * 4, 16, out _);
+            RGBufferHandle seamValuesHandle = ImportSized(EGlobalIlluminationBuffer.SeamValues, module.seamIndices.Length * 3, 16, out _);
             RGBufferHandle skyHandle = m_RGBuilder.ImportBuffer(skyBufferHandle);
 
             RGTextureHandle pageTableHandle = ImportTexture(EGlobalIlluminationTexture.PageTable);
-            RGTextureHandle probeL0Handle = ImportTexture(EGlobalIlluminationTexture.ProbeL0);
-            RGTextureHandle probeL1XHandle = ImportTexture(EGlobalIlluminationTexture.ProbeL1X);
-            RGTextureHandle probeL1YHandle = ImportTexture(EGlobalIlluminationTexture.ProbeL1Y);
-            RGTextureHandle probeL1ZHandle = ImportTexture(EGlobalIlluminationTexture.ProbeL1Z);
+            RGTextureHandle probeRedHandle = ImportTexture(EGlobalIlluminationTexture.ProbeRadianceRed);
+            RGTextureHandle probeGreenHandle = ImportTexture(EGlobalIlluminationTexture.ProbeRadianceGreen);
+            RGTextureHandle probeBlueHandle = ImportTexture(EGlobalIlluminationTexture.ProbeRadianceBlue);
             RGTextureHandle probeStaticHandle = ImportTexture(EGlobalIlluminationTexture.ProbeStatic);
             RGTextureHandle probeDepthHandle = ImportTexture(EGlobalIlluminationTexture.ProbeDepth);
             RGTextureHandle surfelIncomingHandle = ImportTexture(EGlobalIlluminationTexture.SurfelIncoming);
@@ -292,10 +289,9 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.pageTableHandle = pageTableHandle = passHandle.WriteTexture(pageTableHandle);
                 passData.probeStaticHandle = probeStaticHandle = passHandle.WriteTexture(probeStaticHandle);
                 passData.probeDepthHandle = probeDepthHandle = passHandle.WriteTexture(probeDepthHandle);
-                passData.probeL0Handle = probeL0Handle = passHandle.WriteTexture(probeL0Handle);
-                passData.probeL1XHandle = probeL1XHandle = passHandle.WriteTexture(probeL1XHandle);
-                passData.probeL1YHandle = probeL1YHandle = passHandle.WriteTexture(probeL1YHandle);
-                passData.probeL1ZHandle = probeL1ZHandle = passHandle.WriteTexture(probeL1ZHandle);
+                passData.probeRedHandle = probeRedHandle = passHandle.WriteTexture(probeRedHandle);
+                passData.probeGreenHandle = probeGreenHandle = passHandle.WriteTexture(probeGreenHandle);
+                passData.probeBlueHandle = probeBlueHandle = passHandle.WriteTexture(probeBlueHandle);
                 passData.surfelIncomingHandle = surfelIncomingHandle = passHandle.WriteTexture(surfelIncomingHandle);
                 passData.surfelAlbedoHandle = surfelAlbedoHandle = passHandle.WriteTexture(surfelAlbedoHandle);
                 passData.surfelEmissiveHandle = surfelEmissiveHandle = passHandle.WriteTexture(surfelEmissiveHandle);
@@ -326,10 +322,9 @@ namespace InfinityTech.Rendering.Pipeline
                         commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_UploadQuadsID, data.uploadQuadsHandle);
                         BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeStatic, data.probeStaticHandle, true);
                         BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeDepth, data.probeDepthHandle, true);
-                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL0, data.probeL0Handle, true);
-                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1X, data.probeL1XHandle, true);
-                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Y, data.probeL1YHandle, true);
-                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Z, data.probeL1ZHandle, true);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceRed, data.probeRedHandle, true);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceGreen, data.probeGreenHandle, true);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceBlue, data.probeBlueHandle, true);
                         commands.DispatchCompute(shader, kernel.index, data.brickUploadCount, 1, 1);
                     }
                     if (data.surfelUploadCount > 0)
@@ -402,10 +397,9 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.runsHandle = passHandle.ReadBuffer(runsHandle);
                 passData.lightsHandle = passHandle.ReadBuffer(lightsHandle);
                 passData.skyHandle = passHandle.ReadBuffer(skyHandle);
-                passData.probeL0Handle = passHandle.ReadTexture(probeL0Handle);
-                passData.probeL1XHandle = passHandle.ReadTexture(probeL1XHandle);
-                passData.probeL1YHandle = passHandle.ReadTexture(probeL1YHandle);
-                passData.probeL1ZHandle = passHandle.ReadTexture(probeL1ZHandle);
+                passData.probeRedHandle = passHandle.ReadTexture(probeRedHandle);
+                passData.probeGreenHandle = passHandle.ReadTexture(probeGreenHandle);
+                passData.probeBlueHandle = passHandle.ReadTexture(probeBlueHandle);
                 passData.visibilityCacheHandle = passHandle.ReadTexture(visibilityCacheHandle);
                 passData.surfelIncomingHandle = surfelIncomingHandle = passHandle.WriteTexture(surfelIncomingHandle);
                 passHandle.EnablePassCulling(false);
@@ -420,10 +414,9 @@ namespace InfinityTech.Rendering.Pipeline
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_RunsID, data.runsHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_LightsID, data.lightsHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SkySHID, data.skyHandle);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL0, data.probeL0Handle, false);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1X, data.probeL1XHandle, false);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Y, data.probeL1YHandle, false);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Z, data.probeL1ZHandle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceRed, data.probeRedHandle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceGreen, data.probeGreenHandle, false);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceBlue, data.probeBlueHandle, false);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.VisibilityCache, data.visibilityCacheHandle, false);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelIncoming, data.surfelIncomingHandle, true);
                     commands.DispatchCompute(shader, kernel.index, data.dispatchX, data.dispatchY, 1);
@@ -447,10 +440,9 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.surfelIncomingHandle = passHandle.ReadTexture(surfelIncomingHandle);
                 passData.surfelAlbedoHandle = passHandle.ReadTexture(surfelAlbedoHandle);
                 passData.surfelEmissiveHandle = passHandle.ReadTexture(surfelEmissiveHandle);
-                passData.probeL0Handle = probeL0Handle = passHandle.WriteTexture(probeL0Handle);
-                passData.probeL1XHandle = probeL1XHandle = passHandle.WriteTexture(probeL1XHandle);
-                passData.probeL1YHandle = probeL1YHandle = passHandle.WriteTexture(probeL1YHandle);
-                passData.probeL1ZHandle = probeL1ZHandle = passHandle.WriteTexture(probeL1ZHandle);
+                passData.probeRedHandle = probeRedHandle = passHandle.WriteTexture(probeRedHandle);
+                passData.probeGreenHandle = probeGreenHandle = passHandle.WriteTexture(probeGreenHandle);
+                passData.probeBlueHandle = probeBlueHandle = passHandle.WriteTexture(probeBlueHandle);
                 passHandle.EnablePassCulling(false);
                 passHandle.SetExecuteFunc((in GlobalIlluminationComputePassData data, in RGComputeEncoder commands) =>
                 {
@@ -466,10 +458,9 @@ namespace InfinityTech.Rendering.Pipeline
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelIncoming, data.surfelIncomingHandle, false);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelAlbedo, data.surfelAlbedoHandle, false);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelEmissive, data.surfelEmissiveHandle, false);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL0, data.probeL0Handle, true);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1X, data.probeL1XHandle, true);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Y, data.probeL1YHandle, true);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Z, data.probeL1ZHandle, true);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceRed, data.probeRedHandle, true);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceGreen, data.probeGreenHandle, true);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceBlue, data.probeBlueHandle, true);
                     commands.DispatchCompute(shader, kernel.index, data.dispatchX, 1, 1);
                 });
             }
@@ -478,12 +469,12 @@ namespace InfinityTech.Rendering.Pipeline
             if (module.seamIndices.Length > 0)
             {
                 RecordSeams(module.seamIndices.Length, uniform, workSeamsHandle, seamsHandle, seamValuesHandle,
-                    ref probeL0Handle, ref probeL1XHandle, ref probeL1YHandle, ref probeL1ZHandle, kernels);
+                    ref probeRedHandle, ref probeGreenHandle, ref probeBlueHandle, kernels);
             }
         }
 
         void RecordSeams(int seamCount, in GlobalIlluminationUniform uniform, RGBufferHandle workSeamsHandle, RGBufferHandle seamsHandle, RGBufferHandle seamValuesHandle,
-            ref RGTextureHandle probeL0Handle, ref RGTextureHandle probeL1XHandle, ref RGTextureHandle probeL1YHandle, ref RGTextureHandle probeL1ZHandle, PipelineKernels kernels)
+            ref RGTextureHandle probeRedHandle, ref RGTextureHandle probeGreenHandle, ref RGTextureHandle probeBlueHandle, PipelineKernels kernels)
         {
             for (int step = 0; step < 2; ++step)
             {
@@ -498,19 +489,17 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.seamsHandle = passHandle.ReadBuffer(seamsHandle);
                 if (resolve)
                 {
-                    passData.probeL0Handle = passHandle.ReadTexture(probeL0Handle);
-                    passData.probeL1XHandle = passHandle.ReadTexture(probeL1XHandle);
-                    passData.probeL1YHandle = passHandle.ReadTexture(probeL1YHandle);
-                    passData.probeL1ZHandle = passHandle.ReadTexture(probeL1ZHandle);
+                    passData.probeRedHandle = passHandle.ReadTexture(probeRedHandle);
+                    passData.probeGreenHandle = passHandle.ReadTexture(probeGreenHandle);
+                    passData.probeBlueHandle = passHandle.ReadTexture(probeBlueHandle);
                     passData.seamValuesHandle = seamValuesHandle = passHandle.WriteBuffer(seamValuesHandle);
                 }
                 else
                 {
                     passData.seamValuesHandle = seamValuesHandle = passHandle.WriteBuffer(seamValuesHandle);
-                    passData.probeL0Handle = probeL0Handle = passHandle.WriteTexture(probeL0Handle);
-                    passData.probeL1XHandle = probeL1XHandle = passHandle.WriteTexture(probeL1XHandle);
-                    passData.probeL1YHandle = probeL1YHandle = passHandle.WriteTexture(probeL1YHandle);
-                    passData.probeL1ZHandle = probeL1ZHandle = passHandle.WriteTexture(probeL1ZHandle);
+                    passData.probeRedHandle = probeRedHandle = passHandle.WriteTexture(probeRedHandle);
+                    passData.probeGreenHandle = probeGreenHandle = passHandle.WriteTexture(probeGreenHandle);
+                    passData.probeBlueHandle = probeBlueHandle = passHandle.WriteTexture(probeBlueHandle);
                 }
                 passHandle.EnablePassCulling(false);
                 passHandle.SetExecuteFunc((in GlobalIlluminationComputePassData data, in RGComputeEncoder commands) =>
@@ -523,10 +512,9 @@ namespace InfinityTech.Rendering.Pipeline
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_WorkListID, data.workListHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SeamsID, data.seamsHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.UAV_SeamValuesID, data.seamValuesHandle);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL0, data.probeL0Handle, !resolving);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1X, data.probeL1XHandle, !resolving);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Y, data.probeL1YHandle, !resolving);
-                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeL1Z, data.probeL1ZHandle, !resolving);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceRed, data.probeRedHandle, !resolving);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceGreen, data.probeGreenHandle, !resolving);
+                    BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceBlue, data.probeBlueHandle, !resolving);
                     DispatchList(commands, kernel, data.count);
                 });
             }

@@ -4,46 +4,55 @@ using UnityEngine;
 namespace InfinityTech.Rendering.GlobalIllumination
 {
     /// <summary>
-    /// The pipeline asset's global illumination choices: the cook profile the scene assets are read at, the probe order, the
-    /// visibility backend and the per-frame refresh budgets. Every budget 0 is pure cook: lights may change color, intensity
-    /// and enable state and the sky may change, while moved lights and changed static geometry keep their cooked data.
+    /// The pipeline asset's global illumination choices: the cook profile scene assets are read at, the visibility backend,
+    /// whether pages without a cooked volume are synthesized around the viewers, and the per-frame budgets of every runtime
+    /// producer, in the units of the work they bound (surfels, bricks, probes, faces) whichever backend does it. Every budget
+    /// 0 is pure cook: lights may change color, intensity and enable state and the sky may change, while moved lights, moved
+    /// occluders and changed materials keep their cooked data.
     /// </summary>
     [Serializable]
     public struct GlobalIlluminationSettings
     {
         [Tooltip("The cook profile scene assets are read at: probe spacing, gather directions and resident capacities.")]
         public EGlobalIlluminationProfile profile;
-        [Tooltip("The producer of light visibility: shadow rays (hardware ray tracing) or transient shadow maps.")]
+        [Tooltip("The producer of light visibility: shadow rays (hardware ray tracing) or transient shadow maps. Automatic takes rays when the device traces them.")]
         public EVisibilityBackend visibilityBackend;
-        [Tooltip("Shadow map faces rendered per frame to refresh light visibility (0, or at least 6 so a point light refreshes in one frame).")]
-        [Min(0)] public int visibilityMapFacesPerFrame;
-        [Tooltip("Face resolution of a visibility shadow map.")]
+        [Tooltip("Surfels whose light visibility is refreshed per frame, by either backend.")]
+        [Min(0)] public int visibilitySurfelsPerFrame;
+        [Tooltip("Face resolution of a transient visibility shadow map (Shadow Map backend).")]
         [Min(64)] public int visibilityMapResolution;
-        [Tooltip("Shadow rays per frame to refresh light visibility.")]
-        [Min(0)] public int visibilityRaysPerFrame;
-        [Tooltip("Probes whose gather sources are traced again per frame after static geometry changed (needs ray tracing).")]
-        [Min(0)] public int transportProbesPerFrame;
-        [Tooltip("Bricks gathered per frame.")]
+        [Tooltip("Surfels relit per frame; changed inputs first, then the longest unrelit.")]
+        [Min(0)] public int relightSurfelsPerFrame;
+        [Tooltip("Bricks gathered per frame; bricks whose sources changed first, then the longest ungathered.")]
         [Min(0)] public int gatherBricksPerFrame;
-        [Tooltip("Material capture ranges evaluated per frame.")]
-        [Min(0)] public int captureRangesPerFrame;
+        [Tooltip("Probes whose gather sources are traced again per frame after geometry changed, or traced for synthesized pages (needs hardware ray tracing).")]
+        [Min(0)] public int transportProbesPerFrame;
+        [Tooltip("Surfels whose material is captured again per frame after a material changed.")]
+        [Min(0)] public int captureSurfelsPerFrame;
+        [Tooltip("Reflection capture faces relit and filtered per frame.")]
+        [Min(0)] public int reflectionFacesPerFrame;
+        [Tooltip("Synthesize pages around the viewers where no cooked volume covers them, traced at run time (needs hardware ray tracing).")]
+        public bool synthesizePages;
 
         public static GlobalIlluminationSettings Defaults(EGlobalIlluminationProfile profile) => profile switch
         {
             EGlobalIlluminationProfile.Mobile => new GlobalIlluminationSettings
             {
-                profile = profile, visibilityBackend = EVisibilityBackend.Automatic, visibilityMapFacesPerFrame = 6, visibilityMapResolution = 512,
-                visibilityRaysPerFrame = 0, transportProbesPerFrame = 0, gatherBricksPerFrame = 512, captureRangesPerFrame = 4,
+                profile = profile, visibilityBackend = EVisibilityBackend.Automatic, visibilitySurfelsPerFrame = 16384, visibilityMapResolution = 512,
+                relightSurfelsPerFrame = 65536, gatherBricksPerFrame = 512, transportProbesPerFrame = 0, captureSurfelsPerFrame = 2048,
+                reflectionFacesPerFrame = 6, synthesizePages = false,
             },
             EGlobalIlluminationProfile.Standard => new GlobalIlluminationSettings
             {
-                profile = profile, visibilityBackend = EVisibilityBackend.Automatic, visibilityMapFacesPerFrame = 12, visibilityMapResolution = 1024,
-                visibilityRaysPerFrame = 0, transportProbesPerFrame = 256, gatherBricksPerFrame = 4096, captureRangesPerFrame = 16,
+                profile = profile, visibilityBackend = EVisibilityBackend.Automatic, visibilitySurfelsPerFrame = 65536, visibilityMapResolution = 1024,
+                relightSurfelsPerFrame = 262144, gatherBricksPerFrame = 4096, transportProbesPerFrame = 256, captureSurfelsPerFrame = 8192,
+                reflectionFacesPerFrame = 12, synthesizePages = false,
             },
             EGlobalIlluminationProfile.High => new GlobalIlluminationSettings
             {
-                profile = profile, visibilityBackend = EVisibilityBackend.Automatic, visibilityMapFacesPerFrame = 12, visibilityMapResolution = 1024,
-                visibilityRaysPerFrame = 262144, transportProbesPerFrame = 2048, gatherBricksPerFrame = 16384, captureRangesPerFrame = 64,
+                profile = profile, visibilityBackend = EVisibilityBackend.Automatic, visibilitySurfelsPerFrame = 262144, visibilityMapResolution = 1024,
+                relightSurfelsPerFrame = 1048576, gatherBricksPerFrame = 16384, transportProbesPerFrame = 2048, captureSurfelsPerFrame = 32768,
+                reflectionFacesPerFrame = 24, synthesizePages = false,
             },
             _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, "Unknown global illumination profile."),
         };
@@ -52,12 +61,13 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public GlobalIlluminationSettings Normalize()
         {
             GlobalIlluminationSettings normalized = this;
-            normalized.visibilityMapFacesPerFrame = visibilityMapFacesPerFrame == 0 ? 0 : Math.Max(6, visibilityMapFacesPerFrame);
+            normalized.visibilitySurfelsPerFrame = Math.Max(0, visibilitySurfelsPerFrame);
             normalized.visibilityMapResolution = Mathf.ClosestPowerOfTwo(Mathf.Clamp(visibilityMapResolution, 64, 4096));
-            normalized.visibilityRaysPerFrame = Math.Max(0, visibilityRaysPerFrame);
-            normalized.transportProbesPerFrame = Math.Max(0, transportProbesPerFrame);
+            normalized.relightSurfelsPerFrame = Math.Max(0, relightSurfelsPerFrame);
             normalized.gatherBricksPerFrame = Math.Max(0, gatherBricksPerFrame);
-            normalized.captureRangesPerFrame = Math.Max(0, captureRangesPerFrame);
+            normalized.transportProbesPerFrame = Math.Max(0, transportProbesPerFrame);
+            normalized.captureSurfelsPerFrame = Math.Max(0, captureSurfelsPerFrame);
+            normalized.reflectionFacesPerFrame = Math.Max(0, reflectionFacesPerFrame);
             return normalized;
         }
     }

@@ -89,7 +89,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void SurfelCaptureRecord_MatchesHlslByteSize()
         {
             // SurfelCaptureRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
-            Assert.AreEqual(12, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.SurfelCaptureRecord>());
+            Assert.AreEqual(16, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.SurfelCaptureRecord>());
         }
 
         [Test]

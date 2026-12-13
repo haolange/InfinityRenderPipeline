@@ -9,8 +9,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// back faces the probe moves toward the farthest front-facing direction by min(distance - 0.1 spacing, spacing).
     /// Validity: of 64 rays, more than 25 % back-face hits make a probe invalid; an invalid probe takes the gather sources of
     /// the nearest valid probe (same brick first). Directional depth: 4x4 octahedral texels of 16 rays each, the mean hit
-    /// distance clamped to 2 sqrt(3) spacing, stored over that range. Cells: a cell is Boundary when any of the 28 segments
-    /// between two of its valid corners is blocked.
+    /// distance clamped to 2 sqrt(3) spacing, stored over that range with its mean square. Cells: a cell is Boundary when any
+    /// of its corners is invalid or moved by a virtual offset, or any of the 28 segments between two of its corners is blocked.
     /// </summary>
     public static class ProbeStaticBake
     {
@@ -92,20 +92,31 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return backFaces * 4 <= rayCount;
         }
 
-        static void Depth(IRayCaster caster, Vector3 position, float spacing, int raysPerTexel, byte[] depth, int probe)
+        // The mean and mean square of the normalized hit distance per texel: a receiver's Chebyshev test reads the spread, so a
+        // texel whose rays split between a near occluder and a far surface does not pass as clear at the mean.
+        static void Depth(IRayCaster caster, Vector3 position, float spacing, int raysPerTexel, ushort[] depth, int probe)
         {
             float maxDistance = 2.0f * MathF.Sqrt(3.0f) * spacing;
             for (int y = 0; y < DepthTexels; ++y)
                 for (int x = 0; x < DepthTexels; ++x)
                 {
-                    float sum = 0.0f;
+                    float sum = 0.0f, sumSquares = 0.0f;
                     for (int s = 0; s < raysPerTexel; ++s)
                     {
                         Vector3 direction = BakeSampling.OctahedralSample(x, y, DepthTexels, s, raysPerTexel);
-                        sum += caster.TraceClosest(position, direction, maxDistance, out RayHit hit) ? hit.distance : maxDistance;
+                        float distance = caster.TraceClosest(position, direction, maxDistance, out RayHit hit) ? hit.distance / maxDistance : 1.0f;
+                        sum += distance;
+                        sumSquares += distance * distance;
                     }
-                    depth[probe * 16 + y * DepthTexels + x] = (byte)Math.Clamp((int)MathF.Round(sum / raysPerTexel / maxDistance * 255.0f), 0, 255);
+                    depth[probe * 16 + y * DepthTexels + x] = PackDepthMoments(sum / raysPerTexel, sumSquares / raysPerTexel);
                 }
+        }
+
+        public static ushort PackDepthMoments(float mean, float meanSquare)
+        {
+            int first = Math.Clamp((int)MathF.Round(mean * 255.0f), 0, 255);
+            int second = Math.Clamp((int)MathF.Round(meanSquare * 255.0f), 0, 255);
+            return (ushort)(first | (second << 8));
         }
 
         static ulong ClassifyCells(IRayCaster caster, BakeBrick brick)
@@ -120,14 +131,16 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                         {
                             corners[c] = BrickLayout.ProbeIndex(cx + (c & 1), cy + ((c >> 1) & 1), cz + (c >> 2));
                         }
+                        // A corner the hardware filter would read but that is invalid, or that sits elsewhere than its lattice
+                        // point, makes plain trilinear wrong: the receiver must weigh the corners.
                         bool blocked = false;
+                        for (int c = 0; c < 8 && !blocked; ++c)
+                        {
+                            blocked = !brick.valid[corners[c]] || brick.virtualOffsets[corners[c]] != Vector3.Zero;
+                        }
                         for (int i = 0; i < 8 && !blocked; ++i)
                             for (int j = i + 1; j < 8 && !blocked; ++j)
                             {
-                                if (!brick.valid[corners[i]] || !brick.valid[corners[j]])
-                                {
-                                    continue;
-                                }
                                 Vector3 a = brick.probePositions[corners[i]] + brick.virtualOffsets[corners[i]];
                                 Vector3 b = brick.probePositions[corners[j]] + brick.virtualOffsets[corners[j]];
                                 Vector3 delta = b - a;

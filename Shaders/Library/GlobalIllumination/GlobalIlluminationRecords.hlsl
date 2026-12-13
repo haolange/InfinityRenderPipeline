@@ -45,6 +45,7 @@ struct SurfelCaptureRecord
 {
     float u;
     float v;
+    float uvDensity;
     uint vertexColor;
 };
 

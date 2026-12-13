@@ -9,8 +9,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// relight: surfel incoming E/pi = sum of lights (E/pi x cooked visibility) + either the probe feedback (sum of bound
     /// probes' max(0, L0 + 2 L1.n), when the pages shade) or the sky transfer (when they do not); outgoing radiance =
     /// albedo x incoming + emission. gather: probe L0, L1 = averages of the radiance along its sources (the sky, nothing, or a
-    /// surfel's outgoing). Each mode counts the sky once. Quantized mode stores surfel incoming and L0 as B10G11R11 and L1 as
-    /// the dithered UNorm8 ratio, as the GPU does.
+    /// surfel's outgoing). Each mode counts the sky once. Quantized mode stores surfel incoming as B10G11R11 and the probe
+    /// moments as half floats, as the GPU does.
     /// </summary>
     public sealed class ReferenceSolver
     {
@@ -183,7 +183,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                         }
                         ProbeCoefficients coefficients = accumulator.Resolve();
                         int global = b * BrickLayout.ProbesPerBrick + probe;
-                        m_Probes[p][global] = m_Quantized ? Quantize(coefficients, global) : coefficients;
+                        m_Probes[p][global] = m_Quantized ? ProbeCoefficientEncoding.Quantize(coefficients) : coefficients;
                     }
                 }
             }
@@ -202,29 +202,6 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             int dependency = ProbeSourceReference.Dependency(source);
             PageCoord coord = dependency == 0 ? page.coord : page.dependencies[dependency - 1];
             return m_Outgoing[m_PageIndex[coord]][ProbeSourceReference.SurfelIndex(source)];
-        }
-
-        static ProbeCoefficients Quantize(in ProbeCoefficients coefficients, int texel)
-        {
-            Vector3 zeroOrder = PackedRadiance.Quantize(coefficients.zeroOrder);
-            int x = texel % 64, y = texel / 64 % 64, z = texel / 4096;
-            float dither = RatioEncoding.DitherOffset(x, y, z);
-            Vector3 Channel(Vector3 firstOrder, float zero, float rawZero)
-            {
-                Vector3 ratio = RatioEncoding.Ratio(firstOrder, rawZero);
-                var decoded = new Vector3(
-                    RatioEncoding.Decode(RatioEncoding.Encode(ratio.X, dither)),
-                    RatioEncoding.Decode(RatioEncoding.Encode(ratio.Y, dither)),
-                    RatioEncoding.Decode(RatioEncoding.Encode(ratio.Z, dither)));
-                return decoded * zero;
-            }
-            return new ProbeCoefficients
-            {
-                zeroOrder = zeroOrder,
-                firstOrderRed = Channel(coefficients.firstOrderRed, zeroOrder.X, coefficients.zeroOrder.X),
-                firstOrderGreen = Channel(coefficients.firstOrderGreen, zeroOrder.Y, coefficients.zeroOrder.Y),
-                firstOrderBlue = Channel(coefficients.firstOrderBlue, zeroOrder.Z, coefficients.zeroOrder.Z),
-            };
         }
     }
 }

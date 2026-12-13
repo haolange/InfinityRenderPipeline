@@ -85,8 +85,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         public int pageCount => m_PageCount;
 
-        public PageResidency(in GlobalIlluminationProfile profile)
-            : this(profile.shadingPageCapacity, profile.transportPageCapacity, profile.surfelCapacity, profile.atlasBrickCount, profile.seamCapacity)
+        public PageResidency(in GlobalIlluminationCapacity capacity)
+            : this(capacity.shadingPages, capacity.transportPages, capacity.surfels, capacity.atlasBrickCount, capacity.seams)
         {
         }
 

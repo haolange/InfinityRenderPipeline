@@ -12,6 +12,11 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public Vector3 albedo;
         public Vector3 emission;
         public uint owner;
+        // What the material capture evaluates (SurfelCaptureRecord): the dominant owner's area-weighted texture coordinate,
+        // its texture coordinate units per meter and RGBA8 vertex color.
+        public Vector2 uv;
+        public float uvDensity;
+        public uint vertexColor;
         public PageCoord page;
         // Index within its page, in cell order (after packing).
         public int pageIndex;
@@ -27,11 +32,12 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     {
         public int level;
         public int originX, originY, originZ;
-        // Probe world positions, virtual offsets (world), validity, directional depth (16 texels each, [0, 1]).
+        // Probe world positions, virtual offsets (world), validity, directional depth moments (16 texels each: low byte the
+        // mean, high byte the mean square of the hit distance over 2 sqrt3 spacing).
         public readonly Vector3[] probePositions = new Vector3[BrickLayout.ProbesPerBrick];
         public readonly Vector3[] virtualOffsets = new Vector3[BrickLayout.ProbesPerBrick];
         public readonly bool[] valid = new bool[BrickLayout.ProbesPerBrick];
-        public readonly byte[] depth = new byte[BrickLayout.ProbesPerBrick * 16];
+        public readonly ushort[] depth = new ushort[BrickLayout.ProbesPerBrick * 16];
         // Boundary cells: bit c of (high:low).
         public ulong boundaryCells;
         // Gather sources: probe p direction i at p * N + i.

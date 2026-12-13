@@ -82,7 +82,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         void CreateFrame()
         {
-            int transport = profile.transportPageCapacity;
+            int transport = m_Capacity.transportPages;
             m_PageRecords = new NativeArray<ProbePageRecord>(transport, Allocator.Persistent);
             m_DependencySlots = new NativeArray<uint>(transport * (PayloadFormat.MaxDependencies + 1), Allocator.Persistent);
             m_RunRecords = new NativeArray<SurfelVisibilityRun>(transport * VisibilityRunTable.MaxRunsPerPage, Allocator.Persistent);
@@ -340,7 +340,7 @@ namespace InfinityTech.Rendering.SceneModules
         bool TryRefreshRun(int slot, int run, in VisibilityRun record, int worldIndex, LightModule lights)
         {
             if (m_VisibilityBackend != EVisibilityBackend.Ray || !m_RaySceneBuilt || record.valueBase < 0 || record.surfelCount == 0
-                || settings.visibilityRaysPerFrame <= 0)
+                || settings.visibilitySurfelsPerFrame <= 0)
             {
                 return false;
             }
@@ -349,13 +349,12 @@ namespace InfinityTech.Rendering.SceneModules
             // penumbra; the shader spreads them over the source.
             bool extended = (light.flags & LightRecordFlags.Planar) != 0 || light.shape.x > 0.0f || (light.IsDirectional && light.shape.w > 0.0f);
             int samples = extended ? 8 : 1;
-            int rays = record.surfelCount * samples;
-            if (m_VisibilityRaysUsed > 0 && m_VisibilityRaysUsed + rays > settings.visibilityRaysPerFrame)
+            if (m_VisibilityRaysUsed > 0 && m_VisibilityRaysUsed + record.surfelCount > settings.visibilitySurfelsPerFrame)
             {
                 m_RefreshRefused = true;
                 return false;
             }
-            m_VisibilityRaysUsed += rays;
+            m_VisibilityRaysUsed += record.surfelCount;
             InfinityAdditionalLightData data = lights.worldLights[worldIndex];
             m_VisibilityWork.Add(new uint4((uint)slot, (uint)record.valueBase, (uint)worldIndex, unchecked((uint)lights.worldCullingMasks[worldIndex])));
             m_VisibilityWork.Add(new uint4((uint)data.shadowLayer, (uint)samples, 0u, 0u));
@@ -414,7 +413,7 @@ namespace InfinityTech.Rendering.SceneModules
         {
             int brick = (int)payloadReference / BrickLayout.ProbesPerBrick;
             int probe = (int)payloadReference % BrickLayout.ProbesPerBrick;
-            (int x, int y, int z) atlas = BrickLayout.AtlasOrigin(brickBase + brick, profile.atlasBricksX, profile.atlasBricksY);
+            (int x, int y, int z) atlas = BrickLayout.AtlasOrigin(brickBase + brick, m_Capacity.atlasBricksX, m_Capacity.atlasBricksY);
             uint texel = (uint)(atlas.x + probe % 5) | (uint)(atlas.y + probe / 5 % 5) << 10 | (uint)(atlas.z + probe / 25) << 20;
             return texel | SurfelRecord.ResidentProbeRef;
         }
@@ -455,12 +454,14 @@ namespace InfinityTech.Rendering.SceneModules
             int probeFirst = (int)payloadPage.brickFirst * BrickLayout.ProbesPerBrick;
             int probeCount = brickCount * BrickLayout.ProbesPerBrick;
             ReadOnlySpan<uint> statics = reader.Read<uint>(EPayloadSection.ProbeStatic).Slice(probeFirst, probeCount);
-            ReadOnlySpan<byte> depth = reader.Read<byte>(EPayloadSection.ProbeDepth).Slice(probeFirst * 16, probeCount * 16);
+            // Two quads per probe: its 16 depth moment texels (ushort each), two per uint in row order.
+            ReadOnlySpan<ushort> depth = reader.Read<ushort>(EPayloadSection.ProbeDepth).Slice(probeFirst * 16, probeCount * 16);
             for (int p = 0; p < probeCount; ++p)
             {
                 m_ProbeStaticWords.Add(statics[p]);
-                ReadOnlySpan<byte> probeDepth = depth.Slice(p * 16, 16);
-                m_ProbeDepthQuads.Add(new uint4(PackBytes(probeDepth, 0), PackBytes(probeDepth, 4), PackBytes(probeDepth, 8), PackBytes(probeDepth, 12)));
+                ReadOnlySpan<ushort> probeDepth = depth.Slice(p * 16, 16);
+                m_ProbeDepthQuads.Add(new uint4(PackTexels(probeDepth, 0), PackTexels(probeDepth, 2), PackTexels(probeDepth, 4), PackTexels(probeDepth, 6)));
+                m_ProbeDepthQuads.Add(new uint4(PackTexels(probeDepth, 8), PackTexels(probeDepth, 10), PackTexels(probeDepth, 12), PackTexels(probeDepth, 14)));
             }
 
             ReadOnlySpan<ProbeSeamRecord> seams = reader.Read<ProbeSeamRecord>(EPayloadSection.Seams).Slice((int)payloadPage.seamFirst, (int)payloadPage.seamCount);
@@ -469,7 +470,7 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 int brick = (int)seam.destinationTexel / BrickLayout.ProbesPerBrick;
                 int probe = (int)seam.destinationTexel % BrickLayout.ProbesPerBrick;
-                (int x, int y, int z) atlas = BrickLayout.AtlasOrigin(allocation.brickBase + brick, profile.atlasBricksX, profile.atlasBricksY);
+                (int x, int y, int z) atlas = BrickLayout.AtlasOrigin(allocation.brickBase + brick, m_Capacity.atlasBricksX, m_Capacity.atlasBricksY);
                 m_SeamUploads.Add(new ProbeSeamRecord
                 {
                     destinationTexel = (uint)(atlas.x + probe % 5) | (uint)(atlas.y + probe / 5 % 5) << 10 | (uint)(atlas.z + probe / 25) << 20,
@@ -478,8 +479,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        static uint PackBytes(ReadOnlySpan<byte> bytes, int start) =>
-            bytes[start] | (uint)bytes[start + 1] << 8 | (uint)bytes[start + 2] << 16 | (uint)bytes[start + 3] << 24;
+        static uint PackTexels(ReadOnlySpan<ushort> texels, int start) => texels[start] | (uint)texels[start + 1] << 16;
 
         // Cooked values of runs whose light still has its cooked hash: written into the cache before the relight and staged
         // produced for the light's hash and the current static caster revision.
@@ -516,6 +516,6 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // Receivers sample once a committed frame uploaded the field; a position outside the shading pages is a miss.
-        public GlobalIlluminationUniform ResolveUniform(int frameIndex) => GlobalIlluminationUniform.Create(profile, m_FieldPublished, frameIndex);
+        public GlobalIlluminationUniform ResolveUniform(int frameIndex) => GlobalIlluminationUniform.Create(profile, m_Capacity, m_FieldPublished, frameIndex);
     }
 }

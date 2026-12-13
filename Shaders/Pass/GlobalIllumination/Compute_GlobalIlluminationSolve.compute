@@ -36,22 +36,20 @@ StructuredBuffer<uint2> SRV_GlobalIlluminationUploadPairs;
 StructuredBuffer<uint> SRV_GlobalIlluminationUploadWords;
 StructuredBuffer<uint4> SRV_GlobalIlluminationUploadQuads;
 
-Texture3D<float3> SRV_ProbeL0;
-Texture3D<float4> SRV_ProbeL1X;
-Texture3D<float4> SRV_ProbeL1Y;
-Texture3D<float4> SRV_ProbeL1Z;
+Texture3D<float4> SRV_ProbeRadianceRed;
+Texture3D<float4> SRV_ProbeRadianceGreen;
+Texture3D<float4> SRV_ProbeRadianceBlue;
 Texture2D<float3> SRV_SurfelIncoming;
 Texture2D<float4> SRV_SurfelAlbedo;
 Texture2D<float3> SRV_SurfelEmissive;
 Texture2D<float> SRV_VisibilityCache;
 
 RWTexture3D<uint> UAV_GlobalIlluminationPageTable;
-RWTexture3D<float3> UAV_ProbeL0;
-RWTexture3D<float4> UAV_ProbeL1X;
-RWTexture3D<float4> UAV_ProbeL1Y;
-RWTexture3D<float4> UAV_ProbeL1Z;
+RWTexture3D<float4> UAV_ProbeRadianceRed;
+RWTexture3D<float4> UAV_ProbeRadianceGreen;
+RWTexture3D<float4> UAV_ProbeRadianceBlue;
 RWTexture3D<float4> UAV_ProbeStatic;
-RWTexture2D<float> UAV_ProbeDepth;
+RWTexture2D<float2> UAV_ProbeDepth;
 RWTexture2D<float3> UAV_SurfelIncoming;
 RWTexture2D<float4> UAV_SurfelAlbedo;
 RWTexture2D<float3> UAV_SurfelEmissive;
@@ -93,16 +91,29 @@ float3 SkyThroughTransfer(float4 transfer)
     return max(irradiance, 0);
 }
 
+ProbeMoments LoadProbe(uint3 texel)
+{
+    ProbeMoments moments;
+    moments.red = SRV_ProbeRadianceRed[texel];
+    moments.green = SRV_ProbeRadianceGreen[texel];
+    moments.blue = SRV_ProbeRadianceBlue[texel];
+    return moments;
+}
+
+void StoreProbe(uint3 texel, ProbeMoments moments)
+{
+    UAV_ProbeRadianceRed[texel] = moments.red;
+    UAV_ProbeRadianceGreen[texel] = moments.green;
+    UAV_ProbeRadianceBlue[texel] = moments.blue;
+}
+
 // E / pi of a published probe for a normal: L0 + 2 L1.n per channel, never negative.
 float3 ProbeIrradiance(uint3 texel, float3 normal)
 {
-    float3 zeroOrder = SRV_ProbeL0[texel];
-    float3 ratioX = DecodeRatio(SRV_ProbeL1X[texel].rgb);
-    float3 ratioY = DecodeRatio(SRV_ProbeL1Y[texel].rgb);
-    float3 ratioZ = DecodeRatio(SRV_ProbeL1Z[texel].rgb);
-    float3 firstOrder = ratioX * normal.x + ratioY * normal.y + ratioZ * normal.z;
-    return max(zeroOrder * (1.0 + 2.0 * firstOrder), 0);
+    return EvaluateProbeMoments(LoadProbe(texel), normal);
 }
+
+float2 UnpackDepthMoments(uint bits) { return float2(bits & 0xFFu, (bits >> 8) & 0xFFu) / 255.0; }
 
 // ---- Uploads -------------------------------------------------------------------------------------------------------------
 
@@ -119,8 +130,7 @@ void UploadPageTable(uint3 id : SV_DispatchThreadID)
     UAV_GlobalIlluminationPageTable[UnpackTexel(pair.x)] = pair.y;
 }
 
-// One group per uploaded brick (work list = brick slots): its probes' statics and depth, and cleared radiance (ratio 0 is
-// the exact code 127).
+// One group per uploaded brick (work list = brick slots): its probes' statics and depth moments, and cleared radiance.
 [numthreads(5, 5, 5)]
 void UploadProbeStatic(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadID)
 {
@@ -130,23 +140,23 @@ void UploadProbeStatic(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadI
     uint3 texel = BrickAtlasOrigin(brickSlot) + local;
     uint element = listIndex * GI_PROBES_PER_BRICK + probe;
     UAV_ProbeStatic[texel] = UnpackSNorm4(SRV_GlobalIlluminationUploadWords[element]);
-    UAV_ProbeL0[texel] = 0;
-    UAV_ProbeL1X[texel] = float4(127.0 / 255.0, 127.0 / 255.0, 127.0 / 255.0, 1);
-    UAV_ProbeL1Y[texel] = float4(127.0 / 255.0, 127.0 / 255.0, 127.0 / 255.0, 1);
-    UAV_ProbeL1Z[texel] = float4(127.0 / 255.0, 127.0 / 255.0, 127.0 / 255.0, 1);
+    StoreProbe(texel, (ProbeMoments)0);
 
-    // 4 x 4 octahedral depth per probe, probes in rows of 1024.
+    // 4 x 4 octahedral depth moments per probe, probes in rows of 1024: two quads, each two rows of four RG8 texels.
     uint globalProbe = brickSlot * GI_PROBES_PER_BRICK + probe;
     uint2 origin = uint2(globalProbe % 1024u, globalProbe / 1024u) * 4u;
-    uint4 depth = SRV_GlobalIlluminationUploadQuads[element];
     [unroll]
-    for (uint row = 0; row < 4u; ++row)
+    for (uint part = 0; part < 2u; ++part)
     {
-        float4 values = UnpackUNorm4(depth[row]);
-        UAV_ProbeDepth[origin + uint2(0, row)] = values.x;
-        UAV_ProbeDepth[origin + uint2(1, row)] = values.y;
-        UAV_ProbeDepth[origin + uint2(2, row)] = values.z;
-        UAV_ProbeDepth[origin + uint2(3, row)] = values.w;
+        uint4 depth = SRV_GlobalIlluminationUploadQuads[element * 2u + part];
+        [unroll]
+        for (uint word = 0; word < 4u; ++word)
+        {
+            uint row = part * 2u + word / 2u;
+            uint column = (word & 1u) * 2u;
+            UAV_ProbeDepth[origin + uint2(column, row)] = UnpackDepthMoments(depth[word]);
+            UAV_ProbeDepth[origin + uint2(column + 1u, row)] = UnpackDepthMoments(depth[word] >> 16);
+        }
     }
 }
 
@@ -302,27 +312,21 @@ void ProbeGather(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadID)
     uint rotation = LatticeRotation(lattice);
     uint count = (uint)atlasParams.w;
 
-    float3 sum0 = 0, sumX = 0, sumY = 0, sumZ = 0;
+    // Equal-solid-angle samples: L0 and L1 are the averages of L and L w (SphericalAccumulator).
+    ProbeMoments sum = (ProbeMoments)0;
     for (uint i = 0; i < count; ++i)
     {
         float3 direction = RotateGatherDirection(FibonacciDirection(i, count), rotation);
         float3 radiance = SourceRadiance(SRV_GlobalIlluminationSources[brick.sourceBase + probe * count + i], direction, pageSlot, page);
-        sum0 += radiance;
-        sumX += radiance * direction.x;
-        sumY += radiance * direction.y;
-        sumZ += radiance * direction.z;
+        sum.red += radiance.r * float4(1.0, direction);
+        sum.green += radiance.g * float4(1.0, direction);
+        sum.blue += radiance.b * float4(1.0, direction);
     }
-    float3 zeroOrder = sum0 / count;
-    float3 ratioR = FirstOrderRatio(float3(sumX.r, sumY.r, sumZ.r) / count, zeroOrder.r);
-    float3 ratioG = FirstOrderRatio(float3(sumX.g, sumY.g, sumZ.g) / count, zeroOrder.g);
-    float3 ratioB = FirstOrderRatio(float3(sumX.b, sumY.b, sumZ.b) / count, zeroOrder.b);
-
-    uint3 texel = BrickAtlasOrigin(brickSlot) + local;
-    float dither = GatherDitherOffset(texel);
-    UAV_ProbeL0[texel] = zeroOrder;
-    UAV_ProbeL1X[texel] = float4(EncodeRatio(ratioR.x, dither), EncodeRatio(ratioG.x, dither), EncodeRatio(ratioB.x, dither), 1);
-    UAV_ProbeL1Y[texel] = float4(EncodeRatio(ratioR.y, dither), EncodeRatio(ratioG.y, dither), EncodeRatio(ratioB.y, dither), 1);
-    UAV_ProbeL1Z[texel] = float4(EncodeRatio(ratioR.z, dither), EncodeRatio(ratioG.z, dither), EncodeRatio(ratioB.z, dither), 1);
+    float inverseCount = 1.0 / count;
+    sum.red *= inverseCount;
+    sum.green *= inverseCount;
+    sum.blue *= inverseCount;
+    StoreProbe(BrickAtlasOrigin(brickSlot) + local, sum);
 }
 
 // ---- Seams ---------------------------------------------------------------------------------------------------------------
@@ -343,25 +347,18 @@ void SeamResolve(uint3 id : SV_DispatchThreadID)
     uint3 origin = BrickAtlasOrigin(sourceSlot);
     uint3 base = min((uint3)floor(position), 3u);
     float3 f = position - base;
-    float3 zeroOrder = 0, firstX = 0, firstY = 0, firstZ = 0;
+    ProbeMoments value = (ProbeMoments)0;
     [unroll]
     for (uint corner = 0; corner < 8u; ++corner)
     {
         uint3 offset = uint3(corner & 1u, (corner >> 1) & 1u, corner >> 2);
         float3 w3 = offset != 0u ? f : 1.0 - f;
-        float weight = w3.x * w3.y * w3.z;
-        uint3 texel = origin + base + offset;
-        float3 l0 = SRV_ProbeL0[texel];
-        zeroOrder += weight * l0;
-        firstX += weight * l0 * DecodeRatio(SRV_ProbeL1X[texel].rgb);
-        firstY += weight * l0 * DecodeRatio(SRV_ProbeL1Y[texel].rgb);
-        firstZ += weight * l0 * DecodeRatio(SRV_ProbeL1Z[texel].rgb);
+        AccumulateProbeMoments(value, LoadProbe(origin + base + offset), w3.x * w3.y * w3.z);
     }
-    uint index = element * 4u;
-    UAV_GlobalIlluminationSeamValues[index] = float4(zeroOrder, 0);
-    UAV_GlobalIlluminationSeamValues[index + 1u] = float4(firstX, 0);
-    UAV_GlobalIlluminationSeamValues[index + 2u] = float4(firstY, 0);
-    UAV_GlobalIlluminationSeamValues[index + 3u] = float4(firstZ, 0);
+    uint index = element * 3u;
+    UAV_GlobalIlluminationSeamValues[index] = value.red;
+    UAV_GlobalIlluminationSeamValues[index + 1u] = value.green;
+    UAV_GlobalIlluminationSeamValues[index + 2u] = value.blue;
 }
 
 [numthreads(64, 1, 1)]
@@ -373,18 +370,10 @@ void SeamApply(uint3 id : SV_DispatchThreadID)
         return;
     }
     ProbeSeamRecord seam = SRV_GlobalIlluminationSeams[SRV_GlobalIlluminationWorkList[element]];
-    uint3 texel = UnpackTexel(seam.destinationTexel);
-    uint index = element * 4u;
-    float3 zeroOrder = UAV_GlobalIlluminationSeamValues[index].rgb;
-    float3 firstX = UAV_GlobalIlluminationSeamValues[index + 1u].rgb;
-    float3 firstY = UAV_GlobalIlluminationSeamValues[index + 2u].rgb;
-    float3 firstZ = UAV_GlobalIlluminationSeamValues[index + 3u].rgb;
-    float3 ratioR = FirstOrderRatio(float3(firstX.r, firstY.r, firstZ.r), zeroOrder.r);
-    float3 ratioG = FirstOrderRatio(float3(firstX.g, firstY.g, firstZ.g), zeroOrder.g);
-    float3 ratioB = FirstOrderRatio(float3(firstX.b, firstY.b, firstZ.b), zeroOrder.b);
-    float dither = GatherDitherOffset(texel);
-    UAV_ProbeL0[texel] = zeroOrder;
-    UAV_ProbeL1X[texel] = float4(EncodeRatio(ratioR.x, dither), EncodeRatio(ratioG.x, dither), EncodeRatio(ratioB.x, dither), 1);
-    UAV_ProbeL1Y[texel] = float4(EncodeRatio(ratioR.y, dither), EncodeRatio(ratioG.y, dither), EncodeRatio(ratioB.y, dither), 1);
-    UAV_ProbeL1Z[texel] = float4(EncodeRatio(ratioR.z, dither), EncodeRatio(ratioG.z, dither), EncodeRatio(ratioB.z, dither), 1);
+    uint index = element * 3u;
+    ProbeMoments value;
+    value.red = UAV_GlobalIlluminationSeamValues[index];
+    value.green = UAV_GlobalIlluminationSeamValues[index + 1u];
+    value.blue = UAV_GlobalIlluminationSeamValues[index + 2u];
+    StoreProbe(UnpackTexel(seam.destinationTexel), value);
 }

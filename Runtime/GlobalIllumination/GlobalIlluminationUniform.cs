@@ -18,16 +18,16 @@ namespace InfinityTech.Rendering.GlobalIllumination
         // x = normal bias, y = view bias (finest spacings), z = 1 when receivers sample the field, w = frame index.
         public Vector4 biasParams;
 
-        public static GlobalIlluminationUniform Create(in GlobalIlluminationProfile profile, bool sampling, int frameIndex)
+        public static GlobalIlluminationUniform Create(in GlobalIlluminationProfile profile, in GlobalIlluminationCapacity capacity, bool sampling, int frameIndex)
         {
-            int texelsX = profile.atlasBricksX * BrickLayout.ProbesPerAxis;
-            int texelsY = profile.atlasBricksY * BrickLayout.ProbesPerAxis;
-            int texelsZ = profile.atlasBricksZ * BrickLayout.ProbesPerAxis;
+            int texelsX = capacity.atlasBricksX * BrickLayout.ProbesPerAxis;
+            int texelsY = capacity.atlasBricksY * BrickLayout.ProbesPerAxis;
+            int texelsZ = capacity.atlasBricksZ * BrickLayout.ProbesPerAxis;
             return new GlobalIlluminationUniform
             {
                 pageParams = new Vector4(1.0f / PageAddress.PageSize, profile.indexResolution, profile.finestBrickSize, profile.finestSpacing),
                 atlasParams = new Vector4(1.0f / texelsX, 1.0f / texelsY, 1.0f / texelsZ, profile.gatherDirectionCount),
-                atlasBricks = new uint4((uint)profile.atlasBricksX, (uint)profile.atlasBricksY, (uint)profile.atlasBricksZ, (uint)profile.levelCount),
+                atlasBricks = new uint4((uint)capacity.atlasBricksX, (uint)capacity.atlasBricksY, (uint)capacity.atlasBricksZ, (uint)profile.levelCount),
                 biasParams = new Vector4(0.3f, 0.1f, sampling ? 1.0f : 0.0f, frameIndex),
             };
         }

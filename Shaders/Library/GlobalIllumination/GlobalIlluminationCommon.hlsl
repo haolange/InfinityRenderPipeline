@@ -2,7 +2,8 @@
 #define INFINITY_GLOBAL_ILLUMINATION_COMMON_INCLUDED
 
 // Shared definitions of the global illumination solver and its receivers. Every encoding here mirrors the engine-free core
-// (Runtime/GlobalIllumination/Core): ProbeDirections, RatioEncoding, PageAddress, BrickLayout, SurfelRecord packing.
+// (Runtime/GlobalIllumination/Core): ProbeDirections, ProbeCoefficientEncoding, PageAddress, BrickLayout, SurfelRecord and
+// ProbeSourceReference packing.
 
 #include "GlobalIlluminationRecords.hlsl"
 
@@ -110,31 +111,28 @@ uint LatticeRotation(int3 lattice)
     return hash & (GI_ROTATION_COUNT - 1u);
 }
 
-// ---- Encodings ---------------------------------------------------------------------------------------------------------
+// ---- Probe radiance moments (ProbeCoefficientEncoding) ------------------------------------------------------------------
 
-// RatioEncoding: the stored UNorm of a ratio in [-1, 1] with the texel's spatial dither, and its decode (zero is exact).
-float GatherDitherOffset(uint3 texel)
+// One probe's moments: per color channel (L0, L1x, L1y, L1z), linear in radiance, so they interpolate and blend exactly.
+struct ProbeMoments
 {
-    float2 pixel = float2(texel.x + texel.z * 17u, texel.y + texel.z * 17u) + 0.5;
-    float inner = frac(pixel.x * 0.06711056 + pixel.y * 0.00583715);
-    return frac(52.9829189 * inner) - 0.5;
+    float4 red;
+    float4 green;
+    float4 blue;
+};
+
+// E / pi for a normal: L0 + 2 L1.n per channel, never negative.
+float3 EvaluateProbeMoments(ProbeMoments moments, float3 normal)
+{
+    float4 basis = float4(1.0, 2.0 * normal);
+    return max(float3(dot(moments.red, basis), dot(moments.green, basis), dot(moments.blue, basis)), 0.0);
 }
 
-float EncodeRatio(float ratio, float dither)
+void AccumulateProbeMoments(inout ProbeMoments sum, ProbeMoments moments, float weight)
 {
-    float value = 127.0 * clamp(ratio, -1.0, 1.0) + 127.0;
-    value = value > 0.0 ? value + dither : value;
-    return clamp(round(value), 0.0, 254.0) / 255.0;
-}
-
-float3 DecodeRatio(float3 stored) { return stored * (255.0 / 127.0) - 1.0; }
-
-// The channel's ratio vector L1 / L0, clamped to length 1.
-float3 FirstOrderRatio(float3 firstOrder, float zeroOrder)
-{
-    float3 ratio = firstOrder / max(zeroOrder, 1e-6);
-    float lengthSquared = dot(ratio, ratio);
-    return lengthSquared > 1.0 ? ratio * rsqrt(lengthSquared) : ratio;
+    sum.red += weight * moments.red;
+    sum.green += weight * moments.green;
+    sum.blue += weight * moments.blue;
 }
 
 float3 DecodeOctahedral(float2 e)
@@ -180,8 +178,10 @@ float3 DecodePackedRadiance(uint bits)
 
 // ---- Probe sources ------------------------------------------------------------------------------------------------------
 
-bool IsSurfelSource(uint source) { return source < PROBE_SOURCE_ABSORB; }
+// ProbeSourceReference: a surfel reference has bit 31 clear.
+bool IsSurfelSource(uint source) { return (source & 0x80000000u) == 0u; }
 uint SourceSurfel(uint source) { return source & 0xFFFFFu; }
-uint SourceDependency(uint source) { return (source >> 20) & 0xFFu; }
+uint SourceDependency(uint source) { return (source >> 20) & 0x1Fu; }
+uint SourceGeneration(uint source) { return (source >> 25) & 0x3Fu; }
 
 #endif

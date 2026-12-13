@@ -18,7 +18,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             var bricks = new List<PayloadBrick>();
             var sources = new List<uint>();
             var statics = new List<uint>();
-            var depth = new List<byte>();
+            var depth = new List<ushort>();
             var surfels = new List<SurfelRecord>();
             var captureRecords = new List<SurfelCaptureRecord>();
             var surfelAlbedo = new List<uint>();
@@ -67,7 +67,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 foreach (BakeSurfel surfel in page.surfels)
                 {
                     surfels.Add(PackSurfel(surfel, page.coord));
-                    captureRecords.Add(default);
+                    captureRecords.Add(new SurfelCaptureRecord { u = surfel.uv.X, v = surfel.uv.Y, uvDensity = surfel.uvDensity, vertexColor = surfel.vertexColor });
                     surfelAlbedo.Add(PackAlbedo(surfel.albedo));
                     surfelEmission.Add(PackedRadiance.Encode(surfel.emission));
                 }
@@ -126,7 +126,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 Section(EPayloadSection.Bricks, bricks),
                 Section(EPayloadSection.ProbeSources, sources),
                 Section(EPayloadSection.ProbeStatic, statics),
-                (EPayloadSection.ProbeDepth, depth.ToArray(), 1),
+                Section(EPayloadSection.ProbeDepth, depth),
                 Section(EPayloadSection.Surfels, surfels),
                 Section(EPayloadSection.SurfelCaptures, captureRecords),
                 Section(EPayloadSection.SurfelAlbedo, surfelAlbedo),

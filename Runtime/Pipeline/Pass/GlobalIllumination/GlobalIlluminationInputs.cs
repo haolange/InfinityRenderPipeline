@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline
     internal struct GlobalIlluminationInputs
     {
         public bool active;
-        public RGTextureHandle pageTableHandle, probeL0Handle, probeL1XHandle, probeL1YHandle, probeL1ZHandle, probeStaticHandle, probeDepthHandle;
+        public RGTextureHandle pageTableHandle, probeRedHandle, probeGreenHandle, probeBlueHandle, probeStaticHandle, probeDepthHandle;
         public RGBufferHandle pagesHandle, indexHandle, bricksHandle;
 
         internal static GlobalIlluminationInputs Query(RGBuilder graph, GlobalIlluminationModule module)
@@ -36,10 +36,9 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 active = true,
                 pageTableHandle = graph.ImportTexture(pools.AcquireTexture(EGlobalIlluminationTexture.PageTable, out _)),
-                probeL0Handle = graph.ImportTexture(pools.AcquireTexture(EGlobalIlluminationTexture.ProbeL0, out _)),
-                probeL1XHandle = graph.ImportTexture(pools.AcquireTexture(EGlobalIlluminationTexture.ProbeL1X, out _)),
-                probeL1YHandle = graph.ImportTexture(pools.AcquireTexture(EGlobalIlluminationTexture.ProbeL1Y, out _)),
-                probeL1ZHandle = graph.ImportTexture(pools.AcquireTexture(EGlobalIlluminationTexture.ProbeL1Z, out _)),
+                probeRedHandle = graph.ImportTexture(pools.AcquireTexture(EGlobalIlluminationTexture.ProbeRadianceRed, out _)),
+                probeGreenHandle = graph.ImportTexture(pools.AcquireTexture(EGlobalIlluminationTexture.ProbeRadianceGreen, out _)),
+                probeBlueHandle = graph.ImportTexture(pools.AcquireTexture(EGlobalIlluminationTexture.ProbeRadianceBlue, out _)),
                 probeStaticHandle = graph.ImportTexture(pools.AcquireTexture(EGlobalIlluminationTexture.ProbeStatic, out _)),
                 probeDepthHandle = graph.ImportTexture(pools.AcquireTexture(EGlobalIlluminationTexture.ProbeDepth, out _)),
                 pagesHandle = graph.ImportBuffer(pools.AcquireBuffer(EGlobalIlluminationBuffer.Pages)),
@@ -55,10 +54,9 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
             passHandle.ReadTexture(pageTableHandle);
-            passHandle.ReadTexture(probeL0Handle);
-            passHandle.ReadTexture(probeL1XHandle);
-            passHandle.ReadTexture(probeL1YHandle);
-            passHandle.ReadTexture(probeL1ZHandle);
+            passHandle.ReadTexture(probeRedHandle);
+            passHandle.ReadTexture(probeGreenHandle);
+            passHandle.ReadTexture(probeBlueHandle);
             passHandle.ReadTexture(probeStaticHandle);
             passHandle.ReadTexture(probeDepthHandle);
             passHandle.ReadBuffer(pagesHandle);
@@ -74,10 +72,9 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
             commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.PageTable], pageTableHandle);
-            commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeL0], probeL0Handle);
-            commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeL1X], probeL1XHandle);
-            commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeL1Y], probeL1YHandle);
-            commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeL1Z], probeL1ZHandle);
+            commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeRadianceRed], probeRedHandle);
+            commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeRadianceGreen], probeGreenHandle);
+            commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeRadianceBlue], probeBlueHandle);
             commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeStatic], probeStaticHandle);
             commands.SetGlobalTexture(GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeDepth], probeDepthHandle);
             commands.SetGlobalBuffer(GlobalIlluminationPassUtilityData.SRV_PagesID, pagesHandle);

@@ -24,16 +24,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             GlobalIlluminationSettings settings = GlobalIlluminationSettings.Defaults(EGlobalIlluminationProfile.High).Normalize();
             Assert.IsTrue(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.Ray, settings));
             Assert.IsFalse(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.ShadowMap, settings), "The shadow map producer refreshes nothing yet.");
-            settings.visibilityRaysPerFrame = 0;
+            settings.visibilitySurfelsPerFrame = 0;
             Assert.IsFalse(GlobalIlluminationModule.ResolveRefreshing(EVisibilityBackend.Ray, settings));
         }
 
         [Test]
-        public void Settings_NormalizeKeepsAPointLightInOneFrame()
+        public void Settings_NormalizeClampsBudgetsAndTheMapResolution()
         {
-            var settings = new GlobalIlluminationSettings { visibilityMapFacesPerFrame = 2, visibilityMapResolution = 700 };
+            var settings = new GlobalIlluminationSettings { visibilitySurfelsPerFrame = -3, relightSurfelsPerFrame = -1, visibilityMapResolution = 700 };
             GlobalIlluminationSettings normalized = settings.Normalize();
-            Assert.AreEqual(6, normalized.visibilityMapFacesPerFrame);
+            Assert.AreEqual(0, normalized.visibilitySurfelsPerFrame);
+            Assert.AreEqual(0, normalized.relightSurfelsPerFrame);
             Assert.AreEqual(512, normalized.visibilityMapResolution);
         }
 

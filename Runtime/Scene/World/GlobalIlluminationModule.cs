@@ -31,8 +31,10 @@ namespace InfinityTech.Rendering.SceneModules
         public readonly GlobalIlluminationSettings settings;
         public readonly GlobalIlluminationProfile profile;
 
-        readonly PageResidency m_Residency;
-        readonly VisibilityRunTable m_Runs;
+        // Sized by the directory's capacity: replaced, with the pools' resources, when a new directory needs another.
+        GlobalIlluminationCapacity m_Capacity;
+        PageResidency m_Residency;
+        VisibilityRunTable m_Runs;
         // The viewers residency follows: every Game or Scene view camera seen within the last InterestLifetime frames. Each
         // view is its own Render call, so one call's cameras alone would move the residency back and forth between them.
         const int MaxInterests = 8;
@@ -80,6 +82,8 @@ namespace InfinityTech.Rendering.SceneModules
 
         public PageResidency residency => m_Residency;
 
+        public GlobalIlluminationCapacity capacity => m_Capacity;
+
         // Null until the first staged frame of an enabled module on a device with every format.
         public GlobalIlluminationPools pools => m_Pools;
 
@@ -98,8 +102,9 @@ namespace InfinityTech.Rendering.SceneModules
             this.enabled = enabled;
             this.settings = settings.Normalize();
             profile = GlobalIlluminationProfile.Create(this.settings.profile);
-            m_Residency = new PageResidency(profile);
-            m_Runs = new VisibilityRunTable(profile.visibilityValueCapacity);
+            m_Capacity = GlobalIlluminationCapacity.Of(profile, ReadOnlySpan<ResidencyPage>.Empty);
+            m_Residency = new PageResidency(m_Capacity);
+            m_Runs = new VisibilityRunTable(m_Capacity.visibilityValues);
             m_ResourcePool = resourcePool;
         }
 
@@ -135,7 +140,7 @@ namespace InfinityTech.Rendering.SceneModules
         // TODO: the ShadowMap producer is not implemented (GlobalIlluminationModule.Frame.cs TryRefreshRun); until it is, the
         // ShadowMap backend refreshes nothing and its stale runs weigh 0.
         public static bool ResolveRefreshing(EVisibilityBackend backend, in GlobalIlluminationSettings settings) =>
-            backend == EVisibilityBackend.Ray && settings.visibilityRaysPerFrame > 0;
+            backend == EVisibilityBackend.Ray && settings.visibilitySurfelsPerFrame > 0;
 
         /// <summary>
         /// Stages this frame: the directory when the volume table changed, the residency around the recent viewers (kept when
@@ -338,7 +343,7 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 return false;
             }
-            m_Pools = new GlobalIlluminationPools(m_ResourcePool, profile);
+            m_Pools = new GlobalIlluminationPools(m_ResourcePool, profile, m_Capacity);
             return true;
         }
 
@@ -352,6 +357,20 @@ namespace InfinityTech.Rendering.SceneModules
                 }
             }
             m_Directory = GlobalIlluminationDirectory.Create(table.components, profile);
+            var capacity = GlobalIlluminationCapacity.Of(profile, new ReadOnlySpan<ResidencyPage>(m_Directory.pages, 0, m_Directory.pageCount));
+            if (!capacity.Equals(m_Capacity))
+            {
+                // Every allocation of the old residency and run table goes with them: their GPU resources retire whole, and
+                // the new pools' textures report created, so the frame reseeds from cooked data.
+                m_Capacity = capacity;
+                m_Residency = new PageResidency(capacity);
+                m_Runs = new VisibilityRunTable(capacity.visibilityValues);
+                m_RetireTickets.Clear();
+                m_PendingCookedRuns.Clear();
+                m_Pools?.SetCapacity(capacity);
+                // The frame's page, dependency and run records follow the transport capacity.
+                DisposeFrame();
+            }
             m_Residency.SetDirectory(m_Directory.pages, m_Directory.pageCount, m_Directory.dependencies);
             m_PageRuns = new List<int>[m_Directory.pageCount];
             m_Counters.componentsWithoutAsset = m_Directory.componentsWithoutAsset;
