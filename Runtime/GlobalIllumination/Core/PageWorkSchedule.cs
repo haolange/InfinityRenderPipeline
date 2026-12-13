@@ -56,6 +56,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
         /// <summary>Whether the page has no pass owed since it entered, as of the last committed frame.</summary>
         public bool IsComplete(int page) => m_Committed[page].remaining == 0;
 
+        /// <summary>The frame the page's last complete pass ended, as of the last committed frame.</summary>
+        public int LastCompleted(int page) => m_Committed[page].lastCompleted;
+
         /// <summary>
         /// Appends (page, unit) pairs for this frame to output, at most budget of them; pages and unitCounts are parallel (the
         /// resident pages taking part and their unit counts).

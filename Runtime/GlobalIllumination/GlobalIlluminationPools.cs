@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
@@ -8,10 +9,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
 {
     public enum EGlobalIlluminationBuffer
     {
-        Pages, Index, Bricks, Sources, Dependencies, Surfels, Runs, Seams, Lights, SeamValues,
+        Pages, Index, Bricks, Sources, Dependencies, Surfels, Runs, Seams, Lights, SeamValues, ReflectionBindings,
         // Upload streams, grown to the next power of two of their use.
         UploadPairs, UploadWords, UploadQuads, UploadSurfelQuads, UploadVisibilityQuads, UploadBrickSlots, WorkRelightChunks, WorkBricks, WorkSeams, VisibilityWork,
-        ShadowWork, ShadowViews, CapturePoints,
+        ShadowWork, ShadowViews, CapturePoints, ReflectionWork,
     }
 
     public enum EGlobalIlluminationTexture
@@ -41,6 +42,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Shader.PropertyToID("GlobalIlluminationBufferSeams"),
             Shader.PropertyToID("GlobalIlluminationBufferLights"),
             Shader.PropertyToID("GlobalIlluminationBufferSeamValues"),
+            Shader.PropertyToID("GlobalIlluminationBufferReflectionBindings"),
             Shader.PropertyToID("GlobalIlluminationBufferUploadPairs"),
             Shader.PropertyToID("GlobalIlluminationBufferUploadWords"),
             Shader.PropertyToID("GlobalIlluminationBufferUploadQuads"),
@@ -54,6 +56,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Shader.PropertyToID("GlobalIlluminationBufferShadowWork"),
             Shader.PropertyToID("GlobalIlluminationBufferShadowViews"),
             Shader.PropertyToID("GlobalIlluminationBufferCapturePoints"),
+            Shader.PropertyToID("GlobalIlluminationBufferReflectionWork"),
         };
         static readonly int[] s_TextureIDs =
         {
@@ -68,6 +71,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Shader.PropertyToID("GlobalIlluminationTextureSurfelEmissive"),
             Shader.PropertyToID("GlobalIlluminationTextureVisibilityCache"),
         };
+
+        // One relit cube per reflection slot (AcquireReflection).
+        static readonly int[] s_ReflectionIDs = Enumerable.Range(0, GlobalIlluminationCapacity.MaxResidentReflections)
+            .Select(slot => Shader.PropertyToID("GlobalIlluminationTextureReflection" + slot)).ToArray();
 
         // Resource names in enum order, resolved once (a per-acquire ToString would allocate at frame rate).
         static readonly string[] s_BufferNames = Enum.GetNames(typeof(EGlobalIlluminationBuffer));
@@ -135,6 +142,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 EGlobalIlluminationBuffer.Surfels => new BufferDescriptor(m_Capacity.surfels, 40),
                 EGlobalIlluminationBuffer.Runs => new BufferDescriptor(transport * VisibilityRunTable.MaxRunsPerPage, 16),
                 EGlobalIlluminationBuffer.Seams => new BufferDescriptor(Math.Max(1, m_Capacity.seams), 8),
+                // Every resident capture slot owns 6 faces of bindings at the profile's capture resolution.
+                EGlobalIlluminationBuffer.ReflectionBindings => new BufferDescriptor(
+                    GlobalIlluminationCapacity.MaxResidentReflections * 6 * m_Profile.reflectionResolution * m_Profile.reflectionResolution, 8),
                 _ => throw new ArgumentOutOfRangeException(nameof(buffer), buffer, "Not a fixed global illumination buffer."),
             };
             descriptor.name = s_BufferNames[(int)buffer];
@@ -171,6 +181,26 @@ namespace InfinityTech.Rendering.GlobalIllumination
             };
             descriptor.name = s_TextureNames[(int)texture];
             return m_History.GetTexture(s_TextureIDs[(int)texture], descriptor, out created);
+        }
+
+        /// <summary>
+        /// The relit, unfiltered cube of a reflection slot: 6 slices of the profile's capture resolution in CubemapFaceDirection
+        /// layout, HDR radiance without mips. The reflection atlas filters it (ReflectionContext).
+        /// </summary>
+        public TextureHandle AcquireReflection(int slot, out bool created)
+        {
+            int resolution = m_Profile.reflectionResolution;
+            var descriptor = new TextureDescriptor(resolution, resolution, 6)
+            {
+                name = "GlobalIlluminationReflection",
+                dimension = TextureDimension.Tex2DArray,
+                colorFormat = GraphicsFormat.B10G11R11_UFloatPack32,
+                depthStencilFormat = GraphicsFormat.None,
+                enableRandomWrite = true,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+            return m_History.GetTexture(s_ReflectionIDs[slot], descriptor, out created);
         }
 
         static TextureDescriptor Volume(int width, int height, int depth, GraphicsFormat format, FilterMode filter) => new TextureDescriptor(width, height, depth)

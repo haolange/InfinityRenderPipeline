@@ -98,6 +98,7 @@ namespace InfinityTech.Rendering.Pipeline
         struct ReflectionProbeFilterPassData
         {
             public ComputeKernel filterCubeToArray;
+            public ComputeKernel filterArrayToArray;
             public ProbeCubeUpload[] uploads;
             public int uploadCount;
             public int resolution;
@@ -150,6 +151,7 @@ namespace InfinityTech.Rendering.Pipeline
                 RGComputePassHandle<ReflectionProbeFilterPassData> passHandle = m_RGBuilder.AddComputePass<ReflectionProbeFilterPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeReflectionProbes));
                 ref ReflectionProbeFilterPassData passData = ref passHandle.GetPassData();
                 passData.filterCubeToArray = m_Resources.kernels.filterCubeToArray;
+                passData.filterArrayToArray = m_Resources.kernels.filterArrayToArray;
                 passData.uploads = uploads;
                 passData.uploadCount = uploadCount;
                 passData.resolution = m_ReflectionProbeAtlas.Resolution;
@@ -168,12 +170,20 @@ namespace InfinityTech.Rendering.Pipeline
                         {
                             continue;
                         }
-                        // Intensity and HDR decode stay in the record (params.x), so a changed intensity needs no refilter.
+                        // Intensity and HDR decode stay in the record (params.x), so a changed intensity needs no refilter. A
+                        // produced cube (ReflectionCubeSource) is a 6-slice array.
+                        bool produced = upload.source.dimension == TextureDimension.Tex2DArray;
                         for (int mip = 0; mip < passData.mipCount; ++mip)
                         {
+                            float roughness = CubeFilterUtilityData.MipRoughness(mip, passData.mipCount);
+                            if (produced)
+                            {
+                                CubeFilterUtilityData.FilterArrayToArray(cmdEncoder, passData.filterArrayToArray, upload.source, passData.atlasHandle,
+                                    passData.resolution, mip, roughness, upload.slot * 6, ReflectionProbePassUtilityData.FilterSampleCount);
+                                continue;
+                            }
                             CubeFilterUtilityData.FilterCubeToArray(cmdEncoder, passData.filterCubeToArray, upload.source, 1.0f,
-                                CubeFilterUtilityData.LinearHDRDecode, passData.atlasHandle, passData.resolution, mip,
-                                CubeFilterUtilityData.MipRoughness(mip, passData.mipCount), upload.slot * 6,
+                                CubeFilterUtilityData.LinearHDRDecode, passData.atlasHandle, passData.resolution, mip, roughness, upload.slot * 6,
                                 ReflectionProbePassUtilityData.FilterSampleCount);
                         }
                     }

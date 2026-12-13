@@ -116,20 +116,24 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public uint source;
     }
 
-    /// <summary>A relit reflection capture: its influence and box, its bindings and its face resolution.</summary>
-    // GPU-RECORD: ReflectionCaptureRecord Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+    /// <summary>
+    /// A relit reflection capture: where it was captured, the first of its 6 x reflectionResolution^2 texel bindings (face,
+    /// row, column order) and its box, which is both its influence and its projection proxy: per axis direction, the nearest
+    /// surface within ReflectionPlacement.InfluenceRadius. Read by the module only.
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct ReflectionCaptureRecord
     {
         public float centerX, centerY, centerZ;
-        public float influenceRadius;
-        public float boxMinX, boxMinY, boxMinZ;
         public uint bindingBase;
+        public float boxMinX, boxMinY, boxMinZ;
         public float boxMaxX, boxMaxY, boxMaxZ;
-        public uint resolution;
     }
 
-    /// <summary>One capture texel: the surfel it shows and how its own albedo and sky fraction differ from the surfel's.</summary>
+    /// <summary>
+    /// One capture texel: the surfel it shows, how its own albedo differs from the surfel's, and its sky fraction. The texel's
+    /// radiance is (albedo ratio x surfel albedo) x surfel incoming + surfel emission + sky fraction x sky (RelightReflection).
+    /// </summary>
     // GPU-RECORD: ReflectionBinding Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
     [StructLayout(LayoutKind.Sequential)]
     public struct ReflectionBinding

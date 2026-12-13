@@ -80,7 +80,9 @@ namespace InfinityTech.Rendering.Reflection
 
         struct ProbeCandidate
         {
+            // A visible reflection probe, or (visibleIndex < 0) the produced cube at producedIndex.
             public int visibleIndex;
+            public int producedIndex;
             public bool containsCamera;
             public int importance;
             public float sqrDistance;
@@ -163,10 +165,15 @@ namespace InfinityTech.Rendering.Reflection
         static int CompareAdmittedForBlending(AdmittedProbe a, AdmittedProbe b)
             => ReflectionProbePriority.Compare(a.importance, a.volume, b.importance, b.volume);
 
+        // The fade band of a produced cube: a quarter of its smallest half extent, at most 1 m, inside its box.
+        const float ProducedBlendLimit = 1.0f;
+
+        /// <param name="producedCubes">Cubes other modules produced (global illumination's relit captures), admitted with the probes.</param>
         internal void Build(
             ReflectionProbeAtlas atlas,
             SceneTable<InfinityAdditionalReflectionProbeData> probeTable,
             int rasterReflectionCount,
+            List<ReflectionCubeSource> producedCubes,
             in CullingResults cullingResults,
             Camera camera,
             int2 screenSize,
@@ -239,6 +246,7 @@ namespace InfinityTech.Rendering.Reflection
                     m_Candidates.Add(new ProbeCandidate
                     {
                         visibleIndex = i,
+                        producedIndex = -1,
                         containsCamera = sqrDistance <= 0.0f,
                         importance = probe.importance,
                         sqrDistance = sqrDistance,
@@ -256,6 +264,36 @@ namespace InfinityTech.Rendering.Reflection
                     });
                 }
 
+                for (int i = 0; i < producedCubes.Count; ++i)
+                {
+                    ReflectionCubeSource cube = producedCubes[i];
+                    var bounds = new Bounds((cube.boxMin + cube.boxMax) * 0.5f, cube.boxMax - cube.boxMin);
+                    Vector3 halfExtents = bounds.extents;
+                    float blend = Mathf.Min(ProducedBlendLimit, 0.25f * Mathf.Min(halfExtents.x, Mathf.Min(halfExtents.y, halfExtents.z)));
+                    SpatialBounds influenceBounds = SpatialVolume.CreateBox(bounds.center, Quaternion.identity, halfExtents).ComputeWorldBounds();
+                    if (!SpatialProjection.TryProjectBoundsToTileRect(in influenceBounds, in worldToView, in gpuProjection,
+                        orthographic, near, safeScreen, ClusterTileSize, out int4 rect, out float2 depthRange))
+                    {
+                        continue;
+                    }
+                    float sqrDistance = bounds.SqrDistance(cameraPosition);
+                    m_Candidates.Add(new ProbeCandidate
+                    {
+                        visibleIndex = -1,
+                        producedIndex = i,
+                        containsCamera = sqrDistance <= 0.0f,
+                        importance = 0,
+                        sqrDistance = sqrDistance,
+                        volume = ReflectionProbePriority.Volume(bounds),
+                        blend = blend,
+                        center = bounds.center,
+                        extents = halfExtents - Vector3.one * blend,
+                        rotation = Quaternion.identity,
+                        rect = rect,
+                        depthRange = depthRange
+                    });
+                }
+
                 if (m_Candidates.Count > 1)
                 {
                     m_Candidates.Sort(m_AdmissionComparison);
@@ -264,6 +302,14 @@ namespace InfinityTech.Rendering.Reflection
                 for (int i = 0; i < m_Candidates.Count && m_Admitted.Count < SpatialProjection.MaxIndexedItems; ++i)
                 {
                     ProbeCandidate candidate = m_Candidates[i];
+                    if (candidate.visibleIndex < 0)
+                    {
+                        if (TryAdmitProduced(atlas, producedCubes[candidate.producedIndex], candidate, frame, out AdmittedProbe produced))
+                        {
+                            m_Admitted.Add(produced);
+                        }
+                        continue;
+                    }
                     VisibleReflectionProbe probe = visible[candidate.visibleIndex];
                     ReflectionProbe component = probe.reflectionProbe;
                     Texture texture = probe.texture;
@@ -335,6 +381,41 @@ namespace InfinityTech.Rendering.Reflection
                 m_ProbeBuffer = replacement;
                 m_ProbeCapacity = nextCapacity;
             }
+        }
+
+        // A produced cube's atlas slot (filtered again when its version changes) and its record: box influence with the fade
+        // band inside, projected onto the whole box from its capture position.
+        static bool TryAdmitProduced(ReflectionProbeAtlas atlas, in ReflectionCubeSource cube, in ProbeCandidate candidate, int frame, out AdmittedProbe admitted)
+        {
+            admitted = default;
+            var key = new ProbeCubeKey(UnityEntityId.ToUInt64(cube.cubeArray), cube.contentId);
+            if (!atlas.Acquire(key, cube.cubeArray, cube.version, false, false, frame, out int slot))
+            {
+                return false;
+            }
+            var influence = new ReflectionInfluence
+            {
+                center = candidate.center,
+                rotation = Quaternion.identity,
+                extents = candidate.extents,
+                blendDistance = candidate.blend,
+            };
+            var projection = new ReflectionProjection
+            {
+                proxy = EReflectionProjectionProxy.Box,
+                autoProjects = true,
+                boxExtents = candidate.extents + Vector3.one * candidate.blend,
+                captureWS = cube.capturePosition,
+            };
+            admitted = new AdmittedProbe
+            {
+                importance = candidate.importance,
+                volume = candidate.volume,
+                record = ReflectionRecordPack.Build(influence, projection, 1.0f, slot * 6, atlas.MipCount, 0.0f),
+                rect = candidate.rect,
+                depthRange = candidate.depthRange
+            };
+            return true;
         }
 
         internal ReflectionUniform ResolveUniform(bool enabled)

@@ -10,6 +10,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// </summary>
     public readonly struct GlobalIlluminationCapacity : IEquatable<GlobalIlluminationCapacity>
     {
+        // Relit reflection captures resident at once (each a 6-slice target and its texel bindings).
+        public const int MaxResidentReflections = 32;
+
         public readonly int shadingPages, transportPages;
         public readonly int surfels, visibilityValues, seams;
         public readonly int atlasBricksX, atlasBricksY, atlasBricksZ;

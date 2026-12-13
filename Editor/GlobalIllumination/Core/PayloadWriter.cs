@@ -110,11 +110,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 reflections.Add(new ReflectionCaptureRecord
                 {
                     centerX = capture.center.X, centerY = capture.center.Y, centerZ = capture.center.Z,
-                    influenceRadius = capture.influenceRadius,
-                    boxMinX = capture.boxMin.X, boxMinY = capture.boxMin.Y, boxMinZ = capture.boxMin.Z,
                     bindingBase = (uint)bindings.Count,
+                    boxMinX = capture.boxMin.X, boxMinY = capture.boxMin.Y, boxMinZ = capture.boxMin.Z,
                     boxMaxX = capture.boxMax.X, boxMaxY = capture.boxMax.Y, boxMaxZ = capture.boxMax.Z,
-                    resolution = (uint)profile.reflectionResolution,
                 });
                 bindings.AddRange(capture.bindings);
             }

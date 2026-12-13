@@ -11,11 +11,13 @@
 #pragma kernel SeamResolve
 #pragma kernel SeamApply
 #pragma kernel ResolveShadowVisibility
+#pragma kernel RelightReflection
 
 #include "../../Library/Common.hlsl"
 #include "../../Library/SphericalHarmonic.hlsl"
 #include "../../Library/Lighting/LightShapes.hlsl"
 #include "../../Library/Lighting/SkyRotation.hlsl"
+#include "../../Library/AtmosphereCommon.hlsl"
 #include "../../Library/GlobalIllumination/GlobalIlluminationCommon.hlsl"
 
 // Per dispatch: the work list (page slots, brick slots or seam indices) and the upload element count.
@@ -66,6 +68,14 @@ RWTexture2D<float> UAV_VisibilityCache;
 StructuredBuffer<uint4> SRV_GlobalIlluminationShadowWork;
 StructuredBuffer<GlobalIlluminationShadowView> SRV_GlobalIlluminationShadowViews;
 Texture2D<float> SRV_GlobalIlluminationShadowAtlas;
+
+// The relit reflection captures: their texels' bindings, one work entry per relit slot (x = first binding, y = the capture's
+// page slot, z = mask of the faces relit this frame, w = face resolution), the entry of this dispatch and its slot's 6-slice
+// target (CubemapFaceDirection layout).
+StructuredBuffer<ReflectionBinding> SRV_GlobalIlluminationReflectionBindings;
+StructuredBuffer<uint4> SRV_GlobalIlluminationReflectionWork;
+uint GlobalIlluminationReflectionEntry;
+RWTexture2DArray<float3> UAV_GlobalIlluminationReflection;
 RWStructuredBuffer<float4> UAV_GlobalIlluminationSeamValues;
 
 // Element index of a scatter or seam dispatch: rows of 65536 threads (1024 groups of 64), so a list longer than the
@@ -304,6 +314,13 @@ void SurfelRelight(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadID)
 
 // ---- Gather --------------------------------------------------------------------------------------------------------------
 
+// The state texel of a surfel source, resolved through the reading page's dependency slots (0 = the page itself).
+uint2 SourceSurfelTexel(uint source, ProbePageRecord page)
+{
+    uint sourcePage = SRV_GlobalIlluminationDependencies[page.dependencyBase + SourceDependency(source)];
+    return SurfelStateTexel(SRV_GlobalIlluminationPages[sourcePage].surfelBase + SourceSurfel(source));
+}
+
 float3 SourceRadiance(uint source, float3 direction, uint pageSlot, ProbePageRecord page)
 {
     if (source == PROBE_SOURCE_SKY)
@@ -314,9 +331,7 @@ float3 SourceRadiance(uint source, float3 direction, uint pageSlot, ProbePageRec
     {
         return 0;
     }
-    uint sourcePage = SRV_GlobalIlluminationDependencies[page.dependencyBase + SourceDependency(source)];
-    uint surfelIndex = SRV_GlobalIlluminationPages[sourcePage].surfelBase + SourceSurfel(source);
-    uint2 texel = SurfelStateTexel(surfelIndex);
+    uint2 texel = SourceSurfelTexel(source, page);
     return GISRGBToLinear(SRV_SurfelAlbedo[texel].rgb) * SRV_SurfelIncoming[texel] + SRV_SurfelEmissive[texel];
 }
 
@@ -504,4 +519,32 @@ void ResolveShadowVisibility(uint3 id : SV_DispatchThreadID)
         }
     }
     UAV_VisibilityCache[SurfelStateTexel(header.y + pageSurfel)] = visibility;
+}
+
+// ---- Reflection captures -----------------------------------------------------------------------------------------------
+
+// One thread per texel of a relit face: the radiance its binding sees, as the gather reads a source (the surfel's outgoing
+// radiance with the texel's own albedo detail, the sky through its sky fraction, or nothing), so a capture reflects the same
+// lit surfaces the probes gather.
+[numthreads(8, 8, 1)]
+void RelightReflection(uint3 id : SV_DispatchThreadID)
+{
+    uint4 work = SRV_GlobalIlluminationReflectionWork[GlobalIlluminationReflectionEntry];
+    uint resolution = work.w;
+    uint face = id.z;
+    if (any(id.xy >= resolution) || ((work.z >> face) & 1u) == 0u)
+    {
+        return;
+    }
+    ReflectionBinding binding = SRV_GlobalIlluminationReflectionBindings[work.x + (face * resolution + id.y) * resolution + id.x];
+    float3 direction = CubemapFaceDirection(face, (float2(id.xy) + 0.5) / resolution);
+    float4 detail = UnpackUNorm4(binding.detail);
+    float3 radiance = detail.a * SkyRadiance(direction);
+    if (IsSurfelSource(binding.surfelReference))
+    {
+        uint2 texel = SourceSurfelTexel(binding.surfelReference, SRV_GlobalIlluminationPages[work.y]);
+        float3 albedo = GISRGBToLinear(SRV_SurfelAlbedo[texel].rgb) * (2.0 * detail.rgb);
+        radiance += albedo * SRV_SurfelIncoming[texel] + SRV_SurfelEmissive[texel];
+    }
+    UAV_GlobalIlluminationReflection[uint3(id.xy, face)] = radiance;
 }

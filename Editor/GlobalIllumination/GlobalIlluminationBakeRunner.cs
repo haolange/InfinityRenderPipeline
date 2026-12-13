@@ -78,9 +78,6 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     out GlobalIlluminationComponent.CookedOwner[] cookedOwners);
                 BakeSettings settings = BakeSettings.Default(profile);
                 settings.transportDistance = Mathf.Min(volume.transportDistance, PageAddress.PageSize);
-                // No runtime relights reflection captures yet: cooking them would only cost bake time and add page
-                // dependencies the residency then has to satisfy.
-                settings.maxReflectionCaptures = 0;
                 s_Job = new Job
                 {
                     volume = volume,

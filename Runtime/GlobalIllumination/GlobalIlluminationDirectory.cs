@@ -8,7 +8,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
 {
     /// <summary>
     /// The pages the registered volumes cooked at the pipeline's profile, merged into one residency directory: each page's
-    /// source (volume, asset, payload page) and its dependencies as directory indices. Created when the volume table publishes
+    /// source (volume, asset, payload page) and its dependencies as directory indices, and each reflection capture with the
+    /// directory page that holds it. Created when the volume table publishes
     /// a new membership. A volume whose asset is missing, invalid, cooked at another profile or claims a page another volume
     /// already holds contributes nothing and is counted; the first registered claimant keeps the page.
     /// </summary>
@@ -40,12 +41,28 @@ namespace InfinityTech.Rendering.GlobalIllumination
             }
         }
 
+        // A cooked reflection capture: its source, its index in that source's ReflectionCaptures and the page that holds it.
+        public readonly struct ReflectionOrigin
+        {
+            public readonly int source;
+            public readonly int capture;
+            public readonly int page;
+
+            public ReflectionOrigin(int source, int capture, int page)
+            {
+                this.source = source;
+                this.capture = capture;
+                this.page = page;
+            }
+        }
+
         public readonly List<Source> sources = new List<Source>();
         public ResidencyPage[] pages = Array.Empty<ResidencyPage>();
         public PageOrigin[] origins = Array.Empty<PageOrigin>();
         // Each directory page's payload entry, read once when the directory is created.
         public PayloadPage[] payloadPages = Array.Empty<PayloadPage>();
         public int[] dependencies = Array.Empty<int>();
+        public ReflectionOrigin[] reflections = Array.Empty<ReflectionOrigin>();
         public int pageCount;
         public int componentsWithoutAsset;
         public int componentsRejected;
@@ -71,6 +88,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             var origins = new List<PageOrigin>();
             var payloadEntries = new List<PayloadPage>();
             var dependencyCoords = new List<PageCoord>();
+            var reflections = new List<ReflectionOrigin>();
             foreach (GlobalIlluminationComponent component in ordered)
             {
                 GlobalIlluminationAsset asset = component.ResolveAsset(profile.profile);
@@ -108,12 +126,20 @@ namespace InfinityTech.Rendering.GlobalIllumination
                         dependencyCoords.Add(payloadDependencies[entry.dependencyFirst + i]);
                     }
                 }
+                // The baker places a capture inside a page it cooked (ReflectionPlacement).
+                ReadOnlySpan<ReflectionCaptureRecord> captures = new PayloadReader(payload.AsReadOnlySpan()).Read<ReflectionCaptureRecord>(EPayloadSection.ReflectionCaptures);
+                for (int capture = 0; capture < captures.Length; ++capture)
+                {
+                    PageCoord coord = PageAddress.CoordOf(new System.Numerics.Vector3(captures[capture].centerX, captures[capture].centerY, captures[capture].centerZ));
+                    reflections.Add(new ReflectionOrigin(source, capture, indexByCoord[coord]));
+                }
             }
 
             directory.pages = pages.ToArray();
             directory.origins = origins.ToArray();
             directory.payloadPages = payloadEntries.ToArray();
             directory.pageCount = pages.Count;
+            directory.reflections = reflections.ToArray();
             directory.dependencies = new int[dependencyCoords.Count];
             for (int i = 0; i < dependencyCoords.Count; ++i)
             {
@@ -138,7 +164,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 return false;
             }
             if (reader.header.profile != (uint)profile.profile || reader.header.gatherDirectionCount != (uint)profile.gatherDirectionCount
-                || reader.header.indexResolution != (uint)profile.indexResolution)
+                || reader.header.indexResolution != (uint)profile.indexResolution || reader.header.reflectionResolution != (uint)profile.reflectionResolution)
             {
                 Report(component, $"its {profile.profile} asset was cooked with another profile layout. Bake the scene again.");
                 return false;

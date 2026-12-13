@@ -145,6 +145,7 @@ namespace InfinityTech.Rendering.RenderGraph
             { Shader.PropertyToID("UAV_FilteredConfidence"), Shader.PropertyToID("UAV_FilteredConfidence_InfinityView") },
             { Shader.PropertyToID("UAV_FoggedSceneColorTexture"), Shader.PropertyToID("UAV_FoggedSceneColorTexture_InfinityView") },
             { Shader.PropertyToID("UAV_GlobalIlluminationPageTable"), Shader.PropertyToID("UAV_GlobalIlluminationPageTable_InfinityView") },
+            { Shader.PropertyToID("UAV_GlobalIlluminationReflection"), Shader.PropertyToID("UAV_GlobalIlluminationReflection_InfinityView") },
             { Shader.PropertyToID("UAV_HalfResDepthTexture"), Shader.PropertyToID("UAV_HalfResDepthTexture_InfinityView") },
             { Shader.PropertyToID("UAV_HalfResNormalTexture"), Shader.PropertyToID("UAV_HalfResNormalTexture_InfinityView") },
             { Shader.PropertyToID("UAV_HistorySampleCount"), Shader.PropertyToID("UAV_HistorySampleCount_InfinityView") },

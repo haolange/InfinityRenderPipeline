@@ -4,21 +4,24 @@ using System.Numerics;
 
 namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
-    // A placed reflection capture: its page, center, influence, box and per-texel bindings (6 faces x resolution^2).
+    // A placed reflection capture: its page, center, box (influence and projection proxy) and per-texel bindings (6 faces x
+    // resolution^2).
     public sealed class BakeReflectionCapture
     {
         public PageCoord page;
         public Vector3 center;
-        public float influenceRadius;
         public Vector3 boxMin, boxMax;
         public ReflectionBinding[] bindings;
     }
 
     /// <summary>
     /// Places relit reflection captures greedily: candidates are the valid probes of the finest bricks; each step takes the
-    /// candidate that sees the most surfel area not seen yet within its influence radius, until the gain falls below 2 % of the
-    /// surfel area or the count limit. A capture binds each of its texels to the surfel its ray hits (the sky when it misses),
-    /// with the ratio of the hit surface's albedo to the surfel's (UNorm8 of half that ratio) and the texel's sky fraction.
+    /// candidate whose view adds the most weight not seen yet, a surfel weighing its area times the cosine it faces the
+    /// candidate with, fading to zero at the influence radius (a nearby surface fills more of the reflection), until the gain
+    /// falls below 2 % of the surfel area or the count limit. A capture's box is the room around it: per axis direction, the
+    /// nearest surface within the influence radius. It binds each texel to the surfel its ray hits (the sky when it misses),
+    /// with the ratio of the hit triangle's albedo to the surfel's (UNorm8 of half that ratio; both the material constants,
+    /// so the runtime applies the ratio to the surfel's evaluated albedo) and the texel's sky fraction.
     /// </summary>
     public static class ReflectionPlacement
     {
@@ -70,10 +73,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     double gain = 0.0;
                     for (int s = 0; s < allSurfels.Count; ++s)
                     {
-                        if (!seen[s] && Sees(caster, candidates[c], allSurfels[s].page.surfels[allSurfels[s].index]))
+                        if (!seen[s])
                         {
-                            BakeSurfel surfel = allSurfels[s].page.surfels[allSurfels[s].index];
-                            gain += surfel.radius * surfel.radius;
+                            gain += Weight(caster, candidates[c], allSurfels[s].page.surfels[allSurfels[s].index]);
                         }
                     }
                     if (gain > bestGain)
@@ -90,19 +92,38 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 candidates.RemoveAt(bestCandidate);
                 for (int s = 0; s < allSurfels.Count; ++s)
                 {
-                    seen[s] |= Sees(caster, position, allSurfels[s].page.surfels[allSurfels[s].index]);
+                    seen[s] |= Weight(caster, position, allSurfels[s].page.surfels[allSurfels[s].index]) > 0.0;
                 }
                 captures.Add(Bind(scene, position, pages, caster, profile));
             }
             return captures;
         }
 
-        static bool Sees(IRayCaster caster, Vector3 position, in BakeSurfel surfel)
+        // The surfel's share of a capture at position: area x cosine toward it x (1 - distance / influence radius); 0 when the
+        // surfel faces away, lies beyond the radius or is occluded.
+        static double Weight(IRayCaster caster, Vector3 position, in BakeSurfel surfel)
         {
             Vector3 toSurfel = surfel.position + surfel.normal * 1e-3f - position;
             float distance = toSurfel.Length();
-            return distance < InfluenceRadius && distance > 1e-4f && Vector3.Dot(surfel.normal, -toSurfel) > 0.0f
-                   && !caster.TraceAny(position, toSurfel / distance, distance - 2e-3f);
+            if (distance >= InfluenceRadius || distance <= 1e-4f)
+            {
+                return 0.0;
+            }
+            float cosine = Vector3.Dot(surfel.normal, -toSurfel) / distance;
+            if (cosine <= 0.0f || caster.TraceAny(position, toSurfel / distance, distance - 2e-3f))
+            {
+                return 0.0;
+            }
+            return surfel.radius * surfel.radius * cosine * (1.0f - distance / InfluenceRadius);
+        }
+
+        // Per axis direction, the distance to the nearest surface, at most the influence radius.
+        static (Vector3 min, Vector3 max) RoomBox(IRayCaster caster, Vector3 center)
+        {
+            float Reach(Vector3 direction) => caster.TraceClosest(center, direction, InfluenceRadius, out RayHit hit) ? hit.distance : InfluenceRadius;
+            var low = new Vector3(Reach(-Vector3.UnitX), Reach(-Vector3.UnitY), Reach(-Vector3.UnitZ));
+            var high = new Vector3(Reach(Vector3.UnitX), Reach(Vector3.UnitY), Reach(Vector3.UnitZ));
+            return (center - low, center + high);
         }
 
         static BakeReflectionCapture Bind(BakeScene scene, Vector3 center, List<BakePage> pages, IRayCaster caster, in GlobalIlluminationProfile profile)
@@ -115,13 +136,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             PageCoord capturePage = PageAddress.CoordOf(center);
             BakePage owner = pagesByCoord[capturePage];
             int resolution = profile.reflectionResolution;
+            (Vector3 boxMin, Vector3 boxMax) = RoomBox(caster, center);
             var capture = new BakeReflectionCapture
             {
                 page = capturePage,
                 center = center,
-                influenceRadius = InfluenceRadius,
-                boxMin = center - new Vector3(InfluenceRadius),
-                boxMax = center + new Vector3(InfluenceRadius),
+                boxMin = boxMin,
+                boxMax = boxMax,
                 bindings = new ReflectionBinding[6 * resolution * resolution],
             };
             for (int face = 0; face < 6; ++face)

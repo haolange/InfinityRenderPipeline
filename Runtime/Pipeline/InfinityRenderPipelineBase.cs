@@ -825,7 +825,8 @@ namespace InfinityTech.Rendering.Pipeline
                         sceneWorld.probes.UpdateVolumes(frameContext.frame);
                         bool probesEnabled = setup.frameSettings.IsEnabled(EFrameSetting.ReflectionProbes);
                         sceneWorld.probes.context.Build(probesEnabled ? sceneWorld.probes.atlas : null, sceneWorld.probes.table,
-                            probesEnabled ? sceneWorld.probes.RasterReflectionCount : 0, cullingResults, camera, setup.dimensions.internalSize, frameContext.frame);
+                            probesEnabled ? sceneWorld.probes.RasterReflectionCount : 0, sceneWorld.globalIllumination.reflectionCubes, cullingResults, camera,
+                            setup.dimensions.internalSize, frameContext.frame);
                     }
                     sceneWorld.decals.textures.Configure(m_Settings.decalTextureResolution, m_Settings.decalTextureSlots);
                     sceneWorld.decals.context.Build(sceneWorld.decals.table, sceneWorld.decals.textures, camera, setup.dimensions.internalSize, frameContext.frame);

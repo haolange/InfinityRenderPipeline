@@ -284,6 +284,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_RelightSchedule.Commit();
             m_GatherSchedule.Commit();
             CommitCapture();
+            CommitReflections();
             m_Pools?.CommitFrame();
             // A transport page whose every surfel was relit since it entered (after its upload in the same queue) may feed
             // shading.
@@ -386,6 +387,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_RelightSchedule.Resize(m_Directory.pageCount);
             ResizeCapture(m_Directory.pageCount);
             m_GatherSchedule.Resize(m_Directory.pageCount);
+            ResizeReflections(m_Directory.reflections.Length);
             m_ScheduledPages = new int[m_Directory.pageCount];
             m_ScheduledUnits = new int[m_Directory.pageCount];
             m_ShadingPages = new int[m_Directory.pageCount];

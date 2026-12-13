@@ -85,6 +85,36 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.Greater(crossPage, 0, "The level change at the page face needs seams that cross it.");
         }
 
+        // A capture inside a closed room: its box is the room (each face on the wall its axis ray meets), and every texel shows a
+        // wall surfel, never the sky.
+        [Test]
+        public void ReflectionCapture_InAClosedRoom_BoxesTheRoomAndSeesOnlyWalls()
+        {
+            var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(32.0f), skyRadiance = new Vector3(1.0f) };
+            Vector3 roomMin = new Vector3(4.3f), roomMax = new Vector3(10.3f, 7.3f, 12.3f);
+            BakeTestScenes.AddRoom(scene, roomMin, roomMax, new Vector3(0.5f), Vector3.Zero, 1);
+            BakeSettings settings = BakeSettings.Default(EGlobalIlluminationProfile.Mobile);
+            settings.maxReflectionCaptures = 2;
+            BakeResult result = GlobalIlluminationBaker.Bake(scene, new BvhRayCaster(scene), settings);
+
+            Assert.Greater(result.captures.Count, 0, "The room's walls are worth a capture.");
+            foreach (BakeReflectionCapture capture in result.captures)
+            {
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    float Axis(Vector3 v) => axis == 0 ? v.X : axis == 1 ? v.Y : v.Z;
+                    // Each face lies on the wall (within the room's extent, which is below the influence radius per axis).
+                    Assert.AreEqual(Axis(roomMin), Axis(capture.boxMin), 1e-3f, $"capture {capture.center} box min on axis {axis}");
+                    Assert.AreEqual(Axis(roomMax), Axis(capture.boxMax), 1e-3f, $"capture {capture.center} box max on axis {axis}");
+                }
+                foreach (ReflectionBinding binding in capture.bindings)
+                {
+                    Assert.IsTrue(ProbeSourceReference.IsSurfel(binding.surfelReference), $"capture {capture.center} texel misses the walls");
+                    Assert.AreEqual(0u, binding.detail >> 24, "a wall texel has no sky fraction");
+                }
+            }
+        }
+
         // A closed hall of 24 x 12 x 24 m under a transport distance of 8 m: every ray that leaves the transport distance meets a wall.
         [Test]
         public void Transport_InAHallLargerThanTheTransportDistance_NeverSeesTheSky()

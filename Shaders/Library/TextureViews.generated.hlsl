@@ -139,6 +139,7 @@ float4 UAV_Filtered_InfinityView;
 float4 UAV_FilteredConfidence_InfinityView;
 float4 UAV_FoggedSceneColorTexture_InfinityView;
 float4 UAV_GlobalIlluminationPageTable_InfinityView;
+float4 UAV_GlobalIlluminationReflection_InfinityView;
 float4 UAV_HalfResDepthTexture_InfinityView;
 float4 UAV_HalfResNormalTexture_InfinityView;
 float4 UAV_HistorySampleCount_InfinityView;

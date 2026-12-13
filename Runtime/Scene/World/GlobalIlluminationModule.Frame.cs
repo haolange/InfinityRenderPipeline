@@ -117,6 +117,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_VisibilityWork = new NativeList<uint4>(256, Allocator.Persistent);
             CreateShadowFrame();
             m_CapturePoints = new NativeList<uint4>(256, Allocator.Persistent);
+            CreateReflectionFrame();
         }
 
         void DisposeFrame()
@@ -151,6 +152,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_VisibilityWork.Dispose();
             DisposeShadowFrame();
             m_CapturePoints.Dispose();
+            DisposeReflectionFrame();
         }
 
         void ClearFrame()
@@ -246,9 +248,7 @@ namespace InfinityTech.Rendering.SceneModules
                 bool shading = level == EPageResidency.Shading;
                 bool enteredTransport = reseed || m_Residency.Level(page) == EPageResidency.None;
                 bool enteredShading = shading && (reseed || m_Residency.Level(page) != EPageResidency.Shading);
-                // A shading page publishes its probes once every brick was gathered after it entered (in an earlier frame),
-                // never its cleared ones; until then receivers skip it and its surfels relight from their sky transfer.
-                bool published = shading && !enteredShading && m_GatherSchedule.IsComplete(page);
+                bool published = IsPublished(page, reseed);
                 ResidencyPage entry = m_Directory.pages[page];
                 if (enteredTransport)
                 {
@@ -341,8 +341,14 @@ namespace InfinityTech.Rendering.SceneModules
                 }
                 lastSeamPage = page;
             }
+            BuildReflections(reseed);
             m_FrameBuilt = true;
         }
+
+        // A shading page publishes its probes once every brick was gathered after it entered (in an earlier frame), never its
+        // cleared ones; until then receivers skip it and its surfels relight from their sky transfer.
+        bool IsPublished(int page, bool reseed) => m_Residency.StagedLevel(page) == EPageResidency.Shading && !reseed
+            && m_Residency.Level(page) == EPageResidency.Shading && m_GatherSchedule.IsComplete(page);
 
         const int RelightChunkSize = 64;
 

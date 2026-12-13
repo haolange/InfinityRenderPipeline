@@ -63,22 +63,6 @@ struct ProbeSeamRecord
     uint source;
 };
 
-struct ReflectionCaptureRecord
-{
-    float centerX;
-    float centerY;
-    float centerZ;
-    float influenceRadius;
-    float boxMinX;
-    float boxMinY;
-    float boxMinZ;
-    uint bindingBase;
-    float boxMaxX;
-    float boxMaxY;
-    float boxMaxZ;
-    uint resolution;
-};
-
 struct ReflectionBinding
 {
     uint surfelReference;

@@ -22,6 +22,11 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public int visibilityRunsOverPageLimit;
         // Runs a changed occluder made Stale this frame (it may shadow their light at their page).
         public int visibilityRunsRestaledByOccluders;
+        // Reflection captures of shading pages holding a relight slot, published to the reflection atlas, and left without a
+        // slot because every slot is taken.
+        public int reflectionCapturesResident;
+        public int reflectionCapturesPublished;
+        public int reflectionCapturesOverSlots;
         public int componentsWithoutAsset;
         public int componentsRejected;
         public int reseedCount;
