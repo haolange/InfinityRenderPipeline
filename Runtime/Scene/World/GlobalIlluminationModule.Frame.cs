@@ -118,6 +118,7 @@ namespace InfinityTech.Rendering.SceneModules
             CreateShadowFrame();
             m_CapturePoints = new NativeList<uint4>(256, Allocator.Persistent);
             CreateReflectionFrame();
+            CreateTransportFrame();
         }
 
         void DisposeFrame()
@@ -153,6 +154,7 @@ namespace InfinityTech.Rendering.SceneModules
             DisposeShadowFrame();
             m_CapturePoints.Dispose();
             DisposeReflectionFrame();
+            DisposeTransportFrame();
         }
 
         void ClearFrame()
@@ -184,6 +186,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_CookedThisFrame.Clear();
             m_MaxVisibilitySurfels = 0;
             m_VisibilitySurfelsUsed = 0;
+            ClearTransportFrame();
         }
 
         // reseed: every resident page is uploaded again from its cooked data (a pool texture was created, or the queue
@@ -209,7 +212,7 @@ namespace InfinityTech.Rendering.SceneModules
                 m_PendingCookedRuns.Clear();
                 for (int page = 0; page < m_PageRuns.Length; ++page)
                 {
-                    if (m_PageRuns[page] != null)
+                    if (m_PageRuns[page] != null && !m_Directory.IsSynthesized(page))
                     {
                         QueueCookedRuns(page, lights);
                     }
@@ -226,6 +229,7 @@ namespace InfinityTech.Rendering.SceneModules
             int indexCells = profile.indexResolution * profile.indexResolution * profile.indexResolution;
             m_RelightSchedule.Begin();
             m_GatherSchedule.Begin();
+            m_Transport.Begin();
             BeginCaptureFrame();
             // Pages are visited from a cursor that moves to the first page whose refresh the visibility budget cut short, so a
             // light that restales every run each frame (a moving sun) still refreshes every page in turn.
@@ -250,6 +254,7 @@ namespace InfinityTech.Rendering.SceneModules
                 bool enteredShading = shading && (reseed || m_Residency.Level(page) != EPageResidency.Shading);
                 bool published = IsPublished(page, reseed);
                 ResidencyPage entry = m_Directory.pages[page];
+                bool synthesized = m_Directory.IsSynthesized(page);
                 // A page owes a complete relight when it enters and again when its runs are created (the frame after it entered).
                 if (enteredTransport || m_RunsCreatedFrames[page] == m_FrameIndex)
                 {
@@ -262,6 +267,11 @@ namespace InfinityTech.Rendering.SceneModules
                 if (enteredShading)
                 {
                     m_GatherSchedule.Enter(page, entry.brickCount);
+                    if (m_RuntimeTransport)
+                    {
+                        // A cooked page's bricks hold their cooked transport; a synthesized page's are traced first.
+                        m_Transport.Enter(page, entry.brickCount, !synthesized, m_FrameIndex);
+                    }
                 }
 
                 // A page that entered now has no runs yet (they are created at the next StageFrame), so this frame relights
@@ -282,6 +292,7 @@ namespace InfinityTech.Rendering.SceneModules
                     seamCount = shading ? (uint)entry.seamCount : 0u,
                     brickBase = shading ? (uint)allocation.brickBase : 0u,
                     flags = ProbePageRecord.TransportResident | (published ? ProbePageRecord.ShadingResident : 0u),
+                    runtimeSurfelFirst = RuntimeSurfelFirst(page),
                 };
                 int dependencyBase = allocation.slot * (PayloadFormat.MaxDependencies + 1);
                 m_DependencySlots[dependencyBase] = (uint)allocation.slot;
@@ -291,6 +302,11 @@ namespace InfinityTech.Rendering.SceneModules
                     // A shading page's dependencies are transport resident (PageResidency); a transport page reads none.
                     m_DependencySlots[dependencyBase + 1 + d] = dependency >= 0 && m_Residency.StagedLevel(dependency) != EPageResidency.None
                         ? (uint)m_Residency.StagedAllocation(dependency).slot : 0u;
+                }
+                // Unused slots name no page: the transport producer searches the whole list for a hit's page.
+                for (int d = entry.dependencyCount; d < PayloadFormat.MaxDependencies; ++d)
+                {
+                    m_DependencySlots[dependencyBase + 1 + d] = uint.MaxValue;
                 }
                 if (WriteRuns(allocation.slot, page, pageRuns, lights, refreshing))
                 {
@@ -306,11 +322,27 @@ namespace InfinityTech.Rendering.SceneModules
                 }
                 m_ScheduledPages[m_ScheduledCount] = page;
                 m_ScheduledUnits[m_ScheduledCount++] = RelightChunks(entry.surfelCount);
-                if (shading)
+                // A synthesized page gathers once its bricks were all traced (none reads a source no trace wrote).
+                if (shading && (!synthesized || m_Transport.IsProduced(page)))
                 {
                     m_ShadingPages[m_ShadingCount] = page;
                     m_ShadingBrickCounts[m_ShadingCount++] = entry.brickCount;
                 }
+                if (shading && m_RuntimeTransport)
+                {
+                    AddTransportPage(page);
+                }
+            }
+            if (m_RuntimeTransport)
+            {
+                for (int page = 0; page < pageCount; ++page)
+                {
+                    if (m_Residency.Level(page) == EPageResidency.Shading && m_Residency.StagedLevel(page) != EPageResidency.Shading)
+                    {
+                        m_Transport.Leave(page);
+                    }
+                }
+                ScheduleTransport();
             }
             if (firstRefused >= 0)
             {
@@ -346,13 +378,21 @@ namespace InfinityTech.Rendering.SceneModules
                 lastSeamPage = page;
             }
             BuildReflections(reseed);
+            int shadingBricks = 0;
+            for (int i = 0; i < m_ShadingCount; ++i)
+            {
+                shadingBricks += m_ShadingBrickCounts[i];
+            }
+            ScheduleSweep(shadingBricks);
             m_FrameBuilt = true;
         }
 
         // A shading page publishes its probes once every brick was gathered after it entered (in an earlier frame), never its
         // cleared ones; until then receivers skip it and its surfels relight from their sky transfer.
+        // A synthesized page also needs a gather that ended after its last first trace.
         bool IsPublished(int page, bool reseed) => m_Residency.StagedLevel(page) == EPageResidency.Shading && !reseed
-            && m_Residency.Level(page) == EPageResidency.Shading && m_GatherSchedule.IsComplete(page);
+            && m_Residency.Level(page) == EPageResidency.Shading && m_GatherSchedule.IsComplete(page)
+            && (!m_Directory.IsSynthesized(page) || (m_Transport.IsProduced(page) && m_GatherSchedule.LastCompleted(page) > m_Transport.ProducedFrame(page)));
 
         const int RelightChunkSize = 64;
 
@@ -433,21 +473,58 @@ namespace InfinityTech.Rendering.SceneModules
         // The payload of a page that entered transport or shading, translated to its resident slots.
         void UploadPage(int page, in PageAllocation allocation, bool shading, bool enteredTransport, bool enteredShading, int indexCells)
         {
+            if (enteredTransport)
+            {
+                PageCoord coord = m_Directory.pages[page].coord;
+                (int x, int y, int z) texel = PageAddress.TableTexel(coord);
+                m_PageTablePairs.Add(new uint2((uint)(texel.x | texel.y << 10 | texel.z << 20), PageAddress.TableEntry(coord, allocation.slot)));
+                if (m_RuntimeTransport)
+                {
+                    UploadRuntimeSlots(page, allocation);
+                    UploadCellRanges(page, allocation, indexCells);
+                }
+            }
+            if (m_Directory.IsSynthesized(page))
+            {
+                if (enteredShading)
+                {
+                    UploadSynthesizedShading(allocation, indexCells);
+                }
+                return;
+            }
             GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
             var reader = new PayloadReader(m_Directory.sources[origin.source].payload.AsReadOnlySpan());
             PayloadPage payloadPage = m_Directory.payloadPages[page];
             // Surfel records carry the probe references, which change when the page starts shading; the surfel state (cooked
             // albedo and emission, no incoming light) is written only when the page enters transport.
             UploadSurfels(reader, payloadPage, allocation, shading, enteredTransport);
-            if (enteredTransport)
-            {
-                PageCoord coord = m_Directory.pages[page].coord;
-                (int x, int y, int z) texel = PageAddress.TableTexel(coord);
-                m_PageTablePairs.Add(new uint2((uint)(texel.x | texel.y << 10 | texel.z << 20), PageAddress.TableEntry(coord, allocation.slot)));
-            }
             if (enteredShading)
             {
                 UploadShading(reader, payloadPage, allocation, indexCells);
+            }
+        }
+
+        // A synthesized page's index and bricks (PageSynthesis): its sources, statics and depth moments are traced, its probes
+        // gathered after that, and it has no seams.
+        void UploadSynthesizedShading(in PageAllocation allocation, int indexCells)
+        {
+            m_IndexRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_IndexUploads.Length, destinationStart = allocation.slot * indexCells, count = indexCells });
+            foreach (uint entry in m_SynthesizedIndex)
+            {
+                BrickLayout.TryDecodeIndexEntry(entry, out int brick, out int level, out bool allFast);
+                m_IndexUploads.Add(BrickLayout.IndexEntry(allocation.brickBase + brick, level, allFast));
+            }
+            int probesPerBrickSources = BrickLayout.ProbesPerBrick * profile.gatherDirectionCount;
+            m_BrickRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_BrickUploads.Length, destinationStart = allocation.brickBase, count = m_SynthesizedBricks.Length });
+            for (int b = 0; b < m_SynthesizedBricks.Length; ++b)
+            {
+                m_BrickUploads.Add(new ProbeBrickRecord
+                {
+                    sourceBase = (uint)((allocation.brickBase + b) * probesPerBrickSources),
+                    packed = m_SynthesizedBricks[b].levelOrigin | ((uint)allocation.slot & 0xFFFu),
+                    boundaryLow = m_SynthesizedBricks[b].boundaryLow,
+                    boundaryHigh = m_SynthesizedBricks[b].boundaryHigh,
+                });
             }
         }
 
@@ -567,7 +644,9 @@ namespace InfinityTech.Rendering.SceneModules
                     continue;
                 }
                 var reader = new PayloadReader(m_Directory.sources[source].payload.AsReadOnlySpan());
-                ReadOnlySpan<byte> values = reader.Read<byte>(EPayloadSection.VisibilityValues).Slice(valueFirst, record.surfelCount);
+                // The cooked values cover the cooked surfels; the runtime slots after them hold no surfel until a trace
+                // touches the page, which restales the run.
+                ReadOnlySpan<byte> values = reader.Read<byte>(EPayloadSection.VisibilityValues).Slice(valueFirst, (int)m_Directory.payloadPages[record.page].surfelCount);
                 for (int i = 0; i < values.Length; i += 4)
                 {
                     int count = Math.Min(4, values.Length - i);
@@ -578,7 +657,7 @@ namespace InfinityTech.Rendering.SceneModules
                     }
                     m_VisibilityQuads.Add(new uint4((uint)(record.valueBase + i), packed, (uint)count, 0u));
                 }
-                bool clean = !RuntimeOccludersAffect(record.page, lights.worldRecords[worldIndex]);
+                bool clean = !RuntimeOccludersAffect(record.page, lights.worldRecords[worldIndex]) && !m_RuntimeSurfelsTouched[record.page];
                 m_Runs.StageProduced(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision, clean);
                 m_CookedThisFrame.Add(run);
             }

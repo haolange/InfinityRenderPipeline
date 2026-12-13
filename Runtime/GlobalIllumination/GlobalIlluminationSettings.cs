@@ -26,14 +26,16 @@ namespace InfinityTech.Rendering.GlobalIllumination
         [Min(64)] public int relightSurfelsPerFrame;
         [Tooltip("Bricks gathered per frame (the solver's own work, at least one); entering pages first, then the longest ungathered.")]
         [Min(1)] public int gatherBricksPerFrame;
-        [Tooltip("Probes whose gather sources are traced again per frame after geometry changed, or traced for synthesized pages (needs hardware ray tracing).")]
+        [Tooltip("Probes whose gather sources are traced again per frame after geometry changed, or traced for synthesized pages. Above 0 it needs hardware ray tracing.")]
         [Min(0)] public int transportProbesPerFrame;
         [Tooltip("Surfels whose material is captured again per frame after a material changed.")]
         [Min(0)] public int captureSurfelsPerFrame;
         [Tooltip("Reflection capture faces relit and filtered per frame.")]
         [Min(0)] public int reflectionFacesPerFrame;
-        [Tooltip("Synthesize pages around the viewers where no cooked volume covers them, traced at run time (needs hardware ray tracing).")]
+        [Tooltip("Synthesize pages around the viewers where no cooked volume covers them, traced at run time (needs hardware ray tracing and a transport budget).")]
         public bool synthesizePages;
+        [Tooltip("How far a synthesized page's probes trace their gather sources (meters).")]
+        [Range(2.0f, 32.0f)] public float synthesizedTransportDistance;
 
         public static GlobalIlluminationSettings Defaults(EGlobalIlluminationProfile profile) => profile switch
         {
@@ -41,19 +43,19 @@ namespace InfinityTech.Rendering.GlobalIllumination
             {
                 profile = profile, visibilityBackend = EVisibilityBackend.Automatic, visibilitySurfelsPerFrame = 16384, visibilityMapResolution = 512,
                 relightSurfelsPerFrame = 65536, gatherBricksPerFrame = 512, transportProbesPerFrame = 0, captureSurfelsPerFrame = 2048,
-                reflectionFacesPerFrame = 6, synthesizePages = false,
+                reflectionFacesPerFrame = 6, synthesizePages = false, synthesizedTransportDistance = 8.0f,
             },
             EGlobalIlluminationProfile.Standard => new GlobalIlluminationSettings
             {
                 profile = profile, visibilityBackend = EVisibilityBackend.Automatic, visibilitySurfelsPerFrame = 65536, visibilityMapResolution = 1024,
-                relightSurfelsPerFrame = 262144, gatherBricksPerFrame = 4096, transportProbesPerFrame = 256, captureSurfelsPerFrame = 8192,
-                reflectionFacesPerFrame = 12, synthesizePages = false,
+                relightSurfelsPerFrame = 262144, gatherBricksPerFrame = 4096, transportProbesPerFrame = 0, captureSurfelsPerFrame = 8192,
+                reflectionFacesPerFrame = 12, synthesizePages = false, synthesizedTransportDistance = 16.0f,
             },
             EGlobalIlluminationProfile.High => new GlobalIlluminationSettings
             {
                 profile = profile, visibilityBackend = EVisibilityBackend.Automatic, visibilitySurfelsPerFrame = 262144, visibilityMapResolution = 1024,
-                relightSurfelsPerFrame = 1048576, gatherBricksPerFrame = 16384, transportProbesPerFrame = 2048, captureSurfelsPerFrame = 32768,
-                reflectionFacesPerFrame = 24, synthesizePages = false,
+                relightSurfelsPerFrame = 1048576, gatherBricksPerFrame = 16384, transportProbesPerFrame = 0, captureSurfelsPerFrame = 32768,
+                reflectionFacesPerFrame = 24, synthesizePages = false, synthesizedTransportDistance = 16.0f,
             },
             _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, "Unknown global illumination profile."),
         };
@@ -69,6 +71,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             normalized.transportProbesPerFrame = Math.Max(0, transportProbesPerFrame);
             normalized.captureSurfelsPerFrame = Math.Max(0, captureSurfelsPerFrame);
             normalized.reflectionFacesPerFrame = Math.Max(0, reflectionFacesPerFrame);
+            normalized.synthesizedTransportDistance = Mathf.Clamp(synthesizedTransportDistance, 2.0f, PageAddress.PageSize);
             return normalized;
         }
     }

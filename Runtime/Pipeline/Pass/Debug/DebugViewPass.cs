@@ -6,6 +6,7 @@ using Unity.Mathematics;
 using UnityEngine.Rendering;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Core;
+using InfinityTech.Rendering.SceneModules;
 
 namespace InfinityTech.Rendering.Pipeline
 {
@@ -80,6 +81,9 @@ namespace InfinityTech.Rendering.Pipeline
             Set(EDebugView.CachedShadowAtlas, EDebugViewKernel.Shadow, InfinityShaderIDs.CachedLocalShadowMap);
             Set(EDebugView.ShadowMoments, EDebugViewKernel.Shadow, InfinityShaderIDs.CascadeShadowMoments, InfinityShaderIDs.LocalShadowMoments);
             Set(EDebugView.ReflectionProbeAtlas, EDebugViewKernel.ProbeAtlas, InfinityShaderIDs.ReflectionProbeAtlas);
+            Set(EDebugView.GlobalIlluminationIrradiance, EDebugViewKernel.GlobalIllumination);
+            Set(EDebugView.GlobalIlluminationCells, EDebugViewKernel.GlobalIllumination);
+            Set(EDebugView.GlobalIlluminationResidency, EDebugViewKernel.GlobalIllumination);
             return table;
         }
     }
@@ -96,7 +100,8 @@ namespace InfinityTech.Rendering.Pipeline
         Shadow,
         LightLoop,
         ProbeAtlas,
-        ScreenSpaceRadiance
+        ScreenSpaceRadiance,
+        GlobalIllumination
     }
 
     // The kernel a view uses when its inputs exist; a view with inputs falls back to Missing when none is registered.
@@ -116,11 +121,13 @@ namespace InfinityTech.Rendering.Pipeline
     {
         readonly RGBuilder m_RGBuilder;
         readonly InfinityRenderPipelineResources m_Resources;
+        readonly GlobalIlluminationModule m_GlobalIllumination;
 
-        internal DebugViewPass(RGBuilder graph, InfinityRenderPipelineResources resources)
+        internal DebugViewPass(RGBuilder graph, InfinityRenderPipelineResources resources, GlobalIlluminationModule globalIllumination)
         {
             m_RGBuilder = graph;
             m_Resources = resources;
+            m_GlobalIllumination = globalIllumination;
         }
 
         struct DebugViewPassData
@@ -131,6 +138,7 @@ namespace InfinityTech.Rendering.Pipeline
             public EDebugViewKernel kind;
             public LightLoopInputs lightLoop;
             public ReflectionInputs reflections;
+            public GlobalIlluminationInputs globalIllumination;
             public RGTextureHandle depthTextureHandle;
             public ComputeShader debugViewShader;
             public RGTextureHandle gBufferAHandle;
@@ -185,9 +193,17 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle gBufferBHandle = default;
             RGTextureHandle motionTextureHandle = default;
             RGTextureHandle sceneColorTextureHandle = default;
+            // The field exists only once a committed frame published it.
+            GlobalIlluminationInputs globalIllumination = kind == EDebugViewKernel.GlobalIllumination && m_GlobalIllumination.enabled
+                ? GlobalIlluminationInputs.Query(m_RGBuilder, m_GlobalIllumination) : default;
+            if (kind == EDebugViewKernel.GlobalIllumination && !globalIllumination.active)
+            {
+                kind = EDebugViewKernel.Missing;
+            }
             switch (kind)
             {
                 case EDebugViewKernel.GBuffer:
+                case EDebugViewKernel.GlobalIllumination:
                     gBufferAHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferA);
                     gBufferBHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferB);
                     break;
@@ -251,6 +267,13 @@ namespace InfinityTech.Rendering.Pipeline
                         passData.optionalTextureHandle = passHandle.ReadTexture(optionalTextureHandle);
                         passData.ssrConfidenceHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.SSRConfidenceBuffer));
                         break;
+                    case EDebugViewKernel.GlobalIllumination:
+                        passData.gBufferAHandle = passHandle.ReadTexture(gBufferAHandle);
+                        passData.gBufferBHandle = passHandle.ReadTexture(gBufferBHandle);
+                        passData.depthTextureHandle = passHandle.ReadTexture(depthTextureHandle);
+                        globalIllumination.Read(passHandle);
+                        passData.globalIllumination = globalIllumination;
+                        break;
                     case EDebugViewKernel.LightLoop:
                         LightLoopInputs lightLoop = LightTileMaskPass.QueryLightLoop(m_RGBuilder, context);
                         lightLoop.Read(passHandle);
@@ -302,6 +325,12 @@ namespace InfinityTech.Rendering.Pipeline
                             break;
                         case EDebugViewKernel.ProbeAtlas:
                             cmdEncoder.SetComputeTextureParam(shader, kernel, DebugViewPassUtilityData.SRV_ProbeAtlasTextureID, passData.optionalTextureHandle);
+                            break;
+                        case EDebugViewKernel.GlobalIllumination:
+                            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_GBufferTextureA, passData.gBufferAHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_GBufferTextureB, passData.gBufferBHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
+                            passData.globalIllumination.Bind(cmdEncoder, shader, kernel);
                             break;
                     }
 

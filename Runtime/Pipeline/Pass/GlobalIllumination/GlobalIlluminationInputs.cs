@@ -64,6 +64,20 @@ namespace InfinityTech.Rendering.Pipeline
             passHandle.ReadBuffer(bricksHandle);
         }
 
+        /// <summary>The field's bindings for one compute kernel (a reader outside the raster passes: the debug view).</summary>
+        public readonly void Bind<TCommands>(in TCommands commands, ComputeShader shader, int kernel) where TCommands : struct, IComputeCommands
+        {
+            commands.SetComputeTextureParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.PageTable], pageTableHandle);
+            commands.SetComputeTextureParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeRadianceRed], probeRedHandle);
+            commands.SetComputeTextureParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeRadianceGreen], probeGreenHandle);
+            commands.SetComputeTextureParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeRadianceBlue], probeBlueHandle);
+            commands.SetComputeTextureParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeStatic], probeStaticHandle);
+            commands.SetComputeTextureParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)EGlobalIlluminationTexture.ProbeDepth], probeDepthHandle);
+            commands.SetComputeBufferParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_PagesID, pagesHandle);
+            commands.SetComputeBufferParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_IndexID, indexHandle);
+            commands.SetComputeBufferParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_BricksID, bricksHandle);
+        }
+
         public readonly void BindGlobal<TCommands>(in TCommands commands) where TCommands : struct, IRasterCommands
         {
             commands.SetKeyword(GlobalIlluminationInputsShaderIDs.ReceiverKeyword, active);

@@ -12,6 +12,7 @@
 #pragma kernel SeamApply
 #pragma kernel ResolveShadowVisibility
 #pragma kernel RelightReflection
+#pragma kernel SweepRuntimeSurfels
 
 #include "../../Library/Common.hlsl"
 #include "../../Library/SphericalHarmonic.hlsl"
@@ -73,6 +74,13 @@ Texture2D<float> SRV_GlobalIlluminationShadowAtlas;
 // The relit reflection captures: their texels' bindings, one work entry per relit slot (x = first binding, y = the capture's
 // page slot, z = mask of the faces relit this frame, w = face resolution), the entry of this dispatch and its slot's 6-slice
 // target (CubemapFaceDirection layout).
+// Runtime surfel slots (GlobalIlluminationTransport.urtshader): x = key (0: free), y = generation (bits 26-31) and the frame a
+// trace or gather last used the surfel. A gather marks what it reads; the sweep frees what no gather read for long.
+RWStructuredBuffer<uint2> UAV_GlobalIlluminationSurfelRuntime;
+RWStructuredBuffer<SurfelRecord> UAV_GlobalIlluminationSurfels;
+// One entry per swept page: x = page slot, y = least age of a freed surfel, z = frame.
+StructuredBuffer<uint4> SRV_GlobalIlluminationSweepWork;
+
 StructuredBuffer<ReflectionBinding> SRV_GlobalIlluminationReflectionBindings;
 StructuredBuffer<uint4> SRV_GlobalIlluminationReflectionWork;
 uint GlobalIlluminationReflectionEntry;
@@ -322,13 +330,34 @@ uint2 SourceSurfelTexel(uint source, ProbePageRecord page)
     return SurfelStateTexel(SRV_GlobalIlluminationPages[sourcePage].surfelBase + SourceSurfel(source));
 }
 
+// A runtime surfel source (generation above 0) reads its slot: another generation, or a freed slot, absorbs; a match marks
+// the surfel used this frame.
+bool TouchRuntimeSurfel(uint source, ProbePageRecord page)
+{
+    uint generation = SourceGeneration(source);
+    if (generation == 0u)
+    {
+        return true;
+    }
+    uint sourcePage = SRV_GlobalIlluminationDependencies[page.dependencyBase + SourceDependency(source)];
+    uint surfelIndex = SRV_GlobalIlluminationPages[sourcePage].surfelBase + SourceSurfel(source);
+    uint2 slot = UAV_GlobalIlluminationSurfelRuntime[surfelIndex];
+    if (slot.x == 0u || (slot.y >> 26) != generation)
+    {
+        return false;
+    }
+    // The uniform's frame index (biasParams.w), exact for 2^24 frames; the sweep's ages tolerate the rounding beyond.
+    UAV_GlobalIlluminationSurfelRuntime[surfelIndex].y = (generation << 26) | ((uint)biasParams.w & 0x3FFFFFFu);
+    return true;
+}
+
 float3 SourceRadiance(uint source, float3 direction, uint pageSlot, ProbePageRecord page)
 {
     if (source == PROBE_SOURCE_SKY)
     {
         return SkyRadiance(direction);
     }
-    if (!IsSurfelSource(source))
+    if (!IsSurfelSource(source) || !TouchRuntimeSurfel(source, page))
     {
         return 0;
     }
@@ -537,4 +566,32 @@ void RelightReflection(uint3 id : SV_DispatchThreadID)
         radiance += albedo * SRV_SurfelIncoming[texel] + SRV_SurfelEmissive[texel];
     }
     UAV_GlobalIlluminationReflection[uint3(id.xy, face)] = radiance;
+}
+
+// ---- Runtime surfel sweep ------------------------------------------------------------------------------------------------
+
+// One thread per runtime slot (x) of one swept page (y): a slot no trace or gather used for the entry's least age is freed and
+// advances its generation (1-63; a source of the old one then absorbs), and its record is disabled so the relight skips it.
+[numthreads(64, 1, 1)]
+void SweepRuntimeSurfels(uint3 id : SV_DispatchThreadID)
+{
+    uint4 work = SRV_GlobalIlluminationSweepWork[id.y];
+    ProbePageRecord page = SRV_GlobalIlluminationPages[work.x];
+    uint pageSurfel = page.runtimeSurfelFirst + id.x;
+    if (pageSurfel >= page.surfelCount)
+    {
+        return;
+    }
+    uint surfelIndex = page.surfelBase + pageSurfel;
+    uint2 slot = UAV_GlobalIlluminationSurfelRuntime[surfelIndex];
+    uint age = (work.z - (slot.y & 0x3FFFFFFu)) & 0x3FFFFFFu;
+    if (slot.x == 0u || age < work.y)
+    {
+        return;
+    }
+    uint next = (slot.y >> 26) % 63u + 1u;
+    UAV_GlobalIlluminationSurfelRuntime[surfelIndex] = uint2(0u, next << 26);
+    SurfelRecord surfel = UAV_GlobalIlluminationSurfels[surfelIndex];
+    surfel.ownerFlags |= SURFEL_DISABLED;
+    UAV_GlobalIlluminationSurfels[surfelIndex] = surfel;
 }

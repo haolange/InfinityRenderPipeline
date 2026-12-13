@@ -39,6 +39,20 @@ namespace InfinityTech.Rendering.GlobalIllumination
             m_Keys = new long[pageCount];
         }
 
+        /// <summary>A directory whose pages moved: previousOf[page] is the page's old index, -1 for a new page (nothing owed).</summary>
+        public void Remap(ReadOnlySpan<int> previousOf)
+        {
+            PageState[] committed = m_Committed;
+            Resize(previousOf.Length);
+            for (int page = 0; page < previousOf.Length; ++page)
+            {
+                if (previousOf[page] >= 0)
+                {
+                    m_Committed[page] = committed[previousOf[page]];
+                }
+            }
+        }
+
         public void Begin()
         {
             Array.Copy(m_Committed, m_Staged, m_Committed.Length);

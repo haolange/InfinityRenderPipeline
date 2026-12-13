@@ -166,7 +166,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         static float Component(Vector3 vector, int axis) => axis == 0 ? vector.X : axis == 1 ? vector.Y : vector.Z;
 
         [Test]
-        public void RunTable_MarkOccludersChanged_StalesProducedRunAndTaintsSweeps()
+        public void RunTable_Restale_StalesProducedRunAndTaintsSweeps()
         {
             const ulong hash = 77;
             const uint revision = 3;
@@ -176,13 +176,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             table.StageProduced(whole, hash, revision, true);
             table.Commit();
             Assert.AreEqual(EVisibilityRunState.Valid, table.Evaluate(whole, hash, revision));
-            table.MarkOccludersChanged(whole);
+            table.Restale(whole);
             Assert.AreEqual(EVisibilityRunState.Stale, table.Evaluate(whole, hash, revision));
 
             int swept = table.Add(0, 2, 10, true);
             Assert.IsFalse(table.StageSegment(swept, hash, revision, 5));
             table.Commit();
-            table.MarkOccludersChanged(swept);
+            table.Restale(swept);
             Assert.IsTrue(table.StageSegment(swept, hash, revision, 5));
             table.Commit();
             Assert.IsTrue(table.Run(swept).produced);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
+using InfinityTech.Rendering.MaterialPipeline;
 using Object = UnityEngine.Object;
 using UnityEngine.Rendering;
 using InfinityTech.Component;
@@ -24,10 +25,6 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     internal static class GlobalIlluminationSceneExtraction
     {
-        static readonly int s_BaseColorID = Shader.PropertyToID("_BaseColor");
-        static readonly int s_ColorID = Shader.PropertyToID("_Color");
-        static readonly int s_EmissionColorID = Shader.PropertyToID("_EmissionColor");
-        static readonly int s_MetallicID = Shader.PropertyToID("_Metallic");
         static readonly int s_CullID = Shader.PropertyToID("_Cull");
 
         internal static BakeScene Extract(GlobalIlluminationComponent volume, out InfinityAdditionalLightData[] cookedLights,
@@ -194,34 +191,12 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        // Diffuse reflectance (linear base color times one minus metallic) as albedo, the HDR emission color as emission; a
-        // material without them bakes mid gray. These are constants: the material capture adds the maps.
+        // The material's constant surface (MaterialSurfaceConstants: diffuse reflectance and emission, the rule the ray tracing
+        // records read too); the material capture adds the maps.
         static BakeSurface ResolveSurface(Material material, uint owner)
         {
-            Color albedo = new Color(0.5f, 0.5f, 0.5f);
-            Color emission = Color.black;
-            bool doubleSided = false;
-            if (material != null)
-            {
-                if (material.HasProperty(s_BaseColorID))
-                {
-                    albedo = material.GetColor(s_BaseColorID).linear;
-                }
-                else if (material.HasProperty(s_ColorID))
-                {
-                    albedo = material.GetColor(s_ColorID).linear;
-                }
-                if (material.HasProperty(s_MetallicID))
-                {
-                    albedo *= 1.0f - Mathf.Clamp01(material.GetFloat(s_MetallicID));
-                }
-                if (material.HasProperty(s_EmissionColorID))
-                {
-                    // An HDR color is stored linear; only the base color is authored in sRGB.
-                    emission = material.GetColor(s_EmissionColorID);
-                }
-                doubleSided = material.HasProperty(s_CullID) && material.GetFloat(s_CullID) == (float)CullMode.Off;
-            }
+            MaterialSurfaceConstants.Resolve(material, out Color albedo, out Color emission);
+            bool doubleSided = material != null && material.HasProperty(s_CullID) && material.GetFloat(s_CullID) == (float)CullMode.Off;
             return new BakeSurface
             {
                 albedo = new NVector3(albedo.r, albedo.g, albedo.b),

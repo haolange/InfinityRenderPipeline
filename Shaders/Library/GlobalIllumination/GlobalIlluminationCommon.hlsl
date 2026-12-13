@@ -135,6 +135,22 @@ void AccumulateProbeMoments(inout ProbeMoments sum, ProbeMoments moments, float 
     sum.blue += weight * moments.blue;
 }
 
+// A direction's octahedral coordinate in [-1, 1]^2 (DecodeOctahedral's inverse).
+float2 EncodeOctahedral(float3 direction)
+{
+    direction /= abs(direction.x) + abs(direction.y) + abs(direction.z);
+    float2 e = direction.xy;
+    if (direction.z < 0.0)
+    {
+        e = (1.0 - abs(direction.yx)) * float2(direction.x >= 0.0 ? 1.0 : -1.0, direction.y >= 0.0 ? 1.0 : -1.0);
+    }
+    return e;
+}
+
+// The octahedral coordinate in [0, 1]^2 of a probe's depth texels (4 x 4 per probe, ProbeDepth): written by the bake and the
+// transport producer, read by receivers.
+float2 EncodeProbeOctahedral(float3 direction) { return EncodeOctahedral(direction) * 0.5 + 0.5; }
+
 float3 DecodeOctahedral(float2 e)
 {
     float3 n = float3(e, 1.0 - abs(e.x) - abs(e.y));

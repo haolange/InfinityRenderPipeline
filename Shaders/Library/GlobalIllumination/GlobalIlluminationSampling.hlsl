@@ -22,21 +22,16 @@ Texture3D<float4> SRV_ProbeRadianceBlue;
 Texture3D<float4> SRV_ProbeStatic;
 Texture2D<float2> SRV_ProbeDepth;
 
+// The cell that answered a sample (the debug view reads it; receivers do not).
+#define GI_CELL_FAST 1u
+#define GI_CELL_BOUNDARY 2u
+#define GI_CELL_UNSEEN 3u
+
 struct GlobalIlluminationSample
 {
     ProbeMoments moments;
+    uint cellClass;
 };
-
-float2 EncodeProbeOctahedral(float3 direction)
-{
-    direction /= abs(direction.x) + abs(direction.y) + abs(direction.z);
-    float2 e = direction.xy;
-    if (direction.z < 0.0)
-    {
-        e = (1.0 - abs(direction.yx)) * float2(direction.x >= 0.0 ? 1.0 : -1.0, direction.y >= 0.0 ? 1.0 : -1.0);
-    }
-    return e * 0.5 + 0.5;
-}
 
 // The probability-bound visibility of a point at `distance` meters from a probe toward `direction`: 1 within the mean hit
 // distance, else Chebyshev's upper bound var / (var + (d - mean)^2), sharpened by a cube. ProbeDepth stores the mean and
@@ -145,12 +140,14 @@ bool SampleGlobalIllumination(float3 positionWS, float3 normalWS, float3 viewDir
             totalWeight += weight;
         }
         float inverse = totalWeight > 1e-5 ? 1.0 / totalWeight : 0.0;
+        result.cellClass = totalWeight > 1e-5 ? GI_CELL_BOUNDARY : GI_CELL_UNSEEN;
         result.moments.red *= inverse;
         result.moments.green *= inverse;
         result.moments.blue *= inverse;
         return true;
     }
 
+    result.cellClass = GI_CELL_FAST;
     float3 uv = ((float3)atlasOrigin + 0.5 + uvw) * atlasParams.xyz;
     result.moments.red = SRV_ProbeRadianceRed.SampleLevel(Global_bilinear_clamp_sampler, uv, 0);
     result.moments.green = SRV_ProbeRadianceGreen.SampleLevel(Global_bilinear_clamp_sampler, uv, 0);

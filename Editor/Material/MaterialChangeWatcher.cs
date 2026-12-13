@@ -1,18 +1,19 @@
 using UnityEditor;
 using UnityEngine;
-using InfinityTech.Component;
+using InfinityTech.Rendering.MaterialPipeline;
 
-namespace InfinityTech.Rendering.GlobalIllumination.Editor
+namespace InfinityTech.Rendering.Editor
 {
     /// <summary>
-    /// Material edits reach global illumination's capture: every published property change of a material asset (Inspector,
-    /// Undo, Preset, script through SerializedObject) notifies the module, whose surfels of the owners that draw it capture it
-    /// again. Edit rate; a material that is not an asset (created at run time) is notified by its script.
+    /// Every published property change of a material asset (Inspector, Undo, Preset, a script through SerializedObject)
+    /// notifies <see cref="MaterialChanges"/>, which its readers (global illumination's capture, the ray tracing instance
+    /// records) read with their own cursors. Edit rate; a material that is not an asset (created at run time) is notified by
+    /// its script.
     /// </summary>
     [InitializeOnLoad]
-    static class GlobalIlluminationMaterialWatcher
+    static class MaterialChangeWatcher
     {
-        static GlobalIlluminationMaterialWatcher()
+        static MaterialChangeWatcher()
         {
             ObjectChangeEvents.changesPublished += OnChangesPublished;
         }
@@ -29,7 +30,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 string path = AssetDatabase.GUIDToAssetPath(data.guid);
                 if (path.EndsWith(".mat", System.StringComparison.OrdinalIgnoreCase))
                 {
-                    GlobalIlluminationComponent.NotifyMaterialChanged(AssetDatabase.LoadAssetAtPath<Material>(path));
+                    MaterialChanges.Notify(AssetDatabase.LoadAssetAtPath<Material>(path));
                 }
             }
         }

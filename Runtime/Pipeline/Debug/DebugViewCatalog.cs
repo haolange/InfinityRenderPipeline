@@ -56,6 +56,9 @@ namespace InfinityTech.Rendering.Pipeline
                 case EDebugView.LightCookieAtlas:
                 case EDebugView.ReflectionProbeAtlas:
                 case EDebugView.ContactShadows:
+                case EDebugView.GlobalIlluminationIrradiance:
+                case EDebugView.GlobalIlluminationCells:
+                case EDebugView.GlobalIlluminationResidency:
                     return EDebugViewPanel.Lighting;
                 case EDebugView.AO:
                 case EDebugView.SSR:

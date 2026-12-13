@@ -21,7 +21,8 @@ var trees = new List<SyntaxTree>();
 foreach (string path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
 {
     string rel = Path.GetRelativePath(root, path).Replace('\\', '/');
-    if (rel.Contains("/obj/") || rel.Contains("/bin/") || rel.StartsWith("Tools/") || rel.Contains("~/")) continue;
+    // Unity imports no folder whose name ends with ~ or starts with a dot (.git, .claude worktrees), and Tools holds no package code.
+    if (rel.Contains("/obj/") || rel.Contains("/bin/") || rel.StartsWith("Tools/") || rel.Contains("~/") || rel.StartsWith(".") || rel.Contains("/.")) continue;
     trees.Add(CSharpSyntaxTree.ParseText(File.ReadAllText(path), options, rel));
 }
 trees.Add(CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "UnityStubs.cs")), options, "<stubs>"));

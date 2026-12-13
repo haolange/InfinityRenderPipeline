@@ -51,7 +51,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 module.Prepare();
                 module.Commit();
                 Assert.AreEqual(before + 1, module.table.count);
-                GlobalIlluminationDirectory directory = GlobalIlluminationDirectory.Create(new[] { volume }, module.profile);
+                GlobalIlluminationDirectory directory = GlobalIlluminationDirectory.Create(new[] { volume }, module.profile, 0);
                 Assert.AreEqual(0, directory.pageCount);
                 Assert.AreEqual(1, directory.componentsWithoutAsset);
                 Assert.AreEqual(0, volume.ResolveCookedLights(EGlobalIlluminationProfile.Mobile).Length);

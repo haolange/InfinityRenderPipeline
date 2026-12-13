@@ -7,6 +7,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.UnifiedRayTracing;
 using UnityEngine.SceneManagement;
+using InfinityTech.Rendering.MaterialPipeline;
 using InfinityTech.Core;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
@@ -109,7 +110,10 @@ namespace InfinityTech.Rendering.Pipeline
         IRayTracingShader m_Shader;
         // The global illumination Ray visibility producer; null when its shader is missing (that backend is then not ready).
         IRayTracingShader m_GlobalIlluminationVisibilityShader;
+        IRayTracingShader m_GlobalIlluminationTransportShader;
         BufferHandle m_GlobalIlluminationTraceScratchHandle;
+        BufferHandle m_GlobalIlluminationTransportScratchHandle;
+        GraphicsBuffer m_FallbackGlobalIlluminationTransportScratch;
         GraphicsBuffer m_FallbackGlobalIlluminationTraceScratch;
 
         BufferHandle m_BuildScratchBufferHandle;
@@ -180,7 +184,7 @@ namespace InfinityTech.Rendering.Pipeline
         readonly Dictionary<ulong, RayTracingMaterialConstants> m_MaterialConstants = new Dictionary<ulong, RayTracingMaterialConstants>(64);
 #if UNITY_EDITOR
         // A material asset's properties changed in the Editor since the last sync: every record is built again.
-        bool m_MaterialsChanged;
+        int m_MaterialChangeCursor;
 #endif
 
         readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>(128);
@@ -219,6 +223,8 @@ namespace InfinityTech.Rendering.Pipeline
         public IRayTracingShader Shader => m_Shader;
 
         public IRayTracingShader GlobalIlluminationVisibilityShader => m_GlobalIlluminationVisibilityShader;
+        // The global illumination runtime transport producer (GlobalIlluminationTransport.urtshader).
+        public IRayTracingShader GlobalIlluminationTransportShader => m_GlobalIlluminationTransportShader;
         public int InstanceCount => m_InstanceCount;
         public bool IsReady => !m_Disposed && m_Context != null && m_Accel != null && m_Shader != null;
 
@@ -236,32 +242,9 @@ namespace InfinityTech.Rendering.Pipeline
             m_GeometryTable = new RayTracingGeometryTable(resourcePool);
 #if UNITY_EDITOR
             m_SyncedMeshImportEpoch = s_MeshImportEpoch;
-            ObjectChangeEvents.changesPublished += OnObjectChangesPublished;
 #endif
         }
 
-#if UNITY_EDITOR
-        // Material asset edits (Inspector, Undo, Preset, SerializedObject) change the constants records carry.
-        // TODO: read material changes from one material change source with a cursor per reader. The runtime notification for
-        // scripts (GlobalIlluminationComponent.NotifyMaterialChanged) reaches global illumination's capture only, so a material
-        // a script changes at run time reaches the records only when they are next built.
-        void OnObjectChangesPublished(ref ObjectChangeEventStream stream)
-        {
-            for (int i = 0; i < stream.length; ++i)
-            {
-                if (stream.GetEventType(i) != ObjectChangeKind.ChangeAssetObjectProperties)
-                {
-                    continue;
-                }
-                stream.GetChangeAssetObjectPropertiesEvent(i, out ChangeAssetObjectPropertiesEventArgs data);
-                if (AssetDatabase.GUIDToAssetPath(data.guid).EndsWith(".mat", StringComparison.OrdinalIgnoreCase))
-                {
-                    m_MaterialsChanged = true;
-                    return;
-                }
-            }
-        }
-#endif
 
         internal static CustomSamplerId OcclusionSampler(RayTracingBackend backend) => backend switch
         {
@@ -353,6 +336,14 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     m_GlobalIlluminationVisibilityShader = m_Context.CreateRayTracingShader(visibilityAsset);
                 }
+                // The global illumination runtime transport producer; without its asset runtime transport is not ready.
+                UnityEngine.Object transportAsset = rtShaders == null ? null : backend == RayTracingBackend.Hardware
+                    ? (UnityEngine.Object)rtShaders.globalIlluminationTransportRayTracingShader
+                    : rtShaders.globalIlluminationTransportComputeShader;
+                if (transportAsset != null)
+                {
+                    m_GlobalIlluminationTransportShader = m_Context.CreateRayTracingShader(transportAsset);
+                }
                 if (m_Shader == null)
                 {
                     BlockReason = "VisibilityRTAO.urtshader failed to load.";
@@ -422,14 +413,15 @@ namespace InfinityTech.Rendering.Pipeline
                 anyMutation = ReleaseInstancesAfterMeshImport();
                 m_SyncedMeshImportEpoch = s_MeshImportEpoch;
             }
-            if (m_MaterialsChanged)
+#endif
+            // A changed material changes the constants records carry (MaterialChanges, read from this environment's cursor):
+            // every entity is scanned again and every native renderer's records built again.
+            if (MaterialChanges.revision != m_MaterialChangeCursor)
             {
-                // Every entity is scanned again and every native renderer's records built again.
-                m_MaterialsChanged = false;
+                m_MaterialChangeCursor = MaterialChanges.revision;
                 m_SyncedStructural = -1;
                 rebuildRecords = true;
             }
-#endif
             anyMutation |= SyncCustomInstances(world);
             anyMutation |= SyncNativeInstances(natives, rebuildRecords);
 
@@ -1018,6 +1010,13 @@ namespace InfinityTech.Rendering.Pipeline
             return AcquireScratchBuffer(ref m_GlobalIlluminationTraceScratchHandle, ref m_FallbackGlobalIlluminationTraceScratch, "URTGlobalIlluminationTraceScratch", bytes);
         }
 
+        // Its own scratch: the transport and the visibility trace record in the same frame-scope graph.
+        public GraphicsBuffer PrepareGlobalIlluminationTransportScratch(uint width, uint height)
+        {
+            ulong bytes = m_GlobalIlluminationTransportShader.GetTraceScratchBufferRequiredSizeInBytes(width, height, 1);
+            return AcquireScratchBuffer(ref m_GlobalIlluminationTransportScratchHandle, ref m_FallbackGlobalIlluminationTransportScratch, "URTGlobalIlluminationTransportScratch", bytes);
+        }
+
         GraphicsBuffer AcquireScratchBuffer(ref BufferHandle bufferHandle, ref GraphicsBuffer fallbackBuffer, string bufferName, ulong bytes)
         {
             int requiredCount = Mathf.Max(1, Mathf.CeilToInt(bytes / 4.0f));
@@ -1081,7 +1080,6 @@ namespace InfinityTech.Rendering.Pipeline
             m_MeshCache.Clear();
             m_CollectedGeometry.Clear();
 #if UNITY_EDITOR
-            ObjectChangeEvents.changesPublished -= OnObjectChangesPublished;
 #endif
             DisposeContextOnly();
             m_GeometryTable.Dispose();
@@ -1113,6 +1111,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             m_Shader = null;
             m_GlobalIlluminationVisibilityShader = null;
+            m_GlobalIlluminationTransportShader = null;
             m_Accel?.Dispose();
             m_Accel = null;
             m_Context?.Dispose();
@@ -1135,6 +1134,11 @@ namespace InfinityTech.Rendering.Pipeline
                     m_ResourcePool.ReleaseBuffer(m_GlobalIlluminationTraceScratchHandle, default);
                     m_GlobalIlluminationTraceScratchHandle = default;
                 }
+                if (m_GlobalIlluminationTransportScratchHandle.buffer != null)
+                {
+                    m_ResourcePool.ReleaseBuffer(m_GlobalIlluminationTransportScratchHandle, default);
+                    m_GlobalIlluminationTransportScratchHandle = default;
+                }
                 FlushRetired(default);
             }
             m_FallbackBuildScratch?.Release();
@@ -1143,6 +1147,8 @@ namespace InfinityTech.Rendering.Pipeline
             m_FallbackTraceScratch = null;
             m_FallbackGlobalIlluminationTraceScratch?.Release();
             m_FallbackGlobalIlluminationTraceScratch = null;
+            m_FallbackGlobalIlluminationTransportScratch?.Release();
+            m_FallbackGlobalIlluminationTransportScratch = null;
         }
     }
 }

@@ -29,6 +29,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public readonly int surfelCapacity, visibilityValueCapacity, seamCapacity;
         // Reflection capture face resolution.
         public readonly int reflectionResolution;
+        // Runtime surfel slots of every page when the runtime transport producer runs (ProbePageRecord.runtimeSurfelFirst on).
+        public readonly int runtimeSurfelsPerPage;
         public readonly int atlasBrickCount;
         // Edge of a finest brick (4 cells, meters) and the index resolution of a page (finest bricks per page axis).
         public readonly float finestBrickSize;
@@ -41,7 +43,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         GlobalIlluminationProfile(EGlobalIlluminationProfile profile, float finestSpacing, int gatherDirectionCount, float surfelSpacing,
             int atlasBricksX, int atlasBricksY, int atlasBricksZ, int shadingPageCapacity, int transportPageCapacity, int surfelCapacity,
-            int reflectionResolution)
+            int reflectionResolution, int runtimeSurfelsPerPage)
         {
             this.profile = profile;
             this.finestSpacing = finestSpacing;
@@ -56,6 +58,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             visibilityValueCapacity = 8 * surfelCapacity;
             seamCapacity = 32 * atlasBricksX * atlasBricksY * atlasBricksZ;
             this.reflectionResolution = reflectionResolution;
+            this.runtimeSurfelsPerPage = runtimeSurfelsPerPage;
             atlasBrickCount = atlasBricksX * atlasBricksY * atlasBricksZ;
             finestBrickSize = 4.0f * finestSpacing;
             indexResolution = (int)(PageAddress.PageSize / finestBrickSize);
@@ -64,9 +67,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         public static GlobalIlluminationProfile Create(EGlobalIlluminationProfile profile) => profile switch
         {
-            EGlobalIlluminationProfile.Mobile => new GlobalIlluminationProfile(profile, 1.0f, 32, 1.0f, 16, 16, 8, 4, 48, 512 * 1024, 32),
-            EGlobalIlluminationProfile.Standard => new GlobalIlluminationProfile(profile, 1.0f, 64, 1.0f, 32, 16, 16, 9, 80, 1024 * 1024, 64),
-            EGlobalIlluminationProfile.High => new GlobalIlluminationProfile(profile, 0.5f, 64, 0.5f, 32, 32, 16, 27, 128, 4096 * 1024, 128),
+            EGlobalIlluminationProfile.Mobile => new GlobalIlluminationProfile(profile, 1.0f, 32, 1.0f, 16, 16, 8, 4, 48, 512 * 1024, 32, 1024),
+            EGlobalIlluminationProfile.Standard => new GlobalIlluminationProfile(profile, 1.0f, 64, 1.0f, 32, 16, 16, 9, 80, 1024 * 1024, 64, 2048),
+            EGlobalIlluminationProfile.High => new GlobalIlluminationProfile(profile, 0.5f, 64, 0.5f, 32, 32, 16, 27, 128, 4096 * 1024, 128, 4096),
             _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, "Unknown global illumination profile."),
         };
     }

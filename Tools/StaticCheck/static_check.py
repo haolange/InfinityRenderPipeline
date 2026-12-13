@@ -218,7 +218,10 @@ def check_links(repo, out, historical_links=None):
     historical_links = historical_links or {}
     for dp, _, fns in os.walk(repo):
         relative = os.path.relpath(dp, repo).replace('\\', '/')
-        if relative == '.git' or relative.startswith(('.git/', 'Docs~/Record/History', 'Docs~/Record/Evidence')):
+        # A dot folder (.git, a tool's .claude worktrees) holds no package document.
+        if relative != '.' and (relative.startswith('.') or '/.' in relative):
+            continue
+        if relative.startswith(('Docs~/Record/History', 'Docs~/Record/Evidence')):
             continue
         for f in fns:
             if f.startswith('.') or not f.endswith('.md'): continue

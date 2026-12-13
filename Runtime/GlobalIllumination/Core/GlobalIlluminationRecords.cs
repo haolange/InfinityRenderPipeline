@@ -23,6 +23,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public uint brickBase;
         // Bit 0: shading resident (its bricks are in the pool); bit 1: transport resident (its surfels relight).
         public uint flags;
+        // The first runtime surfel (page-local): the cooked surfels come first, the runtime slots fill [runtimeSurfelFirst,
+        // surfelCount).
+        public uint runtimeSurfelFirst;
 
         public const uint ShadingResident = 1u;
         public const uint TransportResident = 2u;

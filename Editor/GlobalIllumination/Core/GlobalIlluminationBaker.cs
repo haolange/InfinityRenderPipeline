@@ -68,7 +68,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             {
                 hashes.Add(light.visibilityHash);
             }
-            result.payload = PayloadWriter.Write(result.pages, result.captures, hashes, GlobalIlluminationProfile.Create(settings.profile));
+            result.payload = PayloadWriter.Write(result.pages, result.captures, hashes, GlobalIlluminationProfile.Create(settings.profile), settings.transportDistance);
             result.report.payloadBytes = result.payload.Length;
         }
     }

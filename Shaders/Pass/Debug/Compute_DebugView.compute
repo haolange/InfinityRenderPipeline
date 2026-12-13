@@ -8,12 +8,16 @@
 #pragma kernel DebugViewShadow DV_KERNEL_SHADOW
 #pragma kernel DebugViewLightLoop DV_KERNEL_LIGHTLOOP
 #pragma kernel DebugViewProbeAtlas DV_KERNEL_PROBEATLAS
+#pragma kernel DebugViewGlobalIllumination DV_KERNEL_GLOBAL_ILLUMINATION
 
 #include "../../Library/Common.hlsl"
 #include "../../Library/GBufferPack.hlsl"
 #include "../../Library/Sideband.hlsl"
 #include "../../Library/Stencil.hlsl"
 #include "../../Library/DebugViewModes.hlsl"
+#if defined(DV_KERNEL_GLOBAL_ILLUMINATION)
+#include "../../Library/GlobalIllumination/GlobalIlluminationSampling.hlsl"
+#endif
 #if defined(DV_KERNEL_LIGHTLOOP)
 #include "../../Library/Lighting/ReflectionProbes.hlsl"
 #endif
@@ -30,7 +34,7 @@ cbuffer CBV_DebugViewParameters
     int DV_Padding1;
 };
 
-#if defined(DV_KERNEL_GBUFFER)
+#if defined(DV_KERNEL_GBUFFER) || defined(DV_KERNEL_GLOBAL_ILLUMINATION)
 Texture2D SRV_GBufferTextureA;
 Texture2D SRV_GBufferTextureB;
 Texture2D<float> SRV_DepthTexture;
@@ -60,8 +64,10 @@ Texture2D<float2> SRV_SSRConfidence;
 Texture2D SRV_ShadowAtlasTexture;
 #endif
 
-#if defined(DV_KERNEL_LIGHTLOOP)
+#if defined(DV_KERNEL_LIGHTLOOP) || defined(DV_KERNEL_GLOBAL_ILLUMINATION)
 #include "../../Library/ViewUniform.hlsl"
+#endif
+#if defined(DV_KERNEL_LIGHTLOOP)
 Texture2D<float> SRV_DepthTexture;
 #endif
 
@@ -379,5 +385,63 @@ void DebugViewMissing(uint3 id : SV_DispatchThreadID)
     }
 
     UAV_PostProcessTexture[id.xy] = float4(1.0, 0.0, 1.0, 1.0);
+}
+#endif
+
+#if defined(DV_KERNEL_GLOBAL_ILLUMINATION)
+// The global illumination field at each pixel's surface, sampled as a receiver samples it: its irradiance (E / pi), the cell
+// that answered (green Fast, orange Boundary, red Boundary without a visible corner, dark grey none), or the residency of the
+// page there (green published shading, blue transport only, dark grey none).
+[numthreads(8, 8, 1)]
+void DebugViewGlobalIllumination(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= (uint2)DV_Resolution.xy))
+    {
+        return;
+    }
+
+    uint width, height;
+    InfinityGetDimensions(SRV_DepthTexture, width, height);
+    uint2 pixelCoord = min((uint2)(((id.xy + 0.5) * DV_Resolution.zw) * uint2(width, height)), uint2(width, height) - 1);
+    float rawDepth = SRV_DepthTexture[pixelCoord];
+    if (abs(rawDepth - DV_FarDepth) <= 1e-5)
+    {
+        UAV_PostProcessTexture[id.xy] = float4(0.05, 0.05, 0.05, 1.0);
+        return;
+    }
+    float2 screenUV = (pixelCoord + 0.5) / float2(width, height);
+    float3 positionWS = GetWorldSpacePos(GetNDCPos(screenUV, rawDepth), Matrix_InvViewFlipYJitterProj);
+    float3 normalWS = DecodeSurfaceProxy(pixelCoord, SRV_GBufferTextureA, SRV_GBufferTextureB).normalWS;
+    float3 viewDirWS = normalize(ViewPositionWS() - positionWS);
+
+    float3 color = float3(0.1, 0.1, 0.1);
+    if (DV_Mode == DEBUGVIEW_GLOBALILLUMINATIONRESIDENCY)
+    {
+        int3 coord = PageCoordOf(positionWS);
+        int slot = PageSlotOf(SRV_GlobalIlluminationPageTable[PageTableTexel(coord)], coord);
+        uint pageCapacity, pageStride;
+        SRV_GlobalIlluminationPages.GetDimensions(pageCapacity, pageStride);
+        if (slot >= 0 && (uint)slot < pageCapacity && SRV_GlobalIlluminationPages[slot].coordPacked == PackPageCoord(coord))
+        {
+            uint flags = SRV_GlobalIlluminationPages[slot].flags;
+            color = (flags & PROBE_PAGE_SHADING_RESIDENT) != 0u ? float3(0.1, 0.8, 0.2) : float3(0.15, 0.35, 0.9);
+        }
+    }
+    else
+    {
+        GlobalIlluminationSample sample;
+        if (SampleGlobalIllumination(positionWS, normalWS, viewDirWS, sample))
+        {
+            if (DV_Mode == DEBUGVIEW_GLOBALILLUMINATIONIRRADIANCE)
+            {
+                color = EvaluateGlobalIllumination(sample, normalWS);
+            }
+            else
+            {
+                color = sample.cellClass == GI_CELL_FAST ? float3(0.1, 0.8, 0.2) : (sample.cellClass == GI_CELL_BOUNDARY ? float3(1.0, 0.55, 0.1) : float3(0.9, 0.1, 0.1));
+            }
+        }
+    }
+    UAV_PostProcessTexture[id.xy] = float4(color, 1.0);
 }
 #endif

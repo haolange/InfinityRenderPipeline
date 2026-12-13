@@ -43,7 +43,13 @@ namespace InfinityTech.Rendering.Pipeline
         // Lighting: the six faces of one reflection probe in the probe atlas (InfinityDebugDisplaySettingsLighting).
         ReflectionProbeAtlas,
         // Lighting: screen space trace shadow of the sun.
-        ContactShadows
+        ContactShadows,
+        // Lighting: the pipeline's global illumination field at each pixel: its irradiance (E / pi), the cell that answered
+        // (Fast, Boundary, Boundary without a visible corner, none), and the residency of the page there (published shading,
+        // transport only, none).
+        GlobalIlluminationIrradiance,
+        GlobalIlluminationCells,
+        GlobalIlluminationResidency
     }
 }
 #endif

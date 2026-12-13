@@ -11,7 +11,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     public static class PayloadWriter
     {
-        public static byte[] Write(List<BakePage> pages, List<BakeReflectionCapture> captures, IReadOnlyList<ulong> cookedLightHashes, in GlobalIlluminationProfile profile)
+        public static byte[] Write(List<BakePage> pages, List<BakeReflectionCapture> captures, IReadOnlyList<ulong> cookedLightHashes, in GlobalIlluminationProfile profile,
+            float transportDistance)
         {
             var pageEntries = new List<PayloadPage>();
             var index = new List<uint>();
@@ -168,6 +169,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 gatherDirectionCount = (uint)profile.gatherDirectionCount,
                 indexResolution = (uint)profile.indexResolution,
                 reflectionResolution = (uint)profile.reflectionResolution,
+                transportDistance = transportDistance,
             };
             MemoryMarshal.Cast<byte, PayloadHeader>(payload.AsSpan(0, headerSize))[0] = header;
             entries.AsSpan().CopyTo(MemoryMarshal.Cast<byte, PayloadSectionEntry>(payload.AsSpan(headerSize, entrySize * sections.Count)));

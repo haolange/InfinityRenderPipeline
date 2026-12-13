@@ -17,6 +17,7 @@ struct ProbePageRecord
     uint seamCount;
     uint brickBase;
     uint flags;
+    uint runtimeSurfelFirst;
 };
 
 struct ProbeBrickRecord

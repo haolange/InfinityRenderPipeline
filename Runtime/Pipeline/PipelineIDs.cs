@@ -47,6 +47,8 @@ namespace InfinityTech.Rendering.Pipeline
         GatherGlobalIlluminationProbes,
         ResolveGlobalIlluminationSeams,
         RelightGlobalIlluminationReflections,
+        SweepGlobalIlluminationSurfels,
+        TraceGlobalIlluminationTransport,
         ComputeAmbientOcclusionDenoise,
         ComputeContactShadow,
         ComputeScreenSpaceReflection,

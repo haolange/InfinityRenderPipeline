@@ -91,7 +91,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_HalfResDownsamplePass = new HalfResDownsamplePass(graph, resources);
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 m_RenderCapturePass = new RenderCapturePass(graph, resources);
-                m_DebugViewPass = new DebugViewPass(graph, resources);
+                m_DebugViewPass = new DebugViewPass(graph, resources, renderContext.sceneWorld.globalIllumination);
 #endif
                 m_RayTracingScenePass = new RayTracingScenePass(graph, resources, renderContext.rayTracing);
                 m_GlobalIlluminationPass = new GlobalIlluminationPass(graph, resources, renderContext.rayTracing, renderContext.atmosphereCache,
@@ -163,10 +163,11 @@ namespace InfinityTech.Rendering.Pipeline
         // and writes (R18).
         private protected override void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer)
         {
-            // The ray tracing scene is built here only for a frame-scope reader: global illumination's Ray visibility. Without
-            // one, the first camera pass that traces builds it, as before (P7).
+            // The ray tracing scene is built here only for a frame-scope reader: global illumination's Ray visibility or runtime
+            // transport. Without one, the first camera pass that traces builds it, as before (P7).
             GlobalIlluminationModule globalIllumination = context.sceneWorld.globalIllumination;
-            if (globalIllumination.enabled && globalIllumination.settings.visibilityBackend != EVisibilityBackend.ShadowMap)
+            // Global illumination traces when its visibility backend may be Ray or it runs runtime transport.
+            if (globalIllumination.enabled && (globalIllumination.settings.visibilityBackend != EVisibilityBackend.ShadowMap || globalIllumination.runtimeTransport))
             {
                 m_RayTracingScenePass.BuildScene(context);
             }

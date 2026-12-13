@@ -103,6 +103,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_Residency = new PageResidency(m_Capacity);
             m_Runs = new VisibilityRunTable(m_Capacity.visibilityValues);
             m_ResourcePool = resourcePool;
+            m_RuntimeTransport = this.settings.transportProbesPerFrame > 0 || this.settings.synthesizePages;
         }
 
         public void Prepare() => table.Prepare(GlobalIlluminationComponent.s_Registry);
@@ -155,13 +156,17 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 return;
             }
-            if (settings.visibilityBackend == EVisibilityBackend.Ray && !hardwareRayTracingReady)
+            // An explicit Ray backend or runtime transport needs hardware ray tracing; synthesized pages need a transport budget.
+            bool synthesisUnfed = settings.synthesizePages && settings.transportProbesPerFrame <= 0;
+            if (((settings.visibilityBackend == EVisibilityBackend.Ray || m_RuntimeTransport) && !hardwareRayTracingReady) || synthesisUnfed)
             {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 if (!m_ConfigurationErrorReported)
                 {
                     m_ConfigurationErrorReported = true;
-                    Debug.LogError("InfinityRP: global illumination is off: its visibility backend is Ray, but the hardware ray tracing environment is not ready. Enable ray tracing on the pipeline asset or choose Automatic or Shadow Map.");
+                    Debug.LogError(synthesisUnfed
+                        ? "InfinityRP: global illumination is off: Synthesize Pages is on, but Transport Probes Per Frame is 0, so no synthesized page would ever be traced. Raise the budget or turn synthesis off."
+                        : "InfinityRP: global illumination is off: its visibility backend is Ray, or it traces transport at run time (Transport Probes Per Frame above 0 or Synthesize Pages), but the hardware ray tracing environment is not ready. Enable ray tracing on the pipeline asset, or choose Automatic or Shadow Map with no runtime transport.");
                 }
 #endif
                 // Off means off for the receivers too; the next staged frame publishes again.
@@ -184,6 +189,11 @@ namespace InfinityTech.Rendering.SceneModules
             m_StaticCasterRevision = meshes.staticGridRevision;
             CollectChangedMaterials();
             TrackInterests(frame, views);
+            if (settings.synthesizePages)
+            {
+                UpdateSynthesizedPages();
+            }
+            m_Counters.synthesizedPages = m_SynthesizedCoords.Count;
             m_Residency.Stage(new ReadOnlySpan<NVector3>(m_InterestPositions, 0, m_InterestCount));
             m_Staged = true;
 
@@ -212,6 +222,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
             CollectOccluderChanges(meshes, natives);
             RestaleOccludedRuns(lights);
+            RestaleTransportedBricks(meshes);
             for (int page = 0; page < m_Directory.pageCount; ++page)
             {
                 if (m_Residency.Level(page) != EPageResidency.None)
@@ -240,6 +251,7 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 m_Residency.Rollback();
                 m_Runs.Rollback();
+                m_Transport.Rollback();
                 m_UploadedCookedRuns = 0;
             }
             m_Staged = false;
@@ -290,6 +302,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
             m_RelightSchedule.Commit();
             m_GatherSchedule.Commit();
+            m_Transport.Commit();
             CommitCapture();
             CommitReflections();
             m_Pools?.CommitFrame();
@@ -364,7 +377,7 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 return false;
             }
-            m_Pools = new GlobalIlluminationPools(m_ResourcePool, profile, m_Capacity);
+            m_Pools = new GlobalIlluminationPools(m_ResourcePool, profile, m_Capacity, m_RuntimeTransport);
             return true;
         }
 
@@ -377,8 +390,8 @@ namespace InfinityTech.Rendering.SceneModules
                     ReleasePageRuns(page);
                 }
             }
-            m_Directory = GlobalIlluminationDirectory.Create(table.components, profile);
-            var capacity = GlobalIlluminationCapacity.Of(profile, new ReadOnlySpan<ResidencyPage>(m_Directory.pages, 0, m_Directory.pageCount));
+            m_Directory = GlobalIlluminationDirectory.Create(table.components, profile, m_RuntimeTransport ? profile.runtimeSurfelsPerPage : 0);
+            GlobalIlluminationCapacity capacity = ResolveCapacity();
             if (!capacity.Equals(m_Capacity))
             {
                 // Every allocation of the old residency and run table goes with them: their GPU resources retire whole, and
@@ -399,6 +412,7 @@ namespace InfinityTech.Rendering.SceneModules
             ResizeCapture(m_Directory.pageCount);
             m_GatherSchedule.Resize(m_Directory.pageCount);
             ResizeReflections(m_Directory.reflections.Length);
+            ResizeTransport(m_Directory.pageCount);
             m_ScheduledPages = new int[m_Directory.pageCount];
             m_ScheduledUnits = new int[m_Directory.pageCount];
             m_ShadingPages = new int[m_Directory.pageCount];
@@ -418,13 +432,17 @@ namespace InfinityTech.Rendering.SceneModules
             }
             List<int> pageRuns = m_PageRuns[page];
             bool queueCooked = false;
+            bool synthesized = m_Directory.IsSynthesized(page);
             if (pageRuns == null)
             {
                 pageRuns = m_FreeRunLists.Count > 0 ? m_FreeRunLists.Pop() : new List<int>(VisibilityRunTable.MaxRunsPerPage);
                 m_PageRuns[page] = pageRuns;
                 m_RunsCreatedFrames[page] = m_FrameIndex;
-                AddCookedRuns(page, pageRuns, lights);
-                queueCooked = true;
+                if (!synthesized)
+                {
+                    AddCookedRuns(page, pageRuns, lights);
+                }
+                queueCooked = !synthesized;
             }
             ResidencyPage entry = m_Directory.pages[page];
             NVector3 pageMin = PageAddress.OriginOf(entry.coord);
@@ -451,12 +469,12 @@ namespace InfinityTech.Rendering.SceneModules
                 {
                     RemoveCookedPending(run);
                     m_Runs.SetCastsShadow(run, castShadows);
-                    queueCooked = true;
+                    queueCooked = !synthesized;
                 }
                 VisibilityRun current = m_Runs.Run(run);
                 if (current.castsShadow && current.valueBase < 0)
                 {
-                    queueCooked |= m_Runs.TryAllocateValues(run);
+                    queueCooked |= m_Runs.TryAllocateValues(run) && !synthesized;
                 }
                 m_PresentLights.Add(record.lightKey);
             }
@@ -479,7 +497,7 @@ namespace InfinityTech.Rendering.SceneModules
                 }
                 pageRuns.Add(m_Runs.Add(page, light.lightId, entry.surfelCount, light.castShadows));
                 // A light that comes back (re-enabled, shadows switched on again) takes its cooked values like a new page's.
-                queueCooked = true;
+                queueCooked = !synthesized;
             }
             if (queueCooked)
             {
@@ -502,7 +520,8 @@ namespace InfinityTech.Rendering.SceneModules
                 InfinityAdditionalLightData light = cooked.cookedLight < cookedLights.Length ? cookedLights[cooked.cookedLight] : null;
                 if (light && lights.ResolveWorldIndex(light.lightId) >= 0)
                 {
-                    pageRuns.Add(m_Runs.Add(page, light.lightId, (int)cooked.surfelCount, light.castShadows));
+                    // A run covers the page's runtime slots too; the cooked values cover its cooked surfels.
+                    pageRuns.Add(m_Runs.Add(page, light.lightId, m_Directory.pages[page].surfelCount, light.castShadows));
                 }
             }
         }

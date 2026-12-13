@@ -27,6 +27,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public int reflectionCapturesResident;
         public int reflectionCapturesPublished;
         public int reflectionCapturesOverSlots;
+        // Pages synthesized around the viewers, and bricks the runtime transport producer traced this frame.
+        public int synthesizedPages;
+        public int transportBricksTraced;
         public int componentsWithoutAsset;
         public int componentsRejected;
         public int reseedCount;

@@ -27,21 +27,6 @@ namespace InfinityTech.Component
         // Advances when a registered volume's assets or cooked lights change (a bake, an Inspector edit): the residency
         // directory is built again, like on a membership change.
         internal static int s_ContentRevision;
-        // Materials changed since the global illumination module last read them.
-        internal static readonly System.Collections.Generic.HashSet<Material> s_ChangedMaterials = new System.Collections.Generic.HashSet<Material>();
-
-        /// <summary>
-        /// A material's properties changed after the volumes were baked: the surfels of the owners it draws capture it again
-        /// (its shader's RasterSurfelCapturePass). The Editor calls it for material asset edits; a script that changes a
-        /// material at run time calls it the same way.
-        /// </summary>
-        public static void NotifyMaterialChanged(Material material)
-        {
-            if (material != null)
-            {
-                s_ChangedMaterials.Add(material);
-            }
-        }
         ulong m_RegistryId;
 
         public Vector3 size => m_Size;

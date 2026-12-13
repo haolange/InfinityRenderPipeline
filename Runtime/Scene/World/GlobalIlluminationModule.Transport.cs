@@ -1,0 +1,448 @@
+using System;
+using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Mathematics;
+using InfinityTech.Core.Geometry;
+using InfinityTech.Rendering.GlobalIllumination;
+using InfinityTech.Rendering.MeshPipeline;
+using NVector3 = System.Numerics.Vector3;
+
+namespace InfinityTech.Rendering.SceneModules
+{
+    // The runtime transport producer: the gather sources, probe statics and depth moments of shading bricks traced at run time
+    // (GlobalIlluminationTransport.urtshader), the same facts a bake cooks. It runs when the transport budget is above 0 or
+    // pages are synthesized, on hardware ray tracing only. A cooked page's bricks enter Valid and a transport geometry change
+    // within the reach makes them Stale; a synthesized page's bricks enter Unproduced and the page publishes only after a
+    // gather that followed their first trace. A hit on cooked geometry in a cooked page resolves to its cooked surfel; any
+    // other hit finds or allocates a runtime surfel in the hit page's runtime slots (a hash of its cell, facing axis and
+    // instance), which the transport lights with the instance's material constants, its direct light and a traced sky
+    // transfer. A gather that reads a runtime surfel marks it used; slots unused for a few gather cycles are swept free and
+    // advance their generation, so a source that still names them reads as absorbed.
+    internal sealed partial class GlobalIlluminationModule
+    {
+        // Resident pages whose runtime slots the sweep visits per frame, and the least age (frames) of a surfel it frees.
+        const int SweepPagesPerFrame = 4;
+        const int MinRuntimeSurfelAge = 240;
+
+        readonly BrickTransportTable m_Transport = new BrickTransportTable();
+        // The runtime transport producer runs (a transport budget or synthesized pages, with hardware ray tracing).
+        readonly bool m_RuntimeTransport;
+        readonly HashSet<PageCoord> m_CookedCoords = new HashSet<PageCoord>();
+        readonly HashSet<PageCoord> m_SynthesizedCoords = new HashSet<PageCoord>();
+        readonly HashSet<PageCoord> m_SynthesisScratch = new HashSet<PageCoord>();
+        // The shared layout of a synthesized page (PageSynthesis).
+        uint[] m_SynthesizedIndex = Array.Empty<uint>();
+        PayloadBrick[] m_SynthesizedBricks = Array.Empty<PayloadBrick>();
+        // Per directory page: its runtime slots may hold surfels (traced into since it entered transport).
+        bool[] m_RuntimeSurfelsTouched = Array.Empty<bool>();
+        // The changed boxes of transport geometry this frame (mesh entities that affect indirect lighting, native static
+        // shadow casters), merged like the occluder boxes.
+        readonly List<(NVector3 min, NVector3 max)> m_ChangedTransport = new List<(NVector3, NVector3)>(MaxChangedOccluders);
+        int m_SeenStaticGridRevision = -1;
+        // This frame's shading pages in transport priority (nearest viewer first) and their keys.
+        int[] m_TransportPages = Array.Empty<int>();
+        float[] m_TransportKeys = Array.Empty<float>();
+        int m_TransportPageCount;
+        readonly HashSet<int> m_TracedPages = new HashSet<int>();
+        int m_SweepCursor;
+
+        NativeList<uint4> m_TransportWork;
+        // Per traced probe (entry * 125 + probe): a cooked brick's statics words (its relocation stays), zero for a synthesized one.
+        NativeList<uint> m_TransportStatics;
+        NativeList<uint4> m_SweepWork;
+        NativeList<uint> m_CellRangeUploads;
+        NativeList<GlobalIlluminationUploadRange> m_CellRangeRanges, m_RuntimeSlotRanges;
+        NativeArray<uint2> m_RuntimeSlotZeros;
+
+        public bool runtimeTransport => m_RuntimeTransport;
+        // One entry per traced brick: brick slot, reach (float bits), flags (bit 0: synthesized, its statics are traced too).
+        public NativeArray<uint4> transportWork => m_TransportWork.AsArray();
+        public NativeArray<uint> transportStatics => m_TransportStatics.AsArray();
+        // One entry per swept page: page slot, least age of a freed surfel, frame.
+        public NativeArray<uint4> sweepWork => m_SweepWork.AsArray();
+        public NativeArray<uint> cellRangeUploads => m_CellRangeUploads.AsArray();
+        public NativeArray<GlobalIlluminationUploadRange> cellRangeRanges => m_CellRangeRanges.AsArray();
+        // Ranges of the runtime slot table to clear (each reads m_RuntimeSlotZeros from 0).
+        public NativeArray<GlobalIlluminationUploadRange> runtimeSlotRanges => m_RuntimeSlotRanges.AsArray();
+        public NativeArray<uint2> runtimeSlotZeros => m_RuntimeSlotZeros;
+
+        void CreateTransportFrame()
+        {
+            m_TransportWork = new NativeList<uint4>(64, Allocator.Persistent);
+            m_TransportStatics = new NativeList<uint>(64 * BrickLayout.ProbesPerBrick, Allocator.Persistent);
+            m_SweepWork = new NativeList<uint4>(SweepPagesPerFrame, Allocator.Persistent);
+            m_CellRangeUploads = new NativeList<uint>(4096, Allocator.Persistent);
+            m_CellRangeRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
+            m_RuntimeSlotRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
+            m_RuntimeSlotZeros = new NativeArray<uint2>(Math.Max(1, profile.runtimeSurfelsPerPage), Allocator.Persistent);
+        }
+
+        void DisposeTransportFrame()
+        {
+            m_TransportWork.Dispose();
+            m_TransportStatics.Dispose();
+            m_SweepWork.Dispose();
+            m_CellRangeUploads.Dispose();
+            m_CellRangeRanges.Dispose();
+            m_RuntimeSlotRanges.Dispose();
+            m_RuntimeSlotZeros.Dispose();
+        }
+
+        void ClearTransportFrame()
+        {
+            m_TransportWork.Clear();
+            m_TransportStatics.Clear();
+            m_SweepWork.Clear();
+            m_CellRangeUploads.Clear();
+            m_CellRangeRanges.Clear();
+            m_RuntimeSlotRanges.Clear();
+            m_TransportPageCount = 0;
+            m_TracedPages.Clear();
+        }
+
+        // A new directory (RebuildDirectory): its cooked coordinates and no synthesized page yet.
+        void ResizeTransport(int pageCount)
+        {
+            m_Transport.Resize(pageCount);
+            m_RuntimeSurfelsTouched = new bool[pageCount];
+            m_TransportPages = new int[pageCount];
+            m_TransportKeys = new float[pageCount];
+            m_CookedCoords.Clear();
+            for (int page = 0; page < m_Directory.cookedPageCount; ++page)
+            {
+                m_CookedCoords.Add(m_Directory.pages[page].coord);
+            }
+            m_SynthesizedCoords.Clear();
+            if (m_SynthesizedIndex.Length == 0 && settings.synthesizePages)
+            {
+                m_SynthesizedIndex = PageSynthesis.CreateIndex(profile);
+                m_SynthesizedBricks = PageSynthesis.CreateBricks(profile);
+            }
+        }
+
+        // The capacity a directory needs, with the synthesized pages counted at their most: a transport capacity's worth, so
+        // pages synthesized as the viewers move never change it.
+        GlobalIlluminationCapacity ResolveCapacity()
+        {
+            var pages = new ReadOnlySpan<ResidencyPage>(m_Directory.pages, 0, m_Directory.cookedPageCount);
+            if (!settings.synthesizePages)
+            {
+                return GlobalIlluminationCapacity.Of(profile, pages);
+            }
+            var withSynthesized = new ResidencyPage[pages.Length + profile.transportPageCapacity];
+            pages.CopyTo(withSynthesized);
+            for (int i = pages.Length; i < withSynthesized.Length; ++i)
+            {
+                withSynthesized[i] = new ResidencyPage { surfelCount = profile.runtimeSurfelsPerPage, brickCount = PageSynthesis.BrickCount(profile) };
+            }
+            return GlobalIlluminationCapacity.Of(profile, withSynthesized);
+        }
+
+        // ---- Synthesized pages ---------------------------------------------------------------------------------------
+
+        // The pages to synthesize around the viewers; a changed set replaces the directory, keeping what the pages that stay
+        // hold (their residency, runs, schedules and brick states).
+        void UpdateSynthesizedPages()
+        {
+            PageSynthesis.Collect(new ReadOnlySpan<NVector3>(m_InterestPositions, 0, m_InterestCount), m_CookedCoords, m_SynthesisScratch);
+            if (m_SynthesisScratch.SetEquals(m_SynthesizedCoords))
+            {
+                return;
+            }
+            GlobalIlluminationDirectory directory = m_Directory.Synthesize(m_SynthesisScratch, profile, out int[] previousOf);
+            var newOf = new int[m_Directory.pageCount];
+            Array.Fill(newOf, -1);
+            for (int page = 0; page < previousOf.Length; ++page)
+            {
+                if (previousOf[page] >= 0)
+                {
+                    newOf[previousOf[page]] = page;
+                }
+            }
+            for (int page = 0; page < newOf.Length; ++page)
+            {
+                if (newOf[page] < 0 && m_PageRuns[page] != null)
+                {
+                    ReleasePageRuns(page);
+                }
+            }
+            m_Runs.RemapPages(newOf);
+            m_Residency.ReplaceDirectory(directory.pages, directory.pageCount, directory.dependencies, previousOf);
+            m_PageRuns = Remap(m_PageRuns, previousOf);
+            m_RunsCreatedFrames = Remap(m_RunsCreatedFrames, previousOf);
+            m_RuntimeSurfelsTouched = Remap(m_RuntimeSurfelsTouched, previousOf);
+            m_RelightSchedule.Remap(previousOf);
+            m_GatherSchedule.Remap(previousOf);
+            m_Transport.Remap(previousOf);
+            RemapCapture(previousOf);
+            m_Directory = directory;
+            m_ScheduledPages = new int[directory.pageCount];
+            m_ScheduledUnits = new int[directory.pageCount];
+            m_ShadingPages = new int[directory.pageCount];
+            m_ShadingBrickCounts = new int[directory.pageCount];
+            m_TransportPages = new int[directory.pageCount];
+            m_TransportKeys = new float[directory.pageCount];
+            m_SynthesizedCoords.Clear();
+            m_SynthesizedCoords.UnionWith(m_SynthesisScratch);
+        }
+
+        static T[] Remap<T>(T[] values, ReadOnlySpan<int> previousOf)
+        {
+            var remapped = new T[previousOf.Length];
+            for (int page = 0; page < previousOf.Length; ++page)
+            {
+                if (previousOf[page] >= 0)
+                {
+                    remapped[page] = values[previousOf[page]];
+                }
+            }
+            return remapped;
+        }
+
+        // ---- Transport geometry changes ------------------------------------------------------------------------------
+
+        void AddChangedTransport(NVector3 min, NVector3 max)
+        {
+            m_ChangedTransport.Add((min, max));
+        }
+
+        // Every Valid brick of a staged shading page within the reach of a changed transport box becomes Stale; an edited static
+        // mesh entity restales every brick.
+        void RestaleTransportedBricks(MeshWorld meshes)
+        {
+            if (!m_RuntimeTransport)
+            {
+                m_ChangedTransport.Clear();
+                return;
+            }
+            bool staticEdit = meshes.staticGridRevision != m_SeenStaticGridRevision && m_SeenStaticGridRevision >= 0;
+            m_SeenStaticGridRevision = meshes.staticGridRevision;
+            if (m_ChangedTransport.Count == 0 && !staticEdit)
+            {
+                return;
+            }
+            if (m_ChangedTransport.Count > MaxChangedOccluders)
+            {
+                NVector3 min = m_ChangedTransport[0].min, max = m_ChangedTransport[0].max;
+                foreach ((NVector3 boxMin, NVector3 boxMax) in m_ChangedTransport)
+                {
+                    min = NVector3.Min(min, boxMin);
+                    max = NVector3.Max(max, boxMax);
+                }
+                m_ChangedTransport.Clear();
+                m_ChangedTransport.Add((min, max));
+            }
+            for (int page = 0; page < m_Directory.pageCount; ++page)
+            {
+                if (m_Residency.Level(page) != EPageResidency.Shading)
+                {
+                    continue;
+                }
+                float reach = TransportReach(page);
+                NVector3 pageOrigin = PageAddress.OriginOf(m_Directory.pages[page].coord);
+                int brickCount = m_Directory.pages[page].brickCount;
+                for (int brick = 0; brick < brickCount; ++brick)
+                {
+                    if (staticEdit)
+                    {
+                        m_Transport.MarkStale(page, brick);
+                        continue;
+                    }
+                    (NVector3 brickMin, NVector3 brickMax) = BrickBounds(page, brick, pageOrigin);
+                    brickMin -= new NVector3(reach);
+                    brickMax += new NVector3(reach);
+                    foreach ((NVector3 min, NVector3 max) in m_ChangedTransport)
+                    {
+                        if (brickMin.X <= max.X && brickMax.X >= min.X && brickMin.Y <= max.Y && brickMax.Y >= min.Y && brickMin.Z <= max.Z && brickMax.Z >= min.Z)
+                        {
+                            m_Transport.MarkStale(page, brick);
+                            break;
+                        }
+                    }
+                }
+            }
+            m_ChangedTransport.Clear();
+        }
+
+        // A brick's world box from its level and origin cell.
+        (NVector3 min, NVector3 max) BrickBounds(int page, int brick, NVector3 pageOrigin)
+        {
+            uint levelOrigin = BrickLevelOrigin(page, brick);
+            int level = (int)((levelOrigin >> 12) & 7u);
+            var origin = new NVector3((levelOrigin >> 15) & 31u, (levelOrigin >> 20) & 31u, (levelOrigin >> 25) & 31u) * profile.finestBrickSize;
+            float span = BrickLayout.CellsPerAxis * BrickLayout.Spacing(profile.finestSpacing, level);
+            NVector3 min = pageOrigin + origin;
+            return (min, min + new NVector3(span));
+        }
+
+        uint BrickLevelOrigin(int page, int brick)
+        {
+            if (m_Directory.IsSynthesized(page))
+            {
+                return m_SynthesizedBricks[brick].levelOrigin;
+            }
+            GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
+            var reader = new PayloadReader(m_Directory.sources[origin.source].payload.AsReadOnlySpan());
+            return reader.Read<PayloadBrick>(EPayloadSection.Bricks)[(int)m_Directory.payloadPages[page].brickFirst + brick].levelOrigin;
+        }
+
+        // How far a page's probes trace: the reach its bricks were cooked with, or the synthesized pages' setting.
+        float TransportReach(int page) => m_Directory.IsSynthesized(page)
+            ? settings.synthesizedTransportDistance
+            : m_Directory.sources[m_Directory.origins[page].source].transportDistance;
+
+        // ---- Frame -----------------------------------------------------------------------------------------------------
+
+        // A shading page joins the transport producer's list with its distance to the nearest viewer.
+        void AddTransportPage(int page)
+        {
+            NVector3 center = PageAddress.OriginOf(m_Directory.pages[page].coord) + new NVector3(0.5f * PageAddress.PageSize);
+            float nearest = float.MaxValue;
+            for (int i = 0; i < m_InterestCount; ++i)
+            {
+                nearest = Math.Min(nearest, NVector3.DistanceSquared(center, m_InterestPositions[i]));
+            }
+            m_TransportPages[m_TransportPageCount] = page;
+            m_TransportKeys[m_TransportPageCount++] = nearest;
+        }
+
+        // The traced bricks of this frame within the transport budget, nearest pages first: their gathers and the runs of the
+        // pages whose runtime slots they may fill are due again.
+        void ScheduleTransport()
+        {
+            if (!m_RuntimeTransport || settings.transportProbesPerFrame <= 0)
+            {
+                return;
+            }
+            Array.Sort(m_TransportKeys, m_TransportPages, 0, m_TransportPageCount);
+            m_ScheduledWork.Clear();
+            m_Transport.Schedule(new ReadOnlySpan<int>(m_TransportPages, 0, m_TransportPageCount), Math.Max(1, settings.transportProbesPerFrame / BrickLayout.ProbesPerBrick),
+                m_FrameIndex, m_ScheduledWork);
+            foreach ((int page, int brick) in m_ScheduledWork)
+            {
+                PageAllocation allocation = m_Residency.StagedAllocation(page);
+                bool synthesized = m_Directory.IsSynthesized(page);
+                m_TransportWork.Add(new uint4((uint)(allocation.brickBase + brick), math.asuint(TransportReach(page)), synthesized ? 1u : 0u, 0u));
+                AddTransportStatics(page, brick, synthesized);
+                m_GatherSchedule.MarkDirty(page);
+                m_TracedPages.Add(page);
+            }
+            foreach (int page in m_TracedPages)
+            {
+                TouchRuntimeSurfels(page);
+                ResidencyPage entry = m_Directory.pages[page];
+                for (int d = 0; d < entry.dependencyCount; ++d)
+                {
+                    int dependency = m_Directory.dependencies[entry.dependencyFirst + d];
+                    if (dependency >= 0)
+                    {
+                        TouchRuntimeSurfels(dependency);
+                    }
+                }
+            }
+            m_Counters.transportBricksTraced = m_TransportWork.Length;
+        }
+
+        void AddTransportStatics(int page, int brick, bool synthesized)
+        {
+            if (synthesized)
+            {
+                for (int p = 0; p < BrickLayout.ProbesPerBrick; ++p)
+                {
+                    m_TransportStatics.Add(0u);
+                }
+                return;
+            }
+            GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
+            var reader = new PayloadReader(m_Directory.sources[origin.source].payload.AsReadOnlySpan());
+            int first = ((int)m_Directory.payloadPages[page].brickFirst + brick) * BrickLayout.ProbesPerBrick;
+            foreach (uint word in reader.Read<uint>(EPayloadSection.ProbeStatic).Slice(first, BrickLayout.ProbesPerBrick))
+            {
+                m_TransportStatics.Add(word);
+            }
+        }
+
+        // The page's runtime slots may receive surfels this frame: its runs' values for them are no longer current, and its
+        // relight is due.
+        void TouchRuntimeSurfels(int page)
+        {
+            m_RuntimeSurfelsTouched[page] = true;
+            m_RelightSchedule.MarkDirty(page);
+            List<int> pageRuns = m_PageRuns[page];
+            if (pageRuns == null)
+            {
+                return;
+            }
+            foreach (int run in pageRuns)
+            {
+                m_Runs.Restale(run);
+            }
+        }
+
+        // A page that enters transport starts with empty runtime slots: disabled records and cleared slot keys.
+        void UploadRuntimeSlots(int page, in PageAllocation allocation)
+        {
+            int runtimeFirst = (int)RuntimeSurfelFirst(page);
+            int count = m_Directory.runtimeSurfels;
+            if (count == 0)
+            {
+                return;
+            }
+            m_SurfelRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_SurfelUploads.Length, destinationStart = allocation.surfelBase + runtimeFirst, count = count });
+            for (int i = 0; i < count; ++i)
+            {
+                m_SurfelUploads.Add(new SurfelRecord { ownerFlags = SurfelRecord.DisabledFlag });
+            }
+            m_RuntimeSlotRanges.Add(new GlobalIlluminationUploadRange { sourceStart = 0, destinationStart = allocation.surfelBase + runtimeFirst, count = count });
+            m_RuntimeSurfelsTouched[page] = false;
+        }
+
+        // A page's surfel cell ranges (SurfelGrid) for the transport's cooked-surfel lookup: none in a synthesized page.
+        void UploadCellRanges(int page, in PageAllocation allocation, int indexCells)
+        {
+            m_CellRangeRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_CellRangeUploads.Length, destinationStart = allocation.slot * indexCells, count = indexCells });
+            if (m_Directory.IsSynthesized(page))
+            {
+                for (int i = 0; i < indexCells; ++i)
+                {
+                    m_CellRangeUploads.Add(0u);
+                }
+                return;
+            }
+            GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
+            var reader = new PayloadReader(m_Directory.sources[origin.source].payload.AsReadOnlySpan());
+            foreach (uint range in reader.Read<uint>(EPayloadSection.SurfelCellRanges).Slice((int)m_Directory.payloadPages[page].indexFirst, indexCells))
+            {
+                m_CellRangeUploads.Add(range);
+            }
+        }
+
+        // The page's cooked surfel count: its runtime slots follow.
+        uint RuntimeSurfelFirst(int page) => m_Directory.IsSynthesized(page) ? 0u : m_Directory.payloadPages[page].surfelCount;
+
+        // A few transport-resident pages per frame in turn: their runtime slots unused for longer than a few gather cycles are
+        // freed (a gather that reads a runtime surfel marks it used).
+        void ScheduleSweep(int shadingBricks)
+        {
+            if (!m_RuntimeTransport || m_Directory.runtimeSurfels == 0 || m_Directory.pageCount == 0)
+            {
+                return;
+            }
+            int gatherCycle = (shadingBricks + settings.gatherBricksPerFrame - 1) / settings.gatherBricksPerFrame;
+            uint minAge = (uint)Math.Max(MinRuntimeSurfelAge, 4 * gatherCycle);
+            int pageCount = m_Directory.pageCount;
+            int start = m_SweepCursor % pageCount;
+            for (int visit = 0; visit < pageCount && m_SweepWork.Length < SweepPagesPerFrame; ++visit)
+            {
+                int page = (start + visit) % pageCount;
+                // A page that entered this frame has fresh slots; one not resident has none.
+                if (m_Residency.StagedLevel(page) == EPageResidency.None || m_Residency.Level(page) == EPageResidency.None || !m_RuntimeSurfelsTouched[page])
+                {
+                    continue;
+                }
+                m_SweepWork.Add(new uint4((uint)m_Residency.StagedAllocation(page).slot, minAge, (uint)m_FrameIndex, 0u));
+                m_SweepCursor = (page + 1) % pageCount;
+            }
+        }
+    }
+}

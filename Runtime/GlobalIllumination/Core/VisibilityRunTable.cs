@@ -298,16 +298,30 @@ namespace InfinityTech.Rendering.GlobalIllumination
             record.produced && (record.producedHash != hash || record.producedRevision != revision);
 
         /// <summary>
-        /// An occluder changed where it can shadow the run's light on its page (VisibilityDirty): the values are no longer
-        /// current. A produced run turns Stale (weighed with lag while a producer refreshes it), and a sweep in progress can
-        /// no longer complete clean.
+        /// An input of the run's values changed outside its target: an occluder where it can shadow the run's light on its page
+        /// (VisibilityDirty), or the page's runtime surfels. A produced run turns Stale (weighed with lag while a producer
+        /// refreshes it), and a sweep in progress can no longer complete clean.
         /// </summary>
-        public void MarkOccludersChanged(int run)
+        public void Restale(int run)
         {
             VisibilityRun record = m_Runs[run];
             record.producedClean = false;
             record.sweepClean = false;
             m_Runs[run] = record;
+        }
+
+        /// <summary>A directory whose pages moved: every alive run's page becomes newOf[page] (its runs were kept with it).</summary>
+        public void RemapPages(ReadOnlySpan<int> newOf)
+        {
+            for (int run = 0; run < m_Runs.Count; ++run)
+            {
+                if (m_Alive[run])
+                {
+                    VisibilityRun record = m_Runs[run];
+                    record.page = newOf[record.page];
+                    m_Runs[run] = record;
+                }
+            }
         }
 
         /// <summary>The queue may have written any run: every produced run becomes Unproduced.</summary>

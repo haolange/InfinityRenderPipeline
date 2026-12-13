@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace InfinityTech.Rendering.GlobalIllumination
+{
+    /// <summary>
+    /// The pages runtime transport synthesizes: every page within <see cref="Radius"/> (Chebyshev, in pages) of a viewer's
+    /// page that no cooked volume holds. Every synthesized page has the same layout: bricks of <see cref="Level"/> (twice the
+    /// finest spacing) tile the page, every cell Boundary (no bake classified it, so receivers weigh each corner by its
+    /// validity and depth moments), and no seams (neighbouring synthesized pages share the level; seams to a cooked volume are
+    /// not generated, as between two volumes). Its surfels are all runtime surfels and its probes are traced at run time, so
+    /// a synthesized page never changes content: a viewer that moves only adds and removes pages.
+    /// </summary>
+    public static class PageSynthesis
+    {
+        public const int Radius = 1;
+        public const int Level = 1;
+
+        /// <summary>The coordinates to synthesize around the viewers: within the radius of each viewer's page and not cooked.</summary>
+        public static void Collect(ReadOnlySpan<Vector3> viewers, HashSet<PageCoord> cooked, HashSet<PageCoord> output)
+        {
+            output.Clear();
+            foreach (Vector3 viewer in viewers)
+            {
+                PageCoord center = PageAddress.CoordOf(viewer);
+                for (int z = -Radius; z <= Radius; ++z)
+                    for (int y = -Radius; y <= Radius; ++y)
+                        for (int x = -Radius; x <= Radius; ++x)
+                        {
+                            var coord = new PageCoord(center.x + x, center.y + y, center.z + z);
+                            if (!cooked.Contains(coord))
+                            {
+                                output.Add(coord);
+                            }
+                        }
+            }
+        }
+
+        /// <summary>Bricks per axis of a synthesized page.</summary>
+        public static int BricksPerAxis(in GlobalIlluminationProfile profile) => profile.indexResolution >> Level;
+
+        public static int BrickCount(in GlobalIlluminationProfile profile)
+        {
+            int perAxis = BricksPerAxis(profile);
+            return perAxis * perAxis * perAxis;
+        }
+
+        /// <summary>The index of a synthesized page: every finest index cell names the level-1 brick covering it (page-local slots).</summary>
+        public static uint[] CreateIndex(in GlobalIlluminationProfile profile)
+        {
+            int resolution = profile.indexResolution;
+            int perAxis = BricksPerAxis(profile);
+            var index = new uint[resolution * resolution * resolution];
+            for (int z = 0; z < resolution; ++z)
+                for (int y = 0; y < resolution; ++y)
+                    for (int x = 0; x < resolution; ++x)
+                    {
+                        int brick = ((z >> Level) * perAxis + (y >> Level)) * perAxis + (x >> Level);
+                        index[BrickLayout.IndexOf(x, y, z, resolution)] = BrickLayout.IndexEntry(brick, Level, false);
+                    }
+            return index;
+        }
+
+        /// <summary>The bricks of a synthesized page in index order, each with every cell Boundary.</summary>
+        public static PayloadBrick[] CreateBricks(in GlobalIlluminationProfile profile)
+        {
+            int perAxis = BricksPerAxis(profile);
+            var bricks = new PayloadBrick[perAxis * perAxis * perAxis];
+            for (int z = 0; z < perAxis; ++z)
+                for (int y = 0; y < perAxis; ++y)
+                    for (int x = 0; x < perAxis; ++x)
+                    {
+                        bricks[(z * perAxis + y) * perAxis + x] = new PayloadBrick
+                        {
+                            levelOrigin = ProbeBrickRecord.Pack(0, Level, x << Level, y << Level, z << Level),
+                            boundaryLow = uint.MaxValue,
+                            boundaryHigh = uint.MaxValue,
+                        };
+                    }
+            return bricks;
+        }
+    }
+}

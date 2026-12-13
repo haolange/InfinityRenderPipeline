@@ -153,6 +153,65 @@ namespace InfinityTech.Rendering.GlobalIllumination
             }
         }
 
+        /// <summary>
+        /// Replaces the directory, keeping what the old one's pages hold: previousOf[page] is the page's index in the old
+        /// directory (-1 for a new page), and a kept page keeps its level, allocation and readiness (it must have the same
+        /// surfel, brick and seam counts). An old resident page that is not kept leaves: its allocations go to the open retire
+        /// batch. Only between transactions.
+        /// </summary>
+        public void ReplaceDirectory(ResidencyPage[] pages, int pageCount, int[] dependencies, ReadOnlySpan<int> previousOf)
+        {
+            if (m_Staging)
+            {
+                throw new InvalidOperationException("The residency directory changes only between transactions.");
+            }
+            var kept = new bool[m_PageCount];
+            var committed = new EPageResidency[pageCount];
+            var allocations = new PageAllocation[pageCount];
+            var ready = new bool[pageCount];
+            for (int page = 0; page < pageCount; ++page)
+            {
+                int previous = previousOf[page];
+                if (previous < 0)
+                {
+                    continue;
+                }
+                ResidencyPage before = m_Pages[previous], after = pages[page];
+                if (before.surfelCount != after.surfelCount || before.brickCount != after.brickCount || before.seamCount != after.seamCount)
+                {
+                    throw new InvalidOperationException($"Directory page {page} keeps page {previous} with other counts.");
+                }
+                kept[previous] = true;
+                committed[page] = m_Committed[previous];
+                allocations[page] = m_CommittedAllocations[previous];
+                ready[page] = m_Ready[previous];
+            }
+            for (int page = 0; page < m_PageCount; ++page)
+            {
+                if (!kept[page] && m_Committed[page] != EPageResidency.None)
+                {
+                    RetireInto(m_DirectoryRetired, m_Committed[page], m_CommittedAllocations[page], page, EPageResidency.None);
+                }
+            }
+            m_Retired.AddRange(m_DirectoryRetired);
+            m_DirectoryRetired.Clear();
+            m_Pages = pages;
+            m_PageCount = pageCount;
+            m_Dependencies = dependencies;
+            m_Committed = committed;
+            m_CommittedAllocations = allocations;
+            m_Ready = ready;
+            m_Staged = new EPageResidency[pageCount];
+            m_StagedAllocations = new PageAllocation[pageCount];
+            m_Scores = new float[pageCount];
+            m_Order = new int[pageCount];
+            pagesMissingDependencies = 0;
+            for (int page = 0; page < pageCount; ++page)
+            {
+                pagesMissingDependencies += HasMissingDependency(page) ? 1 : 0;
+            }
+        }
+
         /// <summary>Marks a transport-resident page relit from its captured surfels: it may now feed a shading page.</summary>
         public void MarkReady(int page)
         {

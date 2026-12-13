@@ -68,7 +68,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void ProbePageRecord_MatchesHlslByteSize()
         {
             // ProbePageRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
-            Assert.AreEqual(48, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ProbePageRecord>());
+            Assert.AreEqual(52, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ProbePageRecord>());
         }
 
         [Test]

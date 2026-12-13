@@ -36,7 +36,8 @@ namespace InfinityTech.Rendering.SceneModules
             public Bounds bounds;
         }
 
-        readonly Dictionary<ulong, BoundingBox> m_DynamicOccluders = new Dictionary<ulong, BoundingBox>(256);
+        // Moving mesh entities that affect indirect lighting (transport geometry), and whether each also occludes (casts shadows).
+        readonly Dictionary<ulong, (BoundingBox box, bool occluder)> m_DynamicOccluders = new Dictionary<ulong, (BoundingBox, bool)>(256);
         readonly HashSet<ulong> m_SeenDynamicOccluders = new HashSet<ulong>();
         readonly List<ulong> m_LeftDynamicOccluders = new List<ulong>(16);
         readonly List<NativeOccluderSeen> m_NativeOccluders = new List<NativeOccluderSeen>(128);
@@ -101,36 +102,38 @@ namespace InfinityTech.Rendering.SceneModules
             NativeArray<uint> generations = meshes.entityGenerations;
             NativeArray<BoundingBox> bounds = meshes.entityBounds;
             NativeArray<int> dynamicToEntity = meshes.dynamicToEntity;
-            const EMeshEntityFlags occluder = EMeshEntityFlags.Visible | EMeshEntityFlags.AffectIndirect | EMeshEntityFlags.CastShadow;
+            const EMeshEntityFlags transport = EMeshEntityFlags.Visible | EMeshEntityFlags.AffectIndirect;
             m_SeenDynamicOccluders.Clear();
             for (int d = 0; d < dynamicToEntity.Length; ++d)
             {
                 int entity = dynamicToEntity[d];
-                if ((entities[entity].desc.flags & occluder) != occluder)
+                EMeshEntityFlags flags = entities[entity].desc.flags;
+                if ((flags & transport) != transport)
                 {
                     continue;
                 }
+                bool occluder = (flags & EMeshEntityFlags.CastShadow) != 0;
                 ulong handle = ((ulong)generations[entity] << 32) | (uint)entity;
                 BoundingBox box = bounds[entity];
                 m_SeenDynamicOccluders.Add(handle);
-                if (m_DynamicOccluders.TryGetValue(handle, out BoundingBox previous))
+                if (m_DynamicOccluders.TryGetValue(handle, out (BoundingBox box, bool occluder) previous))
                 {
-                    if (previous.Equals(box))
+                    if (previous.box.Equals(box) && previous.occluder == occluder)
                     {
                         continue;
                     }
-                    AddChanged(previous);
+                    AddChanged(previous.box, previous.occluder, true);
                 }
-                AddChanged(box);
-                m_DynamicOccluders[handle] = box;
+                AddChanged(box, occluder, true);
+                m_DynamicOccluders[handle] = (box, occluder);
             }
             m_LeftDynamicOccluders.Clear();
-            foreach (KeyValuePair<ulong, BoundingBox> pair in m_DynamicOccluders)
+            foreach (KeyValuePair<ulong, (BoundingBox box, bool occluder)> pair in m_DynamicOccluders)
             {
                 if (!m_SeenDynamicOccluders.Contains(pair.Key))
                 {
                     m_LeftDynamicOccluders.Add(pair.Key);
-                    AddChanged(pair.Value);
+                    AddChanged(pair.Value.box, pair.Value.occluder, true);
                 }
             }
             foreach (ulong handle in m_LeftDynamicOccluders)
@@ -155,13 +158,14 @@ namespace InfinityTech.Rendering.SceneModules
                     continue;
                 }
                 bool occluder = entry.live && entry.active && entry.castsShadow;
+                // A native renderer is transport geometry when it is a static shadow caster that casts shadows.
                 if (seen.occluder)
                 {
-                    AddChanged(seen.bounds);
+                    AddChanged(seen.bounds, seen.staticShadowCaster);
                 }
                 if (occluder)
                 {
-                    AddChanged(entry.bounds);
+                    AddChanged(entry.bounds, entry.staticShadowCaster);
                 }
                 m_NativeOccluders[slot] = new NativeOccluderSeen
                 {
@@ -176,14 +180,26 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        void AddChanged(in BoundingBox box)
+        void AddChanged(in BoundingBox box, bool occluder, bool transport)
         {
-            m_ChangedOccluders.Add((ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents)));
+            AddChanged(ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents), occluder, transport);
         }
 
-        void AddChanged(in Bounds box)
+        void AddChanged(in Bounds box, bool transport)
         {
-            m_ChangedOccluders.Add((new NVector3(box.min.x, box.min.y, box.min.z), new NVector3(box.max.x, box.max.y, box.max.z)));
+            AddChanged(new NVector3(box.min.x, box.min.y, box.min.z), new NVector3(box.max.x, box.max.y, box.max.z), true, transport);
+        }
+
+        void AddChanged(NVector3 min, NVector3 max, bool occluder, bool transport)
+        {
+            if (occluder)
+            {
+                m_ChangedOccluders.Add((min, max));
+            }
+            if (transport)
+            {
+                AddChangedTransport(min, max);
+            }
         }
 
         static NVector3 ToNumerics(float3 value) => new NVector3(value.x, value.y, value.z);
@@ -218,7 +234,7 @@ namespace InfinityTech.Rendering.SceneModules
                     {
                         if (Affects(light, pageMin, pageMax, min, max))
                         {
-                            m_Runs.MarkOccludersChanged(run);
+                            m_Runs.Restale(run);
                             ++m_Counters.visibilityRunsRestaledByOccluders;
                             break;
                         }
@@ -233,9 +249,9 @@ namespace InfinityTech.Rendering.SceneModules
         {
             NVector3 pageMin = PageAddress.OriginOf(m_Directory.pages[page].coord);
             NVector3 pageMax = pageMin + new NVector3(PageAddress.PageSize);
-            foreach (BoundingBox box in m_DynamicOccluders.Values)
+            foreach ((BoundingBox box, bool occluder) in m_DynamicOccluders.Values)
             {
-                if (Affects(light, pageMin, pageMax, ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents)))
+                if (occluder && Affects(light, pageMin, pageMax, ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents)))
                 {
                     return true;
                 }

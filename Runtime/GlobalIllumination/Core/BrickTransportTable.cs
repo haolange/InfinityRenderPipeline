@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+
+namespace InfinityTech.Rendering.GlobalIllumination
+{
+    public enum EBrickTransport : byte
+    {
+        // The brick's gather sources, probe statics and depth moments hold the current geometry.
+        Valid = 0,
+        // Geometry within the transport distance changed since they were written: they lag until a trace.
+        Stale = 1,
+        // Nothing wrote them yet (a synthesized page's brick): the page does not publish before every brick is traced.
+        Unproduced = 2,
+    }
+
+    /// <summary>
+    /// Which bricks of the shading pages the runtime transport producer traces. A cooked page enters with every brick Valid,
+    /// a synthesized page with every brick Unproduced; a changed transport geometry box marks the bricks within the transport
+    /// distance Stale. Each frame takes at most a budget of bricks: Unproduced bricks first, then Stale ones, pages in the
+    /// caller's priority order. Marks stay whatever the frame does (they record a change that happened); what a frame traced
+    /// stages and becomes Valid only when it commits, and a page is produced from the frame its last Unproduced brick commits.
+    /// </summary>
+    public sealed class BrickTransportTable
+    {
+        // Per directory page: the committed states (null: no bricks), a working array of the same length that holds the staged
+        // states of a page this frame touched (kept for reuse), and whether the staged page has no bricks.
+        EBrickTransport[][] m_Committed = Array.Empty<EBrickTransport[]>();
+        EBrickTransport[][] m_Working = Array.Empty<EBrickTransport[]>();
+        bool[] m_Touched = Array.Empty<bool>(), m_StagedAbsent = Array.Empty<bool>();
+        int[] m_ProducedFrames = Array.Empty<int>(), m_StagedProducedFrames = Array.Empty<int>();
+        readonly List<int> m_TouchedPages = new List<int>(64);
+
+        /// <summary>A new directory: no page has bricks.</summary>
+        public void Resize(int pageCount)
+        {
+            m_Committed = new EBrickTransport[pageCount][];
+            m_Working = new EBrickTransport[pageCount][];
+            m_Touched = new bool[pageCount];
+            m_StagedAbsent = new bool[pageCount];
+            m_ProducedFrames = new int[pageCount];
+            m_StagedProducedFrames = new int[pageCount];
+            m_TouchedPages.Clear();
+        }
+
+        /// <summary>
+        /// A directory whose pages moved: previousOf[page] is the page's index in the old directory, -1 for a new page. Only
+        /// between transactions.
+        /// </summary>
+        public void Remap(ReadOnlySpan<int> previousOf)
+        {
+            EBrickTransport[][] committed = m_Committed, working = m_Working;
+            int[] produced = m_ProducedFrames;
+            Resize(previousOf.Length);
+            for (int page = 0; page < previousOf.Length; ++page)
+            {
+                int previous = previousOf[page];
+                if (previous >= 0)
+                {
+                    m_Committed[page] = committed[previous];
+                    m_Working[page] = working[previous];
+                    m_ProducedFrames[page] = produced[previous];
+                }
+            }
+        }
+
+        public void Begin()
+        {
+            Rollback();
+            Array.Copy(m_ProducedFrames, m_StagedProducedFrames, m_ProducedFrames.Length);
+        }
+
+        /// <summary>The page started shading this frame: its bricks are Valid (cooked) or Unproduced (synthesized).</summary>
+        public void Enter(int page, int brickCount, bool produced, int frame)
+        {
+            EBrickTransport[] states = Working(page, brickCount);
+            Array.Fill(states, produced ? EBrickTransport.Valid : EBrickTransport.Unproduced);
+            Touch(page);
+            m_StagedAbsent[page] = false;
+            m_StagedProducedFrames[page] = produced ? frame : int.MaxValue;
+        }
+
+        /// <summary>The page stopped shading: it has no bricks.</summary>
+        public void Leave(int page)
+        {
+            Touch(page);
+            m_StagedAbsent[page] = true;
+            m_StagedProducedFrames[page] = int.MaxValue;
+        }
+
+        /// <summary>A transport geometry change reached the brick: Valid becomes Stale, in the committed and the staged state.</summary>
+        public void MarkStale(int page, int brick)
+        {
+            MarkStale(m_Committed[page], brick);
+            if (m_Touched[page] && !m_StagedAbsent[page])
+            {
+                MarkStale(m_Working[page], brick);
+            }
+        }
+
+        static void MarkStale(EBrickTransport[] states, int brick)
+        {
+            if (states != null && states[brick] == EBrickTransport.Valid)
+            {
+                states[brick] = EBrickTransport.Stale;
+            }
+        }
+
+        /// <summary>Whether the page has bricks, every one of them traced at least once, as of the last committed frame.</summary>
+        public bool IsProduced(int page) => m_Committed[page] != null && m_ProducedFrames[page] != int.MaxValue;
+
+        /// <summary>The frame the page's last Unproduced brick was traced (committed).</summary>
+        public int ProducedFrame(int page) => m_ProducedFrames[page];
+
+        public EBrickTransport State(int page, int brick) => m_Committed[page][brick];
+
+        /// <summary>
+        /// Appends (page, brick) pairs to trace this frame, at most budget: every page's Unproduced bricks in the given order,
+        /// then their Stale bricks. The pages are the shading pages (entered ones included) in priority order.
+        /// </summary>
+        public void Schedule(ReadOnlySpan<int> pages, int budget, int frame, List<(int page, int brick)> output)
+        {
+            int left = budget;
+            for (int pass = 0; pass < 2 && left > 0; ++pass)
+            {
+                EBrickTransport wanted = pass == 0 ? EBrickTransport.Unproduced : EBrickTransport.Stale;
+                for (int k = 0; k < pages.Length && left > 0; ++k)
+                {
+                    int page = pages[k];
+                    EBrickTransport[] states = StagedStates(page);
+                    if (states == null)
+                    {
+                        continue;
+                    }
+                    for (int brick = 0; brick < states.Length && left > 0; ++brick)
+                    {
+                        if (states[brick] != wanted)
+                        {
+                            continue;
+                        }
+                        states[brick] = EBrickTransport.Valid;
+                        output.Add((page, brick));
+                        --left;
+                    }
+                    if (pass == 0 && m_StagedProducedFrames[page] == int.MaxValue && Array.IndexOf(states, EBrickTransport.Unproduced) < 0)
+                    {
+                        m_StagedProducedFrames[page] = frame;
+                    }
+                }
+            }
+        }
+
+        // The staged states of a page: the committed ones copied into its working array on the frame's first write.
+        EBrickTransport[] StagedStates(int page)
+        {
+            if (m_Touched[page])
+            {
+                return m_StagedAbsent[page] ? null : m_Working[page];
+            }
+            EBrickTransport[] committed = m_Committed[page];
+            if (committed == null)
+            {
+                return null;
+            }
+            EBrickTransport[] states = Working(page, committed.Length);
+            Array.Copy(committed, states, committed.Length);
+            Touch(page);
+            m_StagedAbsent[page] = false;
+            return states;
+        }
+
+        // The page's working array at the length its bricks need, allocated when the page first needs one of that length.
+        EBrickTransport[] Working(int page, int length)
+        {
+            if (m_Working[page] == null || m_Working[page].Length != length)
+            {
+                m_Working[page] = new EBrickTransport[length];
+            }
+            return m_Working[page];
+        }
+
+        void Touch(int page)
+        {
+            if (!m_Touched[page])
+            {
+                m_Touched[page] = true;
+                m_TouchedPages.Add(page);
+            }
+        }
+
+        public void Commit()
+        {
+            foreach (int page in m_TouchedPages)
+            {
+                EBrickTransport[] previous = m_Committed[page];
+                m_Committed[page] = m_StagedAbsent[page] ? null : m_Working[page];
+                // The old committed array becomes the working array for reuse (a page that left keeps its working array).
+                if (!m_StagedAbsent[page])
+                {
+                    m_Working[page] = previous;
+                }
+            }
+            (m_ProducedFrames, m_StagedProducedFrames) = (m_StagedProducedFrames, m_ProducedFrames);
+            Rollback();
+        }
+
+        /// <summary>Drops the staged frame: what it traced stays as it was.</summary>
+        public void Rollback()
+        {
+            foreach (int page in m_TouchedPages)
+            {
+                m_Touched[page] = false;
+                m_StagedAbsent[page] = false;
+            }
+            m_TouchedPages.Clear();
+        }
+    }
+}

@@ -5,11 +5,12 @@ using Unity.Mathematics;
 using UnityEngine;
 using InfinityTech.Component;
 using InfinityTech.Rendering.GlobalIllumination;
+using InfinityTech.Rendering.MaterialPipeline;
 
 namespace InfinityTech.Rendering.SceneModules
 {
     // The material capture: a surfel's albedo and emission are cooked; a material that changes after the bake (an Editor edit,
-    // a script calling GlobalIlluminationComponent.NotifyMaterialChanged) makes every surfel of the owners that use it capture
+    // a script calling MaterialChanges.Notify) makes every surfel of the owners that use it capture
     // again. The capture pass
     // draws one point per surfel with the owner's material (GlobalIlluminationPass), within the capture surfel budget, page by
     // page from a cursor; a page that enters again starts from its cooked values and captures its changed owners again.
@@ -18,6 +19,9 @@ namespace InfinityTech.Rendering.SceneModules
         // Per (directory source, owner): the material revision of its latest change and the material that now draws it.
         readonly Dictionary<(int source, uint owner), (int revision, Material material)> m_ChangedOwners = new Dictionary<(int, uint), (int, Material)>();
         int m_MaterialRevision;
+        // This module's cursor into MaterialChanges, and the materials read at it.
+        int m_MaterialChangeCursor;
+        readonly HashSet<Material> m_ChangedMaterials = new HashSet<Material>();
         // Per directory page, committed and staged: the material revision its surfels are captured at and where its capture
         // stopped (the next surfel).
         int[] m_CaptureRevisions = Array.Empty<int>(), m_StagedCaptureRevisions = Array.Empty<int>();
@@ -48,14 +52,25 @@ namespace InfinityTech.Rendering.SceneModules
             m_MaterialRevision = 0;
         }
 
-        // The owners each changed material draws, in every source of the directory.
+        // A directory whose pages moved (synthesized pages added or removed; cooked pages keep their index).
+        void RemapCapture(ReadOnlySpan<int> previousOf)
+        {
+            m_CaptureRevisions = Remap(m_CaptureRevisions, previousOf);
+            m_CaptureCursors = Remap(m_CaptureCursors, previousOf);
+            m_StagedCaptureRevisions = new int[previousOf.Length];
+            m_StagedCaptureCursors = new int[previousOf.Length];
+        }
+
+        // The owners each changed material draws, in every source of the directory (MaterialChanges, read from this module's
+        // own cursor).
         void CollectChangedMaterials()
         {
-            HashSet<Material> changed = GlobalIlluminationComponent.s_ChangedMaterials;
-            if (changed.Count == 0)
+            if (MaterialChanges.revision == m_MaterialChangeCursor)
             {
                 return;
             }
+            m_ChangedMaterials.Clear();
+            MaterialChanges.Read(ref m_MaterialChangeCursor, m_ChangedMaterials);
             ++m_MaterialRevision;
             for (int source = 0; source < m_Directory.sources.Count; ++source)
             {
@@ -63,13 +78,12 @@ namespace InfinityTech.Rendering.SceneModules
                 for (int i = 0; i < owners.Length; ++i)
                 {
                     Material material = owners[i].ResolveMaterial();
-                    if (material != null && changed.Contains(material))
+                    if (material != null && m_ChangedMaterials.Contains(material))
                     {
                         m_ChangedOwners[(source, (uint)(i + 1))] = (m_MaterialRevision, material);
                     }
                 }
             }
-            changed.Clear();
         }
 
         void BeginCaptureFrame()
@@ -99,7 +113,8 @@ namespace InfinityTech.Rendering.SceneModules
             for (int k = 0; k < m_ScheduledCount && left > 0; ++k)
             {
                 int page = m_ScheduledPages[k];
-                if (m_StagedCaptureRevisions[page] == m_MaterialRevision)
+                // A synthesized page has no cooked surfels to capture.
+                if (m_StagedCaptureRevisions[page] == m_MaterialRevision || m_Directory.IsSynthesized(page))
                 {
                     continue;
                 }

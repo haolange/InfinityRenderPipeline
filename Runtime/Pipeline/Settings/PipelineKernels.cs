@@ -39,6 +39,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel rayTracingCopyPositionsFloat16;
         internal readonly ComputeKernel rayTracingCopyIndices16;
         internal readonly ComputeKernel rayTracingCopyIndices32;
+        internal readonly ComputeKernel globalIlluminationSweepRuntimeSurfels;
         internal readonly ComputeKernel momentFromDepth;
         internal readonly ComputeKernel momentBlurH;
         internal readonly ComputeKernel momentBlurV;
@@ -186,6 +187,7 @@ namespace InfinityTech.Rendering.Pipeline
             rayTracingCopyPositionsFloat16 = ComputeKernel.Resolve(shaders.rayTracingGeometryShader, rayTracingGeometry, "CopyPositionsFloat16");
             rayTracingCopyIndices16 = ComputeKernel.Resolve(shaders.rayTracingGeometryShader, rayTracingGeometry, "CopyIndices16");
             rayTracingCopyIndices32 = ComputeKernel.Resolve(shaders.rayTracingGeometryShader, rayTracingGeometry, "CopyIndices32");
+            globalIlluminationSweepRuntimeSurfels = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "SweepRuntimeSurfels");
             const string moment = Source + nameof(InfinityRenderPipelineRuntimeShaders.shadowMomentShader);
             momentFromDepth = ComputeKernel.Resolve(shaders.shadowMomentShader, moment, "MomentFromDepth");
             momentBlurH = ComputeKernel.Resolve(shaders.shadowMomentShader, moment, "MomentBlurH");
@@ -297,7 +299,8 @@ namespace InfinityTech.Rendering.Pipeline
                 ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewShadow"),
                 ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewLightLoop"),
                 ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewProbeAtlas"),
-                ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewScreenSpaceRadiance")
+                ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewScreenSpaceRadiance"),
+                ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewGlobalIllumination")
             };
 #endif
 

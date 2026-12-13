@@ -3,16 +3,17 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
+using Unity.Collections.LowLevel.Unsafe;
 using InfinityTech.Rendering.GPUResource;
 
 namespace InfinityTech.Rendering.GlobalIllumination
 {
     public enum EGlobalIlluminationBuffer
     {
-        Pages, Index, Bricks, Sources, Dependencies, Surfels, Runs, Seams, Lights, SeamValues, ReflectionBindings,
+        Pages, Index, Bricks, Sources, Dependencies, Surfels, Runs, Seams, Lights, SeamValues, ReflectionBindings, CellRanges, SurfelRuntime,
         // Upload streams, grown to the next power of two of their use.
         UploadPairs, UploadWords, UploadQuads, UploadSurfelQuads, UploadVisibilityQuads, UploadBrickSlots, WorkRelightChunks, WorkBricks, WorkSeams, VisibilityWork,
-        ShadowWork, ShadowViews, CapturePoints, ReflectionWork,
+        ShadowWork, ShadowViews, CapturePoints, ReflectionWork, TransportWork, TransportStatics, SweepWork,
     }
 
     public enum EGlobalIlluminationTexture
@@ -43,6 +44,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Shader.PropertyToID("GlobalIlluminationBufferLights"),
             Shader.PropertyToID("GlobalIlluminationBufferSeamValues"),
             Shader.PropertyToID("GlobalIlluminationBufferReflectionBindings"),
+            Shader.PropertyToID("GlobalIlluminationBufferCellRanges"),
+            Shader.PropertyToID("GlobalIlluminationBufferSurfelRuntime"),
             Shader.PropertyToID("GlobalIlluminationBufferUploadPairs"),
             Shader.PropertyToID("GlobalIlluminationBufferUploadWords"),
             Shader.PropertyToID("GlobalIlluminationBufferUploadQuads"),
@@ -57,6 +60,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Shader.PropertyToID("GlobalIlluminationBufferShadowViews"),
             Shader.PropertyToID("GlobalIlluminationBufferCapturePoints"),
             Shader.PropertyToID("GlobalIlluminationBufferReflectionWork"),
+            Shader.PropertyToID("GlobalIlluminationBufferTransportWork"),
+            Shader.PropertyToID("GlobalIlluminationBufferTransportStatics"),
+            Shader.PropertyToID("GlobalIlluminationBufferSweepWork"),
         };
         static readonly int[] s_TextureIDs =
         {
@@ -82,13 +88,16 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         readonly HistoryCache m_History;
         readonly GlobalIlluminationProfile m_Profile;
+        // The runtime transport producer runs: the runtime slot table and the cell ranges hold every resident page's.
+        readonly bool m_RuntimeTransport;
         GlobalIlluminationCapacity m_Capacity;
 
-        public GlobalIlluminationPools(ResourcePool pool, in GlobalIlluminationProfile profile, in GlobalIlluminationCapacity capacity)
+        public GlobalIlluminationPools(ResourcePool pool, in GlobalIlluminationProfile profile, in GlobalIlluminationCapacity capacity, bool runtimeTransport)
         {
             m_History = new HistoryCache(pool);
             m_Profile = profile;
             m_Capacity = capacity;
+            m_RuntimeTransport = runtimeTransport;
         }
 
         public GlobalIlluminationCapacity capacity => m_Capacity;
@@ -134,7 +143,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             int indexCells = m_Profile.indexResolution * m_Profile.indexResolution * m_Profile.indexResolution;
             BufferDescriptor descriptor = buffer switch
             {
-                EGlobalIlluminationBuffer.Pages => new BufferDescriptor(transport, 48),
+                EGlobalIlluminationBuffer.Pages => new BufferDescriptor(transport, UnsafeUtility.SizeOf<ProbePageRecord>()),
                 EGlobalIlluminationBuffer.Index => new BufferDescriptor(transport * indexCells, 4),
                 EGlobalIlluminationBuffer.Bricks => new BufferDescriptor(m_Capacity.atlasBrickCount, 16),
                 EGlobalIlluminationBuffer.Sources => new BufferDescriptor(m_Capacity.atlasBrickCount * BrickLayout.ProbesPerBrick * m_Profile.gatherDirectionCount, 4),
@@ -143,6 +152,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 EGlobalIlluminationBuffer.Runs => new BufferDescriptor(transport * VisibilityRunTable.MaxRunsPerPage, 16),
                 EGlobalIlluminationBuffer.Seams => new BufferDescriptor(Math.Max(1, m_Capacity.seams), 8),
                 // Every resident capture slot owns 6 faces of bindings at the profile's capture resolution.
+                // Without the runtime transport producer no source names a runtime surfel: one unread element each.
+                EGlobalIlluminationBuffer.CellRanges => new BufferDescriptor(m_RuntimeTransport ? transport * indexCells : 1, 4),
+                EGlobalIlluminationBuffer.SurfelRuntime => new BufferDescriptor(m_RuntimeTransport ? m_Capacity.surfels : 1, 8),
                 EGlobalIlluminationBuffer.ReflectionBindings => new BufferDescriptor(
                     GlobalIlluminationCapacity.MaxResidentReflections * 6 * m_Profile.reflectionResolution * m_Profile.reflectionResolution, 8),
                 _ => throw new ArgumentOutOfRangeException(nameof(buffer), buffer, "Not a fixed global illumination buffer."),
