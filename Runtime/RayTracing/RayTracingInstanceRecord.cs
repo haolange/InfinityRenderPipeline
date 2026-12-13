@@ -5,10 +5,12 @@ namespace InfinityTech.Rendering.Pipeline
 {
     /// <summary>
     /// What a ray hit, by the hit's instance ID: the UnifiedRayTracing instance ID of every instance is its slot in the ray
-    /// tracing environment's instance table, so a kernel reads the owner's caster filters and global illumination owner
-    /// without the backend's own instance list. Membership of the global illumination sets is the instance mask: the
-    /// occluders of light visibility (geometry that affects indirect lighting and casts shadows; the static ones are what a
-    /// bake cooks, the others only runtime producers see) and the transport geometry (geometry that affects indirect lighting).
+    /// tracing environment's instance table, so a kernel reads the owner's caster filters, global illumination owner, the hit
+    /// section's triangles in the geometry table (<see cref="RayTracingGeometryTable"/>) and the section material's constants
+    /// (<see cref="RayTracingMaterialConstants"/>) without the backend's own instance list. Membership of the global
+    /// illumination sets is the instance mask: the occluders of light visibility (geometry that affects indirect lighting and
+    /// casts shadows; the static ones are what a bake cooks, the others only runtime producers see) and the transport geometry
+    /// (geometry that affects indirect lighting).
     /// </summary>
     // GPU-RECORD: RayTracingInstanceRecord Shaders/Library/RayTracing/RayTracingInstances.hlsl
     [StructLayout(LayoutKind.Sequential)]
@@ -20,8 +22,26 @@ namespace InfinityTech.Rendering.Pipeline
         public uint renderingLayerMask;
         // The owner index of this instance's surfels in the global illumination data; NoSurfelOwner when it has none.
         public uint surfelOwner;
+        // CookedGeometryFlag.
+        public uint flags;
+        // The section's first position in the geometry table's position pool; its triangle indices are relative to it.
+        // NoGeometry when the section has no geometry.
+        public uint geometryVertexBase;
+        // The first index of the section's triangle list in the geometry table's index pool (three per triangle, in primitive
+        // index order). NoGeometry when the section has no geometry.
+        public uint geometryIndexBase;
+        // RayTracingMaterialConstants.albedo: linear diffuse reflectance as RGBA8 UNorm.
+        public uint albedo;
+        // RayTracingMaterialConstants.emissionRG and emissionB: linear emission as half floats.
+        public uint emissionRG;
+        public uint emissionB;
 
         public const uint NoSurfelOwner = 0xFFFFFFFFu;
+        public const uint NoGeometry = 0xFFFFFFFFu;
+        // The instance's geometry is what a global illumination bake cooks as transport geometry
+        // (GlobalIlluminationSceneExtraction): a static mesh entity flagged AffectIndirect, or a native renderer that is a static
+        // shadow caster and casts shadows.
+        public const uint CookedGeometryFlag = 0x01u;
         // Instance masks: every instance, the static and the dynamic global illumination occluders (visibility rays trace
         // both) and the transport geometry.
         public const uint AllInstancesMask = 0x01u;
@@ -29,9 +49,30 @@ namespace InfinityTech.Rendering.Pipeline
         public const uint DynamicOccluderMask = 0x04u;
         public const uint TransportMask = 0x08u;
 
-        public static RayTracingInstanceRecord Create(int layer, uint renderingLayerMask)
+        /// <summary>The owner's record, before its section's geometry and material are known.</summary>
+        public static RayTracingInstanceRecord Create(int layer, uint renderingLayerMask, bool cookedGeometry)
         {
-            return new RayTracingInstanceRecord { layer = (uint)layer & 31u, renderingLayerMask = renderingLayerMask, surfelOwner = NoSurfelOwner };
+            return new RayTracingInstanceRecord
+            {
+                layer = (uint)layer & 31u,
+                renderingLayerMask = renderingLayerMask,
+                surfelOwner = NoSurfelOwner,
+                flags = cookedGeometry ? CookedGeometryFlag : 0u,
+                geometryVertexBase = NoGeometry,
+                geometryIndexBase = NoGeometry,
+            };
+        }
+
+        /// <summary>One section's record: the owner's record with the section's geometry ranges and material constants.</summary>
+        public RayTracingInstanceRecord WithSection(uint vertexBase, uint indexBase, in RayTracingMaterialConstants material)
+        {
+            RayTracingInstanceRecord record = this;
+            record.geometryVertexBase = vertexBase;
+            record.geometryIndexBase = indexBase;
+            record.albedo = material.albedo;
+            record.emissionRG = material.emissionRG;
+            record.emissionB = material.emissionB;
+            return record;
         }
 
         public static uint InstanceMask(bool transport, bool occluder, bool dynamic)
@@ -44,7 +85,12 @@ namespace InfinityTech.Rendering.Pipeline
             return InstanceMask(indirect, indirect && (flags & EMeshEntityFlags.CastShadow) != 0, dynamic);
         }
 
+        /// <summary>A mesh entity is cooked geometry when it is static and affects indirect lighting.</summary>
+        public static bool IsCookedGeometry(EMeshEntityFlags flags, bool dynamic) => !dynamic && (flags & EMeshEntityFlags.AffectIndirect) != 0;
+
         public bool Equals(in RayTracingInstanceRecord other)
-            => layer == other.layer && renderingLayerMask == other.renderingLayerMask && surfelOwner == other.surfelOwner;
+            => layer == other.layer && renderingLayerMask == other.renderingLayerMask && surfelOwner == other.surfelOwner && flags == other.flags
+            && geometryVertexBase == other.geometryVertexBase && geometryIndexBase == other.geometryIndexBase
+            && albedo == other.albedo && emissionRG == other.emissionRG && emissionB == other.emissionB;
     }
 }

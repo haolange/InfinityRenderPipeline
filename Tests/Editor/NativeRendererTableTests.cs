@@ -156,6 +156,45 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void SwappingAMaterial_AdvancesOnlyTheMaterialVersion()
+        {
+            Mesh mesh = Triangle("TableMaterialMesh");
+            GameObject go = CreateNative("TableMaterial", mesh, out MeshRenderer renderer);
+            var first = new Material(Shader.Find("InfinityPipeline/Surface"));
+            var second = new Material(Shader.Find("InfinityPipeline/Surface"));
+            var table = new NativeRendererTable();
+            try
+            {
+                renderer.sharedMaterial = first;
+                table.Sync();
+                int slot = SlotOf(table, renderer);
+                NativeRenderer before = table[slot];
+                CollectionAssert.AreEqual(new[] { first }, before.materials);
+
+                renderer.sharedMaterial = second;
+                table.Sync();
+                NativeRenderer after = table[slot];
+                CollectionAssert.AreEqual(new[] { second }, after.materials);
+                Assert.Greater(after.materialVersion, before.materialVersion);
+                Assert.AreEqual(before.contentVersion, after.contentVersion);
+                Assert.AreEqual(before.recordVersion, after.recordVersion);
+                Assert.AreEqual(before.poseVersion, after.poseVersion);
+
+                // A sync with the same materials advances nothing.
+                table.Sync();
+                Assert.AreEqual(after.materialVersion, table[slot].materialVersion);
+            }
+            finally
+            {
+                table.Dispose();
+                Object.DestroyImmediate(go);
+                Object.DestroyImmediate(mesh);
+                Object.DestroyImmediate(first);
+                Object.DestroyImmediate(second);
+            }
+        }
+
+        [Test]
         public void DestroyingARenderer_FreesTheSlotAndAReusingRendererHasAnotherGeneration()
         {
             Mesh mesh = Triangle("TableDestroyMesh");

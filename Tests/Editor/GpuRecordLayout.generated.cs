@@ -222,7 +222,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void RayTracingInstanceRecord_MatchesHlslByteSize()
         {
             // RayTracingInstanceRecord in Shaders/Library/RayTracing/RayTracingInstances.hlsl
-            Assert.AreEqual(12, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.RayTracingInstanceRecord>());
+            Assert.AreEqual(36, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.RayTracingInstanceRecord>());
+        }
+
+        [Test]
+        public void RayTracingInstanceTransform_MatchesHlslByteSize()
+        {
+            // RayTracingInstanceTransform in Shaders/Library/RayTracing/RayTracingGeometry.hlsl
+            Assert.AreEqual(48, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.RayTracingInstanceTransform>());
         }
 
         [Test]

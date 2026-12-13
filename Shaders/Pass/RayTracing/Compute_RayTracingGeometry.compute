@@ -1,0 +1,70 @@
+#pragma kernel CopyPositionsFloat32
+#pragma kernel CopyPositionsFloat16
+#pragma kernel CopyIndices16
+#pragma kernel CopyIndices32
+
+// The ray tracing geometry table's copies (RayTracingGeometryTable.cs): a mesh's positions or one submesh's triangle list,
+// read from the mesh's own vertex or index buffer as a raw buffer, into the table's position or index pool.
+
+#define COPY_GROUP_SIZE 64
+
+// The mesh buffer one copy reads.
+ByteAddressBuffer SRV_RayTracingGeometrySource;
+RWStructuredBuffer<float3> UAV_RayTracingPositions;
+RWStructuredBuffer<uint> UAV_RayTracingIndices;
+// Per dispatch: x the source offset (positions: the byte offset of the first copied vertex's position; indices: the first
+// copied index), y the vertex stride in bytes (positions) or the submesh's base vertex added to every index (indices), z the
+// item count, w the first destination element.
+int4 RayTracingGeometryCopy;
+
+uint SourcePositionAddress(uint item)
+{
+    return (uint)RayTracingGeometryCopy.x + item * (uint)RayTracingGeometryCopy.y;
+}
+
+[numthreads(COPY_GROUP_SIZE, 1, 1)]
+void CopyPositionsFloat32(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)RayTracingGeometryCopy.z)
+    {
+        return;
+    }
+    UAV_RayTracingPositions[(uint)RayTracingGeometryCopy.w + id.x] = asfloat(SRV_RayTracingGeometrySource.Load3(SourcePositionAddress(id.x)));
+}
+
+// Float16 x4: x and y in the first word, z in the low half of the second.
+[numthreads(COPY_GROUP_SIZE, 1, 1)]
+void CopyPositionsFloat16(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)RayTracingGeometryCopy.z)
+    {
+        return;
+    }
+    uint2 halves = SRV_RayTracingGeometrySource.Load2(SourcePositionAddress(id.x));
+    UAV_RayTracingPositions[(uint)RayTracingGeometryCopy.w + id.x] = float3(f16tof32(halves.x), f16tof32(halves.x >> 16), f16tof32(halves.y));
+}
+
+// Two indices per word, the first in the low half; a raw buffer is read by aligned words.
+[numthreads(COPY_GROUP_SIZE, 1, 1)]
+void CopyIndices16(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)RayTracingGeometryCopy.z)
+    {
+        return;
+    }
+    uint index = (uint)RayTracingGeometryCopy.x + id.x;
+    uint pair = SRV_RayTracingGeometrySource.Load((index >> 1) << 2);
+    uint value = (index & 1u) != 0 ? pair >> 16 : pair & 0xFFFFu;
+    UAV_RayTracingIndices[(uint)RayTracingGeometryCopy.w + id.x] = value + (uint)RayTracingGeometryCopy.y;
+}
+
+[numthreads(COPY_GROUP_SIZE, 1, 1)]
+void CopyIndices32(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)RayTracingGeometryCopy.z)
+    {
+        return;
+    }
+    uint index = (uint)RayTracingGeometryCopy.x + id.x;
+    UAV_RayTracingIndices[(uint)RayTracingGeometryCopy.w + id.x] = SRV_RayTracingGeometrySource.Load(index << 2) + (uint)RayTracingGeometryCopy.y;
+}

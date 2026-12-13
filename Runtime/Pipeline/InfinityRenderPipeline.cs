@@ -93,7 +93,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_RenderCapturePass = new RenderCapturePass(graph, resources);
                 m_DebugViewPass = new DebugViewPass(graph, resources);
 #endif
-                m_RayTracingScenePass = new RayTracingScenePass(graph, renderContext.rayTracing);
+                m_RayTracingScenePass = new RayTracingScenePass(graph, resources, renderContext.rayTracing);
                 m_GlobalIlluminationPass = new GlobalIlluminationPass(graph, resources, renderContext.rayTracing, renderContext.atmosphereCache,
                     InfinityMeshPasses.GlobalIlluminationOccluder, renderContext.sceneWorld.globalIllumination.enabled);
                 m_RTAOPass = new RTAOPass(graph, resources, renderContext.rayTracing

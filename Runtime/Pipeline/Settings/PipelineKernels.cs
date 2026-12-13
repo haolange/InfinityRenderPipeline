@@ -35,6 +35,10 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel globalIlluminationSeamApply;
         internal readonly ComputeKernel globalIlluminationResolveShadowVisibility;
         internal readonly ComputeKernel globalIlluminationRelightReflection;
+        internal readonly ComputeKernel rayTracingCopyPositionsFloat32;
+        internal readonly ComputeKernel rayTracingCopyPositionsFloat16;
+        internal readonly ComputeKernel rayTracingCopyIndices16;
+        internal readonly ComputeKernel rayTracingCopyIndices32;
         internal readonly ComputeKernel momentFromDepth;
         internal readonly ComputeKernel momentBlurH;
         internal readonly ComputeKernel momentBlurV;
@@ -177,6 +181,11 @@ namespace InfinityTech.Rendering.Pipeline
             globalIlluminationSeamApply = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "SeamApply");
             globalIlluminationResolveShadowVisibility = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "ResolveShadowVisibility");
             globalIlluminationRelightReflection = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "RelightReflection");
+            const string rayTracingGeometry = Source + nameof(InfinityRenderPipelineRuntimeShaders.rayTracingGeometryShader);
+            rayTracingCopyPositionsFloat32 = ComputeKernel.Resolve(shaders.rayTracingGeometryShader, rayTracingGeometry, "CopyPositionsFloat32");
+            rayTracingCopyPositionsFloat16 = ComputeKernel.Resolve(shaders.rayTracingGeometryShader, rayTracingGeometry, "CopyPositionsFloat16");
+            rayTracingCopyIndices16 = ComputeKernel.Resolve(shaders.rayTracingGeometryShader, rayTracingGeometry, "CopyIndices16");
+            rayTracingCopyIndices32 = ComputeKernel.Resolve(shaders.rayTracingGeometryShader, rayTracingGeometry, "CopyIndices32");
             const string moment = Source + nameof(InfinityRenderPipelineRuntimeShaders.shadowMomentShader);
             momentFromDepth = ComputeKernel.Resolve(shaders.shadowMomentShader, moment, "MomentFromDepth");
             momentBlurH = ComputeKernel.Resolve(shaders.shadowMomentShader, moment, "MomentBlurH");

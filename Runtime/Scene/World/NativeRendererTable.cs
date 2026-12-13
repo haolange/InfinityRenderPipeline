@@ -28,8 +28,11 @@ namespace InfinityTech.Rendering.SceneModules
         public ShadowCastingMode shadowCasting;
         public int layer;
         public uint renderingLayers;
-        // Advance on a change of the mesh or of active (content), of the caster facts (record) and of the pose.
-        public int contentVersion, recordVersion, poseVersion;
+        // The renderer's shared materials, one per submesh (the last one draws any submesh past the end).
+        public Material[] materials;
+        // Advance on a change of the mesh or of active (content), of the caster facts (record), of the pose and of the shared
+        // material list (material).
+        public int contentVersion, recordVersion, poseVersion, materialVersion;
 
         public bool castsShadow => shadowCasting != ShadowCastingMode.Off;
     }
@@ -50,6 +53,7 @@ namespace InfinityTech.Rendering.SceneModules
         readonly HashSet<int> m_Seen = new HashSet<int>();
         readonly List<GameObject> m_Roots = new List<GameObject>(64);
         readonly List<MeshRenderer> m_Renderers = new List<MeshRenderer>(128);
+        readonly List<Material> m_Materials = new List<Material>(8);
         GameObject m_PersistentSceneAnchor;
         int m_SyncedSceneRootCount = -1;
         bool m_StructureDirty = true;
@@ -192,6 +196,7 @@ namespace InfinityTech.Rendering.SceneModules
                 contentVersion = entry.contentVersion + 1,
                 recordVersion = entry.recordVersion + 1,
                 poseVersion = entry.poseVersion + 1,
+                materialVersion = entry.materialVersion + 1,
             };
             m_SlotByRenderer.Add(id, slot);
             return slot;
@@ -207,6 +212,7 @@ namespace InfinityTech.Rendering.SceneModules
                 contentVersion = entry.contentVersion + 1,
                 recordVersion = entry.recordVersion + 1,
                 poseVersion = entry.poseVersion + 1,
+                materialVersion = entry.materialVersion + 1,
             };
             m_FreeSlots.Push(slot);
         }
@@ -239,6 +245,13 @@ namespace InfinityTech.Rendering.SceneModules
                 ++entry.recordVersion;
                 changed = true;
             }
+            renderer.GetSharedMaterials(m_Materials);
+            if (!SameMaterials(entry.materials, m_Materials))
+            {
+                entry.materials = m_Materials.ToArray();
+                ++entry.materialVersion;
+                changed = true;
+            }
             if (active)
             {
                 // The world box follows the pose and the mesh: a swapped mesh or a renderer that became active has a new one.
@@ -257,6 +270,22 @@ namespace InfinityTech.Rendering.SceneModules
             }
             m_Entries[slot] = entry;
             return changed;
+        }
+
+        static bool SameMaterials(Material[] current, List<Material> next)
+        {
+            if (current == null || current.Length != next.Count)
+            {
+                return false;
+            }
+            for (int i = 0; i < current.Length; ++i)
+            {
+                if (!ReferenceEquals(current[i], next[i]))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         static int CountLoadedSceneRoots()

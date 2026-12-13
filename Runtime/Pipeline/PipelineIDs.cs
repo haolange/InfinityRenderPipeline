@@ -35,6 +35,7 @@ namespace InfinityTech.Rendering.Pipeline
         ComputeRayTracedOcclusion,
         RayTracingOcclusion,
         UploadRayTracingInstances,
+        CopyRayTracingGeometry,
         BuildRayTracingScene,
         UploadGlobalIllumination,
         ScatterGlobalIllumination,
