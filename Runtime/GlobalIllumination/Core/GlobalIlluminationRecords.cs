@@ -111,7 +111,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
     {
         // Destination atlas texel (3 x 10 bits).
         public uint destinationTexel;
-        // Bits 0-19 source brick slot, 20-31 source position in half cells (3 x 4 bits).
+        // SeamSource: the coarse brick in its page, that page's offset from the destination's and the destination's position
+        // in half coarse cells. Resident records keep it as cooked; the seam kernel resolves the page.
         public uint source;
     }
 

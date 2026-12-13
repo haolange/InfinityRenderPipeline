@@ -6,9 +6,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// <summary>
     /// The pipeline asset's global illumination choices: the cook profile scene assets are read at, the visibility backend,
     /// whether pages without a cooked volume are synthesized around the viewers, and the per-frame budgets of every runtime
-    /// producer, in the units of the work they bound (surfels, bricks, probes, faces) whichever backend does it. Every budget
-    /// 0 is pure cook: lights may change color, intensity and enable state and the sky may change, while moved lights, moved
-    /// occluders and changed materials keep their cooked data.
+    /// producer and of the solver, in the units of the work they bound (surfels, bricks, probes, faces) whichever backend does
+    /// it. The relight and gather budgets are at least one unit: the solver always converges. Every producer budget 0 is pure
+    /// cook: lights may change color, intensity and enable state and the sky may change, while moved lights, moved occluders
+    /// and changed materials keep their cooked data.
     /// </summary>
     [Serializable]
     public struct GlobalIlluminationSettings
@@ -21,10 +22,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
         [Min(0)] public int visibilitySurfelsPerFrame;
         [Tooltip("Face resolution of a transient visibility shadow map (Shadow Map backend).")]
         [Min(64)] public int visibilityMapResolution;
-        [Tooltip("Surfels relit per frame; changed inputs first, then the longest unrelit.")]
-        [Min(0)] public int relightSurfelsPerFrame;
-        [Tooltip("Bricks gathered per frame; bricks whose sources changed first, then the longest ungathered.")]
-        [Min(0)] public int gatherBricksPerFrame;
+        [Tooltip("Surfels relit per frame (the solver's own work, at least one chunk of 64); entering pages first, then the longest unrelit.")]
+        [Min(64)] public int relightSurfelsPerFrame;
+        [Tooltip("Bricks gathered per frame (the solver's own work, at least one); entering pages first, then the longest ungathered.")]
+        [Min(1)] public int gatherBricksPerFrame;
         [Tooltip("Probes whose gather sources are traced again per frame after geometry changed, or traced for synthesized pages (needs hardware ray tracing).")]
         [Min(0)] public int transportProbesPerFrame;
         [Tooltip("Surfels whose material is captured again per frame after a material changed.")]
@@ -63,8 +64,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
             GlobalIlluminationSettings normalized = this;
             normalized.visibilitySurfelsPerFrame = Math.Max(0, visibilitySurfelsPerFrame);
             normalized.visibilityMapResolution = Mathf.ClosestPowerOfTwo(Mathf.Clamp(visibilityMapResolution, 64, 4096));
-            normalized.relightSurfelsPerFrame = Math.Max(0, relightSurfelsPerFrame);
-            normalized.gatherBricksPerFrame = Math.Max(0, gatherBricksPerFrame);
+            normalized.relightSurfelsPerFrame = Math.Max(64, relightSurfelsPerFrame);
+            normalized.gatherBricksPerFrame = Math.Max(1, gatherBricksPerFrame);
             normalized.transportProbesPerFrame = Math.Max(0, transportProbesPerFrame);
             normalized.captureSurfelsPerFrame = Math.Max(0, captureSurfelsPerFrame);
             normalized.reflectionFacesPerFrame = Math.Max(0, reflectionFacesPerFrame);

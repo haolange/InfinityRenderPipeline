@@ -25,6 +25,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             public GlobalIlluminationComponent volume;
             public EGlobalIlluminationProfile profile;
             public InfinityAdditionalLightData[] cookedLights;
+            public GlobalIlluminationComponent.CookedOwner[] cookedOwners;
             public Task<BakeResult> task;
             public double startTime;
         }
@@ -70,7 +71,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 {
                     continue;
                 }
-                BakeScene scene = GlobalIlluminationSceneExtraction.Extract(volume, out InfinityAdditionalLightData[] cookedLights);
+                BakeScene scene = GlobalIlluminationSceneExtraction.Extract(volume, out InfinityAdditionalLightData[] cookedLights,
+                    out GlobalIlluminationComponent.CookedOwner[] cookedOwners);
                 BakeSettings settings = BakeSettings.Default(profile);
                 settings.transportDistance = Mathf.Min(volume.transportDistance, PageAddress.PageSize);
                 // No runtime relights reflection captures yet: cooking them would only cost bake time and add page
@@ -81,6 +83,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     volume = volume,
                     profile = profile,
                     cookedLights = cookedLights,
+                    cookedOwners = cookedOwners,
                     startTime = EditorApplication.timeSinceStartup,
                     task = Task.Run(() => GlobalIlluminationBaker.Bake(scene, new BvhRayCaster(scene), settings)),
                 };
@@ -161,7 +164,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             AssetDatabase.SaveAssetIfDirty(asset);
 
             Undo.RecordObject(volume, "Bake Global Illumination");
-            volume.AssignCook(job.profile, asset, job.cookedLights);
+            volume.AssignCook(job.profile, asset, job.cookedLights, job.cookedOwners);
             EditorUtility.SetDirty(volume);
             EditorSceneManager.MarkSceneDirty(volume.gameObject.scene);
             BakeReport report = result.report;

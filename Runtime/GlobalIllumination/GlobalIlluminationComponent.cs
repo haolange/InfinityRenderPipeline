@@ -6,9 +6,10 @@ namespace InfinityTech.Component
 {
     /// <summary>
     /// A cooked global illumination volume: its bounds (centered on the transform, axis aligned), and per profile the cooked
-    /// asset and the lights its visibility was cooked for (a cooked light index is the position in that profile's list; each
-    /// bake writes both together, so baking one profile never remaps another's). The pipeline reads the profile its asset
-    /// selects. A cooked light in another scene cannot be referenced and keeps no cooked visibility.
+    /// asset, the lights its visibility was cooked for (a cooked light index is the position in that profile's list) and the
+    /// owners its surfels were sampled from (owner o is entry o - 1: a renderer and submesh, whose material the capture
+    /// evaluates). Each bake writes the three together, so baking one profile never remaps another's. The pipeline reads the
+    /// profile its asset selects. A cooked light or owner in another scene cannot be referenced and is missing (null).
     /// </summary>
     [ExecuteAlways]
     [AddComponentMenu("InfinityRenderer/Global Illumination Volume")]
@@ -18,6 +19,7 @@ namespace InfinityTech.Component
         [SerializeField] private Vector3 m_Size = new Vector3(64.0f, 32.0f, 64.0f);
         [SerializeField] private GlobalIlluminationAsset[] m_Assets = new GlobalIlluminationAsset[3];
         [SerializeField] private CookedLightList[] m_CookedLights = new CookedLightList[3];
+        [SerializeField] private CookedOwnerList[] m_CookedOwners = new CookedOwnerList[3];
         [Min(1.0f)]
         [SerializeField] private float m_TransportDistance = 32.0f;
 
@@ -35,6 +37,28 @@ namespace InfinityTech.Component
         struct CookedLightList
         {
             public InfinityAdditionalLightData[] lights;
+        }
+
+        /// <summary>One surfel owner: a MeshComponent or MeshRenderer and the submesh whose material it carries.</summary>
+        [System.Serializable]
+        public struct CookedOwner
+        {
+            public UnityEngine.Component renderer;
+            public int submesh;
+        }
+
+        [System.Serializable]
+        struct CookedOwnerList
+        {
+            public CookedOwner[] owners;
+        }
+
+        // The owners the profile's asset was sampled from: entry o - 1 is surfel owner o.
+        public CookedOwner[] ResolveCookedOwners(EGlobalIlluminationProfile profile)
+        {
+            int index = (int)profile;
+            CookedOwner[] owners = m_CookedOwners != null && index < m_CookedOwners.Length ? m_CookedOwners[index].owners : null;
+            return owners ?? System.Array.Empty<CookedOwner>();
         }
 
         // The lights the profile's asset was cooked for: index = cooked light index of its visibility runs; an entry may be
@@ -67,8 +91,8 @@ namespace InfinityTech.Component
             s_Registry.Unregister(m_RegistryId);
         }
 
-        // The baker's output: the asset of one profile and the cooked light list, written together.
-        internal void AssignCook(EGlobalIlluminationProfile profile, GlobalIlluminationAsset asset, InfinityAdditionalLightData[] lights)
+        // The baker's output: the asset of one profile with its cooked light and owner lists, written together.
+        internal void AssignCook(EGlobalIlluminationProfile profile, GlobalIlluminationAsset asset, InfinityAdditionalLightData[] lights, CookedOwner[] owners)
         {
             if (m_Assets == null || m_Assets.Length < 3)
             {
@@ -78,8 +102,13 @@ namespace InfinityTech.Component
             {
                 System.Array.Resize(ref m_CookedLights, 3);
             }
+            if (m_CookedOwners == null || m_CookedOwners.Length < 3)
+            {
+                System.Array.Resize(ref m_CookedOwners, 3);
+            }
             m_Assets[(int)profile] = asset;
             m_CookedLights[(int)profile].lights = lights;
+            m_CookedOwners[(int)profile].owners = owners;
             ++s_ContentRevision;
         }
 

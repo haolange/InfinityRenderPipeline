@@ -34,7 +34,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var settings = new GlobalIlluminationSettings { visibilitySurfelsPerFrame = -3, relightSurfelsPerFrame = -1, visibilityMapResolution = 700 };
             GlobalIlluminationSettings normalized = settings.Normalize();
             Assert.AreEqual(0, normalized.visibilitySurfelsPerFrame);
-            Assert.AreEqual(0, normalized.relightSurfelsPerFrame);
+            Assert.AreEqual(64, normalized.relightSurfelsPerFrame, "The solver always relights at least one chunk.");
             Assert.AreEqual(512, normalized.visibilityMapResolution);
         }
 

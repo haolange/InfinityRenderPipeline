@@ -11,7 +11,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
         Valid = 1,
         // The light casts no shadow: V = 1 without reading the cache, weight 1.
         Constant = 2,
-        // Produced for an earlier hash or caster revision: weight 1 (lagging) while a producer refreshes it, else 0.
+        // Produced for an earlier hash or caster revision, or by a sweep whose target moved while it ran: weight 1 (lagging)
+        // while a producer refreshes it, else 0.
         Stale = 3,
         // The cache had no room for the run: weight 0.
         Dropped = 4,
@@ -29,14 +30,26 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public bool produced;
         public ulong producedHash;
         public uint producedRevision;
+        // Every value of the last completed production was written for (producedHash, producedRevision).
+        public bool producedClean;
+        // The refresh in progress: the next surfel, the target of its latest segment, and whether every segment so far had
+        // that target.
+        public int sweepCursor;
+        public ulong sweepHash;
+        public uint sweepRevision;
+        public bool sweepClean;
     }
 
     /// <summary>
     /// The visibility cache's runs. One fact, V(surfel, light), one representation; producers (cooked load, ray or shadow-map
-    /// backend) only stage "this run now holds values for (hash, revision)". A run's state is a function of what it was
-    /// produced for and the light's live hash and the static caster revision; any static caster change restales every run
-    /// (no caster journal). A run produced in a frame that rolls back becomes Unproduced: the GPU may have written part of it.
-    /// Removed runs return their value range after the reuse fence (<see cref="CloseRetireBatch"/>).
+    /// backend) only stage what they write. A cooked upload produces a whole run at once; a runtime producer sweeps it in
+    /// segments within its per-frame surfel budget, continuing where the last committed segment stopped. A sweep that
+    /// reaches the run's end produces it for its latest target, clean when every segment had that target. A run's state is a
+    /// function of what it was produced for and the light's live hash and the static caster revision; any static caster
+    /// change restales every run (no caster journal). A whole-run production in a frame that rolls back becomes Unproduced
+    /// (the GPU may have written part of it); a rolled-back segment leaves the run as it was, its values written for a newer
+    /// target, which a lagging stale run tolerates and an unproduced run does not weigh. Removed runs return their value
+    /// range after the reuse fence (<see cref="CloseRetireBatch"/>).
     /// </summary>
     public sealed class VisibilityRunTable
     {
@@ -47,6 +60,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         readonly Stack<int> m_FreeRuns = new Stack<int>();
         readonly List<bool> m_Alive = new List<bool>();
         readonly List<(int run, ulong hash, uint revision)> m_StagedProduced = new List<(int, ulong, uint)>();
+        readonly List<(int run, ulong hash, uint revision, int count)> m_StagedSegments = new List<(int, ulong, uint, int)>();
         readonly RetireQueue<(int start, int length)> m_Retired = new RetireQueue<(int, int)>();
 
         public VisibilityRunTable(int valueCapacity)
@@ -120,6 +134,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             }
             record.castsShadow = castsShadow;
             record.produced = false;
+            record.sweepCursor = 0;
             m_Runs[run] = record;
         }
 
@@ -139,6 +154,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 return false;
             }
             record.produced = false;
+            record.sweepCursor = 0;
             m_Runs[run] = record;
             return true;
         }
@@ -158,7 +174,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             {
                 return EVisibilityRunState.Unproduced;
             }
-            return record.producedHash == liveHash && record.producedRevision == casterRevision ? EVisibilityRunState.Valid : EVisibilityRunState.Stale;
+            return record.producedClean && record.producedHash == liveHash && record.producedRevision == casterRevision ? EVisibilityRunState.Valid : EVisibilityRunState.Stale;
         }
 
         /// <summary>Whether the relight uses the run's values (the weight bit of SurfelVisibilityRun).</summary>
@@ -169,6 +185,22 @@ namespace InfinityTech.Rendering.GlobalIllumination
             EVisibilityRunState.Stale => refreshing,
             _ => false,
         };
+
+        /// <summary>
+        /// Stages that this frame's work writes the next count values of the run's sweep (from <see cref="VisibilityRun.sweepCursor"/>)
+        /// for (hash, revision). True when the segment reaches the run's end, so the run is produced once the frame commits.
+        /// One segment per run and frame.
+        /// </summary>
+        public bool StageSegment(int run, ulong hash, uint revision, int count)
+        {
+            VisibilityRun record = m_Runs[run];
+            if (!IsAlive(run) || record.valueBase < 0 || count <= 0 || record.sweepCursor + count > record.surfelCount)
+            {
+                throw new InvalidOperationException($"Visibility run {run} has no such segment to produce.");
+            }
+            m_StagedSegments.Add((run, hash, revision, count));
+            return record.sweepCursor + count == record.surfelCount;
+        }
 
         /// <summary>Stages that this frame's work writes the run's values for (hash, revision).</summary>
         public void StageProduced(int run, ulong hash, uint revision)
@@ -192,9 +224,40 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 record.produced = true;
                 record.producedHash = hash;
                 record.producedRevision = revision;
+                record.producedClean = true;
+                record.sweepCursor = 0;
                 m_Runs[run] = record;
             }
             m_StagedProduced.Clear();
+            foreach ((int run, ulong hash, uint revision, int count) in m_StagedSegments)
+            {
+                if (!IsAlive(run))
+                {
+                    continue;
+                }
+                VisibilityRun record = m_Runs[run];
+                if (record.sweepCursor == 0)
+                {
+                    record.sweepClean = true;
+                }
+                else if (record.sweepHash != hash || record.sweepRevision != revision)
+                {
+                    record.sweepClean = false;
+                }
+                record.sweepHash = hash;
+                record.sweepRevision = revision;
+                record.sweepCursor += count;
+                if (record.sweepCursor >= record.surfelCount)
+                {
+                    record.produced = true;
+                    record.producedHash = hash;
+                    record.producedRevision = revision;
+                    record.producedClean = record.sweepClean;
+                    record.sweepCursor = 0;
+                }
+                m_Runs[run] = record;
+            }
+            m_StagedSegments.Clear();
         }
 
         // The GPU may have written part of a staged run: it is Unproduced until a producer writes it again.
@@ -211,6 +274,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 m_Runs[run] = record;
             }
             m_StagedProduced.Clear();
+            m_StagedSegments.Clear();
         }
 
         /// <summary>The queue may have written any run: every produced run becomes Unproduced.</summary>
@@ -222,10 +286,12 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 {
                     VisibilityRun record = m_Runs[run];
                     record.produced = false;
+                    record.sweepCursor = 0;
                     m_Runs[run] = record;
                 }
             }
             m_StagedProduced.Clear();
+            m_StagedSegments.Clear();
         }
 
         public int CloseRetireBatch() => m_Retired.Close();

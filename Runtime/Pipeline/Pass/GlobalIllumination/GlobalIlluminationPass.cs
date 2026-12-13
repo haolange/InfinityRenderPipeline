@@ -29,6 +29,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int SRV_SeamsID = Shader.PropertyToID("SRV_GlobalIlluminationSeams");
         internal static readonly int SRV_LightsID = Shader.PropertyToID("SRV_GlobalIlluminationLights");
         internal static readonly int SRV_SkySHID = Shader.PropertyToID("SRV_GlobalIlluminationSkySH");
+        internal static readonly int SkyScaleID = Shader.PropertyToID("GlobalIlluminationSkyScale");
+        internal static readonly int SkyRotationID = Shader.PropertyToID("GlobalIlluminationSkyRotation");
         internal static readonly int SRV_UploadPairsID = Shader.PropertyToID("SRV_GlobalIlluminationUploadPairs");
         internal static readonly int SRV_UploadWordsID = Shader.PropertyToID("SRV_GlobalIlluminationUploadWords");
         internal static readonly int SRV_UploadQuadsID = Shader.PropertyToID("SRV_GlobalIlluminationUploadQuads");
@@ -112,7 +114,7 @@ namespace InfinityTech.Rendering.Pipeline
             public GlobalIlluminationModule module;
             public GraphicsBuffer pages, dependencies, runs, lights, surfels, index, bricks, sources, seams;
             public GraphicsBuffer uploadPairs, uploadWords, uploadQuads, uploadSurfelQuads, uploadVisibilityQuads, uploadBrickSlots;
-            public GraphicsBuffer workPages, workBricks, workSeams, visibilityWork;
+            public GraphicsBuffer workChunks, workBricks, workSeams, visibilityWork;
         }
 
         struct GlobalIlluminationComputePassData
@@ -126,6 +128,8 @@ namespace InfinityTech.Rendering.Pipeline
             public RGBufferHandle workListHandle, pagesHandle, bricksHandle, sourcesHandle, dependenciesHandle, surfelsHandle, runsHandle, seamsHandle, lightsHandle, skyHandle;
             public RGBufferHandle uploadPairsHandle, uploadWordsHandle, uploadQuadsHandle, uploadSurfelQuadsHandle, uploadVisibilityQuadsHandle, seamValuesHandle;
             public int pairCount, brickUploadCount, surfelUploadCount, visibilityUploadCount;
+            // The active Sky Light's diffuse scale and yaw (sin, cos), as the cameras apply them.
+            public Vector4 skyScale, skyRotation;
             public RGTextureHandle pageTableHandle, probeRedHandle, probeGreenHandle, probeBlueHandle, probeStaticHandle, probeDepthHandle;
             public RGTextureHandle surfelIncomingHandle, surfelAlbedoHandle, surfelEmissiveHandle, visibilityCacheHandle;
         }
@@ -150,8 +154,11 @@ namespace InfinityTech.Rendering.Pipeline
             }
             // The solver reads the sky the cameras committed last (one frame behind them); none exists in a pipeline's first
             // frames, and the module then stages nothing.
-            bool customSky = context.sceneWorld.skyLights.ResolveActive(out SkyLight skyLight) && skyLight.sourceMode == ESkyLightSource.Cubemap;
-            bool skyCommitted = m_Atmosphere.TryGetCommittedSkySH(customSky, out BufferHandle skyBufferHandle);
+            SkyLightState sky = context.sceneWorld.skyLights.ResolveActive(out SkyLight skyLight) ? SkyLightState.FromComponent(skyLight) : SkyLightState.Default;
+            bool skyCommitted = m_Atmosphere.TryGetCommittedSkySH(sky.usesCubemapSource, out BufferHandle skyBufferHandle);
+            Color skyDiffuse = sky.ResolveDiffuseScale();
+            var skyScale = new Vector4(skyDiffuse.r, skyDiffuse.g, skyDiffuse.b, 0.0f);
+            var skyRotation = new Vector4(Mathf.Sin(sky.rotationRadians), Mathf.Cos(sky.rotationRadians), 0.0f, 0.0f);
             InfinityRayTracingEnvironment environment = m_RayTracing;
             bool hardwareRayTracingReady = environment != null && environment.IsReady && environment.BackendKind == ERayTracingBackend.Hardware
                 && environment.GlobalIlluminationVisibilityShader != null;
@@ -195,7 +202,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGBufferHandle uploadSurfelQuadsHandle = ImportSized(EGlobalIlluminationBuffer.UploadSurfelQuads, module.surfelStateQuads.Length, 16, out GraphicsBuffer uploadSurfelQuads);
             RGBufferHandle uploadVisibilityQuadsHandle = ImportSized(EGlobalIlluminationBuffer.UploadVisibilityQuads, module.visibilityQuads.Length, 16, out GraphicsBuffer uploadVisibilityQuads);
             RGBufferHandle uploadBrickSlotsHandle = ImportSized(EGlobalIlluminationBuffer.UploadBrickSlots, module.brickUploadSlots.Length, 4, out GraphicsBuffer uploadBrickSlots);
-            RGBufferHandle workPagesHandle = ImportSized(EGlobalIlluminationBuffer.WorkPages, module.relightPages.Length, 4, out GraphicsBuffer workPages);
+            RGBufferHandle workChunksHandle = ImportSized(EGlobalIlluminationBuffer.WorkRelightChunks, module.relightChunks.Length, 4, out GraphicsBuffer workChunks);
             RGBufferHandle workBricksHandle = ImportSized(EGlobalIlluminationBuffer.WorkBricks, module.gatherBricks.Length, 4, out GraphicsBuffer workBricks);
             RGBufferHandle workSeamsHandle = ImportSized(EGlobalIlluminationBuffer.WorkSeams, module.seamIndices.Length, 4, out GraphicsBuffer workSeams);
             RGBufferHandle visibilityWorkHandle = ImportSized(EGlobalIlluminationBuffer.VisibilityWork, module.visibilityWork.Length, 16, out GraphicsBuffer visibilityWork);
@@ -221,7 +228,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     module = module, pages = pages, dependencies = dependencies, runs = runs, lights = lights, surfels = surfels, index = index, bricks = bricks,
                     sources = sources, seams = seams, uploadPairs = uploadPairs, uploadWords = uploadWords, uploadQuads = uploadQuads, uploadSurfelQuads = uploadSurfelQuads,
-                    uploadVisibilityQuads = uploadVisibilityQuads, uploadBrickSlots = uploadBrickSlots, workPages = workPages, workBricks = workBricks,
+                    uploadVisibilityQuads = uploadVisibilityQuads, uploadBrickSlots = uploadBrickSlots, workChunks = workChunks, workBricks = workBricks,
                     workSeams = workSeams, visibilityWork = visibilityWork,
                 };
                 pagesHandle = passHandle.WriteBuffer(pagesHandle);
@@ -239,7 +246,7 @@ namespace InfinityTech.Rendering.Pipeline
                 uploadSurfelQuadsHandle = passHandle.WriteBuffer(uploadSurfelQuadsHandle);
                 uploadVisibilityQuadsHandle = passHandle.WriteBuffer(uploadVisibilityQuadsHandle);
                 uploadBrickSlotsHandle = passHandle.WriteBuffer(uploadBrickSlotsHandle);
-                workPagesHandle = passHandle.WriteBuffer(workPagesHandle);
+                workChunksHandle = passHandle.WriteBuffer(workChunksHandle);
                 workBricksHandle = passHandle.WriteBuffer(workBricksHandle);
                 workSeamsHandle = passHandle.WriteBuffer(workSeamsHandle);
                 visibilityWorkHandle = passHandle.WriteBuffer(visibilityWorkHandle);
@@ -262,7 +269,7 @@ namespace InfinityTech.Rendering.Pipeline
                     SetIfAny(commands, data.uploadSurfelQuads, source.surfelStateQuads);
                     SetIfAny(commands, data.uploadVisibilityQuads, source.visibilityQuads);
                     SetIfAny(commands, data.uploadBrickSlots, source.brickUploadSlots);
-                    SetIfAny(commands, data.workPages, source.relightPages);
+                    SetIfAny(commands, data.workChunks, source.relightChunks);
                     SetIfAny(commands, data.workBricks, source.gatherBricks);
                     SetIfAny(commands, data.workSeams, source.seamIndices);
                     SetIfAny(commands, data.visibilityWork, source.visibilityWork);
@@ -382,16 +389,17 @@ namespace InfinityTech.Rendering.Pipeline
                 });
             }
 
-            // 4. Relight: every transport page's surfels from the world lights, the probes or the sky transfer.
-            if (module.relightPages.Length > 0)
+            // 4. Relight: the budgeted 64-surfel chunks from the world lights, the probes and the sky transfer.
+            if (module.relightChunks.Length > 0)
             {
                 RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.RelightGlobalIlluminationSurfels));
                 ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
                 passData.kernel = kernels.globalIlluminationSurfelRelight;
-                passData.dispatchX = passData.kernel.GroupsX(module.maxRelightSurfels);
-                passData.dispatchY = module.relightPages.Length;
+                passData.skyScale = skyScale;
+                passData.skyRotation = skyRotation;
+                passData.count = module.relightChunks.Length;
                 passData.uniformHandle = passHandle.WriteConstants(uniform);
-                passData.workListHandle = passHandle.ReadBuffer(workPagesHandle);
+                passData.workListHandle = passHandle.ReadBuffer(workChunksHandle);
                 passData.pagesHandle = passHandle.ReadBuffer(pagesHandle);
                 passData.surfelsHandle = passHandle.ReadBuffer(surfelsHandle);
                 passData.runsHandle = passHandle.ReadBuffer(runsHandle);
@@ -414,12 +422,15 @@ namespace InfinityTech.Rendering.Pipeline
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_RunsID, data.runsHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_LightsID, data.lightsHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SkySHID, data.skyHandle);
+                    commands.SetComputeVectorParam(shader, GlobalIlluminationPassUtilityData.SkyScaleID, data.skyScale);
+                    commands.SetComputeVectorParam(shader, GlobalIlluminationPassUtilityData.SkyRotationID, data.skyRotation);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceRed, data.probeRedHandle, false);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceGreen, data.probeGreenHandle, false);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceBlue, data.probeBlueHandle, false);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.VisibilityCache, data.visibilityCacheHandle, false);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelIncoming, data.surfelIncomingHandle, true);
-                    commands.DispatchCompute(shader, kernel.index, data.dispatchX, data.dispatchY, 1);
+                    commands.SetComputeIntParam(shader, GlobalIlluminationPassUtilityData.UploadCountID, data.count);
+                    DispatchGroups(commands, kernel, data.count);
                 });
             }
 
@@ -429,6 +440,8 @@ namespace InfinityTech.Rendering.Pipeline
                 RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.GatherGlobalIlluminationProbes));
                 ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
                 passData.kernel = kernels.globalIlluminationProbeGather;
+                passData.skyScale = skyScale;
+                passData.skyRotation = skyRotation;
                 passData.dispatchX = module.gatherBricks.Length;
                 passData.uniformHandle = passHandle.WriteConstants(uniform);
                 passData.workListHandle = passHandle.ReadBuffer(workBricksHandle);
@@ -455,6 +468,8 @@ namespace InfinityTech.Rendering.Pipeline
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SourcesID, data.sourcesHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_DependenciesID, data.dependenciesHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SkySHID, data.skyHandle);
+                    commands.SetComputeVectorParam(shader, GlobalIlluminationPassUtilityData.SkyScaleID, data.skyScale);
+                    commands.SetComputeVectorParam(shader, GlobalIlluminationPassUtilityData.SkyRotationID, data.skyRotation);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelIncoming, data.surfelIncomingHandle, false);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelAlbedo, data.surfelAlbedoHandle, false);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.SurfelEmissive, data.surfelEmissiveHandle, false);
@@ -468,12 +483,13 @@ namespace InfinityTech.Rendering.Pipeline
             // 6. Seams: resolve into a transient buffer, then apply.
             if (module.seamIndices.Length > 0)
             {
-                RecordSeams(module.seamIndices.Length, uniform, workSeamsHandle, seamsHandle, seamValuesHandle,
+                RecordSeams(module.seamIndices.Length, uniform, workSeamsHandle, seamsHandle, seamValuesHandle, pagesHandle, bricksHandle, pageTableHandle,
                     ref probeRedHandle, ref probeGreenHandle, ref probeBlueHandle, kernels);
             }
         }
 
         void RecordSeams(int seamCount, in GlobalIlluminationUniform uniform, RGBufferHandle workSeamsHandle, RGBufferHandle seamsHandle, RGBufferHandle seamValuesHandle,
+            RGBufferHandle pagesHandle, RGBufferHandle bricksHandle, RGTextureHandle pageTableHandle,
             ref RGTextureHandle probeRedHandle, ref RGTextureHandle probeGreenHandle, ref RGTextureHandle probeBlueHandle, PipelineKernels kernels)
         {
             for (int step = 0; step < 2; ++step)
@@ -489,6 +505,10 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.seamsHandle = passHandle.ReadBuffer(seamsHandle);
                 if (resolve)
                 {
+                    // The seam's source page is found through the page table, its brick through the page record.
+                    passData.pagesHandle = passHandle.ReadBuffer(pagesHandle);
+                    passData.bricksHandle = passHandle.ReadBuffer(bricksHandle);
+                    passData.pageTableHandle = passHandle.ReadTexture(pageTableHandle);
                     passData.probeRedHandle = passHandle.ReadTexture(probeRedHandle);
                     passData.probeGreenHandle = passHandle.ReadTexture(probeGreenHandle);
                     passData.probeBlueHandle = passHandle.ReadTexture(probeBlueHandle);
@@ -512,6 +532,12 @@ namespace InfinityTech.Rendering.Pipeline
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_WorkListID, data.workListHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_SeamsID, data.seamsHandle);
                     commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.UAV_SeamValuesID, data.seamValuesHandle);
+                    if (resolving)
+                    {
+                        commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_PagesID, data.pagesHandle);
+                        commands.SetComputeBufferParam(shader, kernel.index, GlobalIlluminationPassUtilityData.SRV_BricksID, data.bricksHandle);
+                        BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.PageTable, data.pageTableHandle, false);
+                    }
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceRed, data.probeRedHandle, !resolving);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceGreen, data.probeGreenHandle, !resolving);
                     BindTexture(commands, shader, kernel.index, EGlobalIlluminationTexture.ProbeRadianceBlue, data.probeBlueHandle, !resolving);
@@ -524,9 +550,11 @@ namespace InfinityTech.Rendering.Pipeline
         // groups, and a reseed of a large profile is longer than that. The kernels index by ListIndex (row * 65536 + x).
         const int ListGroupsPerRow = 1024;
 
-        static void DispatchList(in RGComputeEncoder commands, in ComputeKernel kernel, int count)
+        static void DispatchList(in RGComputeEncoder commands, in ComputeKernel kernel, int count) => DispatchGroups(commands, kernel, kernel.GroupsX(count));
+
+        // One group per work entry, in rows of 1024 groups: the kernel's entry is GroupListIndex (row * 1024 + x).
+        static void DispatchGroups(in RGComputeEncoder commands, in ComputeKernel kernel, int groups)
         {
-            int groups = kernel.GroupsX(count);
             commands.DispatchCompute(kernel.shader, kernel.index, Math.Min(groups, ListGroupsPerRow), (groups + ListGroupsPerRow - 1) / ListGroupsPerRow, 1);
         }
 

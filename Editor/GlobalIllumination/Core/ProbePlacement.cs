@@ -7,8 +7,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// <summary>
     /// Places probe bricks page by page inside the volume. Each page starts as one brick of the coarsest level (one page); a
     /// brick of level k > 0 splits into its 8 children when a surfel lies within its bounds grown by one of its cells, down to
-    /// level 0, so probes are dense near surfaces and sparse in open space. The page index maps every finest-brick cell to the
-    /// brick covering it. A page holds its surfels in index-cell order with their cell ranges.
+    /// level 0, so probes are dense near surfaces and sparse in open space. Face neighbours, across page faces too, then differ
+    /// by at most one level. The page index maps every finest-brick cell to the brick covering it. A page holds its surfels in
+    /// index-cell order with their cell ranges.
     /// </summary>
     public static class ProbePlacement
     {
@@ -42,58 +43,81 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
             int resolution = profile.indexResolution;
             float finestBrick = profile.finestBrickSize;
-            var levels = new int[resolution * resolution * resolution];
+            var levelsByPage = new Dictionary<PageCoord, int[]>(pages.Count);
+            foreach (BakePage page in pages)
+            {
+                var levels = new int[resolution * resolution * resolution];
+                Split(page, PageAddress.OriginOf(page.coord), profile.levelCount - 1, 0, 0, 0, profile, finestBrick, levels);
+                levelsByPage.Add(page.coord, levels);
+            }
+            Balance(pages, levelsByPage, resolution);
             foreach (BakePage page in pages)
             {
                 Vector3 origin = PageAddress.OriginOf(page.coord);
                 page.index = new uint[resolution * resolution * resolution];
-                Split(page, origin, profile.levelCount - 1, 0, 0, 0, profile, finestBrick, levels);
-                Balance(levels, resolution);
-                EmitBricks(page, origin, levels, profile, finestBrick);
+                EmitBricks(page, origin, levelsByPage[page.coord], profile, finestBrick);
                 SortSurfelsByCell(page, origin, finestBrick, resolution);
             }
             return pages;
         }
 
-        // Face neighbours differ by at most one level: a brick two or more levels coarser than a neighbour is split until they
-        // do. A fine face probe then lies on its coarser neighbour's half-cell lattice, which is what a seam record stores.
-        // levels holds the leaf level of every finest index cell.
-        static void Balance(int[] levels, int resolution)
+        // Face neighbours differ by at most one level, within a page and across a face into another cooked page: a brick two
+        // or more levels coarser than a neighbour is split until they do. A fine face probe then lies on its coarser
+        // neighbour's half-cell lattice, which is what a seam record stores. levels holds the leaf level of every finest index
+        // cell of each page.
+        static void Balance(List<BakePage> pages, Dictionary<PageCoord, int[]> levelsByPage, int resolution)
         {
             bool changed = true;
             while (changed)
             {
                 changed = false;
-                for (int z = 0; z < resolution; ++z)
-                    for (int y = 0; y < resolution; ++y)
-                        for (int x = 0; x < resolution; ++x)
-                        {
-                            int level = levels[BrickLayout.IndexOf(x, y, z, resolution)];
-                            for (int face = 0; face < 6; ++face)
+                foreach (BakePage page in pages)
+                {
+                    int[] levels = levelsByPage[page.coord];
+                    for (int z = 0; z < resolution; ++z)
+                        for (int y = 0; y < resolution; ++y)
+                            for (int x = 0; x < resolution; ++x)
                             {
-                                int nx = x + (face == 0 ? 1 : face == 1 ? -1 : 0), ny = y + (face == 2 ? 1 : face == 3 ? -1 : 0), nz = z + (face == 4 ? 1 : face == 5 ? -1 : 0);
-                                if (nx < 0 || ny < 0 || nz < 0 || nx >= resolution || ny >= resolution || nz >= resolution)
+                                int level = levels[BrickLayout.IndexOf(x, y, z, resolution)];
+                                for (int face = 0; face < 6; ++face)
                                 {
-                                    continue;
+                                    int nx = x + (face == 0 ? 1 : face == 1 ? -1 : 0), ny = y + (face == 2 ? 1 : face == 3 ? -1 : 0), nz = z + (face == 4 ? 1 : face == 5 ? -1 : 0);
+                                    if (!TryResolveCell(page.coord, ref nx, ref ny, ref nz, resolution, levelsByPage, out int[] neighbourLevels))
+                                    {
+                                        continue;
+                                    }
+                                    int neighbour = neighbourLevels[BrickLayout.IndexOf(nx, ny, nz, resolution)];
+                                    if (neighbour <= level + 1)
+                                    {
+                                        continue;
+                                    }
+                                    // Split the neighbour's leaf once: its cells drop one level (eight children).
+                                    int span = 1 << neighbour;
+                                    int ox = nx & ~(span - 1), oy = ny & ~(span - 1), oz = nz & ~(span - 1);
+                                    for (int cz = oz; cz < oz + span; ++cz)
+                                        for (int cy = oy; cy < oy + span; ++cy)
+                                            for (int cx = ox; cx < ox + span; ++cx)
+                                            {
+                                                neighbourLevels[BrickLayout.IndexOf(cx, cy, cz, resolution)] = neighbour - 1;
+                                            }
+                                    changed = true;
                                 }
-                                int neighbour = levels[BrickLayout.IndexOf(nx, ny, nz, resolution)];
-                                if (neighbour <= level + 1)
-                                {
-                                    continue;
-                                }
-                                // Split the neighbour's leaf once: its cells drop one level (eight children).
-                                int span = 1 << neighbour;
-                                int ox = nx & ~(span - 1), oy = ny & ~(span - 1), oz = nz & ~(span - 1);
-                                for (int cz = oz; cz < oz + span; ++cz)
-                                    for (int cy = oy; cy < oy + span; ++cy)
-                                        for (int cx = ox; cx < ox + span; ++cx)
-                                        {
-                                            levels[BrickLayout.IndexOf(cx, cy, cz, resolution)] = neighbour - 1;
-                                        }
-                                changed = true;
                             }
-                        }
+                }
             }
+        }
+
+        /// <summary>
+        /// The page holding an index cell given relative to `page` (one cell beyond a face at most): the cell is wrapped into
+        /// that page and its data returned, or false when the page is not cooked.
+        /// </summary>
+        internal static bool TryResolveCell<T>(PageCoord page, ref int x, ref int y, ref int z, int resolution, Dictionary<PageCoord, T> pages, out T data)
+        {
+            int dx = x < 0 ? -1 : x >= resolution ? 1 : 0, dy = y < 0 ? -1 : y >= resolution ? 1 : 0, dz = z < 0 ? -1 : z >= resolution ? 1 : 0;
+            x -= dx * resolution;
+            y -= dy * resolution;
+            z -= dz * resolution;
+            return pages.TryGetValue(new PageCoord(page.x + dx, page.y + dy, page.z + dz), out data);
         }
 
         // One brick per leaf, in index order of its origin cell.

@@ -6,8 +6,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
     /// <summary>
     /// The CPU reference of the runtime solver on cooked pages. One iteration is the GPU's relight then gather:
-    /// relight: surfel incoming E/pi = sum of lights (E/pi x cooked visibility) + either the probe feedback (sum of bound
-    /// probes' max(0, L0 + 2 L1.n), when the pages shade) or the sky transfer (when they do not); outgoing radiance =
+    /// relight: surfel incoming E/pi = sum of lights (E/pi x cooked visibility) + the probe feedback (sum of bound probes'
+    /// max(0, L0 + 2 L1.n), when the pages shade) + the sky transfer times the binding weight no probe covers (all of it when
+    /// the pages do not shade); outgoing radiance =
     /// albedo x incoming + emission. gather: probe L0, L1 = averages of the radiance along its sources (the sky, nothing, or a
     /// surfel's outgoing). Each mode counts the sky once. Quantized mode stores surfel incoming as B10G11R11 and the probe
     /// moments as half floats, as the GPU does.
@@ -87,14 +88,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 {
                     BakeSurfel surfel = page.surfels[s];
                     Vector3 incoming = DirectLight(page, s, surfel) * m_LightScale;
+                    // The share of the binding no probe covers reads the sky transfer, as the runtime relight does.
+                    float covered = 0.0f;
                     if (probeFeedback)
                     {
                         incoming += Feedback(p, surfel);
+                        covered = Covered(surfel);
                     }
-                    else
-                    {
-                        incoming += SkyTransfer(surfel);
-                    }
+                    incoming += Math.Clamp(1.0f - covered, 0.0f, 1.0f) * SkyTransfer(surfel);
                     if (m_Quantized)
                     {
                         incoming = PackedRadiance.Quantize(incoming);
@@ -145,6 +146,16 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             sum += Bound(pageIndex, surfel.probe2, surfel.probeWeights.Z, surfel.normal);
             sum += Bound(pageIndex, surfel.probe3, surfel.probeWeights.W, surfel.normal);
             return sum;
+        }
+
+        static float Covered(in BakeSurfel surfel)
+        {
+            float covered = 0.0f;
+            covered += surfel.probe0 >= 0 ? surfel.probeWeights.X : 0.0f;
+            covered += surfel.probe1 >= 0 ? surfel.probeWeights.Y : 0.0f;
+            covered += surfel.probe2 >= 0 ? surfel.probeWeights.Z : 0.0f;
+            covered += surfel.probe3 >= 0 ? surfel.probeWeights.W : 0.0f;
+            return covered;
         }
 
         Vector3 Bound(int pageIndex, int probe, float weight, Vector3 normal)

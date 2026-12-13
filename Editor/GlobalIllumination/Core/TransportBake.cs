@@ -6,12 +6,17 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
     /// <summary>
     /// The gather sources of every probe: N rays from the probe (plus its virtual offset) along its rotated Fibonacci
-    /// directions up to the transport distance. A miss sees the sky; a back-face hit, or a hit with no surfel within two
-    /// spacings in the hit's page, absorbs; otherwise the hit's surfel (SurfelGrid) is the source, referenced through the
-    /// probe page's dependency list when it lies in another page. The runtime's transport refresh traces the same rays.
+    /// directions up to the transport distance. A ray that leaves the transport distance sees the sky only when nothing
+    /// occludes it farther away (a hall larger than the transport distance is not open to the sky); a back-face hit, a hit
+    /// beyond the reach, or a hit with no surfel within two spacings in the hit's page absorbs; otherwise the hit's surfel
+    /// (SurfelGrid) is the source, referenced through the probe page's dependency list when it lies in another page. The
+    /// runtime's transport refresh traces the same rays.
     /// </summary>
     public static class TransportBake
     {
+        // Beyond every bake scene: the far occlusion test of a ray that left the transport distance.
+        public const float FarDistance = 1e5f;
+
         public static void Bake(List<BakePage> pages, IRayCaster caster, in GlobalIlluminationProfile profile, in BakeSettings settings, BakeReport report)
         {
             var pagesByCoord = new Dictionary<PageCoord, BakePage>();
@@ -65,6 +70,11 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         {
             if (!caster.TraceClosest(origin, direction, transportDistance, out RayHit hit))
             {
+                if (caster.TraceAny(origin + direction * transportDistance, direction, FarDistance))
+                {
+                    report.farOcclusionAbsorptions++;
+                    return ProbeSourceReference.Absorb;
+                }
                 return ProbeSourceReference.Sky;
             }
             if (!hit.frontFace)
@@ -75,8 +85,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             PageCoord hitPage = PageAddress.CoordOf(hit.position);
             if (Math.Abs(hitPage.x - page.coord.x) > 1 || Math.Abs(hitPage.y - page.coord.y) > 1 || Math.Abs(hitPage.z - page.coord.z) > 1)
             {
-                // A hit exactly at the reach of a probe on the page's far face: beyond the first ring, so sky like a miss.
-                return ProbeSourceReference.Sky;
+                // A hit exactly at the reach of a probe on the page's far face: beyond the first ring, which a resident page's
+                // dependency slots hold. A surface is there, so it is not sky.
+                report.farOcclusionAbsorptions++;
+                return ProbeSourceReference.Absorb;
             }
             if (!pagesByCoord.TryGetValue(hitPage, out BakePage target))
             {

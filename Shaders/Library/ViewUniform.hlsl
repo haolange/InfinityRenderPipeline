@@ -1,6 +1,8 @@
 #ifndef INFINITY_VIEW_UNIFORM
 #define INFINITY_VIEW_UNIFORM
 
+#include "Lighting/SkyRotation.hlsl"
+
 // One camera's view constants. CameraUniform uploads the matching ViewUniform record into the camera's own constant
 // buffer once per camera per frame and binds it globally, so raster and compute shaders read the same values. Every
 // name states its variant: FlipY is the projection for addressing textures by pixel (compute and full-screen passes),
@@ -69,9 +71,7 @@ float3 SkyLightSpecularScale()
 
 float3 RotateSkyDirection(float3 directionWS)
 {
-    float s = View_SkyLightDiffuse.w;
-    float c = View_SkyLightSpecular.w + 1.0;
-    return float3(directionWS.x * c - directionWS.z * s, directionWS.y, directionWS.x * s + directionWS.z * c);
+    return RotateSkyDirectionYaw(directionWS, View_SkyLightDiffuse.w, View_SkyLightSpecular.w + 1.0);
 }
 
 #endif

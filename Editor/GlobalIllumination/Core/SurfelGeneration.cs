@@ -11,8 +11,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// inside the volume costs), at a quarter of the spacing; samples gather into fragments (sub-voxel cell, triangle). A
     /// bin's fragments split into clusters by visibility from the largest remaining fragment, so the coplanar floors of two
     /// rooms that share a voxel across a thin wall stay two surfels. A surfel takes the area-weighted centroid projected on
-    /// the triangle of the fragment nearest to it, the area-weighted normal, albedo and emission, the majority owner and the
-    /// radius of a disc of its area.
+    /// the triangle of the majority owner's fragment nearest to it, the area-weighted normal, albedo and emission, the majority
+    /// owner and the radius of a disc of its area. Its capture record (what a material evaluator reads) is that triangle's
+    /// texture coordinate and vertex color interpolated at the surfel's position, with the triangle's texture coordinate
+    /// units per meter.
     /// </summary>
     public static class SurfelGeneration
     {
@@ -178,17 +180,6 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
             float totalArea = (float)area;
             centroid /= totalArea;
-            int nearestTriangle = cluster[0].triangle;
-            float nearestDistance = float.MaxValue;
-            foreach (Fragment fragment in cluster)
-            {
-                float distance = Vector3.DistanceSquared(fragment.Centroid(), centroid);
-                if (distance < nearestDistance)
-                {
-                    nearestDistance = distance;
-                    nearestTriangle = fragment.triangle;
-                }
-            }
             uint owner = 0;
             double best = -1.0;
             foreach (KeyValuePair<uint, double> candidate in owners)
@@ -199,8 +190,20 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     owner = candidate.Key;
                 }
             }
+            // The capture evaluates the owner's material, so the surfel sits on one of the owner's own triangles.
+            int nearestTriangle = -1;
+            float nearestDistance = float.MaxValue;
+            foreach (Fragment fragment in cluster)
+            {
+                float distance = Vector3.DistanceSquared(fragment.Centroid(), centroid);
+                if (scene.surfaces[fragment.triangle].owner == owner && distance < nearestDistance)
+                {
+                    nearestDistance = distance;
+                    nearestTriangle = fragment.triangle;
+                }
+            }
             Vector3 position = ProjectOnTriangle(scene, nearestTriangle, centroid);
-            return new BakeSurfel
+            var surfel = new BakeSurfel
             {
                 position = position,
                 normal = Vector3.Normalize(normal),
@@ -210,6 +213,50 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 owner = owner,
                 page = PageAddress.CoordOf(position),
             };
+            ResolveCapture(scene, nearestTriangle, position, ref surfel);
+            return surfel;
+        }
+
+        // The triangle's texture coordinate and vertex color at the point (barycentric, clamped into the triangle) and its
+        // texture coordinate density: sqrt(uv area / world area).
+        static void ResolveCapture(BakeScene scene, int triangle, Vector3 point, ref BakeSurfel surfel)
+        {
+            int ia = scene.indices[3 * triangle], ib = scene.indices[3 * triangle + 1], ic = scene.indices[3 * triangle + 2];
+            Vector3 a = scene.positions[ia], b = scene.positions[ib], c = scene.positions[ic];
+            Vector3 barycentric = Barycentric(a, b, c, point);
+            Vector2 uvA = scene.uvs[ia], uvB = scene.uvs[ib], uvC = scene.uvs[ic];
+            surfel.uv = uvA * barycentric.X + uvB * barycentric.Y + uvC * barycentric.Z;
+            float worldArea = Vector3.Cross(b - a, c - a).Length();
+            Vector2 du = uvB - uvA, dv = uvC - uvA;
+            float uvArea = MathF.Abs(du.X * dv.Y - du.Y * dv.X);
+            surfel.uvDensity = worldArea > 1e-12f ? MathF.Sqrt(uvArea / worldArea) : 0.0f;
+            surfel.vertexColor = BlendColor(scene.colors[ia], scene.colors[ib], scene.colors[ic], barycentric);
+        }
+
+        static Vector3 Barycentric(Vector3 a, Vector3 b, Vector3 c, Vector3 p)
+        {
+            Vector3 v0 = b - a, v1 = c - a, v2 = p - a;
+            float d00 = Vector3.Dot(v0, v0), d01 = Vector3.Dot(v0, v1), d11 = Vector3.Dot(v1, v1);
+            float d20 = Vector3.Dot(v2, v0), d21 = Vector3.Dot(v2, v1);
+            float denominator = d00 * d11 - d01 * d01;
+            if (MathF.Abs(denominator) <= 1e-20f)
+            {
+                return new Vector3(1.0f, 0.0f, 0.0f);
+            }
+            float v = Math.Clamp((d11 * d20 - d01 * d21) / denominator, 0.0f, 1.0f);
+            float w = Math.Clamp((d00 * d21 - d01 * d20) / denominator, 0.0f, 1.0f - v);
+            return new Vector3(1.0f - v - w, v, w);
+        }
+
+        static uint BlendColor(uint a, uint b, uint c, Vector3 weights)
+        {
+            uint result = 0;
+            for (int shift = 0; shift < 32; shift += 8)
+            {
+                float channel = ((a >> shift) & 0xFFu) * weights.X + ((b >> shift) & 0xFFu) * weights.Y + ((c >> shift) & 0xFFu) * weights.Z;
+                result |= (uint)Math.Clamp((int)MathF.Round(channel), 0, 255) << shift;
+            }
+            return result;
         }
 
         static Vector3 ProjectOnTriangle(BakeScene scene, int triangle, Vector3 point)

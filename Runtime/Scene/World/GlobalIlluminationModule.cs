@@ -177,6 +177,7 @@ namespace InfinityTech.Rendering.SceneModules
                 return;
             }
             m_RaySceneBuilt = raySceneBuilt;
+            m_FrameIndex = frame;
             if (m_DirectoryRevision != table.revision || m_DirectoryContentRevision != GlobalIlluminationComponent.s_ContentRevision)
             {
                 RebuildDirectory();
@@ -275,11 +276,14 @@ namespace InfinityTech.Rendering.SceneModules
             }
             m_Residency.Commit();
             m_Runs.Commit();
+            m_RelightSchedule.Commit();
+            m_GatherSchedule.Commit();
             m_Pools?.CommitFrame();
-            // Every transport page relit this frame (entered ones after their upload in the same queue) may feed shading.
+            // A transport page whose every surfel was relit since it entered (after its upload in the same queue) may feed
+            // shading.
             for (int page = 0; page < m_Directory.pageCount; ++page)
             {
-                if (m_Residency.Level(page) != EPageResidency.None)
+                if (m_Residency.Level(page) != EPageResidency.None && m_RelightSchedule.IsComplete(page))
                 {
                     m_Residency.MarkReady(page);
                 }
@@ -373,6 +377,12 @@ namespace InfinityTech.Rendering.SceneModules
             }
             m_Residency.SetDirectory(m_Directory.pages, m_Directory.pageCount, m_Directory.dependencies);
             m_PageRuns = new List<int>[m_Directory.pageCount];
+            m_RelightSchedule.Resize(m_Directory.pageCount);
+            m_GatherSchedule.Resize(m_Directory.pageCount);
+            m_ScheduledPages = new int[m_Directory.pageCount];
+            m_ScheduledUnits = new int[m_Directory.pageCount];
+            m_ShadingPages = new int[m_Directory.pageCount];
+            m_ShadingBrickCounts = new int[m_Directory.pageCount];
             m_Counters.componentsWithoutAsset = m_Directory.componentsWithoutAsset;
             m_Counters.componentsRejected = m_Directory.componentsRejected;
         }

@@ -16,19 +16,23 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// The bake scene of one volume, read once on the main thread: the static casters within the cooked pages (every page
     /// the volume touches) grown by twice its transport distance (static MeshComponents that affect indirect light, and
     /// static shadow-casting MeshRenderers that are not a lower level of a LODGroup; the set the ray tracing environment
-    /// masks as casters), their materials' base and emission colors, and every enabled Infinity light with its visibility
-    /// hash (LightRecordPack.ResolveVisibilityHash, the runtime's function). The
-    /// cooked light index is the position in the returned light list.
+    /// masks as casters), their texture coordinates and vertex colors, their materials' diffuse reflectance (base color times
+    /// one minus metallic) and emission colors as constants, and every enabled Infinity light with its visibility hash
+    /// (LightRecordPack.ResolveVisibilityHash, the runtime's function). The cooked light index is the position in the
+    /// returned light list. Each renderer's submesh is one owner, numbered from 1 in the returned owner list's order.
     /// </summary>
     internal static class GlobalIlluminationSceneExtraction
     {
         static readonly int s_BaseColorID = Shader.PropertyToID("_BaseColor");
         static readonly int s_ColorID = Shader.PropertyToID("_Color");
         static readonly int s_EmissionColorID = Shader.PropertyToID("_EmissionColor");
+        static readonly int s_MetallicID = Shader.PropertyToID("_Metallic");
         static readonly int s_CullID = Shader.PropertyToID("_Cull");
 
-        internal static BakeScene Extract(GlobalIlluminationComponent volume, out InfinityAdditionalLightData[] cookedLights)
+        internal static BakeScene Extract(GlobalIlluminationComponent volume, out InfinityAdditionalLightData[] cookedLights,
+            out GlobalIlluminationComponent.CookedOwner[] cookedOwners)
         {
+            var owners = new List<GlobalIlluminationComponent.CookedOwner>();
             Bounds bounds = volume.ResolveBounds();
             // The baker cooks whole pages, which overhang the volume: the casters reach out from those pages.
             Vector3 pageMin = new Vector3(Mathf.Floor(bounds.min.x / PageAddress.PageSize), Mathf.Floor(bounds.min.y / PageAddress.PageSize), Mathf.Floor(bounds.min.z / PageAddress.PageSize)) * PageAddress.PageSize;
@@ -36,7 +40,6 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             var reach = new Bounds((pageMin + pageMax) * 0.5f, pageMax - pageMin);
             reach.Expand(2.0f * volume.transportDistance);
             var scene = new BakeScene { volumeMin = ToNumerics(bounds.min), volumeMax = ToNumerics(bounds.max) };
-            uint owner = 1;
 
             foreach (MeshComponent component in FindSorted<MeshComponent>())
             {
@@ -57,7 +60,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     int slot = asset.GetMaterialSlot(0, submesh);
                     slots[submesh] = slot >= 0 && slot < materials.Length ? materials[slot] : null;
                 }
-                AddMesh(scene, mesh, component.transform.localToWorldMatrix, slots, owner++, reach);
+                AddMesh(scene, mesh, component.transform.localToWorldMatrix, slots, component, owners, reach);
             }
 
             // Only the finest level of a LODGroup is a caster: its lower levels would bake on top of it.
@@ -90,7 +93,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 {
                     continue;
                 }
-                AddMesh(scene, filter.sharedMesh, renderer.localToWorldMatrix, renderer.sharedMaterials, owner++, reach);
+                AddMesh(scene, filter.sharedMesh, renderer.localToWorldMatrix, renderer.sharedMaterials, renderer, owners, reach);
             }
 
             var lights = new List<InfinityAdditionalLightData>();
@@ -117,6 +120,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 lights.Add(data);
             }
             cookedLights = lights.ToArray();
+            cookedOwners = owners.ToArray();
             return scene;
         }
 
@@ -128,15 +132,27 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return found;
         }
 
-        static void AddMesh(BakeScene scene, Mesh mesh, Matrix4x4 localToWorld, Material[] materials, uint owner, Bounds reach)
+        static void AddMesh(BakeScene scene, Mesh mesh, Matrix4x4 localToWorld, Material[] materials, UnityEngine.Component renderer,
+            List<GlobalIlluminationComponent.CookedOwner> owners, Bounds reach)
         {
             bool mirrored = localToWorld.determinant < 0.0f;
             using (Mesh.MeshDataArray meshData = Mesh.AcquireReadOnlyMeshData(mesh))
             {
                 Mesh.MeshData data = meshData[0];
                 using (var vertices = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp))
+                using (var uvs = new NativeArray<Vector2>(data.vertexCount, Allocator.Temp))
+                using (var colors = new NativeArray<Color32>(data.vertexCount, Allocator.Temp))
                 {
                     data.GetVertices(vertices);
+                    if (data.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0))
+                    {
+                        data.GetUVs(0, uvs);
+                    }
+                    bool hasColors = data.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
+                    if (hasColors)
+                    {
+                        data.GetColors(colors);
+                    }
                     for (int submesh = 0; submesh < data.subMeshCount; ++submesh)
                     {
                         if (data.GetSubMesh(submesh).topology != MeshTopology.Triangles)
@@ -144,22 +160,25 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                             continue;
                         }
                         Material material = materials != null && materials.Length > 0 ? materials[Mathf.Min(submesh, materials.Length - 1)] : null;
-                        BakeSurface surface = ResolveSurface(material, owner);
+                        owners.Add(new GlobalIlluminationComponent.CookedOwner { renderer = renderer, submesh = submesh });
+                        BakeSurface surface = ResolveSurface(material, (uint)owners.Count);
                         using (var indices = new NativeArray<int>(data.GetSubMesh(submesh).indexCount, Allocator.Temp))
                         {
                             data.GetIndices(indices, submesh);
                             for (int i = 0; i + 2 < indices.Length; i += 3)
                             {
                                 // A mirrored transform reverses the winding; the front face stays the authored one.
-                                Vector3 a = localToWorld.MultiplyPoint3x4(vertices[indices[i]]);
-                                Vector3 b = localToWorld.MultiplyPoint3x4(vertices[indices[mirrored ? i + 2 : i + 1]]);
-                                Vector3 c = localToWorld.MultiplyPoint3x4(vertices[indices[mirrored ? i + 1 : i + 2]]);
+                                int ia = indices[i], ib = indices[mirrored ? i + 2 : i + 1], ic = indices[mirrored ? i + 1 : i + 2];
+                                Vector3 a = localToWorld.MultiplyPoint3x4(vertices[ia]);
+                                Vector3 b = localToWorld.MultiplyPoint3x4(vertices[ib]);
+                                Vector3 c = localToWorld.MultiplyPoint3x4(vertices[ic]);
                                 var triangleBounds = new Bounds(a, Vector3.zero);
                                 triangleBounds.Encapsulate(b);
                                 triangleBounds.Encapsulate(c);
                                 if (reach.Intersects(triangleBounds))
                                 {
-                                    scene.AddTriangle(ToNumerics(a), ToNumerics(b), ToNumerics(c), surface);
+                                    scene.AddTriangle(ToNumerics(a), ToNumerics(b), ToNumerics(c), ToNumerics(uvs[ia]), ToNumerics(uvs[ib]), ToNumerics(uvs[ic]),
+                                        hasColors ? Pack(colors[ia]) : BakeScene.White, hasColors ? Pack(colors[ib]) : BakeScene.White, hasColors ? Pack(colors[ic]) : BakeScene.White, surface);
                                 }
                             }
                         }
@@ -168,7 +187,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        // Base color (linear) as albedo, the HDR emission color as emission; a material without them bakes mid gray.
+        // Diffuse reflectance (linear base color times one minus metallic) as albedo, the HDR emission color as emission; a
+        // material without them bakes mid gray. These are constants: the material capture adds the maps.
         static BakeSurface ResolveSurface(Material material, uint owner)
         {
             Color albedo = new Color(0.5f, 0.5f, 0.5f);
@@ -183,6 +203,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 else if (material.HasProperty(s_ColorID))
                 {
                     albedo = material.GetColor(s_ColorID).linear;
+                }
+                if (material.HasProperty(s_MetallicID))
+                {
+                    albedo *= 1.0f - Mathf.Clamp01(material.GetFloat(s_MetallicID));
                 }
                 if (material.HasProperty(s_EmissionColorID))
                 {
@@ -201,5 +225,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         static NVector3 ToNumerics(Vector3 value) => new NVector3(value.x, value.y, value.z);
+
+        static System.Numerics.Vector2 ToNumerics(Vector2 value) => new System.Numerics.Vector2(value.x, value.y);
+
+        static uint Pack(Color32 color) => color.r | (uint)color.g << 8 | (uint)color.b << 16 | (uint)color.a << 24;
     }
 }

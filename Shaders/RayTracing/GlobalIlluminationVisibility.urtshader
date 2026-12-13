@@ -19,8 +19,8 @@ UNIFIED_RT_DECLARE_ACCEL_STRUCT(g_SceneAccelStruct);
 StructuredBuffer<ProbePageRecord> SRV_GlobalIlluminationPages;
 StructuredBuffer<SurfelRecord> SRV_GlobalIlluminationSurfels;
 StructuredBuffer<LightRecord> SRV_GlobalIlluminationLights;
-// Two uint4 per refreshed run: (page slot, first cache value, world light index, culling mask), (caster layers, sample
-// count, 0, 0).
+// Two uint4 per refreshed segment: (page slot, first cache value of the run, world light index, culling mask), (caster
+// layers, sample count, first surfel of the segment, surfel count of the segment).
 StructuredBuffer<uint4> SRV_GlobalIlluminationVisibilityWork;
 RWTexture2D<float> UAV_VisibilityCache;
 uint GlobalIlluminationFrameIndex;
@@ -91,12 +91,13 @@ void VisibilityTrace(UnifiedRT::DispatchInfo dispatchInfo)
     uint work = dispatchInfo.dispatchThreadID.y;
     uint4 header = SRV_GlobalIlluminationVisibilityWork[work * 2u];
     uint4 filter = SRV_GlobalIlluminationVisibilityWork[work * 2u + 1u];
-    ProbePageRecord page = SRV_GlobalIlluminationPages[header.x];
-    if (local >= page.surfelCount)
+    if (local >= filter.w)
     {
         return;
     }
-    uint surfelIndex = page.surfelBase + local;
+    ProbePageRecord page = SRV_GlobalIlluminationPages[header.x];
+    uint pageSurfel = filter.z + local;
+    uint surfelIndex = page.surfelBase + pageSurfel;
     SurfelRecord surfel = SRV_GlobalIlluminationSurfels[surfelIndex];
     float3 normal = SurfelNormal(surfel);
     float3 position = SurfelPosition(surfel, UnpackPageCoord(page.coordPacked)) + normal * (0.5 * SurfelRadius(surfel));
@@ -133,5 +134,5 @@ void VisibilityTrace(UnifiedRT::DispatchInfo dispatchInfo)
         }
         unoccluded += blocked ? 0u : 1u;
     }
-    UAV_VisibilityCache[SurfelStateTexel(header.y + local)] = (float)unoccluded / sampleCount;
+    UAV_VisibilityCache[SurfelStateTexel(header.y + pageSurfel)] = (float)unoccluded / sampleCount;
 }

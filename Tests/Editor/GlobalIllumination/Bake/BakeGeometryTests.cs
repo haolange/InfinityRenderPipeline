@@ -131,7 +131,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             {
                 BakeBrick fine = page.bricks[(int)seam.destinationTexel / BrickLayout.ProbesPerBrick];
                 Vector3 probe = fine.probePositions[(int)seam.destinationTexel % BrickLayout.ProbesPerBrick];
-                BakeBrick coarse = page.bricks[(int)(seam.source & 0xFFFFFu)];
+                Assert.AreEqual(SeamSource.SamePage, SeamSource.Neighbour(seam.source), "A one-page bake seams within its page.");
+                BakeBrick coarse = page.bricks[SeamSource.Brick(seam.source)];
                 Assert.AreEqual(fine.level + 1, coarse.level, "A seam reads the brick one level coarser.");
                 Vector3 coarseOrigin = pageOrigin + new Vector3(coarse.originX, coarse.originY, coarse.originZ) * profile.finestBrickSize;
                 var halfCells = new Vector3((seam.source >> 20) & 15u, (seam.source >> 24) & 15u, (seam.source >> 28) & 15u);

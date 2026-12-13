@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             ProbeStaticBake.Bake(pages, caster, profile, settings);
             TransportBake.Bake(pages, caster, profile, settings, report);
             SurfelBinding.Bind(pages, caster, profile);
-            SkyTransferBake.Bake(pages, caster, settings.skyTransferRayCount, settings.transportDistance);
+            SkyTransferBake.Bake(pages, caster, settings.skyTransferRayCount);
             VisibilityBake.Bake(scene, pages, caster, settings);
             SeamGeneration.Generate(pages, profile);
             List<BakeReflectionCapture> captures = ReflectionPlacement.Place(scene, pages, caster, profile, settings.maxReflectionCaptures);

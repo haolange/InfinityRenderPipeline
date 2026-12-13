@@ -4,7 +4,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     public struct BakeSettings
     {
         public EGlobalIlluminationProfile profile;
-        // Transport rays end here (meters); farther surfaces count as sky.
+        // Transport rays end here (meters); a farther surface absorbs, open sky beyond it is sky.
         public float transportDistance;
         public int skyTransferRayCount;
         public int validityRayCount;

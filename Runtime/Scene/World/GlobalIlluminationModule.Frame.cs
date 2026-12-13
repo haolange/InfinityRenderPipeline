@@ -42,13 +42,22 @@ namespace InfinityTech.Rendering.SceneModules
         NativeList<uint4> m_SurfelStateQuads;
         NativeList<uint4> m_VisibilityQuads;
 
-        NativeList<uint> m_RelightPages;
+        // Relight work: one entry per 64-surfel chunk, page slot in bits 0-11 and chunk in bits 12-31.
+        NativeList<uint> m_RelightChunks;
         NativeList<uint> m_GatherBricks;
         NativeList<uint> m_SeamIndices;
         NativeList<uint4> m_VisibilityWork;
-        readonly List<uint> m_ShadingBricks = new List<uint>(1024);
         readonly HashSet<int> m_CookedThisFrame = new HashSet<int>();
-        int m_MaxRelightSurfels, m_MaxVisibilitySurfels, m_GatherCursor, m_VisibilityRaysUsed, m_RefreshCursor;
+        // The budgets' schedules (directory pages) and their per-frame inputs and output.
+        readonly PageWorkSchedule m_RelightSchedule = new PageWorkSchedule();
+        readonly PageWorkSchedule m_GatherSchedule = new PageWorkSchedule();
+        // Sized by the directory (RebuildDirectory): the resident pages and their relight chunks, the shading pages and their bricks.
+        int[] m_ScheduledPages = Array.Empty<int>(), m_ScheduledUnits = Array.Empty<int>();
+        int[] m_ShadingPages = Array.Empty<int>(), m_ShadingBrickCounts = Array.Empty<int>();
+        int m_ScheduledCount, m_ShadingCount;
+        readonly List<(int page, int unit)> m_ScheduledWork = new List<(int, int)>(4096);
+        readonly HashSet<int> m_SeamPagesThisFrame = new HashSet<int>();
+        int m_MaxVisibilitySurfels, m_VisibilitySurfelsUsed, m_RefreshCursor, m_FrameIndex;
         bool m_RefreshRefused;
         bool m_FrameBuilt;
 
@@ -73,11 +82,10 @@ namespace InfinityTech.Rendering.SceneModules
         public NativeArray<uint4> probeDepthQuads => m_ProbeDepthQuads.AsArray();
         public NativeArray<uint4> surfelStateQuads => m_SurfelStateQuads.AsArray();
         public NativeArray<uint4> visibilityQuads => m_VisibilityQuads.AsArray();
-        public NativeArray<uint> relightPages => m_RelightPages.AsArray();
+        public NativeArray<uint> relightChunks => m_RelightChunks.AsArray();
         public NativeArray<uint> gatherBricks => m_GatherBricks.AsArray();
         public NativeArray<uint> seamIndices => m_SeamIndices.AsArray();
         public NativeArray<uint4> visibilityWork => m_VisibilityWork.AsArray();
-        public int maxRelightSurfels => m_MaxRelightSurfels;
         public int maxVisibilitySurfels => m_MaxVisibilitySurfels;
 
         void CreateFrame()
@@ -103,7 +111,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_ProbeDepthQuads = new NativeList<uint4>(4096, Allocator.Persistent);
             m_SurfelStateQuads = new NativeList<uint4>(1024, Allocator.Persistent);
             m_VisibilityQuads = new NativeList<uint4>(1024, Allocator.Persistent);
-            m_RelightPages = new NativeList<uint>(transport, Allocator.Persistent);
+            m_RelightChunks = new NativeList<uint>(4096, Allocator.Persistent);
             m_GatherBricks = new NativeList<uint>(1024, Allocator.Persistent);
             m_SeamIndices = new NativeList<uint>(1024, Allocator.Persistent);
             m_VisibilityWork = new NativeList<uint4>(256, Allocator.Persistent);
@@ -135,7 +143,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_ProbeDepthQuads.Dispose();
             m_SurfelStateQuads.Dispose();
             m_VisibilityQuads.Dispose();
-            m_RelightPages.Dispose();
+            m_RelightChunks.Dispose();
             m_GatherBricks.Dispose();
             m_SeamIndices.Dispose();
             m_VisibilityWork.Dispose();
@@ -160,15 +168,16 @@ namespace InfinityTech.Rendering.SceneModules
             m_ProbeDepthQuads.Clear();
             m_SurfelStateQuads.Clear();
             m_VisibilityQuads.Clear();
-            m_RelightPages.Clear();
+            m_RelightChunks.Clear();
             m_GatherBricks.Clear();
             m_SeamIndices.Clear();
             m_VisibilityWork.Clear();
-            m_ShadingBricks.Clear();
+            m_ScheduledCount = 0;
+            m_ShadingCount = 0;
+            m_SeamPagesThisFrame.Clear();
             m_CookedThisFrame.Clear();
-            m_MaxRelightSurfels = 0;
             m_MaxVisibilitySurfels = 0;
-            m_VisibilityRaysUsed = 0;
+            m_VisibilitySurfelsUsed = 0;
         }
 
         // reseed: every resident page is uploaded again from its cooked data (a pool texture was created, or the queue
@@ -208,8 +217,10 @@ namespace InfinityTech.Rendering.SceneModules
             }
 
             int indexCells = profile.indexResolution * profile.indexResolution * profile.indexResolution;
-            // Pages are visited from a cursor that moves to the first page whose refresh the ray budget refused, so a light
-            // that restales every run each frame (a moving sun) still refreshes every page in turn.
+            m_RelightSchedule.Begin();
+            m_GatherSchedule.Begin();
+            // Pages are visited from a cursor that moves to the first page whose refresh the visibility budget cut short, so a
+            // light that restales every run each frame (a moving sun) still refreshes every page in turn.
             int pageCount = m_Directory.pageCount;
             int firstRefused = -1;
             if (m_RefreshCursor >= pageCount)
@@ -229,7 +240,18 @@ namespace InfinityTech.Rendering.SceneModules
                 bool shading = level == EPageResidency.Shading;
                 bool enteredTransport = reseed || m_Residency.Level(page) == EPageResidency.None;
                 bool enteredShading = shading && (reseed || m_Residency.Level(page) != EPageResidency.Shading);
+                // A shading page publishes its probes once every brick was gathered after it entered (in an earlier frame),
+                // never its cleared ones; until then receivers skip it and its surfels relight from their sky transfer.
+                bool published = shading && !enteredShading && m_GatherSchedule.IsComplete(page);
                 ResidencyPage entry = m_Directory.pages[page];
+                if (enteredTransport)
+                {
+                    m_RelightSchedule.Enter(page, RelightChunks(entry.surfelCount));
+                }
+                if (enteredShading)
+                {
+                    m_GatherSchedule.Enter(page, entry.brickCount);
+                }
 
                 // A page that entered now has no runs yet (they are created at the next StageFrame), so this frame relights
                 // it without direct light.
@@ -248,7 +270,7 @@ namespace InfinityTech.Rendering.SceneModules
                     seamBase = shading ? (uint)allocation.seamBase : 0u,
                     seamCount = shading ? (uint)entry.seamCount : 0u,
                     brickBase = shading ? (uint)allocation.brickBase : 0u,
-                    flags = ProbePageRecord.TransportResident | (shading ? ProbePageRecord.ShadingResident : 0u),
+                    flags = ProbePageRecord.TransportResident | (published ? ProbePageRecord.ShadingResident : 0u),
                 };
                 int dependencyBase = allocation.slot * (PayloadFormat.MaxDependencies + 1);
                 m_DependencySlots[dependencyBase] = (uint)allocation.slot;
@@ -259,70 +281,87 @@ namespace InfinityTech.Rendering.SceneModules
                     m_DependencySlots[dependencyBase + 1 + d] = dependency >= 0 && m_Residency.StagedLevel(dependency) != EPageResidency.None
                         ? (uint)m_Residency.StagedAllocation(dependency).slot : 0u;
                 }
-                WriteRuns(allocation.slot, pageRuns, lights, refreshing);
+                if (WriteRuns(allocation.slot, pageRuns, lights, refreshing))
+                {
+                    m_RelightSchedule.MarkDirty(page);
+                }
                 if (m_RefreshRefused && firstRefused < 0)
                 {
                     firstRefused = page;
                 }
-
-                m_RelightPages.Add((uint)allocation.slot);
-                m_MaxRelightSurfels = Math.Max(m_MaxRelightSurfels, entry.surfelCount);
                 if (enteredTransport || enteredShading)
                 {
                     UploadPage(page, allocation, shading, enteredTransport, enteredShading, indexCells);
                 }
+                m_ScheduledPages[m_ScheduledCount] = page;
+                m_ScheduledUnits[m_ScheduledCount++] = RelightChunks(entry.surfelCount);
                 if (shading)
                 {
-                    // A page that starts shading publishes gathered probes: its bricks are gathered in this frame whatever
-                    // the budget (its upload already costs as much); the round-robin budget covers the others.
-                    for (int b = 0; b < entry.brickCount; ++b)
-                    {
-                        if (enteredShading)
-                        {
-                            m_GatherBricks.Add((uint)(allocation.brickBase + b));
-                        }
-                        else
-                        {
-                            m_ShadingBricks.Add((uint)(allocation.brickBase + b));
-                        }
-                    }
-                    for (int s = 0; s < entry.seamCount; ++s)
-                    {
-                        m_SeamIndices.Add((uint)(allocation.seamBase + s));
-                    }
+                    m_ShadingPages[m_ShadingCount] = page;
+                    m_ShadingBrickCounts[m_ShadingCount++] = entry.brickCount;
                 }
             }
-
             if (firstRefused >= 0)
             {
                 m_RefreshCursor = firstRefused;
             }
 
-            // Round-robin gather of the already published bricks within the budget.
-            int gatherCount = Math.Min(settings.gatherBricksPerFrame, m_ShadingBricks.Count);
-            for (int i = 0; i < gatherCount; ++i)
+            // Relight: 64-surfel chunks within the budget (owed passes of entered pages first, then the longest unrelit).
+            m_ScheduledWork.Clear();
+            m_RelightSchedule.Schedule(new ReadOnlySpan<int>(m_ScheduledPages, 0, m_ScheduledCount), new ReadOnlySpan<int>(m_ScheduledUnits, 0, m_ScheduledCount),
+                Math.Max(1, settings.relightSurfelsPerFrame / RelightChunkSize), m_FrameIndex, m_ScheduledWork);
+            foreach ((int page, int chunk) in m_ScheduledWork)
             {
-                m_GatherBricks.Add(m_ShadingBricks[(m_GatherCursor + i) % m_ShadingBricks.Count]);
+                m_RelightChunks.Add((uint)m_Residency.StagedAllocation(page).slot | (uint)chunk << 12);
             }
-            m_GatherCursor = m_ShadingBricks.Count > 0 ? (m_GatherCursor + gatherCount) % m_ShadingBricks.Count : 0;
+
+            // Gather: bricks within the budget, and the seams of every page a gathered brick belongs to.
+            m_ScheduledWork.Clear();
+            m_GatherSchedule.Schedule(new ReadOnlySpan<int>(m_ShadingPages, 0, m_ShadingCount), new ReadOnlySpan<int>(m_ShadingBrickCounts, 0, m_ShadingCount),
+                Math.Max(1, settings.gatherBricksPerFrame), m_FrameIndex, m_ScheduledWork);
+            int lastSeamPage = -1;
+            foreach ((int page, int brick) in m_ScheduledWork)
+            {
+                PageAllocation allocation = m_Residency.StagedAllocation(page);
+                m_GatherBricks.Add((uint)(allocation.brickBase + brick));
+                if (page != lastSeamPage && m_SeamPagesThisFrame.Add(page))
+                {
+                    for (int s = 0; s < m_Directory.pages[page].seamCount; ++s)
+                    {
+                        m_SeamIndices.Add((uint)(allocation.seamBase + s));
+                    }
+                }
+                lastSeamPage = page;
+            }
             m_FrameBuilt = true;
         }
 
+        const int RelightChunkSize = 64;
+
+        static int RelightChunks(int surfelCount) => (surfelCount + RelightChunkSize - 1) / RelightChunkSize;
+
         // The page's run records: world light index, cache offset, count and the weight of its state this frame (a run this
-        // frame produces, cooked or refreshed, is written before the relight in the same queue).
-        void WriteRuns(int slot, List<int> pageRuns, LightModule lights, bool refreshing)
+        // frame produces, cooked or refreshed to its end, is written before the relight in the same queue). True when any
+        // run of the page was written this frame.
+        bool WriteRuns(int slot, List<int> pageRuns, LightModule lights, bool refreshing)
         {
             int runBase = slot * VisibilityRunTable.MaxRunsPerPage;
             int count = pageRuns?.Count ?? 0;
+            bool written = false;
             for (int i = 0; i < count; ++i)
             {
                 int run = pageRuns[i];
                 VisibilityRun record = m_Runs.Run(run);
                 int worldIndex = lights.ResolveWorldIndex(record.lightKey);
                 EVisibilityRunState state = m_Runs.Evaluate(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision);
-                bool produced = m_CookedThisFrame.Contains(run)
-                    || ((state == EVisibilityRunState.Stale || state == EVisibilityRunState.Unproduced) && TryRefreshRun(slot, run, record, worldIndex, lights));
-                bool weight = produced || VisibilityRunTable.Weight(state, refreshing);
+                bool cooked = m_CookedThisFrame.Contains(run);
+                bool refreshed = false, completed = false;
+                if (!cooked && (state == EVisibilityRunState.Stale || state == EVisibilityRunState.Unproduced))
+                {
+                    refreshed = TryRefreshRun(slot, run, record, worldIndex, lights, out completed);
+                }
+                written |= cooked || refreshed;
+                bool weight = cooked || completed || VisibilityRunTable.Weight(state, refreshing);
                 m_RunRecords[runBase + i] = new SurfelVisibilityRun
                 {
                     lightIndex = (uint)worldIndex,
@@ -331,35 +370,39 @@ namespace InfinityTech.Rendering.SceneModules
                     pageSlot = (uint)slot,
                 };
             }
+            return written;
         }
 
-        // The Ray producer refreshes stale and unproduced runs within the ray budget (surfels x samples). A run is refreshed
-        // whole; the first run of a frame is taken even when it alone exceeds the budget, so a large page still refreshes.
+        // A runtime producer refreshes stale and unproduced runs within the visibility budget, in segments that continue the
+        // run's sweep (VisibilityRunTable): the budget holds exactly, a large page refreshes over several frames.
         // TODO: the ShadowMap producer (transient light-view maps and the resolve kernel) is not implemented; until it is,
         // the ShadowMap backend refreshes nothing and moved lights keep their cooked visibility at weight 0.
-        bool TryRefreshRun(int slot, int run, in VisibilityRun record, int worldIndex, LightModule lights)
+        bool TryRefreshRun(int slot, int run, in VisibilityRun record, int worldIndex, LightModule lights, out bool completed)
         {
-            if (m_VisibilityBackend != EVisibilityBackend.Ray || !m_RaySceneBuilt || record.valueBase < 0 || record.surfelCount == 0
-                || settings.visibilitySurfelsPerFrame <= 0)
+            completed = false;
+            if (m_VisibilityBackend != EVisibilityBackend.Ray || !m_RaySceneBuilt || record.valueBase < 0 || record.surfelCount == 0)
             {
                 return false;
             }
+            int left = settings.visibilitySurfelsPerFrame - m_VisibilitySurfelsUsed;
+            int count = Math.Min(record.surfelCount - record.sweepCursor, left);
+            if (count <= 0)
+            {
+                m_RefreshRefused = true;
+                return false;
+            }
+            m_RefreshRefused |= count < record.surfelCount - record.sweepCursor;
+            m_VisibilitySurfelsUsed += count;
             LightRecord light = lights.worldRecords[worldIndex];
             // An emitter with a size (a planar or round source, a sun with an angular radius) takes more samples for its
             // penumbra; the shader spreads them over the source.
             bool extended = (light.flags & LightRecordFlags.Planar) != 0 || light.shape.x > 0.0f || (light.IsDirectional && light.shape.w > 0.0f);
             int samples = extended ? 8 : 1;
-            if (m_VisibilityRaysUsed > 0 && m_VisibilityRaysUsed + record.surfelCount > settings.visibilitySurfelsPerFrame)
-            {
-                m_RefreshRefused = true;
-                return false;
-            }
-            m_VisibilityRaysUsed += record.surfelCount;
             InfinityAdditionalLightData data = lights.worldLights[worldIndex];
             m_VisibilityWork.Add(new uint4((uint)slot, (uint)record.valueBase, (uint)worldIndex, unchecked((uint)lights.worldCullingMasks[worldIndex])));
-            m_VisibilityWork.Add(new uint4((uint)data.shadowLayer, (uint)samples, 0u, 0u));
-            m_MaxVisibilitySurfels = Math.Max(m_MaxVisibilitySurfels, record.surfelCount);
-            m_Runs.StageProduced(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision);
+            m_VisibilityWork.Add(new uint4((uint)data.shadowLayer, (uint)samples, (uint)record.sweepCursor, (uint)count));
+            m_MaxVisibilitySurfels = Math.Max(m_MaxVisibilitySurfels, count);
+            completed = m_Runs.StageSegment(run, lights.worldVisibilityHashes[worldIndex], (uint)m_StaticCasterRevision, count);
             return true;
         }
 
@@ -474,7 +517,7 @@ namespace InfinityTech.Rendering.SceneModules
                 m_SeamUploads.Add(new ProbeSeamRecord
                 {
                     destinationTexel = (uint)(atlas.x + probe % 5) | (uint)(atlas.y + probe / 5 % 5) << 10 | (uint)(atlas.z + probe / 25) << 20,
-                    source = (seam.source & 0xFFF00000u) | (uint)(allocation.brickBase + (int)(seam.source & 0xFFFFFu)),
+                    source = seam.source,
                 });
             }
         }

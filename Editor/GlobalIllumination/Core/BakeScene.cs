@@ -4,13 +4,16 @@ using System.Numerics;
 namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
     /// <summary>
-    /// The baker's engine-free input: static caster triangles with their surface (albedo, emission, owner), the lights whose
-    /// visibility is cooked, the sky radiance and the volume to cook. The Editor adapter fills it from the scene; tests build
-    /// it in code.
+    /// The baker's engine-free input: static caster triangles with their surface (diffuse reflectance, emission, owner) and
+    /// per-vertex texture coordinate and color, the lights whose visibility is cooked, the sky radiance and the volume to cook.
+    /// The Editor adapter fills it from the scene; tests build it in code.
     /// </summary>
     public sealed class BakeScene
     {
         public readonly List<Vector3> positions = new List<Vector3>();
+        // Per position: the first texture coordinate and the RGBA8 vertex color the material capture evaluates.
+        public readonly List<Vector2> uvs = new List<Vector2>();
+        public readonly List<uint> colors = new List<uint>();
         // Three per triangle, counter-clockwise seen from the front face.
         public readonly List<int> indices = new List<int>();
         // One per triangle.
@@ -28,16 +31,45 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return Vector3.Normalize(Vector3.Cross(positions[indices[3 * triangle + 1]] - a, positions[indices[3 * triangle + 2]] - a));
         }
 
+        public const uint White = 0xFFFFFFFFu;
+
         public void AddTriangle(Vector3 a, Vector3 b, Vector3 c, in BakeSurface surface)
+            => AddTriangle(a, b, c, Vector2.Zero, Vector2.Zero, Vector2.Zero, White, White, White, surface);
+
+        public void AddTriangle(Vector3 a, Vector3 b, Vector3 c, Vector2 uvA, Vector2 uvB, Vector2 uvC, uint colorA, uint colorB, uint colorC, in BakeSurface surface)
         {
             int first = positions.Count;
             positions.Add(a);
             positions.Add(b);
             positions.Add(c);
+            uvs.Add(uvA);
+            uvs.Add(uvB);
+            uvs.Add(uvC);
+            colors.Add(colorA);
+            colors.Add(colorB);
+            colors.Add(colorC);
             indices.Add(first);
             indices.Add(first + 1);
             indices.Add(first + 2);
             surfaces.Add(surface);
+        }
+
+        /// <summary>The bounds of every caster triangle (empty scene: the volume).</summary>
+        public void ResolveCasterBounds(out Vector3 min, out Vector3 max)
+        {
+            if (positions.Count == 0)
+            {
+                min = volumeMin;
+                max = volumeMax;
+                return;
+            }
+            min = new Vector3(float.MaxValue);
+            max = new Vector3(float.MinValue);
+            foreach (Vector3 position in positions)
+            {
+                min = Vector3.Min(min, position);
+                max = Vector3.Max(max, position);
+            }
         }
 
         // Two triangles of a quad a-b-c-d, counter-clockwise from the front.
@@ -50,9 +82,11 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
     public struct BakeSurface
     {
+        // Diffuse reflectance (base color times one minus metallic) and emission of the material as a constant: the
+        // ConstantMaterialEvaluator's value, which a material evaluator that reads textures replaces per surfel.
         public Vector3 albedo;
         public Vector3 emission;
-        // The owner index (an object of the scene); surfels and ray tracing instances carry it.
+        // The owner (one renderer's submesh, numbered from 1 by the adapter); surfels and ray tracing instances carry it.
         public uint owner;
         // A double-sided surface has front faces both ways (no absorbing back face).
         public bool doubleSided;

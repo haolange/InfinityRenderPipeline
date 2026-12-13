@@ -13,6 +13,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public long backFaceAbsorptions;
         public long noSurfelAbsorptions;
         public long outsideVolumeAbsorptions;
+        // Gather rays that left the transport distance but hit a caster farther away: absorbed, not counted as sky.
+        public long farOcclusionAbsorptions;
         public int payloadBytes;
     }
 }

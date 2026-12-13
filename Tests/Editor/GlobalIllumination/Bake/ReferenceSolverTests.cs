@@ -85,5 +85,44 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             TestContext.Out.WriteLine($"floor outgoing {mean:F5} (probe feedback {probeFeedback})");
             Assert.AreEqual(0.5, mean, 0.5 * 0.03);
         }
+
+        // A surfel none of whose probes carries weight reads the whole sky transfer, as with the feedback off.
+        [Test]
+        public void UnboundSurfels_ReadTheSkyTransferWithProbeFeedback()
+        {
+            BakeScene scene = BakeTestScenes.SkyFloor(0.5f, 1.0f);
+            BakeResult result = BakeTestScenes.Bake(scene);
+            var reference = new ReferenceSolver(scene, result.pages, Mobile, false) { probeFeedback = false };
+            reference.Iterate(3);
+
+            for (int p = 0; p < result.pages.Count; ++p)
+            {
+                System.Collections.Generic.List<BakeSurfel> surfels = result.pages[p].surfels;
+                for (int s = 0; s < surfels.Count; ++s)
+                {
+                    BakeSurfel surfel = surfels[s];
+                    surfel.probeWeights = Vector4.Zero;
+                    surfels[s] = surfel;
+                }
+            }
+            var solver = new ReferenceSolver(scene, result.pages, Mobile, false) { probeFeedback = true };
+            solver.Iterate(3);
+
+            int compared = 0;
+            for (int p = 0; p < result.pages.Count; ++p)
+            {
+                for (int s = 0; s < result.pages[p].surfels.Count; ++s)
+                {
+                    Vector3 expected = reference.SurfelIncoming(p, s);
+                    Vector3 actual = solver.SurfelIncoming(p, s);
+                    Assert.AreEqual(expected.X, actual.X, 1e-4, $"page {p} surfel {s}");
+                    Assert.AreEqual(expected.Y, actual.Y, 1e-4, $"page {p} surfel {s}");
+                    Assert.AreEqual(expected.Z, actual.Z, 1e-4, $"page {p} surfel {s}");
+                    ++compared;
+                }
+            }
+            Assert.Greater(compared, 0);
+            Assert.Greater(reference.SurfelIncoming(0, 0).X, 0.5f, "the sky transfer is not trivially zero");
+        }
     }
 }
