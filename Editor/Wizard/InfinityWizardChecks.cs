@@ -359,7 +359,7 @@ namespace InfinityTech.Rendering.Editor
 
         // An invalid displacement bound is reported by its own check; the batching check reads only valid materials.
         static List<Renderer> StaticallyBatchedWindRenderers() => LoadedSceneComponents<Renderer>()
-            .Where(r => GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)
+            .Where(r => GameObjectUtility.AnyStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)
                 && r.sharedMaterials.Any(m => !HasInvalidDisplacement(m) && MaterialRouteUtility.DisplacesVertices(m))).ToList();
 
         static List<Material> InvalidDisplacementMaterials() => LoadedSceneComponents<Renderer>().SelectMany(r => r.sharedMaterials)
