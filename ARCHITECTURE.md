@@ -31,7 +31,7 @@ Three contexts carry that state, one per clock. `RenderContext` (`Runtime/Pipeli
 |---|---|---|
 | `Runtime/` | `Unity.RenderPipelines.Infinity.Runtime` | Pipeline base and the desktop pipeline, passes, mesh and light pipelines, volumes, components |
 | `Editor/` | `Unity.RenderPipelines.Infinity.Editor` | Inspectors, menus, Infinity Shader importers, stripper, validation |
-| `Editor/Cli/` | `Unity.RenderPipelines.Infinity.Cli.Editor` | Command adapter, compiled only with `INFINITY_UNITY_CLI` |
+| `Editor/Cli/` | `Unity.RenderPipelines.Infinity.Cli.Editor` | Command adapter, compiled only with `INFINITY_UNITY_CLI` (com.unity.pipeline ≥ 0.8.0-exp.1). Command declarations depend only on `Unity.Pipeline.Attributes` from that package. |
 | `Editor/ShaderComposition/Core/` | `Unity.RenderPipelines.Infinity.ShaderComposition` | Engine-free composition compiler (`noEngineReferences`): parser, resolver, material layout, pass specializer, snapshot hashing |
 | `Runtime/Validation/` | `Unity.RenderPipelines.Infinity.Validation` | Validation scenarios; the assembly constraint is UNITY_EDITOR or UNITY_ENABLE_CHECKS |
 | `Editor/ShaderGraph/` | Compiled into `Unity.ShaderGraph.Editor` by one asmref | Shader Graph target only. It refers to Infinity by strings |
