@@ -1,6 +1,6 @@
 # InfinityRP contributor and agent specification
 
-This document is normative for `com.infinity.render-pipeline`: principles, rules, conventions and work method. System contracts are normative in [ARCHITECTURE.md](ARCHITECTURE.md) (§16: known limits). [FeatureStatus](Docs~/Project/Status/FeatureStatus.md) records verification, the [Manual](Docs~/Manual/index.md) covers authoring, [History](Docs~/Record/History) is immutable evidence. Each fact lives in exactly one of them.
+This document is normative for `com.infinity.render-pipeline`. System contracts are normative in [ARCHITECTURE.md](ARCHITECTURE.md) (§16: known limits). [FeatureStatus](Docs~/Project/Status/FeatureStatus.md) records verification, the [Manual](Docs~/Manual/index.md) covers authoring, [History](Docs~/Record/History) is immutable evidence. Each fact lives in exactly one of them.
 
 ## 1. Model and principles
 
@@ -50,7 +50,7 @@ On conflict: P1–P4, then P5–P6, then P7, then local readability. P8 decides 
 | R16 | Diagnostics and validation compile only under UNITY_EDITOR or UNITY_ENABLE_CHECKS; a release build has no branch to them. | A validation, capture or debug symbol reachable in a release build. |
 | R17 | Scratch lives as long as its last reader (P4) and avoids the managed heap at evaluation rate. Use the shortest class covering the last reader: none (direct write), `stackalloc`/fixed list, `Allocator.Temp`, `TempJob`, the graph arena, or a persistent owner container cleared by count with named high water. Managed APIs use one caller-owned array (R6). | At evaluation rate: managed `new`, capturing lambda, boxing, string building, `ArrayPool.Shared`, or same-call persistent scratch. |
 | R18 | Order is derived. A dependency is a parameter or a declared read; a call means the same whatever ran before it. | A registry where the latest entry wins, a second identical call that changes meaning, or a key whose referent changes with record order. |
-| R19 | Format matches physical domain: `[0, 1]` coverage, confidence, occlusion and compressed-luma spread use `UNorm` (`R8`/`R8G8_UNorm`, `±0.5/255` IGN dither before recurrent EMA store); HDR radiance uses `B10G11R11_UFloatPack32`; `16/32-bit Float` is only for motion, unbounded distance, depth or signed radiance moments. Validity comes from `HistoryDepthBuffer` + `HistoryGBufferB`, never per-effect age textures. | An `SFloat` target storing `[0, 1]` weight, mask or variance, or a per-effect history-age texture. |
+| R19 | Format matches physical domain: `[0, 1]` coverage, confidence, occlusion and compressed-luma spread use `UNorm` (`R8`/`R8G8_UNorm`, `±0.5/255` IGN dither before recurrent EMA store); HDR radiance uses `B10G11R11_UFloatPack32`; `16/32-bit Float` is only for motion, unbounded distance, depth or signed radiance moments. Validity comes from `HistoryDepthBuffer` + `HistoryGBufferB`, never per-effect age textures. | An `SFloat` `[0, 1]` weight, mask or variance target, or a per-effect age texture. |
 
 ## 3. Conventions
 
@@ -69,7 +69,7 @@ Conventions are uniform choices, not principles; static checks enforce them.
 | Shader property IDs | One ID per property name; shared names on a `*ShaderIDs` holder | `PassShaderIDs.SRV_DepthTexture` |
 | Shader bindings | `SRV_` / `UAV_` / `CBV_` | `SRV_DepthTexture` |
 
-- A name says what a type holds or does. Borrow no type prefix from another engine. On a collision choose a more descriptive name, never a prefix or number. No generation version in a name, file or document title. `Version` and `Revision` name a data snapshot.
+- A name says what a type holds or does. Borrow no type prefix from another engine. On a collision choose a more descriptive name, never a prefix or number. No generation version or maturity in a name, path or document title. `Version` and `Revision` name a data snapshot.
 - A variable keeps its type's head noun and may drop the domain prefix (`MeshCullingContext cullingContext`). A Handle type keeps the suffix (`RGTextureHandle depthTextureHandle`). No abbreviations. Time words are `previous` and `current`.
 - Acronyms stay uppercase in type and method names; a camelCase identifier starting with an acronym lowercases it. A verb is not repeated in one name; an ordinal does not stand in for meaning. `Draw` alone is a verb, never a noun prefix.
 - Correct a misspelled symbol when a change touches it. A misspelled serialized field is corrected only in an approved migration (§5). Add no divergent spelling or old-name alias.
@@ -95,7 +95,7 @@ Living documents: update `AGENTS.md` and `ARCHITECTURE.md` after changes (truth 
 
 Intermediate data lives only in `<Unity project root>/intermediate/<task-id>/<run-id>/` (git-ignored). Bound captures, check space, stop producers, drain readbacks, and delete that task's files when done (keep failure evidence while diagnosing). Never delete shared `intermediate/`, sources, baked data, `Library`, caches, logs or other tasks' files. State removed paths, reclaimed space and blockers.
 
-Track active work in the conversation task list, not a repo ledger. Branch only when prescribed; History authorizes no work.
+Track active work in the conversation task list, not a repo ledger. Branch only when prescribed; unverified work merges after FeatureStatus records runtime evidence. History authorizes no work.
 
 ## 5. Repository safety
 
