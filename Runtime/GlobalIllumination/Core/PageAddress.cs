@@ -15,6 +15,11 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public const int TableSizeX = 64, TableSizeY = 32, TableSizeZ = 64;
         public const int CoordinateMin = -512, CoordinateMax = 511;
         public const int MaxSlots = 4095;
+        // How far a surface point, a surfel or a ray's hit, moves along its surface's normal before its page and cell are chosen
+        // (meters; GI_SURFACE_BIAS in the shaders). A surface that lies on a page face, a floor at height 0 above all, then
+        // has its surfels and its hits in one page whichever way its hits round. The height whose hits still round to either
+        // side is this far behind a face, a distance nobody authors.
+        public const float SurfaceBias = 0.0137f;
 
         public static PageCoord CoordOf(Vector3 position)
         {

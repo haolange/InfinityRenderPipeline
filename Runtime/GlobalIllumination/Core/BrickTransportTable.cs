@@ -16,9 +16,12 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// <summary>
     /// Which bricks of the shading pages the runtime transport producer traces. A cooked page enters with every brick Valid,
     /// a synthesized page with every brick Unproduced; a changed transport geometry box marks the bricks within the transport
-    /// distance Stale. Each frame takes at most a budget of bricks: Unproduced bricks first, then Stale ones, pages in the
-    /// caller's priority order. Marks stay whatever the frame does (they record a change that happened); what a frame traced
-    /// stages and becomes Valid only when it commits, and a page is produced from the frame its last Unproduced brick commits.
+    /// distance Stale. Each frame takes at most a budget of bricks: Unproduced bricks first, pages in the caller's priority
+    /// order, then Stale ones, the page whose Stale bricks wait longest first (the caller's order among pages that wait since
+    /// the same frame) and each page from where its last share stopped. Geometry that moves every frame marks the same bricks
+    /// again every frame, so no brick waits longer than the cycle the budget allows. Marks stay whatever the frame does (they
+    /// record a change that happened); what a frame traced stages and becomes Valid only when it commits, and a page is
+    /// produced from the frame its last Unproduced brick commits.
     /// </summary>
     public sealed class BrickTransportTable
     {
@@ -30,6 +33,22 @@ namespace InfinityTech.Rendering.GlobalIllumination
         int[] m_ProducedFrames = Array.Empty<int>(), m_StagedProducedFrames = Array.Empty<int>();
         readonly List<int> m_TouchedPages = new List<int>(64);
 
+        // A page's turn at its Stale bricks.
+        struct StaleTurn
+        {
+            // The transaction since which the page has Stale bricks that wait; 0 when it has none.
+            public int since;
+            // The brick the turn continues from, and how many bricks it visited: it ends after one visit of each.
+            public int cursor, visited;
+        }
+
+        StaleTurn[] m_Turns = Array.Empty<StaleTurn>(), m_StagedTurns = Array.Empty<StaleTurn>();
+        // Advances with every transaction, from 1.
+        int m_Transaction = 1;
+        // Schedule's page order: the turn's start, then the caller's position.
+        long[] m_StaleKeys = Array.Empty<long>();
+        int[] m_StalePages = Array.Empty<int>();
+
         /// <summary>A new directory: no page has bricks.</summary>
         public void Resize(int pageCount)
         {
@@ -39,6 +58,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
             m_StagedAbsent = new bool[pageCount];
             m_ProducedFrames = new int[pageCount];
             m_StagedProducedFrames = new int[pageCount];
+            m_Turns = new StaleTurn[pageCount];
+            m_StagedTurns = new StaleTurn[pageCount];
+            m_StaleKeys = new long[pageCount];
+            m_StalePages = new int[pageCount];
             m_TouchedPages.Clear();
         }
 
@@ -50,6 +73,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         {
             EBrickTransport[][] committed = m_Committed, working = m_Working;
             int[] produced = m_ProducedFrames;
+            StaleTurn[] turns = m_Turns;
             Resize(previousOf.Length);
             for (int page = 0; page < previousOf.Length; ++page)
             {
@@ -59,6 +83,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                     m_Committed[page] = committed[previous];
                     m_Working[page] = working[previous];
                     m_ProducedFrames[page] = produced[previous];
+                    m_Turns[page] = turns[previous];
                 }
             }
         }
@@ -67,6 +92,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
         {
             Rollback();
             Array.Copy(m_ProducedFrames, m_StagedProducedFrames, m_ProducedFrames.Length);
+            Array.Copy(m_Turns, m_StagedTurns, m_Turns.Length);
+            ++m_Transaction;
         }
 
         /// <summary>The page started shading this frame: its bricks are Valid (cooked) or Unproduced (synthesized).</summary>
@@ -77,6 +104,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Touch(page);
             m_StagedAbsent[page] = false;
             m_StagedProducedFrames[page] = produced ? frame : int.MaxValue;
+            m_StagedTurns[page] = default;
         }
 
         /// <summary>The page stopped shading: it has no bricks.</summary>
@@ -85,24 +113,25 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Touch(page);
             m_StagedAbsent[page] = true;
             m_StagedProducedFrames[page] = int.MaxValue;
+            m_StagedTurns[page] = default;
         }
 
         /// <summary>A transport geometry change reached the brick: Valid becomes Stale, in the committed and the staged state.</summary>
         public void MarkStale(int page, int brick)
         {
-            MarkStale(m_Committed[page], brick);
-            if (m_Touched[page] && !m_StagedAbsent[page])
-            {
-                MarkStale(m_Working[page], brick);
-            }
+            MarkStale(m_Committed[page], brick, ref m_Turns[page]);
+            // An untouched page's staged states are its committed ones; its staged turn is its own copy.
+            MarkStale(!m_Touched[page] ? m_Committed[page] : m_StagedAbsent[page] ? null : m_Working[page], brick, ref m_StagedTurns[page]);
         }
 
-        static void MarkStale(EBrickTransport[] states, int brick)
+        void MarkStale(EBrickTransport[] states, int brick, ref StaleTurn turn)
         {
-            if (states != null && states[brick] == EBrickTransport.Valid)
+            if (states == null || states[brick] == EBrickTransport.Unproduced)
             {
-                states[brick] = EBrickTransport.Stale;
+                return;
             }
+            states[brick] = EBrickTransport.Stale;
+            turn.since = turn.since == 0 ? m_Transaction : turn.since;
         }
 
         /// <summary>Whether the page has bricks, every one of them traced at least once, as of the last committed frame.</summary>
@@ -123,36 +152,69 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         /// <summary>
         /// Appends (page, brick) pairs to trace this frame, at most budget: every page's Unproduced bricks in the given order,
-        /// then their Stale bricks. The pages are the shading pages (entered ones included) in priority order.
+        /// then the Stale bricks by turns. The pages are the shading pages (entered ones included) in priority order.
         /// </summary>
         public void Schedule(ReadOnlySpan<int> pages, int budget, int frame, List<(int page, int brick)> output)
         {
             int left = budget;
-            for (int pass = 0; pass < 2 && left > 0; ++pass)
+            for (int k = 0; k < pages.Length && left > 0; ++k)
             {
-                EBrickTransport wanted = pass == 0 ? EBrickTransport.Unproduced : EBrickTransport.Stale;
-                for (int k = 0; k < pages.Length && left > 0; ++k)
+                int page = pages[k];
+                if (m_StagedProducedFrames[page] != int.MaxValue)
                 {
-                    int page = pages[k];
-                    EBrickTransport[] states = StagedStates(page);
-                    if (states == null)
+                    continue;
+                }
+                EBrickTransport[] states = StagedStates(page);
+                if (states == null)
+                {
+                    continue;
+                }
+                for (int brick = 0; brick < states.Length && left > 0; ++brick)
+                {
+                    if (states[brick] == EBrickTransport.Unproduced)
                     {
-                        continue;
-                    }
-                    for (int brick = 0; brick < states.Length && left > 0; ++brick)
-                    {
-                        if (states[brick] != wanted)
-                        {
-                            continue;
-                        }
                         states[brick] = EBrickTransport.Valid;
                         output.Add((page, brick));
                         --left;
                     }
-                    if (pass == 0 && m_StagedProducedFrames[page] == int.MaxValue && Array.IndexOf(states, EBrickTransport.Unproduced) < 0)
+                }
+                if (Array.IndexOf(states, EBrickTransport.Unproduced) < 0)
+                {
+                    m_StagedProducedFrames[page] = frame;
+                }
+            }
+
+            int waiting = 0;
+            for (int k = 0; k < pages.Length && left > 0; ++k)
+            {
+                if (m_StagedTurns[pages[k]].since != 0)
+                {
+                    m_StaleKeys[waiting] = (long)m_StagedTurns[pages[k]].since << 32 | (uint)k;
+                    m_StalePages[waiting++] = pages[k];
+                }
+            }
+            Array.Sort(m_StaleKeys, m_StalePages, 0, waiting);
+            for (int k = 0; k < waiting && left > 0; ++k)
+            {
+                int page = m_StalePages[k];
+                EBrickTransport[] states = StagedStates(page);
+                ref StaleTurn turn = ref m_StagedTurns[page];
+                for (; turn.visited < states.Length && left > 0; ++turn.visited)
+                {
+                    int brick = turn.cursor;
+                    turn.cursor = (brick + 1) % states.Length;
+                    if (states[brick] == EBrickTransport.Stale)
                     {
-                        m_StagedProducedFrames[page] = frame;
+                        states[brick] = EBrickTransport.Valid;
+                        output.Add((page, brick));
+                        --left;
                     }
+                }
+                if (turn.visited == states.Length)
+                {
+                    // The turn is over; bricks marked again since it visited them wait for the next one, from now.
+                    turn.visited = 0;
+                    turn.since = Array.IndexOf(states, EBrickTransport.Stale) >= 0 ? m_Transaction : 0;
                 }
             }
         }
@@ -208,6 +270,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 }
             }
             (m_ProducedFrames, m_StagedProducedFrames) = (m_StagedProducedFrames, m_ProducedFrames);
+            (m_Turns, m_StagedTurns) = (m_StagedTurns, m_Turns);
             Rollback();
         }
 

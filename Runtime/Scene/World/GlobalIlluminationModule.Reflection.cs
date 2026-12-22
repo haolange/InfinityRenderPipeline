@@ -173,7 +173,7 @@ namespace InfinityTech.Rendering.SceneModules
 
             m_ScheduledWork.Clear();
             m_ReflectionSchedule.Schedule(new ReadOnlySpan<int>(m_ReflectionScheduleSlots, 0, heldCount), new ReadOnlySpan<int>(m_ReflectionScheduleUnits, 0, heldCount),
-                settings.reflectionFacesPerFrame, m_FrameIndex, m_ScheduledWork);
+                settings.reflectionFacesPerFrame, m_SolveIndex, m_ScheduledWork);
             Array.Clear(m_ReflectionFaceMasks, 0, ReflectionSlots);
             foreach ((int slot, int face) in m_ScheduledWork)
             {

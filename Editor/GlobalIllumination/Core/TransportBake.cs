@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// directions up to the transport distance. A ray that leaves the transport distance sees the sky only when nothing
     /// occludes it farther away (a hall larger than the transport distance is not open to the sky); a back-face hit, a hit
     /// beyond the reach, or a hit with no surfel within two spacings in the hit's page absorbs; otherwise the hit's surfel
-    /// (SurfelGrid) is the source, referenced through the probe page's dependency list when it lies in another page. The
+    /// (SurfelLookup) is the source, referenced through the probe page's dependency list when it lies in another page. The
     /// runtime's transport refresh traces the same rays.
     /// </summary>
     public static class TransportBake
@@ -19,21 +19,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
         public static void Bake(List<BakePage> pages, IRayCaster caster, in GlobalIlluminationProfile profile, in BakeSettings settings, BakeReport report)
         {
-            var pagesByCoord = new Dictionary<PageCoord, BakePage>();
-            var surfelPoints = new Dictionary<PageCoord, SurfelPoint[]>();
-            foreach (BakePage page in pages)
-            {
-                pagesByCoord.Add(page.coord, page);
-                Vector3 origin = PageAddress.OriginOf(page.coord);
-                var points = new SurfelPoint[page.surfels.Count];
-                for (int i = 0; i < points.Length; ++i)
-                {
-                    BakeSurfel surfel = page.surfels[i];
-                    points[i] = new SurfelPoint { position = surfel.position - origin, normal = surfel.normal, owner = surfel.owner };
-                }
-                surfelPoints.Add(page.coord, points);
-            }
-
+            var surfels = new SurfelLookup(pages, profile);
             int count = profile.gatherDirectionCount;
             foreach (BakePage page in pages)
             {
@@ -51,7 +37,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                             // The reach counts from the probe, not from its offset origin: a source then lies within the
                             // first ring of pages, which is what a resident page's dependency slots hold.
                             float reach = MathF.Max(settings.transportDistance - brick.virtualOffsets[p].Length(), 0.0f);
-                            brick.sources[p * count + i] = Trace(page, origin, direction, caster, pagesByCoord, surfelPoints, profile, reach, report);
+                            brick.sources[p * count + i] = Trace(page, origin, direction, caster, surfels, reach, report);
                         }
                     }
                 }
@@ -65,12 +51,15 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return ProbeDirections.RotationOf((int)MathF.Round(position.X / finestSpacing), (int)MathF.Round(position.Y / finestSpacing), (int)MathF.Round(position.Z / finestSpacing));
         }
 
-        static uint Trace(BakePage page, Vector3 origin, Vector3 direction, IRayCaster caster, Dictionary<PageCoord, BakePage> pagesByCoord,
-            Dictionary<PageCoord, SurfelPoint[]> surfelPoints, in GlobalIlluminationProfile profile, float transportDistance, BakeReport report)
+        // True when a caster stands beyond the first `distance` meters of the ray: what lies there is a surface, not the sky.
+        internal static bool OccludedBeyond(IRayCaster caster, Vector3 origin, Vector3 direction, float distance)
+            => caster.TraceAny(origin + direction * distance, direction, FarDistance);
+
+        static uint Trace(BakePage page, Vector3 origin, Vector3 direction, IRayCaster caster, SurfelLookup surfels, float transportDistance, BakeReport report)
         {
             if (!caster.TraceClosest(origin, direction, transportDistance, out RayHit hit))
             {
-                if (caster.TraceAny(origin + direction * transportDistance, direction, FarDistance))
+                if (OccludedBeyond(caster, origin, direction, transportDistance))
                 {
                     report.farOcclusionAbsorptions++;
                     return ProbeSourceReference.Absorb;
@@ -82,7 +71,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 report.backFaceAbsorptions++;
                 return ProbeSourceReference.Absorb;
             }
-            PageCoord hitPage = PageAddress.CoordOf(hit.position);
+            PageCoord hitPage = SurfelLookup.PageOf(hit);
             if (Math.Abs(hitPage.x - page.coord.x) > 1 || Math.Abs(hitPage.y - page.coord.y) > 1 || Math.Abs(hitPage.z - page.coord.z) > 1)
             {
                 // A hit exactly at the reach of a probe on the page's far face: beyond the first ring, which a resident page's
@@ -90,13 +79,12 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 report.farOcclusionAbsorptions++;
                 return ProbeSourceReference.Absorb;
             }
-            if (!pagesByCoord.TryGetValue(hitPage, out BakePage target))
+            if (!surfels.TryGetPage(hitPage, out _))
             {
                 report.outsideVolumeAbsorptions++;
                 return ProbeSourceReference.Absorb;
             }
-            int surfel = SurfelGrid.Select(hit.position - PageAddress.OriginOf(hitPage), direction, hit.owner, target.cellRanges, surfelPoints[hitPage],
-                profile.surfelSpacing, profile.finestBrickSize, profile.indexResolution);
+            int surfel = surfels.Select(hitPage, hit, direction);
             if (surfel == SurfelGrid.NoSurfel)
             {
                 report.noSurfelAbsorptions++;

@@ -200,7 +200,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         {
             int Cell(BakeSurfel surfel)
             {
-                var c = BrickLayout.IndexCell(surfel.position - pageOrigin, finestBrick, resolution);
+                var c = BrickLayout.IndexCell(surfel.position + surfel.normal * PageAddress.SurfaceBias - pageOrigin, finestBrick, resolution);
                 return BrickLayout.IndexOf(c.x, c.y, c.z, resolution);
             }
             page.surfels.Sort((l, r) => Cell(l).CompareTo(Cell(r)));

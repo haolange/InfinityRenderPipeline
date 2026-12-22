@@ -8,6 +8,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.UnifiedRayTracing;
 using InfinityTech.Component;
 using InfinityTech.Core;
+using InfinityTech.Core.Geometry;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.LightPipeline;
@@ -103,6 +104,8 @@ namespace InfinityTech.Rendering.Pipeline
         readonly RGBuilder m_RGBuilder;
         readonly InfinityRenderPipelineResources m_Resources;
         readonly InfinityRayTracingEnvironment m_RayTracing;
+        // What the module reads when the asset has ray tracing off.
+        readonly List<(BoundingBox box, bool cookedGeometry)> m_NoMaterialEdits = new List<(BoundingBox, bool)>(0);
         readonly AtmosphereSharedCache m_Atmosphere;
         readonly MeshPassId m_OccluderPass;
         // The ShadowMap producer's per-frame scratch: the mesh views of its light views and the native occluders it draws.
@@ -253,13 +256,13 @@ namespace InfinityTech.Rendering.Pipeline
             // RayTracingScenePass records the scene and its instance table only when the environment holds instances.
             bool raySceneBuilt = hardwareRayTracingReady && environment.InstanceCount > 0;
             module.StageFrame(context.frame, context.interestPoints, context.sceneWorld.lights, context.sceneWorld.meshes, context.sceneWorld.natives, skyCommitted,
-                hardwareRayTracingReady, raySceneBuilt);
+                hardwareRayTracingReady, raySceneBuilt, environment != null ? environment.MaterialEdits : m_NoMaterialEdits);
             if (!module.frameBuilt)
             {
                 return;
             }
             GlobalIlluminationPools pools = module.pools;
-            GlobalIlluminationUniform uniform = module.ResolveUniform(context.frame);
+            GlobalIlluminationUniform uniform = module.ResolveUniform();
 
             RGBufferHandle Import(EGlobalIlluminationBuffer buffer, out GraphicsBuffer graphicsBuffer)
             {
@@ -501,7 +504,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.width = module.maxVisibilitySurfels;
                 passData.height = module.visibilityWork.Length / 2;
                 passData.traceScratch = environment.PrepareGlobalIlluminationTraceScratch((uint)passData.width, (uint)passData.height);
-                passData.frameIndex = context.frame;
+                passData.frameIndex = module.solveIndex;
                 passData.uniformHandle = passHandle.WriteConstants(uniform);
                 passData.pagesHandle = passHandle.ReadBuffer(pagesHandle);
                 passData.surfelsHandle = passHandle.ReadBuffer(surfelsHandle);
@@ -674,7 +677,7 @@ namespace InfinityTech.Rendering.Pipeline
             passData.accel = environment.Accel;
             passData.count = module.transportWork.Length;
             passData.traceScratch = environment.PrepareGlobalIlluminationTransportScratch((uint)BrickLayout.ProbesPerBrick, (uint)passData.count);
-            passData.frameIndex = context.frame;
+            passData.frameIndex = module.solveIndex;
             passData.parameters = new Vector4(module.profile.surfelSpacing, GlobalIlluminationPassUtilityData.RuntimeSurfelSkyRays, 0.0f, 0.0f);
             passData.uniformHandle = passHandle.WriteConstants(uniform);
             passData.workHandle = passHandle.ReadBuffer(workHandle);

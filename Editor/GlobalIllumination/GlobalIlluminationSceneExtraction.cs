@@ -14,10 +14,11 @@ using NVector3 = System.Numerics.Vector3;
 namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
     /// <summary>
-    /// The bake scene of one volume, read once on the main thread: the static casters within the cooked pages (every page
-    /// the volume touches) grown by twice its transport distance (static MeshComponents that affect indirect light, and
-    /// static shadow-casting MeshRenderers that are not a lower level of a LODGroup; the set the ray tracing environment
-    /// masks as static transport geometry, with whether each casts shadows, its layer and rendering layers), their texture
+    /// The bake scene of one volume, read once on the main thread: the static casters of the loaded scenes, whatever their
+    /// distance (a far tower still shadows the volume from a low sun; surfels cover the cooked pages only): the static
+    /// MeshComponents that draw and affect indirect light, and the static shadow-casting MeshRenderers that are not a lower
+    /// level of a LODGroup; the set the ray tracing environment masks as static transport geometry, with whether each casts
+    /// shadows, its layer and rendering layers, their texture
     /// coordinates and vertex colors, their materials' diffuse reflectance (base color times
     /// one minus metallic) and emission colors as constants, and every enabled Infinity light with its visibility hash
     /// (LightRecordPack.ResolveVisibilityHash, the runtime's function). The cooked light index is the position in the
@@ -25,24 +26,18 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     internal static class GlobalIlluminationSceneExtraction
     {
-        static readonly int s_CullID = Shader.PropertyToID("_Cull");
-
         internal static BakeScene Extract(GlobalIlluminationComponent volume, out InfinityAdditionalLightData[] cookedLights,
             out GlobalIlluminationComponent.CookedOwner[] cookedOwners)
         {
             var owners = new List<GlobalIlluminationComponent.CookedOwner>();
             Bounds bounds = volume.ResolveBounds();
-            // The baker cooks whole pages, which overhang the volume: the casters reach out from those pages.
-            Vector3 pageMin = new Vector3(Mathf.Floor(bounds.min.x / PageAddress.PageSize), Mathf.Floor(bounds.min.y / PageAddress.PageSize), Mathf.Floor(bounds.min.z / PageAddress.PageSize)) * PageAddress.PageSize;
-            Vector3 pageMax = new Vector3(Mathf.Ceil(bounds.max.x / PageAddress.PageSize), Mathf.Ceil(bounds.max.y / PageAddress.PageSize), Mathf.Ceil(bounds.max.z / PageAddress.PageSize)) * PageAddress.PageSize;
-            var reach = new Bounds((pageMin + pageMax) * 0.5f, pageMax - pageMin);
-            reach.Expand(2.0f * volume.transportDistance);
             var scene = new BakeScene { volumeMin = ToNumerics(bounds.min), volumeMax = ToNumerics(bounds.max) };
 
             foreach (MeshComponent component in FindSorted<MeshComponent>())
             {
                 MeshAsset asset = component.MeshAsset;
-                if (component.Mobility != EMeshMobility.Static || !component.AffectIndirectLighting || asset == null || asset.lodCount == 0)
+                if (!component.isActiveAndEnabled || !component.Visible || component.Mobility != EMeshMobility.Static || !component.AffectIndirectLighting
+                    || asset == null || asset.lodCount == 0)
                 {
                     continue;
                 }
@@ -51,7 +46,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 {
                     continue;
                 }
-                ReadOnlySpan<Material> materials = asset.Materials;
+                // The component's own materials draw it; the asset's are only their defaults.
+                ReadOnlySpan<Material> materials = component.Materials;
                 var slots = new Material[mesh.subMeshCount];
                 for (int submesh = 0; submesh < slots.Length; ++submesh)
                 {
@@ -59,7 +55,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     slots[submesh] = slot >= 0 && slot < materials.Length ? materials[slot] : null;
                 }
                 AddMesh(scene, mesh, component.transform.localToWorldMatrix, slots, component, component.CastShadow != ECastShadowMethod.Off,
-                    (uint)component.RenderingLayer, owners, reach);
+                    (uint)component.RenderingLayer, owners);
             }
 
             // Only the finest level of a LODGroup is a caster: its lower levels would bake on top of it.
@@ -92,7 +88,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 {
                     continue;
                 }
-                AddMesh(scene, filter.sharedMesh, renderer.localToWorldMatrix, renderer.sharedMaterials, renderer, true, renderer.renderingLayerMask, owners, reach);
+                AddMesh(scene, filter.sharedMesh, renderer.localToWorldMatrix, renderer.sharedMaterials, renderer, true, renderer.renderingLayerMask, owners);
             }
 
             var lights = new List<InfinityAdditionalLightData>();
@@ -110,9 +106,12 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     kind = directional ? EBakeLightKind.Directional : EBakeLightKind.Point,
                     position = new NVector3(record.positionRange.x, record.positionRange.y, record.positionRange.z),
                     direction = new NVector3(record.forward.x, record.forward.y, record.forward.z),
+                    right = new NVector3(record.right.x, record.right.y, record.right.z),
                     intensity = new NVector3(record.radiance.x, record.radiance.y, record.radiance.z) / Mathf.PI,
                     range = record.positionRange.w,
                     size = directional ? record.shape.w : record.shape.x,
+                    rectangle = (record.flags & LightRecordFlags.Planar) != 0 ? new System.Numerics.Vector2(record.area.x, record.area.y) : System.Numerics.Vector2.Zero,
+                    collimated = (record.flags & LightRecordFlags.SpotBox) != 0,
                     castShadows = data.castShadows,
                     cullingMask = data.attachedLight.cullingMask,
                     casterLayers = (uint)data.shadowLayer,
@@ -134,7 +133,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         static void AddMesh(BakeScene scene, Mesh mesh, Matrix4x4 localToWorld, Material[] materials, UnityEngine.Component renderer, bool castsShadow,
-            uint renderingLayers, List<GlobalIlluminationComponent.CookedOwner> owners, Bounds reach)
+            uint renderingLayers, List<GlobalIlluminationComponent.CookedOwner> owners)
         {
             bool mirrored = localToWorld.determinant < 0.0f;
             using (Mesh.MeshDataArray meshData = Mesh.AcquireReadOnlyMeshData(mesh))
@@ -176,14 +175,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                                 Vector3 a = localToWorld.MultiplyPoint3x4(vertices[ia]);
                                 Vector3 b = localToWorld.MultiplyPoint3x4(vertices[ib]);
                                 Vector3 c = localToWorld.MultiplyPoint3x4(vertices[ic]);
-                                var triangleBounds = new Bounds(a, Vector3.zero);
-                                triangleBounds.Encapsulate(b);
-                                triangleBounds.Encapsulate(c);
-                                if (reach.Intersects(triangleBounds))
-                                {
-                                    scene.AddTriangle(ToNumerics(a), ToNumerics(b), ToNumerics(c), ToNumerics(uvs[ia]), ToNumerics(uvs[ib]), ToNumerics(uvs[ic]),
-                                        hasColors ? Pack(colors[ia]) : BakeScene.White, hasColors ? Pack(colors[ib]) : BakeScene.White, hasColors ? Pack(colors[ic]) : BakeScene.White, surface);
-                                }
+                                scene.AddTriangle(ToNumerics(a), ToNumerics(b), ToNumerics(c), ToNumerics(uvs[ia]), ToNumerics(uvs[ib]), ToNumerics(uvs[ic]),
+                                    hasColors ? Pack(colors[ia]) : BakeScene.White, hasColors ? Pack(colors[ib]) : BakeScene.White, hasColors ? Pack(colors[ic]) : BakeScene.White, surface);
                             }
                         }
                     }
@@ -191,18 +184,17 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        // The material's constant surface (MaterialSurfaceConstants: diffuse reflectance and emission, the rule the ray tracing
-        // records read too); the material capture adds the maps.
+        // The material's constant surface (MaterialSurfaceConstants: diffuse reflectance, emission and whether it draws both
+        // sides, the rules the ray tracing records read too); the material capture adds the maps.
         static BakeSurface ResolveSurface(Material material, uint owner)
         {
             MaterialSurfaceConstants.Resolve(material, out Color albedo, out Color emission);
-            bool doubleSided = material != null && material.HasProperty(s_CullID) && material.GetFloat(s_CullID) == (float)CullMode.Off;
             return new BakeSurface
             {
                 albedo = new NVector3(albedo.r, albedo.g, albedo.b),
                 emission = new NVector3(emission.r, emission.g, emission.b),
                 owner = owner & 0xFFFFFFu,
-                doubleSided = doubleSided,
+                doubleSided = MaterialSurfaceConstants.IsTwoSided(material),
             };
         }
 

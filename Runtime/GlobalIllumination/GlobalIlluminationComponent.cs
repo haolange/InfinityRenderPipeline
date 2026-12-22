@@ -58,9 +58,9 @@ namespace InfinityTech.Component
                     }
                     case MeshComponent component when component.MeshAsset != null:
                     {
-                        InfinityTech.Rendering.MeshPipeline.MeshAsset asset = component.MeshAsset;
-                        int slot = asset.GetMaterialSlot(0, submesh);
-                        return slot >= 0 && slot < asset.Materials.Length ? asset.Materials[slot] : null;
+                        // The component's own materials draw it; the asset's are only their defaults.
+                        int slot = component.MeshAsset.GetMaterialSlot(0, submesh);
+                        return slot >= 0 && slot < component.Materials.Length ? component.Materials[slot] : null;
                     }
                     default:
                         return null;

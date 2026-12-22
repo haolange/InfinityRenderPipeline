@@ -10,13 +10,15 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
     {
         // ---- PageSynthesis ----
 
+        static readonly HashSet<PageCoord> s_NoPages = new HashSet<PageCoord>();
+
         static Vector3 CenterOf(int x, int y, int z) => new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) * PageAddress.PageSize;
 
         [Test]
         public void Synthesis_Collect_TakesTheRadiusOneCubeAroundTheViewerPage()
         {
             var output = new HashSet<PageCoord>();
-            PageSynthesis.Collect(new[] { CenterOf(4, 5, 6) }, 1, new HashSet<PageCoord>(), output);
+            PageSynthesis.Collect(new[] { CenterOf(4, 5, 6) }, 1, new HashSet<PageCoord>(), s_NoPages, output);
             Assert.AreEqual(27, output.Count);
             for (int z = 5; z <= 7; ++z)
                 for (int y = 4; y <= 6; ++y)
@@ -29,7 +31,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         public void Synthesis_Collect_NegativePositionsFloorToTheirPage()
         {
             var output = new HashSet<PageCoord>();
-            PageSynthesis.Collect(new[] { new Vector3(-1.0f, -0.5f, -31.5f) }, 1, new HashSet<PageCoord>(), output);
+            PageSynthesis.Collect(new[] { new Vector3(-1.0f, -0.5f, -31.5f) }, 1, new HashSet<PageCoord>(), s_NoPages, output);
             Assert.AreEqual(27, output.Count);
             Assert.IsTrue(output.Contains(new PageCoord(-1, -1, -1)), "The viewer's own page.");
             Assert.IsTrue(output.Contains(new PageCoord(-2, -2, -2)));
@@ -42,7 +44,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         {
             var cooked = new HashSet<PageCoord> { new PageCoord(0, 0, 0), new PageCoord(1, 0, 0), new PageCoord(9, 9, 9) };
             var output = new HashSet<PageCoord>();
-            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0) }, 1, cooked, output);
+            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0) }, 1, cooked, s_NoPages, output);
             Assert.AreEqual(25, output.Count, "Two cooked pages inside the cube, one outside it that changes nothing.");
             Assert.IsFalse(output.Contains(new PageCoord(0, 0, 0)));
             Assert.IsFalse(output.Contains(new PageCoord(1, 0, 0)));
@@ -53,15 +55,55 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         public void Synthesis_Collect_SeveralViewersUnionAndOutputIsReplaced()
         {
             var output = new HashSet<PageCoord> { new PageCoord(100, 100, 100) };
-            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0), CenterOf(1, 0, 0) }, 1, new HashSet<PageCoord>(), output);
+            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0), CenterOf(1, 0, 0) }, 1, new HashSet<PageCoord>(), s_NoPages, output);
             Assert.AreEqual(36, output.Count, "Overlapping cubes of 27 share 18 pages: a 4 x 3 x 3 block.");
             Assert.IsFalse(output.Contains(new PageCoord(100, 100, 100)), "A previous result does not survive.");
 
-            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0), CenterOf(10, 0, 0) }, 1, new HashSet<PageCoord>(), output);
+            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0), CenterOf(10, 0, 0) }, 1, new HashSet<PageCoord>(), s_NoPages, output);
             Assert.AreEqual(54, output.Count, "Distant viewers do not share pages.");
 
-            PageSynthesis.Collect(ReadOnlySpan<Vector3>.Empty, 1, new HashSet<PageCoord>(), output);
+            PageSynthesis.Collect(ReadOnlySpan<Vector3>.Empty, 1, new HashSet<PageCoord>(), s_NoPages, output);
             Assert.AreEqual(0, output.Count, "No viewer synthesizes nothing.");
+        }
+
+        // A viewer at the world origin, the corner of eight pages, that sways by half a meter: the set grows to both sides'
+        // pages once and then stays.
+        [Test]
+        public void Synthesis_Collect_AViewerSwayingAcrossAPageFaceChangesTheSetOnce()
+        {
+            var cooked = new HashSet<PageCoord>();
+            HashSet<PageCoord> current = new HashSet<PageCoord>(), next = new HashSet<PageCoord>();
+            int changes = 0;
+            for (int frame = 0; frame < 20; ++frame)
+            {
+                PageSynthesis.Collect(new[] { new Vector3(frame % 2 == 0 ? 0.5f : -0.5f, 1.6f, 3.0f) }, 2, cooked, current, next);
+                changes += next.SetEquals(current) ? 0 : 1;
+                (current, next) = (next, current);
+            }
+            Assert.AreEqual(2, changes, "The first frame enters 125 pages, the first crossing 25 more.");
+            Assert.AreEqual(150, current.Count);
+        }
+
+        [Test]
+        public void Synthesis_Collect_KeepsAPageUntilTheViewerIsHalfAPageBeyondItsEntry()
+        {
+            var cooked = new HashSet<PageCoord>();
+            var behind = new PageCoord(-1, 0, 0);
+            HashSet<PageCoord> previous = new HashSet<PageCoord>(), output = new HashSet<PageCoord>();
+            PageSynthesis.Collect(new[] { CenterOf(0, 0, 0) }, 1, cooked, s_NoPages, previous);
+            Assert.IsTrue(previous.Contains(behind));
+
+            // The page's face is at x = 0: it enters at up to 32 m from it and leaves beyond 48 m.
+            PageSynthesis.Collect(new[] { new Vector3(47.0f, 16.0f, 16.0f) }, 1, cooked, previous, output);
+            Assert.IsTrue(output.Contains(behind));
+            PageSynthesis.Collect(new[] { new Vector3(49.0f, 16.0f, 16.0f) }, 1, cooked, previous, output);
+            Assert.IsFalse(output.Contains(behind));
+            Assert.IsTrue(output.Contains(new PageCoord(0, 0, 0)));
+
+            PageSynthesis.Collect(new[] { new Vector3(47.0f, 16.0f, 16.0f) }, 1, new HashSet<PageCoord> { behind }, previous, output);
+            Assert.IsFalse(output.Contains(behind), "A page a volume now covers does not stay synthesized.");
+            PageSynthesis.Collect(ReadOnlySpan<Vector3>.Empty, 1, cooked, previous, output);
+            Assert.AreEqual(0, output.Count, "Without a viewer nothing holds a page.");
         }
 
         [TestCase(EGlobalIlluminationProfile.Mobile)]
@@ -221,6 +263,73 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             output = Schedule(table, new[] { 0, 2, 1 }, 10, frame: 3);
             Assert.AreEqual(new[] { (0, 2) }, output.ToArray(), "Only the remaining stale brick is left.");
             Assert.AreEqual(0, Schedule(table, new[] { 0, 2, 1 }, 10, frame: 4).Count, "Nothing is stale or unproduced any more.");
+        }
+
+        // Geometry that moves every frame marks every brick within its reach again every frame, more than the budget traces: each
+        // brick still has its turn within the cycle the budget allows, whichever frame commits.
+        [TestCase(1, false)]
+        [TestCase(3, false)]
+        [TestCase(7, false)]
+        [TestCase(3, true)]
+        public void Transport_Schedule_ContinuousMotionStarvesNoBrick(int budget, bool someFramesFail)
+        {
+            int[] counts = { 10, 4, 25 };
+            int total = counts.Sum();
+            BrickTransportTable table = Table(3);
+            for (int page = 0; page < 3; ++page)
+            {
+                EnterPage(table, page, counts[page], produced: true, frame: 0);
+            }
+            var lastTraced = new Dictionary<(int, int), int>();
+            int cycle = (total + budget - 1) / budget, longest = 0, committed = 0;
+            for (int frame = 1; committed < 12 * cycle; ++frame)
+            {
+                for (int page = 0; page < 3; ++page)
+                {
+                    for (int brick = 0; brick < counts[page]; ++brick)
+                    {
+                        table.MarkStale(page, brick);
+                    }
+                }
+                bool commit = !someFramesFail || frame % 5 != 0;
+                List<(int page, int brick)> output = Schedule(table, new[] { 0, 1, 2 }, budget, frame, commit);
+                Assert.AreEqual(budget, output.Count);
+                if (!commit)
+                {
+                    continue;
+                }
+                ++committed;
+                foreach ((int page, int brick) entry in output)
+                {
+                    longest = Math.Max(longest, committed - (lastTraced.TryGetValue(entry, out int last) ? last : 0));
+                    lastTraced[entry] = committed;
+                }
+            }
+            Assert.AreEqual(total, lastTraced.Count, "Every brick was traced.");
+            Assert.LessOrEqual(longest, 2 * cycle, "No brick waited longer than two cycles.");
+        }
+
+        // One change reaches several pages at once: the nearest pages of the caller's order still come first, and a page that was
+        // marked again during its turn waits for the others.
+        [Test]
+        public void Transport_Schedule_PagesWaitingLongestComeFirst_TiesInTheCallersOrder()
+        {
+            BrickTransportTable table = Table(3);
+            for (int page = 0; page < 3; ++page)
+            {
+                EnterPage(table, page, 2, produced: true, frame: 0);
+            }
+            for (int page = 0; page < 3; ++page)
+            {
+                table.MarkStale(page, 0);
+                table.MarkStale(page, 1);
+            }
+            Assert.AreEqual(new[] { (2, 0), (2, 1) }, Schedule(table, new[] { 2, 0, 1 }, 2, frame: 1).ToArray());
+            table.MarkStale(2, 0);
+            table.MarkStale(2, 1);
+            Assert.AreEqual(new[] { (0, 0), (0, 1), (1, 0) }, Schedule(table, new[] { 2, 0, 1 }, 3, frame: 2).ToArray(), "Pages 0 and 1 wait since the first change.");
+            Assert.AreEqual(new[] { (1, 1), (2, 0), (2, 1) }, Schedule(table, new[] { 2, 0, 1 }, 10, frame: 3).ToArray());
+            Assert.AreEqual(0, Schedule(table, new[] { 2, 0, 1 }, 10, frame: 4).Count);
         }
 
         [TestCase(0)]

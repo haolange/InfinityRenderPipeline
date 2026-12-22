@@ -248,20 +248,24 @@ namespace InfinityTech.Rendering.LightPipeline
             record.right = new Vector4(right.x, right.y, right.z, record.right.w);
         }
 
-        // Turns a copy of a world record into a camera's record: applies the Maximum Distance fade of a local light to its
-        // radiance and stores the visible light index. Returns false when the light is faded out for this camera.
+        // Turns a copy of a world record into a camera's record: the light's radiance as it is now with the Maximum Distance
+        // fade of a local light, and the visible light index. The world record holds the radiance of the frame's start, and a
+        // beginCameraRendering callback may have switched the light on or recolored it for this camera since; a light that
+        // culling returned is on. Returns false when the light is faded out for this camera.
         public static bool ApplyView(ref LightRecord record, InfinityAdditionalLightData data, int visibleIndex, Vector3 cameraPosition)
         {
+            float fade = 1.0f;
             if (!record.IsDirectional)
             {
                 Vector3 position = new Vector3(record.positionRange.x, record.positionRange.y, record.positionRange.z);
-                float fade = DistanceFade(Vector3.Distance(cameraPosition, position), data.maxDrawDistance, data.maxDrawDistanceFade);
+                fade = DistanceFade(Vector3.Distance(cameraPosition, position), data.maxDrawDistance, data.maxDrawDistanceFade);
                 if (fade <= 0)
                 {
                     return false;
                 }
-                record.radiance = new Vector4(record.radiance.x * fade, record.radiance.y * fade, record.radiance.z * fade, record.radiance.w);
             }
+            Color radiance = data.ResolveRadiance();
+            record.radiance = new Vector4(radiance.r * fade, radiance.g * fade, radiance.b * fade, record.radiance.w);
             record.visibleLightIndex = visibleIndex;
             return true;
         }

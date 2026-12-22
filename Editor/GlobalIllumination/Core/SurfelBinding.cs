@@ -22,15 +22,18 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 for (int s = 0; s < page.surfels.Count; ++s)
                 {
                     BakeSurfel surfel = page.surfels[s];
-                    var cell = BrickLayout.IndexCell(surfel.position - pageOrigin, profile.finestBrickSize, profile.indexResolution);
+                    // The cell on the surfel's front side: a surface on the probe lattice would otherwise bind the probes behind it.
+                    Vector3 front = surfel.position + surfel.normal * PageAddress.SurfaceBias;
+                    var cell = BrickLayout.IndexCell(front - pageOrigin, profile.finestBrickSize, profile.indexResolution);
                     BrickLayout.TryDecodeIndexEntry(page.index[BrickLayout.IndexOf(cell.x, cell.y, cell.z, profile.indexResolution)], out int brickIndex, out int level, out _);
                     BakeBrick brick = page.bricks[brickIndex];
                     float spacing = BrickLayout.Spacing(profile.finestSpacing, level);
                     Vector3 brickOrigin = pageOrigin + new Vector3(brick.originX, brick.originY, brick.originZ) * profile.finestBrickSize;
                     Vector3 uvw = (surfel.position - brickOrigin) / spacing;
-                    int ix = Math.Clamp((int)MathF.Floor(uvw.X), 0, BrickLayout.CellsPerAxis - 1);
-                    int iy = Math.Clamp((int)MathF.Floor(uvw.Y), 0, BrickLayout.CellsPerAxis - 1);
-                    int iz = Math.Clamp((int)MathF.Floor(uvw.Z), 0, BrickLayout.CellsPerAxis - 1);
+                    Vector3 frontCell = (front - brickOrigin) / spacing;
+                    int ix = Math.Clamp((int)MathF.Floor(frontCell.X), 0, BrickLayout.CellsPerAxis - 1);
+                    int iy = Math.Clamp((int)MathF.Floor(frontCell.Y), 0, BrickLayout.CellsPerAxis - 1);
+                    int iz = Math.Clamp((int)MathF.Floor(frontCell.Z), 0, BrickLayout.CellsPerAxis - 1);
                     Vector3 f = uvw - new Vector3(ix, iy, iz);
                     Vector3 origin = surfel.position + surfel.normal * (0.05f * spacing);
                     for (int c = 0; c < 8; ++c)

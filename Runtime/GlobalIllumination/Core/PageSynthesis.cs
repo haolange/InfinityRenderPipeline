@@ -7,8 +7,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// <summary>
     /// The pages runtime transport synthesizes: every page within <see cref="Radius"/> + 1 (Chebyshev, in pages) of a viewer's
     /// page that no cooked volume holds; the outer ring gives every page within the radius its whole neighbourhood, so such a
-    /// page may shade, and its dependencies (one per direction) never change while it stays. Every synthesized page has the same layout: bricks of <see cref="Level"/> (twice the
-    /// finest spacing) tile the page, every cell Boundary (no bake classified it, so receivers weigh each corner by its
+    /// page may shade, and its dependencies (one per direction) never change while it stays. A page leaves half a page later
+    /// than it entered, so a viewer that sways across a page face changes nothing. Every synthesized page has the same layout:
+    /// bricks of <see cref="Level"/> (twice the finest spacing) tile the page, every cell Boundary (no bake classified it, so receivers weigh each corner by its
     /// validity and depth moments), and no seams (neighbouring synthesized pages share the level; seams to a cooked volume are
     /// not generated, as between two volumes). Its surfels are all runtime surfels and its probes are traced at run time, so
     /// a synthesized page never changes content: a viewer that moves only adds and removes pages.
@@ -17,12 +18,15 @@ namespace InfinityTech.Rendering.GlobalIllumination
     {
         public const int Radius = 1;
         public const int Level = 1;
+        // How much farther than a page's entry distance a viewer moves before the page leaves (meters).
+        const float LeaveMargin = 0.5f * PageAddress.PageSize;
 
         /// <summary>
         /// The coordinates to synthesize around the viewers: within radius of each viewer's page (the module passes
-        /// <see cref="Radius"/> + 1), representable and not cooked.
+        /// <see cref="Radius"/> + 1), representable and not cooked, and the previous frame's pages that a viewer has not yet
+        /// left by the margin. previous is another set than output.
         /// </summary>
-        public static void Collect(ReadOnlySpan<Vector3> viewers, int radius, HashSet<PageCoord> cooked, HashSet<PageCoord> output)
+        public static void Collect(ReadOnlySpan<Vector3> viewers, int radius, HashSet<PageCoord> cooked, HashSet<PageCoord> previous, HashSet<PageCoord> output)
         {
             output.Clear();
             foreach (Vector3 viewer in viewers)
@@ -38,6 +42,25 @@ namespace InfinityTech.Rendering.GlobalIllumination
                                 output.Add(coord);
                             }
                         }
+            }
+            // A page enters when a viewer comes within radius pages of it along every axis.
+            float leaveDistance = radius * PageAddress.PageSize + LeaveMargin;
+            foreach (PageCoord coord in previous)
+            {
+                if (cooked.Contains(coord))
+                {
+                    continue;
+                }
+                Vector3 pageMin = PageAddress.OriginOf(coord), pageMax = pageMin + new Vector3(PageAddress.PageSize);
+                foreach (Vector3 viewer in viewers)
+                {
+                    Vector3 distance = Vector3.Max(pageMin - viewer, viewer - pageMax);
+                    if (MathF.Max(distance.X, MathF.Max(distance.Y, distance.Z)) <= leaveDistance)
+                    {
+                        output.Add(coord);
+                        break;
+                    }
+                }
             }
         }
 

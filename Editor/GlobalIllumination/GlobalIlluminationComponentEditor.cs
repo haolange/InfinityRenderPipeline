@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             DrawDefaultInspector();
             EditorGUILayout.Space();
             EGlobalIlluminationProfile profile = GlobalIlluminationBakeRunner.ResolveActiveProfile();
-            using (new EditorGUI.DisabledScope(GlobalIlluminationBakeRunner.isBaking))
+            using (new EditorGUI.DisabledScope(!GlobalIlluminationBakeRunner.canBake))
             {
                 if (GUILayout.Button($"Bake ({profile})"))
                 {

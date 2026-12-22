@@ -83,4 +83,10 @@ bool InstanceIsCookedGeometry(uint instanceID)
     return (SRV_RayTracingInstances[instanceID].flags & RAY_TRACING_INSTANCE_COOKED_GEOMETRY) != 0;
 }
 
+// True when the hit section's material draws both sides: a hit on its back is a front hit of its other side.
+bool InstanceIsTwoSided(uint instanceID)
+{
+    return (SRV_RayTracingInstances[instanceID].flags & RAY_TRACING_INSTANCE_TWO_SIDED) != 0;
+}
+
 #endif

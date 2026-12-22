@@ -16,8 +16,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// Bakes global illumination volumes on request: the scene is extracted on the main thread, the engine-free baker's ray
     /// stages run on a worker thread, and on the main thread the materials are captured at the surfels by the runtime's capture
     /// pass (GlobalIlluminationMaterialEvaluator) and the result is written as a payload (.bytes, a TextAsset) and a
-    /// GlobalIlluminationAsset next to the scene, then assigned to the volume with its cooked lights (undoable; the scene is
-    /// marked dirty, never saved). Cancelling abandons the running bake's result. One bake runs at a time; the others wait.
+    /// GlobalIlluminationAsset next to the scene, then assigned to the volume with its cooked lights and owners; the scene is
+    /// marked dirty, never saved. The assignment is not undoable: the payload file it describes would not follow an Undo. No
+    /// bake starts in Play mode, whose scene changes are discarded while the payload file would stay. Cancelling, or entering
+    /// Play mode, abandons the running bake's result and the waiting ones. One bake runs at a time; the others wait.
     /// </summary>
     internal static class GlobalIlluminationBakeRunner
     {
@@ -36,9 +38,15 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         static readonly Queue<(GlobalIlluminationComponent volume, EGlobalIlluminationProfile profile)> s_Queue = new Queue<(GlobalIlluminationComponent, EGlobalIlluminationProfile)>();
         static Job s_Job;
 
-        internal static bool isBaking => s_Job != null;
+        // A bake can be requested: none runs, and the Editor is in Edit mode.
+        internal static bool canBake => s_Job == null && !EditorApplication.isPlayingOrWillChangePlaymode;
 
-        [MenuItem("Window/Infinity/Lighting/Bake Global Illumination")]
+        const string MenuPath = "Window/Infinity/Lighting/Bake Global Illumination";
+
+        [MenuItem(MenuPath, true)]
+        static bool ValidateBakeAllVolumes() => canBake;
+
+        [MenuItem(MenuPath)]
         static void BakeAllVolumes()
         {
             EGlobalIlluminationProfile profile = ResolveActiveProfile();
@@ -99,14 +107,17 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             Job job = s_Job;
             double elapsed = EditorApplication.timeSinceStartup - job.startTime;
             string name = job.volume != null ? job.volume.name : "a removed volume";
+            bool cancelled = EditorApplication.isPlayingOrWillChangePlaymode
+                || (!job.task.IsCompleted && EditorUtility.DisplayCancelableProgressBar("Global Illumination", $"Baking {name} ({job.profile}), {elapsed:F0} s", 0.5f));
+            if (cancelled)
+            {
+                Finish();
+                s_Queue.Clear();
+                Debug.Log($"InfinityRP: the global illumination bake of {name} was cancelled; its result is discarded.");
+                return;
+            }
             if (!job.task.IsCompleted)
             {
-                if (EditorUtility.DisplayCancelableProgressBar("Global Illumination", $"Baking {name} ({job.profile}), {elapsed:F0} s", 0.5f))
-                {
-                    Finish();
-                    s_Queue.Clear();
-                    Debug.Log($"InfinityRP: the global illumination bake of {name} was cancelled; its result is discarded.");
-                }
                 return;
             }
             Finish();
@@ -168,9 +179,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
             AssetDatabase.SaveAssetIfDirty(asset);
 
-            Undo.RecordObject(volume, "Bake Global Illumination");
             volume.AssignCook(job.profile, asset, job.cookedLights, job.cookedOwners);
             EditorUtility.SetDirty(volume);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(volume);
             EditorSceneManager.MarkSceneDirty(volume.gameObject.scene);
             BakeReport report = result.report;
             Debug.Log($"InfinityRP: baked global illumination of {volume.name} ({job.profile}): {report.pageCount} pages, {report.probeCount} probes, " +

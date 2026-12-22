@@ -83,17 +83,24 @@ namespace InfinityTech.Rendering.SceneModules
                 m_SeenNativeRevision = natives.revision;
                 CollectNativeOccluders(natives);
             }
-            if (m_ChangedOccluders.Count > MaxChangedOccluders)
+            MergeBoxes(m_ChangedOccluders);
+        }
+
+        // Too many boxes to test each become their union.
+        static void MergeBoxes(List<(NVector3 min, NVector3 max)> boxes)
+        {
+            if (boxes.Count <= MaxChangedOccluders)
             {
-                NVector3 min = m_ChangedOccluders[0].min, max = m_ChangedOccluders[0].max;
-                foreach ((NVector3 boxMin, NVector3 boxMax) in m_ChangedOccluders)
-                {
-                    min = NVector3.Min(min, boxMin);
-                    max = NVector3.Max(max, boxMax);
-                }
-                m_ChangedOccluders.Clear();
-                m_ChangedOccluders.Add((min, max));
+                return;
             }
+            (NVector3 min, NVector3 max) = boxes[0];
+            foreach ((NVector3 boxMin, NVector3 boxMax) in boxes)
+            {
+                min = NVector3.Min(min, boxMin);
+                max = NVector3.Max(max, boxMax);
+            }
+            boxes.Clear();
+            boxes.Add((min, max));
         }
 
         void CollectDynamicOccluders(MeshWorld meshes)

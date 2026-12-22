@@ -18,29 +18,30 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// Places relit reflection captures greedily: candidates are the valid probes of the finest bricks; each step takes the
     /// candidate whose view adds the most weight not seen yet, a surfel weighing its area times the cosine it faces the
     /// candidate with, fading to zero at the influence radius (a nearby surface fills more of the reflection), until the gain
-    /// falls below 2 % of the surfel area or the count limit. A capture's box is the room around it: per axis direction, the
-    /// nearest surface within the influence radius. It binds each texel to the surfel its ray hits (the sky when it misses),
-    /// with the ratio of the hit triangle's albedo to the surfel's (UNorm8 of half that ratio; both the material constants,
+    /// falls below a tenth of the first capture's (what one capture can see bounds the measure, not the size of the volume) or
+    /// the count limit. A capture's box is the room around it: per axis direction, the nearest surface within the influence
+    /// radius. It binds each texel to the surfel its ray hits (SurfelLookup), a ray that meets none within four radii to the
+    /// sky, or to nothing when a caster stands farther along it (TransportBake's rule), with the ratio of the hit triangle's albedo to the surfel's (UNorm8 of half that ratio; both the material constants,
     /// so the runtime applies the ratio to the surfel's evaluated albedo) and the texel's sky fraction.
     /// </summary>
     public static class ReflectionPlacement
     {
         public const float InfluenceRadius = 8.0f;
+        const float TexelReach = 4.0f * InfluenceRadius;
+        const double MinimumGain = 0.1;
 
         public static List<BakeReflectionCapture> Place(BakeScene scene, List<BakePage> pages, IRayCaster caster, in GlobalIlluminationProfile profile, int maxCaptures)
         {
             var captures = new List<BakeReflectionCapture>();
-            var allSurfels = new List<(BakePage page, int index)>();
-            double totalArea = 0.0;
-            foreach (BakePage page in pages)
+            // Surfels number through the pages in order.
+            var firstSurfel = new int[pages.Count];
+            int surfelCount = 0;
+            for (int p = 0; p < pages.Count; ++p)
             {
-                for (int i = 0; i < page.surfels.Count; ++i)
-                {
-                    allSurfels.Add((page, i));
-                    totalArea += page.surfels[i].radius * page.surfels[i].radius;
-                }
+                firstSurfel[p] = surfelCount;
+                surfelCount += pages[p].surfels.Count;
             }
-            if (allSurfels.Count == 0 || maxCaptures <= 0)
+            if (surfelCount == 0 || maxCaptures <= 0)
             {
                 return captures;
             }
@@ -63,20 +64,46 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 }
             }
 
-            var seen = new bool[allSurfels.Count];
-            while (captures.Count < maxCaptures && candidates.Count > 0)
+            // What each candidate sees never changes: candidate c's surfels and weights are views[viewFirst[c]..viewFirst[c + 1]].
+            var views = new List<(int surfel, float weight)>();
+            var viewFirst = new int[candidates.Count + 1];
+            for (int c = 0; c < candidates.Count; ++c)
+            {
+                viewFirst[c] = views.Count;
+                for (int p = 0; p < pages.Count; ++p)
+                {
+                    Vector3 pageMin = PageAddress.OriginOf(pages[p].coord);
+                    Vector3 nearest = Vector3.Clamp(candidates[c], pageMin, pageMin + new Vector3(PageAddress.PageSize));
+                    if (Vector3.Distance(nearest, candidates[c]) >= InfluenceRadius)
+                    {
+                        continue;
+                    }
+                    List<BakeSurfel> surfels = pages[p].surfels;
+                    for (int s = 0; s < surfels.Count; ++s)
+                    {
+                        float weight = Weight(caster, candidates[c], surfels[s]);
+                        if (weight > 0.0f)
+                        {
+                            views.Add((firstSurfel[p] + s, weight));
+                        }
+                    }
+                }
+            }
+            viewFirst[candidates.Count] = views.Count;
+
+            var seen = new bool[surfelCount];
+            var lookup = new SurfelLookup(pages, profile);
+            double firstGain = 0.0;
+            while (captures.Count < maxCaptures)
             {
                 int bestCandidate = -1;
                 double bestGain = 0.0;
                 for (int c = 0; c < candidates.Count; ++c)
                 {
                     double gain = 0.0;
-                    for (int s = 0; s < allSurfels.Count; ++s)
+                    for (int v = viewFirst[c]; v < viewFirst[c + 1]; ++v)
                     {
-                        if (!seen[s])
-                        {
-                            gain += Weight(caster, candidates[c], allSurfels[s].page.surfels[allSurfels[s].index]);
-                        }
+                        gain += seen[views[v].surfel] ? 0.0 : views[v].weight;
                     }
                     if (gain > bestGain)
                     {
@@ -84,35 +111,35 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                         bestCandidate = c;
                     }
                 }
-                if (bestCandidate < 0 || bestGain < 0.02 * totalArea)
+                // A chosen candidate sees nothing new again, so it is never chosen twice.
+                if (bestCandidate < 0 || bestGain < MinimumGain * firstGain)
                 {
                     break;
                 }
-                Vector3 position = candidates[bestCandidate];
-                candidates.RemoveAt(bestCandidate);
-                for (int s = 0; s < allSurfels.Count; ++s)
+                firstGain = captures.Count == 0 ? bestGain : firstGain;
+                for (int v = viewFirst[bestCandidate]; v < viewFirst[bestCandidate + 1]; ++v)
                 {
-                    seen[s] |= Weight(caster, position, allSurfels[s].page.surfels[allSurfels[s].index]) > 0.0;
+                    seen[views[v].surfel] = true;
                 }
-                captures.Add(Bind(scene, position, pages, caster, profile));
+                captures.Add(Bind(scene, candidates[bestCandidate], lookup, caster, profile));
             }
             return captures;
         }
 
         // The surfel's share of a capture at position: area x cosine toward it x (1 - distance / influence radius); 0 when the
         // surfel faces away, lies beyond the radius or is occluded.
-        static double Weight(IRayCaster caster, Vector3 position, in BakeSurfel surfel)
+        static float Weight(IRayCaster caster, Vector3 position, in BakeSurfel surfel)
         {
             Vector3 toSurfel = surfel.position + surfel.normal * 1e-3f - position;
             float distance = toSurfel.Length();
             if (distance >= InfluenceRadius || distance <= 1e-4f)
             {
-                return 0.0;
+                return 0.0f;
             }
             float cosine = Vector3.Dot(surfel.normal, -toSurfel) / distance;
             if (cosine <= 0.0f || caster.TraceAny(position, toSurfel / distance, distance - 2e-3f))
             {
-                return 0.0;
+                return 0.0f;
             }
             return surfel.radius * surfel.radius * cosine * (1.0f - distance / InfluenceRadius);
         }
@@ -126,15 +153,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return (center - low, center + high);
         }
 
-        static BakeReflectionCapture Bind(BakeScene scene, Vector3 center, List<BakePage> pages, IRayCaster caster, in GlobalIlluminationProfile profile)
+        static BakeReflectionCapture Bind(BakeScene scene, Vector3 center, SurfelLookup surfels, IRayCaster caster, in GlobalIlluminationProfile profile)
         {
-            var pagesByCoord = new Dictionary<PageCoord, BakePage>();
-            foreach (BakePage page in pages)
-            {
-                pagesByCoord[page.coord] = page;
-            }
             PageCoord capturePage = PageAddress.CoordOf(center);
-            BakePage owner = pagesByCoord[capturePage];
+            surfels.TryGetPage(capturePage, out BakePage owner);
             int resolution = profile.reflectionResolution;
             (Vector3 boxMin, Vector3 boxMax) = RoomBox(caster, center);
             var capture = new BakeReflectionCapture
@@ -150,30 +172,24 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     for (int x = 0; x < resolution; ++x)
                     {
                         Vector3 direction = FaceDirection(face, (x + 0.5f) / resolution, (y + 0.5f) / resolution);
-                        var binding = new ReflectionBinding { surfelReference = ProbeSourceReference.Sky, detail = PackDetail(Vector3.One, 1.0f) };
-                        if (caster.TraceClosest(center, direction, 4.0f * InfluenceRadius, out RayHit hit))
+                        bool found = caster.TraceClosest(center, direction, TexelReach, out RayHit hit);
+                        bool sky = !found && !TransportBake.OccludedBeyond(caster, center, direction, TexelReach);
+                        var binding = new ReflectionBinding
                         {
-                            binding.surfelReference = ProbeSourceReference.Absorb;
-                            binding.detail = PackDetail(Vector3.One, 0.0f);
-                            PageCoord hitPage = PageAddress.CoordOf(hit.position);
-                            if (hit.frontFace && pagesByCoord.TryGetValue(hitPage, out BakePage target))
+                            surfelReference = sky ? ProbeSourceReference.Sky : ProbeSourceReference.Absorb,
+                            detail = PackDetail(Vector3.One, sky ? 1.0f : 0.0f),
+                        };
+                        PageCoord hitPage = SurfelLookup.PageOf(hit);
+                        if (found && hit.frontFace && surfels.TryGetPage(hitPage, out BakePage target))
+                        {
+                            int surfel = surfels.Select(hitPage, hit, direction);
+                            if (surfel != SurfelGrid.NoSurfel)
                             {
-                                var points = new SurfelPoint[target.surfels.Count];
-                                Vector3 origin = PageAddress.OriginOf(hitPage);
-                                for (int i = 0; i < points.Length; ++i)
-                                {
-                                    points[i] = new SurfelPoint { position = target.surfels[i].position - origin, normal = target.surfels[i].normal, owner = target.surfels[i].owner };
-                                }
-                                int surfel = SurfelGrid.Select(hit.position - origin, direction, hit.owner, target.cellRanges, points,
-                                    profile.surfelSpacing, profile.finestBrickSize, profile.indexResolution);
-                                if (surfel != SurfelGrid.NoSurfel)
-                                {
-                                    binding.surfelReference = ProbeSourceReference.Surfel(surfel, owner.ResolveDependency(hitPage));
-                                    // The texel's own surface over the surfel's average: detail the surfel's area average loses.
-                                    Vector3 texelAlbedo = scene.surfaces[hit.triangle].albedo;
-                                    Vector3 surfelAlbedo = Vector3.Max(target.surfels[surfel].albedo, new Vector3(1e-3f));
-                                    binding.detail = PackDetail(Vector3.Clamp(texelAlbedo / surfelAlbedo, Vector3.Zero, new Vector3(2.0f)), 0.0f);
-                                }
+                                binding.surfelReference = ProbeSourceReference.Surfel(surfel, owner.ResolveDependency(hitPage));
+                                // The texel's own surface over the surfel's average: detail the surfel's area average loses.
+                                Vector3 texelAlbedo = scene.surfaces[hit.triangle].albedo;
+                                Vector3 surfelAlbedo = Vector3.Max(target.surfels[surfel].albedo, new Vector3(1e-3f));
+                                binding.detail = PackDetail(Vector3.Clamp(texelAlbedo / surfelAlbedo, Vector3.Zero, new Vector3(2.0f)), 0.0f);
                             }
                         }
                         capture.bindings[(face * resolution + y) * resolution + x] = binding;

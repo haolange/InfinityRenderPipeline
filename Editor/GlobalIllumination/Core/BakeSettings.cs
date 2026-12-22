@@ -9,9 +9,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public int skyTransferRayCount;
         public int validityRayCount;
         public int depthRaysPerTexel;
-        // Visibility rays per surfel and light: area-like lights (size > 0) and punctual ones.
+        // Visibility rays per surfel and area-like light (a disc, a rectangle or a sun with an angular radius); a light with one
+        // direction per surfel takes one ray.
         public int areaVisibilityRays;
-        public int punctualVisibilityRays;
         public int maxReflectionCaptures;
 
         public static BakeSettings Default(EGlobalIlluminationProfile profile) => new BakeSettings
@@ -22,7 +22,6 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             validityRayCount = 64,
             depthRaysPerTexel = 16,
             areaVisibilityRays = 16,
-            punctualVisibilityRays = 4,
             maxReflectionCaptures = 32,
         };
     }

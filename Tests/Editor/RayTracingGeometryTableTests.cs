@@ -6,6 +6,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using InfinityTech.Core;
+using InfinityTech.Core.Geometry;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.MeshPipeline.Tests;
 using InfinityTech.Rendering.RenderGraph;
@@ -133,7 +134,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(0u, none.emissionRG);
             Assert.AreEqual(0u, none.emissionB);
 
-            RayTracingMaterialConstants packed = RayTracingMaterialConstants.Pack(new Color(1.0f, 0.75f, 0.0f), new Color(2.0f, 0.5f, 1.0f));
+            RayTracingMaterialConstants packed = RayTracingMaterialConstants.Pack(new Color(1.0f, 0.75f, 0.0f), new Color(2.0f, 0.5f, 1.0f), false);
             Assert.AreEqual(0xFF00BFFFu, packed.albedo, "Red in bits 0-7, alpha 255.");
             Assert.AreEqual(0x38004000u, packed.emissionRG, "Half red low, half green high.");
             Assert.AreEqual(0x3C00u, packed.emissionB);
@@ -150,6 +151,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(0xFFBFBFBFu, constants.albedo, "Base color times one minus metallic.");
                 Assert.AreEqual(0x38004000u, constants.emissionRG, "The HDR emission color as stored.");
                 Assert.AreEqual(0u, constants.emissionB);
+                Assert.IsFalse(constants.twoSided, "Surface culls back faces by default.");
+                material.SetFloat("_CullMode", (float)CullMode.Off);
+                Assert.IsTrue(RayTracingMaterialConstants.Resolve(material).twoSided);
             }
             finally
             {
@@ -205,6 +209,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Assert.IsTrue(env.InstanceRecordsDirty);
                     Assert.AreEqual(3.0f, env.InstanceTransforms[moved[0].slot].row0.w);
                     Assert.Greater(env.DirtyTransformCount, 0);
+                    Assert.AreEqual(1, env.MaterialEdits.Count, "Only the first submesh changed its material: global illumination traces again around it.");
+                    Assert.IsTrue(env.MaterialEdits[0].cookedGeometry);
+                    Assert.AreEqual(((BoundingBox)renderer.bounds).center.x, env.MaterialEdits[0].box.center.x, 1e-4f, "The edit is where the renderer is now.");
+                    natives.Sync();
+                    env.CollectGeometry(fixture.world, natives);
+                    Assert.AreEqual(0, env.MaterialEdits.Count, "A sync that changes no material has no edits.");
 
                     renderer.staticShadowCaster = false;
                     natives.Sync();

@@ -185,6 +185,35 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        // A beginCameraRendering callback runs after the world light set was packed: the camera's record has the light as it is then.
+        [Test]
+        public void ApplyView_TakesTheRadianceOfTheCamera_NotOfTheFrameStart()
+        {
+            GameObject go = new GameObject("PerCameraLight");
+            try
+            {
+                Light light = go.AddComponent<Light>();
+                InfinityAdditionalLightData data = go.AddComponent<InfinityAdditionalLightData>();
+                data.SetShape(LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional));
+                data.maxDrawDistance = 0;
+                Assert.IsTrue(LightRecordPack.PackWorld(data, go.transform.localToWorldMatrix, out LightRecord world));
+                // The world set stores a light that is off at the frame's start with no radiance.
+                world.radiance = new Vector4(0, 0, 0, world.radiance.w);
+                data.intensity *= 2.0f;
+                Assert.IsTrue(LightRecordPack.ApplyView(ref world, data, 0, Vector3.zero));
+                Color expected = data.ResolveRadiance();
+                Assert.Greater(expected.r, 0.0f);
+                Assert.AreEqual(expected.r, world.radiance.x, 1e-4f);
+                Assert.AreEqual(expected.g, world.radiance.y, 1e-4f);
+                Assert.AreEqual(expected.b, world.radiance.z, 1e-4f);
+                Assert.AreEqual(light.bounceIntensity, world.radiance.w, 1e-6f, "The indirect multiplier stays.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
+
         [Test]
         public void HasLocalLightList_TrueWhenLocalCountPositive()
         {

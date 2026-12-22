@@ -8,6 +8,8 @@
 #include "GlobalIlluminationRecords.hlsl"
 
 #define GI_PAGE_SIZE 32.0
+// PageAddress.SurfaceBias: how far a hit moves along its surface's normal before its page and cell are chosen.
+#define GI_SURFACE_BIAS 0.0137
 #define GI_TABLE_SIZE uint3(64, 32, 64)
 #define GI_PROBES_PER_AXIS 5u
 #define GI_PROBES_PER_BRICK 125u
@@ -31,7 +33,7 @@ cbuffer GlobalIlluminationUniform
     uint4 atlasBricks;
     // x = normal bias, y = view bias (in finest spacings), z = 1 when receivers sample the field, w unused.
     float4 biasParams;
-    // x = frame index (exact: a runtime surfel's use stamp), yzw unused.
+    // x = the module's solve index (exact: a runtime surfel's use stamp), yzw unused.
     uint4 frameParams;
 };
 

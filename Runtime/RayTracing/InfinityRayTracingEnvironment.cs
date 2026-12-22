@@ -9,6 +9,7 @@ using UnityEngine.Rendering.UnifiedRayTracing;
 using UnityEngine.SceneManagement;
 using InfinityTech.Rendering.MaterialPipeline;
 using InfinityTech.Core;
+using InfinityTech.Core.Geometry;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.RenderGraph;
@@ -184,6 +185,9 @@ namespace InfinityTech.Rendering.Pipeline
         readonly Dictionary<ulong, RayTracingMaterialConstants> m_MaterialConstants = new Dictionary<ulong, RayTracingMaterialConstants>(64);
         // This environment's cursor into MaterialChanges: a later change rebuilds every record.
         int m_MaterialChangeCursor;
+        // The world boxes of the transport instances whose material constants the last sync changed in place, and whether each
+        // is cooked geometry; an instance that is new or left is not a material edit.
+        readonly List<(BoundingBox box, bool cookedGeometry)> m_MaterialEdits = new List<(BoundingBox, bool)>(16);
 
         readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>(128);
 
@@ -208,6 +212,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal int DirtyTransformFirst => m_DirtyTransformEnd > m_DirtyTransformFirst ? m_DirtyTransformFirst : 0;
         internal int DirtyTransformCount => m_DirtyTransformEnd > m_DirtyTransformFirst ? m_DirtyTransformEnd - m_DirtyTransformFirst : 0;
         internal RayTracingGeometryTable GeometryTable => m_GeometryTable;
+        // The last sync's material edits of transport geometry.
+        internal List<(BoundingBox box, bool cookedGeometry)> MaterialEdits => m_MaterialEdits;
         internal bool NeedsBuild => m_NeedsBuild && !m_BuildQueued;
         public ERayTracingBackend BackendKind { get; private set; } = ERayTracingBackend.Unavailable;
         public string BlockReason { get; private set; } = "URT context is not created.";
@@ -398,6 +404,7 @@ namespace InfinityTech.Rendering.Pipeline
             IncrementalAddCount = 0;
             IncrementalUpdateCount = 0;
             IncrementalRemoveCount = 0;
+            m_MaterialEdits.Clear();
 
             bool anyMutation = false;
             if (m_MaterialConstants.Count > 0)
@@ -559,6 +566,7 @@ namespace InfinityTech.Rendering.Pipeline
                                     // The structure holds the mask only: a changed record alone is an upload, not a build.
                                     mutated |= existing.mask != mask;
                                     UpdateAccelRecord(existing.accelHandle, existing.slot, mask, in record);
+                                    CollectMaterialEdit(existing.record, record, mask, mesh, matrix);
                                     existing.mask = mask;
                                     existing.record = record;
                                     IncrementalUpdateCount++;
@@ -727,6 +735,7 @@ namespace InfinityTech.Rendering.Pipeline
                             RayTracingInstanceRecord record = SectionRecord(ownerRecord, section.geometry, NativeSectionMaterial(entry, section.subMesh));
                             if (maskChanged || !record.Equals(section.record))
                             {
+                                CollectMaterialEdit(section.record, record, mask, entry.mesh, entry.localToWorld);
                                 section.record = record;
                                 tracked.sections[i] = section;
                                 UpdateAccelRecord(section.accelHandle, section.slot, mask, in record);
@@ -751,6 +760,14 @@ namespace InfinityTech.Rendering.Pipeline
                 tracked.materialVersion = entry.materialVersion;
             }
             return mutated;
+        }
+
+        void CollectMaterialEdit(in RayTracingInstanceRecord previous, in RayTracingInstanceRecord current, uint mask, Mesh mesh, in Matrix4x4 localToWorld)
+        {
+            if ((mask & RayTracingInstanceRecord.TransportMask) != 0 && !current.HasMaterialOf(previous))
+            {
+                m_MaterialEdits.Add((BoundingBox.Transform(mesh.bounds, localToWorld), (current.flags & RayTracingInstanceRecord.CookedGeometryFlag) != 0));
+            }
         }
 
         // A native renderer that casts shadows occludes light visibility for global illumination, statically when it is a

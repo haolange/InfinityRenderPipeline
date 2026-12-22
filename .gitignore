@@ -20,6 +20,7 @@ ExportedObj/
 Tools/ShaderComposition~/**/bin/
 Tools/GlobalIllumination~/**/bin/
 Tools/SemanticCheck~/bin/
+__pycache__/
 *.unityproj
 *.sln
 *.suo

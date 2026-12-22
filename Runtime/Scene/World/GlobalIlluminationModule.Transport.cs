@@ -11,12 +11,12 @@ namespace InfinityTech.Rendering.SceneModules
 {
     // The runtime transport producer: the gather sources, probe statics and depth moments of shading bricks traced at run time
     // (GlobalIlluminationTransport.urtshader), the same facts a bake cooks. It runs when the transport budget is above 0 or
-    // pages are synthesized, on hardware ray tracing only. A cooked page's bricks enter Valid and a transport geometry change
-    // within the reach makes them Stale; a synthesized page's bricks enter Unproduced and the page publishes only after a
-    // gather that followed their first trace. A hit on cooked geometry in a cooked page resolves to its cooked surfel; any
+    // pages are synthesized, on hardware ray tracing only. A cooked page's bricks enter Valid and a transport geometry or
+    // material change within the reach makes them Stale; a synthesized page's bricks enter Unproduced and the page publishes
+    // only after a gather that followed their first trace. A hit on cooked geometry in a cooked page resolves to its cooked surfel; any
     // other hit finds or allocates a runtime surfel in the hit page's runtime slots (a hash of its cell, facing axis and
     // instance), which the transport lights with the instance's material constants, its direct light and a traced sky
-    // transfer. A gather that reads a runtime surfel marks it used; slots unused for a few gather cycles are swept free and
+    // transfer, read again whenever a brick that hits it is traced. A gather that reads a runtime surfel marks it used; slots unused for a few gather cycles are swept free and
     // advance their generation, so a source that still names them reads as absorbed.
     internal sealed partial class GlobalIlluminationModule
     {
@@ -35,9 +35,12 @@ namespace InfinityTech.Rendering.SceneModules
         PayloadBrick[] m_SynthesizedBricks = Array.Empty<PayloadBrick>();
         // Per directory page: its runtime slots may hold surfels (traced into since it entered transport).
         bool[] m_RuntimeSurfelsTouched = Array.Empty<bool>();
-        // The changed boxes of transport geometry this frame (mesh entities that affect indirect lighting, native static
-        // shadow casters), merged like the occluder boxes.
+        // The changed boxes of transport geometry since bricks were last restaled (mesh entities that affect indirect lighting,
+        // native static shadow casters; moved, changed or with another material), merged like the occluder boxes; and those
+        // of cooked geometry whose material changed, which only synthesized pages read from the instance (a cooked page reads
+        // its cooked surfels, which the material capture evaluates again).
         readonly List<(NVector3 min, NVector3 max)> m_ChangedTransport = new List<(NVector3, NVector3)>(MaxChangedOccluders);
+        readonly List<(NVector3 min, NVector3 max)> m_ChangedCookedMaterials = new List<(NVector3, NVector3)>(MaxChangedOccluders);
         readonly List<(NVector3 min, NVector3 max)> m_DynamicTransportBoxes = new List<(NVector3, NVector3)>(64);
         int m_SeenStaticGridRevision = -1;
         // This frame's shading pages in transport priority (nearest viewer first) and their keys.
@@ -150,7 +153,7 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 return;
             }
-            PageSynthesis.Collect(new ReadOnlySpan<NVector3>(m_InterestPositions, 0, m_InterestCount), PageSynthesis.Radius + 1, m_CookedCoords, m_SynthesisScratch);
+            PageSynthesis.Collect(new ReadOnlySpan<NVector3>(m_InterestPositions, 0, m_InterestCount), PageSynthesis.Radius + 1, m_CookedCoords, m_SynthesizedCoords, m_SynthesisScratch);
             if (m_SynthesisScratch.SetEquals(m_SynthesizedCoords))
             {
                 return;
@@ -212,6 +215,21 @@ namespace InfinityTech.Rendering.SceneModules
             m_ChangedTransport.Add((min, max));
         }
 
+        // The transport instances whose material constants changed this frame wait for the next frame that restales bricks.
+        void CollectMaterialEdits(List<(BoundingBox box, bool cookedGeometry)> edits)
+        {
+            if (!m_RuntimeTransport)
+            {
+                return;
+            }
+            foreach ((BoundingBox box, bool cookedGeometry) in edits)
+            {
+                (cookedGeometry ? m_ChangedCookedMaterials : m_ChangedTransport).Add((ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents)));
+            }
+            MergeBoxes(m_ChangedTransport);
+            MergeBoxes(m_ChangedCookedMaterials);
+        }
+
         // Every Valid brick of a staged shading page within the reach of a changed transport box becomes Stale; an edited static
         // mesh entity restales every brick.
         void RestaleTransportedBricks(MeshWorld meshes)
@@ -223,21 +241,11 @@ namespace InfinityTech.Rendering.SceneModules
             }
             bool staticEdit = meshes.staticGridRevision != m_SeenStaticGridRevision && m_SeenStaticGridRevision >= 0;
             m_SeenStaticGridRevision = meshes.staticGridRevision;
-            if (m_ChangedTransport.Count == 0 && !staticEdit)
+            if (m_ChangedTransport.Count == 0 && m_ChangedCookedMaterials.Count == 0 && !staticEdit)
             {
                 return;
             }
-            if (m_ChangedTransport.Count > MaxChangedOccluders)
-            {
-                NVector3 min = m_ChangedTransport[0].min, max = m_ChangedTransport[0].max;
-                foreach ((NVector3 boxMin, NVector3 boxMax) in m_ChangedTransport)
-                {
-                    min = NVector3.Min(min, boxMin);
-                    max = NVector3.Max(max, boxMax);
-                }
-                m_ChangedTransport.Clear();
-                m_ChangedTransport.Add((min, max));
-            }
+            MergeBoxes(m_ChangedTransport);
             for (int page = 0; page < m_Directory.pageCount; ++page)
             {
                 if (m_Residency.Level(page) != EPageResidency.Shading)
@@ -253,8 +261,13 @@ namespace InfinityTech.Rendering.SceneModules
                     continue;
                 }
                 RestaleBricksNear(page, m_ChangedTransport);
+                if (m_Directory.IsSynthesized(page))
+                {
+                    RestaleBricksNear(page, m_ChangedCookedMaterials);
+                }
             }
             m_ChangedTransport.Clear();
+            m_ChangedCookedMaterials.Clear();
         }
 
         // A cooked page that starts shading: the bake did not see the moving transport geometry standing within its reach.
@@ -265,15 +278,16 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 m_DynamicTransportBoxes.Add((ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents)));
             }
-            if (m_DynamicTransportBoxes.Count > 0)
-            {
-                RestaleBricksNear(page, m_DynamicTransportBoxes);
-            }
+            RestaleBricksNear(page, m_DynamicTransportBoxes);
         }
 
         // Every brick of the page whose box grown by the reach overlaps a box becomes Stale (the page's bricks read once).
         void RestaleBricksNear(int page, List<(NVector3 min, NVector3 max)> boxes)
         {
+            if (boxes.Count == 0)
+            {
+                return;
+            }
             float reach = TransportReach(page);
             NVector3 pageOrigin = PageAddress.OriginOf(m_Directory.pages[page].coord);
             ReadOnlySpan<PayloadBrick> bricks = PageBricks(page);
@@ -327,8 +341,8 @@ namespace InfinityTech.Rendering.SceneModules
             m_TransportKeys[m_TransportPageCount++] = nearest;
         }
 
-        // The traced bricks of this frame within the transport budget, nearest pages first: their gathers and the runs of the
-        // pages whose runtime slots they may fill are due again.
+        // The traced bricks of this frame within the transport budget (BrickTransportTable's order over the pages, nearest
+        // first): their gathers and the runs of the pages whose runtime slots they may fill are due again.
         void ScheduleTransport()
         {
             // Like the Ray visibility producer, transport traces only a ray tracing scene built this frame (it has instances).
@@ -339,7 +353,7 @@ namespace InfinityTech.Rendering.SceneModules
             Array.Sort(m_TransportKeys, m_TransportPages, 0, m_TransportPageCount);
             m_ScheduledWork.Clear();
             m_Transport.Schedule(new ReadOnlySpan<int>(m_TransportPages, 0, m_TransportPageCount), Math.Max(1, settings.transportProbesPerFrame / BrickLayout.ProbesPerBrick),
-                m_FrameIndex, m_ScheduledWork);
+                m_SolveIndex, m_ScheduledWork);
             foreach ((int page, int brick) in m_ScheduledWork)
             {
                 PageAllocation allocation = m_Residency.StagedAllocation(page);
@@ -466,7 +480,7 @@ namespace InfinityTech.Rendering.SceneModules
                 {
                     continue;
                 }
-                m_SweepWork.Add(new uint4((uint)m_Residency.StagedAllocation(page).slot, minAge, (uint)m_FrameIndex, 0u));
+                m_SweepWork.Add(new uint4((uint)m_Residency.StagedAllocation(page).slot, minAge, (uint)m_SolveIndex, 0u));
                 m_SweepCursor = (page + 1) % pageCount;
             }
         }

@@ -5,8 +5,9 @@ using InfinityTech.Rendering.MaterialPipeline;
 namespace InfinityTech.Rendering.Pipeline
 {
     /// <summary>
-    /// The material constants a ray hit reads from its instance record: the linear diffuse reflectance and the linear
-    /// emission of the section's material (MaterialSurfaceConstants, the rule the global illumination bake reads too), packed.
+    /// The material constants a ray hit reads from its instance record: the linear diffuse reflectance, the linear emission
+    /// and whether the section's material draws both sides (MaterialSurfaceConstants, the rules the global illumination bake
+    /// reads too), packed.
     /// </summary>
     internal readonly struct RayTracingMaterialConstants
     {
@@ -19,26 +20,28 @@ namespace InfinityTech.Rendering.Pipeline
         // emissionB, whose bits 16-31 are zero.
         public readonly uint emissionRG;
         public readonly uint emissionB;
+        public readonly bool twoSided;
 
-        RayTracingMaterialConstants(uint albedo, uint emissionRG, uint emissionB)
+        RayTracingMaterialConstants(uint albedo, uint emissionRG, uint emissionB, bool twoSided)
         {
             this.albedo = albedo;
             this.emissionRG = emissionRG;
             this.emissionB = emissionB;
+            this.twoSided = twoSided;
         }
 
         /// <summary>The constants of a material; null (or destroyed) is a section without a material.</summary>
         public static RayTracingMaterialConstants Resolve(Material material)
         {
             MaterialSurfaceConstants.Resolve(material, out Color albedo, out Color emission);
-            return Pack(albedo, emission);
+            return Pack(albedo, emission, MaterialSurfaceConstants.IsTwoSided(material));
         }
 
-        internal static RayTracingMaterialConstants Pack(Color linearAlbedo, Color linearEmission)
+        internal static RayTracingMaterialConstants Pack(Color linearAlbedo, Color linearEmission, bool twoSided)
         {
             uint albedo = UNorm8(linearAlbedo.r) | UNorm8(linearAlbedo.g) << 8 | UNorm8(linearAlbedo.b) << 16 | 0xFFu << 24;
             uint emissionRG = Half(linearEmission.r) | Half(linearEmission.g) << 16;
-            return new RayTracingMaterialConstants(albedo, emissionRG, Half(linearEmission.b));
+            return new RayTracingMaterialConstants(albedo, emissionRG, Half(linearEmission.b), twoSided);
         }
 
         static uint UNorm8(float value) => (uint)math.round(math.saturate(value) * 255.0f);

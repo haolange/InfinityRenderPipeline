@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
 using InfinityTech.Core;
+using InfinityTech.Core.Geometry;
 using InfinityTech.Component;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.GlobalIllumination;
@@ -148,11 +149,18 @@ namespace InfinityTech.Rendering.SceneModules
         /// <param name="skyCommitted">The sky SH the solver reads has been committed (false in a pipeline's first frames).</param>
         /// <param name="hardwareRayTracingReady">The pipeline's ray tracing environment is ready on a hardware backend.</param>
         /// <param name="raySceneBuilt">That environment's scene was built this frame (it has instances).</param>
+        /// <param name="materialEdits">The transport instances whose material constants that scene's sync changed this frame.</param>
         /// <param name="natives">The scene's native renderers (synced this frame): their occluders' changes restale runs.</param>
         public void StageFrame(int frame, List<ViewInterestPoint> views, LightModule lights, MeshWorld meshes, NativeRendererTable natives, bool skyCommitted,
-            bool hardwareRayTracingReady, bool raySceneBuilt)
+            bool hardwareRayTracingReady, bool raySceneBuilt, List<(BoundingBox box, bool cookedGeometry)> materialEdits)
         {
-            if (!enabled || !skyCommitted)
+            if (!enabled)
+            {
+                return;
+            }
+            // Read whether or not this frame stages: the next sync drops them.
+            CollectMaterialEdits(materialEdits);
+            if (!skyCommitted)
             {
                 return;
             }
@@ -178,7 +186,7 @@ namespace InfinityTech.Rendering.SceneModules
                 return;
             }
             m_RaySceneBuilt = raySceneBuilt;
-            m_FrameIndex = frame;
+            ++m_SolveIndex;
             if (m_DirectoryRevision != table.revision || m_DirectoryContentRevision != GlobalIlluminationComponent.s_ContentRevision)
             {
                 RebuildDirectory();
@@ -437,7 +445,7 @@ namespace InfinityTech.Rendering.SceneModules
             {
                 pageRuns = m_FreeRunLists.Count > 0 ? m_FreeRunLists.Pop() : new List<int>(VisibilityRunTable.MaxRunsPerPage);
                 m_PageRuns[page] = pageRuns;
-                m_RunsCreatedFrames[page] = m_FrameIndex;
+                m_RunsCreatedFrames[page] = m_SolveIndex;
                 if (!synthesized)
                 {
                     AddCookedRuns(page, pageRuns, lights);

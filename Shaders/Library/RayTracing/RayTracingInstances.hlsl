@@ -23,6 +23,8 @@ struct RayTracingInstanceRecord
 #define RAY_TRACING_NO_GEOMETRY 0xFFFFFFFFu
 // flags: the instance's geometry is what a global illumination bake cooks as transport geometry.
 #define RAY_TRACING_INSTANCE_COOKED_GEOMETRY 0x01u
+// flags: the section's material draws both sides.
+#define RAY_TRACING_INSTANCE_TWO_SIDED 0x02u
 #define RAY_TRACING_MASK_ALL_INSTANCES 0x01u
 #define RAY_TRACING_MASK_STATIC_OCCLUDERS 0x02u
 #define RAY_TRACING_MASK_DYNAMIC_OCCLUDERS 0x04u

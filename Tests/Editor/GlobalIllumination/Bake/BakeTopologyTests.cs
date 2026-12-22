@@ -161,6 +161,218 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.Greater(surfelSources, 0, "Rays inside the transport distance still find surfels.");
         }
 
+        // The probe stages without light: surfels, placement, probe statics and transport under a short reach.
+        static BakeReport TraceTransport(BakeScene scene, out List<BakePage> pages)
+        {
+            var caster = new BvhRayCaster(scene);
+            BakeSettings settings = BakeSettings.Default(EGlobalIlluminationProfile.Mobile);
+            settings.transportDistance = 12.0f;
+            settings.depthRaysPerTexel = 1;
+            var report = new BakeReport();
+            pages = ProbePlacement.Place(scene, SurfelGeneration.Generate(scene, caster, s_Profile.surfelSpacing), s_Profile);
+            ProbeStaticBake.Bake(pages, caster, s_Profile, settings);
+            TransportBake.Bake(pages, caster, s_Profile, settings, report);
+            return report;
+        }
+
+        static int SurfelSources(List<BakePage> pages, Func<Vector3, bool> probeFilter)
+        {
+            int found = 0, count = s_Profile.gatherDirectionCount;
+            foreach (BakePage page in pages)
+            {
+                foreach (BakeBrick brick in page.bricks)
+                {
+                    for (int p = 0; p < BrickLayout.ProbesPerBrick; ++p)
+                    {
+                        for (int i = 0; i < count && probeFilter(brick.probePositions[p]); ++i)
+                        {
+                            found += ProbeSourceReference.IsSurfel(brick.sources[p * count + i]) ? 1 : 0;
+                        }
+                    }
+                }
+            }
+            return found;
+        }
+
+        // A surface on the face between two cooked pages, where hits round to either side, or a few millimeters off it: every
+        // hit finds the surfels, which lie in the page on the surface's front side.
+        [TestCase(true, 0.0f)]
+        [TestCase(false, 0.0f)]
+        [TestCase(true, -0.005f)]
+        [TestCase(true, -0.01f)]
+        [TestCase(true, 0.005f)]
+        [TestCase(false, 0.005f)]
+        [TestCase(false, 0.01f)]
+        public void Transport_SurfaceOnAPageFace_EveryFrontHitFindsASurfel(bool facesUp, float height)
+        {
+            var scene = new BakeScene { volumeMin = new Vector3(0.0f, -8.0f, 0.0f), volumeMax = new Vector3(32.0f, 8.0f, 32.0f) };
+            Vector3 a = new Vector3(0.0f, height, 0.0f), b = new Vector3(0.0f, height, 32.0f), c = new Vector3(32.0f, height, 32.0f), d = new Vector3(32.0f, height, 0.0f);
+            var surface = new BakeSurface { albedo = new Vector3(0.5f), owner = 1 };
+            if (facesUp)
+            {
+                scene.AddQuad(a, b, c, d, surface);
+            }
+            else
+            {
+                scene.AddQuad(a, d, c, b, surface);
+            }
+            Assert.AreEqual(facesUp ? 1.0f : -1.0f, scene.TriangleNormal(0).Y);
+            BakeReport report = TraceTransport(scene, out List<BakePage> pages);
+            foreach (BakePage page in pages)
+            {
+                Assert.AreEqual(page.coord.y == (facesUp ? 0 : -1), page.surfels.Count > 0, $"page {page.coord} holds the surfels of its own side only");
+            }
+            Assert.Greater(SurfelSources(pages, p => facesUp ? p.Y > 0.5f : p.Y < -0.5f), 0);
+            Assert.AreEqual(0, report.noSurfelAbsorptions);
+            Assert.AreEqual(0, report.outsideVolumeAbsorptions);
+        }
+
+        // A thin two-sided sheet has a surfel on each side, absorbs no ray and invalidates no probe.
+        [Test]
+        public void TwoSidedSheet_IsRelitFromBothSides()
+        {
+            var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(32.0f) };
+            scene.AddQuad(new Vector3(15.5f, 10.0f, 10.0f), new Vector3(15.5f, 18.0f, 10.0f), new Vector3(15.5f, 18.0f, 18.0f), new Vector3(15.5f, 10.0f, 18.0f),
+                new BakeSurface { albedo = new Vector3(0.5f), owner = 1, doubleSided = true });
+            BakeReport report = TraceTransport(scene, out List<BakePage> pages);
+            int left = 0, right = 0;
+            foreach (BakeSurfel surfel in pages[0].surfels)
+            {
+                left += surfel.normal.X < -0.99f ? 1 : 0;
+                right += surfel.normal.X > 0.99f ? 1 : 0;
+            }
+            Assert.AreEqual(64, left, "8 x 8 m at a spacing of 1 m, seen from -X");
+            Assert.AreEqual(64, right, "the same sheet seen from +X");
+            Assert.AreEqual(0, report.noSurfelAbsorptions);
+            Assert.AreEqual(0, report.backFaceAbsorptions);
+            Assert.Greater(SurfelSources(pages, p => p.X < 15.5f), 0);
+            Assert.Greater(SurfelSources(pages, p => p.X > 15.5f), 0);
+            foreach (BakeBrick brick in pages[0].bricks)
+            {
+                CollectionAssert.DoesNotContain(brick.valid, false);
+            }
+        }
+
+        // The captures of a scene whose probes are all usable: placement and binding without the probe stages.
+        static List<BakeReflectionCapture> PlaceCaptures(BakeScene scene, int maxCaptures)
+        {
+            var caster = new BvhRayCaster(scene);
+            List<BakePage> pages = ProbePlacement.Place(scene, SurfelGeneration.Generate(scene, caster, s_Profile.surfelSpacing), s_Profile);
+            foreach (BakePage page in pages)
+            {
+                foreach (BakeBrick brick in page.bricks)
+                {
+                    Array.Fill(brick.valid, true);
+                }
+            }
+            return ReflectionPlacement.Place(scene, pages, caster, s_Profile, maxCaptures);
+        }
+
+        // One capture reaches 8 m: a small share of any large volume's surface, which still deserves captures.
+        [Test]
+        public void ReflectionPlacement_CoversOpenGroundLargerThanOneCapture()
+        {
+            var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(64.0f, 32.0f, 64.0f) };
+            scene.AddQuad(new Vector3(0.0f, 0.37f, 0.0f), new Vector3(0.0f, 0.37f, 64.0f), new Vector3(64.0f, 0.37f, 64.0f), new Vector3(64.0f, 0.37f, 0.0f),
+                new BakeSurface { albedo = new Vector3(0.5f), owner = 1 });
+            List<BakeReflectionCapture> captures = PlaceCaptures(scene, 32);
+            Assert.Greater(captures.Count, 8, "64 x 64 m of ground holds more than eight discs of 8 m radius.");
+            for (int i = 0; i < captures.Count; ++i)
+            {
+                for (int j = 0; j < i; ++j)
+                {
+                    Assert.Greater(Vector3.Distance(captures[i].center, captures[j].center), 4.0f, "Captures spread over the ground.");
+                }
+            }
+        }
+
+        // A closed hall of 70 m: from every capture one end wall lies beyond the 32 m a texel's ray reaches.
+        [Test]
+        public void ReflectionCapture_InAHallLongerThanItsRays_NeverSeesTheSky()
+        {
+            var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(96.0f, 32.0f, 32.0f) };
+            // No two walls stand equally far from a capture: a texel's diagonal ray would then run along their shared edge.
+            BakeTestScenes.AddRoom(scene, new Vector3(4.3f, 4.6f, 4.1f), new Vector3(74.3f, 9.7f, 12.5f), new Vector3(0.5f), Vector3.Zero, 1);
+            List<BakeReflectionCapture> captures = PlaceCaptures(scene, 2);
+            Assert.Greater(captures.Count, 0);
+            int absorbed = 0;
+            foreach (BakeReflectionCapture capture in captures)
+            {
+                foreach (ReflectionBinding binding in capture.bindings)
+                {
+                    Assert.AreNotEqual(ProbeSourceReference.Sky, binding.surfelReference, $"capture {capture.center} sees the sky through a closed hall");
+                    Assert.AreEqual(0u, binding.detail >> 24, "no texel has a sky fraction");
+                    absorbed += binding.surfelReference == ProbeSourceReference.Absorb ? 1 : 0;
+                }
+            }
+            Assert.Greater(absorbed, 0, "The far end wall absorbs.");
+        }
+
+        // The cooked visibility of one light at the floor's surfels, by position: a 32 x 32 m floor under a horizontal blocker.
+        static List<(Vector3 position, byte value)> FloorVisibility(BakeLight light, Vector2 blockerMin, Vector2 blockerMax, float blockerHeight)
+        {
+            var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(32.0f) };
+            BakeSurface Surface(uint owner) => new BakeSurface { albedo = new Vector3(0.5f), owner = owner, castsShadow = true, renderingLayers = 1 };
+            void Slab(float x0, float z0, float x1, float z1, float y, uint owner)
+                => scene.AddQuad(new Vector3(x0, y, z0), new Vector3(x0, y, z1), new Vector3(x1, y, z1), new Vector3(x1, y, z0), Surface(owner));
+            Slab(0.0f, 0.0f, 32.0f, 32.0f, 0.37f, 1);
+            Slab(blockerMin.X, blockerMin.Y, blockerMax.X, blockerMax.Y, blockerHeight, 2);
+            light.castShadows = true;
+            light.cullingMask = -1;
+            light.casterLayers = 1;
+            scene.lights.Add(light);
+            var caster = new BvhRayCaster(scene);
+            List<BakePage> pages = ProbePlacement.Place(scene, SurfelGeneration.Generate(scene, caster, s_Profile.surfelSpacing), s_Profile);
+            VisibilityBake.Bake(scene, pages, caster, BakeSettings.Default(EGlobalIlluminationProfile.Mobile));
+            var values = new List<(Vector3, byte)>();
+            for (int s = 0; s < pages[0].surfels.Count; ++s)
+            {
+                if (pages[0].surfels[s].position.Y < 1.0f)
+                {
+                    values.Add((pages[0].surfels[s].position, pages[0].visibility[0][s]));
+                }
+            }
+            Assert.AreEqual(1024, values.Count);
+            return values;
+        }
+
+        // A box spot's rays are parallel: a 4 x 4 m blocker shadows the 4 x 4 m of floor below it, not its projection from the light.
+        [Test]
+        public void Visibility_OfABoxSpot_IsCastAlongItsAxis()
+        {
+            var light = new BakeLight { kind = EBakeLightKind.Point, position = new Vector3(16.0f, 10.0f, 16.0f), direction = -Vector3.UnitY, right = Vector3.UnitX,
+                range = 40.0f, collimated = true };
+            foreach ((Vector3 position, byte value) in FloorVisibility(light, new Vector2(8.0f, 14.0f), new Vector2(12.0f, 18.0f), 5.0f))
+            {
+                bool below = position.X > 8.0f && position.X < 12.0f && position.Z > 14.0f && position.Z < 18.0f;
+                Assert.AreEqual(below ? 0 : 255, value, $"surfel {position}");
+            }
+        }
+
+        // A 4 x 4 m rectangle over the edge of a blocker leaves a penumbra on the floor, where the same light as a point is all or nothing.
+        [Test]
+        public void Visibility_OfARectangle_HasAPenumbra()
+        {
+            var light = new BakeLight { kind = EBakeLightKind.Point, position = new Vector3(16.0f, 10.0f, 16.0f), direction = -Vector3.UnitY, right = Vector3.UnitX,
+                range = 40.0f, rectangle = new Vector2(4.0f) };
+            int partial = 0;
+            foreach ((Vector3 position, byte value) in FloorVisibility(light, Vector2.Zero, new Vector2(16.0f, 32.0f), 5.0f))
+            {
+                // Seen from the floor, the blocker's edge projects the emitter's 14..18 m in x onto about 14..18 m.
+                if (position.X < 13.0f || position.X > 19.0f)
+                {
+                    Assert.AreEqual(position.X < 13.0f ? 0 : 255, value, $"surfel {position}");
+                }
+                partial += value > 0 && value < 255 ? 1 : 0;
+            }
+            Assert.Greater(partial, 64, "The penumbra spans several rows of 32 surfels.");
+            light.rectangle = Vector2.Zero;
+            foreach ((Vector3 _, byte value) in FloorVisibility(light, Vector2.Zero, new Vector2(16.0f, 32.0f), 5.0f))
+            {
+                Assert.IsTrue(value == 0 || value == 255);
+            }
+        }
+
         [Test]
         public void Transport_UnderOpenSky_SeesTheSky()
         {

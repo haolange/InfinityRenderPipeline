@@ -128,7 +128,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             get;
             private set;
         }
-        /// <summary>Static cell-grid generation. Motion of a dynamic entity does not change it.</summary>
+        /// <summary>
+        /// Static cell-grid generation: the static entities' membership, poses, layers and visible, shadow and indirect flags.
+        /// Motion of a dynamic entity does not change it.
+        /// </summary>
         internal int staticGridRevision
         {
             get;

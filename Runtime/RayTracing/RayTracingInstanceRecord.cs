@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline
         public uint renderingLayerMask;
         // The owner index of this instance's surfels in the global illumination data; NoSurfelOwner when it has none.
         public uint surfelOwner;
-        // CookedGeometryFlag.
+        // CookedGeometryFlag, TwoSidedFlag.
         public uint flags;
         // The section's first position in the geometry table's position pool; its triangle indices are relative to it.
         // NoGeometry when the section has no geometry.
@@ -42,6 +42,8 @@ namespace InfinityTech.Rendering.Pipeline
         // (GlobalIlluminationSceneExtraction): a static mesh entity flagged AffectIndirect, or a native renderer that is a static
         // shadow caster and casts shadows.
         public const uint CookedGeometryFlag = 0x01u;
+        // The section's material draws both sides (RayTracingMaterialConstants.twoSided): a hit on either is a front hit.
+        public const uint TwoSidedFlag = 0x02u;
         // Instance masks: every instance, the static and the dynamic global illumination occluders (visibility rays trace
         // both) and the transport geometry.
         public const uint AllInstancesMask = 0x01u;
@@ -72,6 +74,7 @@ namespace InfinityTech.Rendering.Pipeline
             record.albedo = material.albedo;
             record.emissionRG = material.emissionRG;
             record.emissionB = material.emissionB;
+            record.flags |= material.twoSided ? TwoSidedFlag : 0u;
             return record;
         }
 
@@ -88,9 +91,12 @@ namespace InfinityTech.Rendering.Pipeline
         /// <summary>A mesh entity is cooked geometry when it is static and affects indirect lighting.</summary>
         public static bool IsCookedGeometry(EMeshEntityFlags flags, bool dynamic) => !dynamic && (flags & EMeshEntityFlags.AffectIndirect) != 0;
 
+        /// <summary>The two records' sections carry the same material constants.</summary>
+        public bool HasMaterialOf(in RayTracingInstanceRecord other)
+            => albedo == other.albedo && emissionRG == other.emissionRG && emissionB == other.emissionB && ((flags ^ other.flags) & TwoSidedFlag) == 0;
+
         public bool Equals(in RayTracingInstanceRecord other)
             => layer == other.layer && renderingLayerMask == other.renderingLayerMask && surfelOwner == other.surfelOwner && flags == other.flags
-            && geometryVertexBase == other.geometryVertexBase && geometryIndexBase == other.geometryIndexBase
-            && albedo == other.albedo && emissionRG == other.emissionRG && emissionB == other.emissionB;
+            && geometryVertexBase == other.geometryVertexBase && geometryIndexBase == other.geometryIndexBase && HasMaterialOf(other);
     }
 }

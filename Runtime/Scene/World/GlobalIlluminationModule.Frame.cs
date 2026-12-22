@@ -57,7 +57,10 @@ namespace InfinityTech.Rendering.SceneModules
         int m_ScheduledCount, m_ShadingCount;
         readonly List<(int page, int unit)> m_ScheduledWork = new List<(int, int)>(4096);
         readonly HashSet<int> m_SeamPagesThisFrame = new HashSet<int>();
-        int m_MaxVisibilitySurfels, m_VisibilitySurfelsUsed, m_RefreshCursor, m_FrameIndex;
+        int m_MaxVisibilitySurfels, m_VisibilitySurfelsUsed, m_RefreshCursor;
+        // The number of the frame being staged, which every schedule, stamp and version of the module compares: it advances with
+        // each staged frame, because several Render calls share Time.frameCount, which stands still in Edit mode.
+        int m_SolveIndex;
         bool m_RefreshRefused;
         bool m_FrameBuilt;
 
@@ -256,7 +259,7 @@ namespace InfinityTech.Rendering.SceneModules
                 ResidencyPage entry = m_Directory.pages[page];
                 bool synthesized = m_Directory.IsSynthesized(page);
                 // A page owes a complete relight when it enters and again when its runs are created (the frame after it entered).
-                if (enteredTransport || m_RunsCreatedFrames[page] == m_FrameIndex)
+                if (enteredTransport || m_RunsCreatedFrames[page] == m_SolveIndex)
                 {
                     m_RelightSchedule.Enter(page, RelightChunks(entry.surfelCount));
                 }
@@ -271,7 +274,7 @@ namespace InfinityTech.Rendering.SceneModules
                     {
                         // A cooked page's bricks hold their cooked transport, except within the reach of moving transport
                         // geometry the bake did not see; a synthesized page's are traced first.
-                        m_Transport.Enter(page, entry.brickCount, !synthesized, m_FrameIndex);
+                        m_Transport.Enter(page, entry.brickCount, !synthesized, m_SolveIndex);
                         if (!synthesized)
                         {
                             RestaleBricksNearDynamicTransport(page);
@@ -359,7 +362,7 @@ namespace InfinityTech.Rendering.SceneModules
             // Relight: 64-surfel chunks within the budget (owed passes of entered pages first, then the longest unrelit).
             m_ScheduledWork.Clear();
             m_RelightSchedule.Schedule(new ReadOnlySpan<int>(m_ScheduledPages, 0, m_ScheduledCount), new ReadOnlySpan<int>(m_ScheduledUnits, 0, m_ScheduledCount),
-                Math.Max(1, settings.relightSurfelsPerFrame / RelightChunkSize), m_FrameIndex, m_ScheduledWork);
+                Math.Max(1, settings.relightSurfelsPerFrame / RelightChunkSize), m_SolveIndex, m_ScheduledWork);
             foreach ((int page, int chunk) in m_ScheduledWork)
             {
                 m_RelightChunks.Add((uint)m_Residency.StagedAllocation(page).slot | (uint)chunk << 12);
@@ -368,7 +371,7 @@ namespace InfinityTech.Rendering.SceneModules
             // Gather: bricks within the budget, and the seams of every page a gathered brick belongs to.
             m_ScheduledWork.Clear();
             m_GatherSchedule.Schedule(new ReadOnlySpan<int>(m_ShadingPages, 0, m_ShadingCount), new ReadOnlySpan<int>(m_ShadingBrickCounts, 0, m_ShadingCount),
-                Math.Max(1, settings.gatherBricksPerFrame), m_FrameIndex, m_ScheduledWork);
+                Math.Max(1, settings.gatherBricksPerFrame), m_SolveIndex, m_ScheduledWork);
             int lastSeamPage = -1;
             foreach ((int page, int brick) in m_ScheduledWork)
             {
@@ -671,6 +674,9 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // Receivers sample once a committed frame uploaded the field; a position outside the shading pages is a miss.
-        public GlobalIlluminationUniform ResolveUniform(int frameIndex) => GlobalIlluminationUniform.Create(profile, m_Capacity, m_FieldPublished, frameIndex);
+        public GlobalIlluminationUniform ResolveUniform() => GlobalIlluminationUniform.Create(profile, m_Capacity, m_FieldPublished, m_SolveIndex);
+
+        // The staged frame's number as the ray producers read it.
+        public int solveIndex => m_SolveIndex;
     }
 }

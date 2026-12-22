@@ -71,16 +71,16 @@ StructuredBuffer<uint4> SRV_GlobalIlluminationShadowWork;
 StructuredBuffer<GlobalIlluminationShadowView> SRV_GlobalIlluminationShadowViews;
 Texture2D<float> SRV_GlobalIlluminationShadowAtlas;
 
-// The relit reflection captures: their texels' bindings, one work entry per relit slot (x = first binding, y = the capture's
-// page slot, z = mask of the faces relit this frame, w = face resolution), the entry of this dispatch and its slot's 6-slice
-// target (CubemapFaceDirection layout).
-// Runtime surfel slots (GlobalIlluminationTransport.urtshader): x = key (0: free), y = generation (bits 26-31) and the frame a
-// trace or gather last used the surfel. A gather marks what it reads; the sweep frees what no gather read for long.
+// Runtime surfel slots (RUNTIME_SURFEL_* in GlobalIlluminationRecords.hlsl), which GlobalIlluminationTransport.urtshader
+// allocates. A gather marks what it reads; the sweep frees what no gather read for long.
 RWStructuredBuffer<uint2> UAV_GlobalIlluminationSurfelRuntime;
 RWStructuredBuffer<SurfelRecord> UAV_GlobalIlluminationSurfels;
 // One entry per swept page: x = page slot, y = least age of a freed surfel, z = frame.
 StructuredBuffer<uint4> SRV_GlobalIlluminationSweepWork;
 
+// The relit reflection captures: their texels' bindings, one work entry per relit slot (x = first binding, y = the capture's
+// page slot, z = mask of the faces relit this frame, w = face resolution), the entry of this dispatch and its slot's 6-slice
+// target (CubemapFaceDirection layout).
 StructuredBuffer<ReflectionBinding> SRV_GlobalIlluminationReflectionBindings;
 StructuredBuffer<uint4> SRV_GlobalIlluminationReflectionWork;
 uint GlobalIlluminationReflectionEntry;
@@ -342,11 +342,11 @@ bool TouchRuntimeSurfel(uint source, ProbePageRecord page)
     uint sourcePage = SRV_GlobalIlluminationDependencies[page.dependencyBase + SourceDependency(source)];
     uint surfelIndex = SRV_GlobalIlluminationPages[sourcePage].surfelBase + SourceSurfel(source);
     uint2 slot = UAV_GlobalIlluminationSurfelRuntime[surfelIndex];
-    if (slot.x == 0u || (slot.y >> 26) != generation)
+    if (slot.x == 0u || (slot.y >> RUNTIME_SURFEL_GENERATION_SHIFT) != generation)
     {
         return false;
     }
-    UAV_GlobalIlluminationSurfelRuntime[surfelIndex].y = (generation << 26) | (frameParams.x & 0x3FFFFFFu);
+    UAV_GlobalIlluminationSurfelRuntime[surfelIndex].y = (generation << RUNTIME_SURFEL_GENERATION_SHIFT) | (frameParams.x & RUNTIME_SURFEL_FRAME_MASK);
     return true;
 }
 
@@ -583,13 +583,13 @@ void SweepRuntimeSurfels(uint3 id : SV_DispatchThreadID)
     }
     uint surfelIndex = page.surfelBase + pageSurfel;
     uint2 slot = UAV_GlobalIlluminationSurfelRuntime[surfelIndex];
-    uint age = (work.z - (slot.y & 0x3FFFFFFu)) & 0x3FFFFFFu;
+    uint age = (work.z - (slot.y & RUNTIME_SURFEL_FRAME_MASK)) & RUNTIME_SURFEL_FRAME_MASK;
     if (slot.x == 0u || age < work.y)
     {
         return;
     }
-    uint next = (slot.y >> 26) % 63u + 1u;
-    UAV_GlobalIlluminationSurfelRuntime[surfelIndex] = uint2(0u, next << 26);
+    uint next = (slot.y >> RUNTIME_SURFEL_GENERATION_SHIFT) % 63u + 1u;
+    UAV_GlobalIlluminationSurfelRuntime[surfelIndex] = uint2(0u, next << RUNTIME_SURFEL_GENERATION_SHIFT);
     SurfelRecord surfel = UAV_GlobalIlluminationSurfels[surfelIndex];
     surfel.ownerFlags |= SURFEL_DISABLED;
     UAV_GlobalIlluminationSurfels[surfelIndex] = surfel;

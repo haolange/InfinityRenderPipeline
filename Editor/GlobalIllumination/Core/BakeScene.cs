@@ -14,7 +14,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         // Per position: the first texture coordinate and the RGBA8 vertex color the material capture evaluates.
         public readonly List<Vector2> uvs = new List<Vector2>();
         public readonly List<uint> colors = new List<uint>();
-        // Three per triangle, counter-clockwise seen from the front face.
+        // Three per triangle, counter-clockwise seen from the front face. A double-sided surface is two triangles of the same
+        // vertices, one facing each way, so each side has its own surfels.
         public readonly List<int> indices = new List<int>();
         // One per triangle.
         public readonly List<BakeSurface> surfaces = new List<BakeSurface>();
@@ -52,6 +53,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             indices.Add(first + 1);
             indices.Add(first + 2);
             surfaces.Add(surface);
+            if (surface.doubleSided)
+            {
+                indices.Add(first);
+                indices.Add(first + 2);
+                indices.Add(first + 1);
+                surfaces.Add(surface);
+            }
         }
 
         /// <summary>The bounds of every caster triangle (empty scene: the volume).</summary>
@@ -88,7 +96,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public Vector3 emission;
         // The owner (one renderer's submesh, numbered from 1 by the adapter); surfels and ray tracing instances carry it.
         public uint owner;
-        // A double-sided surface has front faces both ways (no absorbing back face).
+        // A double-sided surface has front faces both ways (no absorbing back face): a ray hits either of its two coincident
+        // triangles, and both count as front.
         public bool doubleSided;
         // Occluder of light visibility: whether it casts shadows, and the layer and rendering layers a light's culling mask
         // and caster layers filter (RayTracingInstancePassesCasterFilter's rule).
@@ -108,14 +117,20 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     public struct BakeLight
     {
         public EBakeLightKind kind;
-        // Point: world position; Directional: the direction light travels.
+        // Point: world position of the emitter's center; Directional: the direction light travels; both for a box light.
         public Vector3 position;
         public Vector3 direction;
+        // The emitter's right axis, which with the direction orients a disc or a rectangle.
+        public Vector3 right;
         // Radiance scale (E/pi at unit distance for a point light, E/pi for a directional one).
         public Vector3 intensity;
         public float range;
-        // Angular radius (directional) or source radius (point) for soft visibility.
+        // Tangent of the angular radius (directional) or source disc radius (point) for soft visibility.
         public float size;
+        // Width and height of a rectangular emitter, zero for any other.
+        public Vector2 rectangle;
+        // A collimated emitter (box spot): every point is lit along the direction, from the plane through the position.
+        public bool collimated;
         public bool castShadows;
         // The light's culling mask and caster layers: which occluders it takes (BakeSurface.Occludes).
         public int cullingMask;

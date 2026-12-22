@@ -83,6 +83,10 @@ struct GlobalIlluminationShadowView
 #define SURFEL_RESIDENT_PROBE_REF (1u << 31)
 #define SURFEL_SKY_TRANSFER_SCALE 0.3257
 #define SURFEL_RADIUS_RANGE 4.0
+// A runtime surfel slot (uint2): x = key (0: free); y = generation (bits 26-31) and the staged frame (the module's solve
+// index) in which a trace or gather last used it (bits 0-25).
+#define RUNTIME_SURFEL_GENERATION_SHIFT 26
+#define RUNTIME_SURFEL_FRAME_MASK 0x3FFFFFFu
 #define VISIBILITY_RUN_WEIGHT (1u << 20)
 #define VISIBILITY_RUN_CONSTANT (1u << 21)
 #define PROBE_SOURCE_SKY 0xFFFFFFFFu

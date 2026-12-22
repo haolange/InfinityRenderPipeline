@@ -203,15 +203,16 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 }
             }
             Vector3 position = ProjectOnTriangle(scene, nearestTriangle, centroid);
+            normal = Vector3.Normalize(normal);
             var surfel = new BakeSurfel
             {
                 position = position,
-                normal = Vector3.Normalize(normal),
+                normal = normal,
                 radius = MathF.Sqrt(totalArea / MathF.PI),
                 albedo = albedo / totalArea,
                 emission = emission / totalArea,
                 owner = owner,
-                page = PageAddress.CoordOf(position),
+                page = PageAddress.CoordOf(position + normal * PageAddress.SurfaceBias),
             };
             ResolveCapture(scene, nearestTriangle, position, ref surfel);
             return surfel;
