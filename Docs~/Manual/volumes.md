@@ -35,7 +35,7 @@ This component has no resolve-sample count and no resolve radius. **Denoise Mode
 2. `SSGITemporal` reprojects against `HistoryDepthBuffer`, `HistoryGBufferB`, and motion vectors with Karis-compressed `YCoCg` neighborhood clipping (`maxNeighborY`), IGN-dithered `R8_UNorm` confidence, and second-moment compressed-luma temporal variance (`R8_UNorm`), with no per-effect age buffer.
 3. Spatial denoising runs according to **Denoise Mode**:
    - **SVGF**: `SSGISpatial` runs 5 passes of variance-guided A-trous filtering (steps `1, 2, 4, 8, 16`), writing Pass 0 (`step = 1`) back to recurrent history and running Passes `1..4` in pass-local scratch (zero `HistorySSGINarrow*` allocation).
-   - **TwoPhase**: `Temporal1 → SpatialWide (6.0 m) → Temporal2 → SpatialNarrow (3.0 m)` runs `SSGISpatialPoisson` using a 32-tap golden-angle Poisson disk on reconstructed macro tangent planes with optional `OcclusionBuffer` modulation and conditional `HistorySSGINarrow*` allocation.
+   - **TwoPhase**: `SSGI_Temporal1 → SSGI_SpatialWide (6.0 m) → SSGI_Temporal2 → SSGI_SpatialNarrow (3.0 m)` runs `SSGISpatialPoisson` using a 32-tap golden-angle Poisson disk on reconstructed macro tangent planes with optional `OcclusionBuffer` modulation and conditional `HistorySSGINarrow*` allocation.
 4. Bilateral upsample always writes full resolution from the filtered result with relaxed normal (`pow(..., 4)`) and relative eye-depth weighting, including the shorter last interval on an odd edge, multiplying by `Intensity Scale`.
 
 Missed rays add no radiance; that portion of the pixel keeps its baked or sky indirect diffuse. Invalid and off-screen history contribute nothing.

@@ -40,6 +40,8 @@ Checks
   generationname   no type, file or living-document line carries a generation version (V2, V3)
   agentsize        AGENTS.md stays at or below 15 KiB, the shortest living document
   docfacts         no sentence of 80 or more characters appears in both AGENTS.md and ARCHITECTURE.md
+  docsymbols       every identifier and file path in an inline code span of a living document (AGENTS, ARCHITECTURE, README,
+                   Manual, Style) exists in the package, or DOC_EXTERNAL_SYMBOLS names why it cannot
   legacyresidue    no [Obsolete], FormerlySerializedAs or Legacy/Deprecated/Compat/Migrate identifier in package code
   unusedtypes      every type declared in Runtime is referenced outside its declaration
   assemblies       Infinity assemblies grant InternalsVisibleTo to each Infinity consumer; diagnostics exist only for UNITY_EDITOR or UNITY_ENABLE_CHECKS
@@ -1339,6 +1341,103 @@ def check_doc_facts(repo, out):
         out.append(('ERROR', 'docfacts', 'stated in both AGENTS.md and ARCHITECTURE.md: ' + sentence[:120]))
 
 
+# Names a living document may quote although the package does not contain them, by the reason it does not.
+DOC_EXTERNAL_SYMBOLS = {
+    # Engine, driver, .NET and command-line names the package describes and does not call.
+    'platform': """ArrayPool Blit CLEAR DXGI_FORMAT_R11G11B10_FLOAT DrawUIOverlay EnablePlaymode ForceNoMotion FormerlySerializedAs
+        GetTemporaryRT GraphicsStateCollection MotionVectorGenerationMode NativeInputSystem NotifyBeforeUpdate PRESERVE
+        ProfilerSession ScriptingProfiler ShaderVariantCollection WalkScriptingMetaData WarmUp _UnityFBInput* blackTexture
+        consoleLogPath dotnet duplicated mono_string_new screenshot xlatMtlMain""",
+    # A stand-in the reader replaces.
+    'placeholder': """NAME RasterXXXPass XxxPass XxxPassData XxxPassUtilityData _Bound _BoundProperty _FEATURE _KEYWORD _OtherTexture
+        _PascalCase _Prop _Property _Texture _UPPER_SNAKE""",
+    # A name fragment, a comment tag or a file the rules forbid.
+    'notation': 'DESIGN Handle RECORD Revision SFloat TODO UNorm',
+    # Content of the Example project.
+    'project': 'Scene_Landscape',
+}
+DOC_SYMBOL_ROOTS = ('Runtime', 'Editor', 'Shaders', 'Tests', 'Tools')
+DOC_COMMENTED = ('.cs', '.hlsl', '.compute', '.shader', '.urtshader', '.infinityshader', '.infinityshaderlib', '.template')
+DOC_PLAIN = ('.py', '.sh', '.ps1', '.json', '.asmdef', '.asmref', '.csproj')
+DOC_FENCE = re.compile(r'(?ms)^```.*?^```[^\n]*$')
+DOC_PATH = re.compile(r'(?<![\w.*/~<>-])[\w.~/-]*[\w~-]\.(?:cs|hlsl|compute|shader|urtshader|infinityshader|infinityshaderlib|py|sh|ps1|'
+                      r'asmdef|asmref|json|md)(?![\w.])')
+DOC_PLACEHOLDER = re.compile(r'(?<![A-Za-z0-9])<[^<>`]*>')
+DOC_WORD = re.compile(r'(?<![\w*])[A-Za-z_*][\w*]*')
+
+
+def living_documents(repo):
+    names = ['AGENTS.md', 'ARCHITECTURE.md', 'README.md']
+    for folder in ('Docs~/Manual', 'Docs~/Project/Style'):
+        directory = os.path.join(repo, folder)
+        if os.path.isdir(directory):
+            names += [f'{folder}/{name}' for name in sorted(os.listdir(directory)) if name.endswith('.md')]
+    return [name for name in names if os.path.exists(os.path.join(repo, name))]
+
+
+def package_vocabulary(repo):
+    """Identifiers of package code outside comments, plus file and folder names; and every repository file path."""
+    words, paths = set(re.findall(r'^  ([a-z]+) ', __doc__, re.M)), []
+    for directory, folders, files in os.walk(repo):
+        folders[:] = [name for name in folders if not name.startswith('.') and name != '__pycache__']
+        relative = os.path.relpath(directory, repo).replace('\\', '/')
+        paths += [f'/{name}' if relative == '.' else f'/{relative}/{name}' for name in files]
+        if relative.split('/')[0] not in DOC_SYMBOL_ROOTS:
+            continue
+        words.update(re.findall(r'\w+', relative))
+        for name in files:
+            if name.endswith('.meta'):
+                continue
+            words.update(re.findall(r'\w+', name))
+            # The gate's own sources quote names that must not count as package code.
+            if name.endswith(DOC_COMMENTED):
+                words.update(re.findall(r'[A-Za-z_]\w*', without_comments(read(os.path.join(directory, name)))))
+            elif name.endswith(DOC_PLAIN) and relative != 'Tools/StaticCheck':
+                words.update(re.findall(r'[A-Za-z_]\w*', read(os.path.join(directory, name))))
+    if os.path.exists(os.path.join(repo, 'package.json')):
+        words.update(re.findall(r'[A-Za-z_]\w*', read(os.path.join(repo, 'package.json'))))
+    return words, paths
+
+
+def check_doc_symbols(repo, out, external=None):
+    documents = living_documents(repo)
+    if not documents:
+        return
+    words, paths = package_vocabulary(repo)
+    listed = {name: reason for reason, names in (DOC_EXTERNAL_SYMBOLS if external is None else external).items() for name in names.split()}
+    names = '\n'.join(sorted(words))
+    suffixes = {path[index:] for path in paths for index, character in enumerate(path) if character == '/'}
+    known, quoted = {}, set()
+
+    def exists(word):
+        if word not in known:
+            pattern = word if '*' in word else word + '*' if word.endswith('_') else None
+            known[word] = word in words if pattern is None else \
+                re.search('(?m)^' + r'\w*'.join(map(re.escape, pattern.split('*'))) + '$', names) is not None
+        return known[word]
+
+    for document in documents:
+        text = DOC_FENCE.sub(lambda match: '\n' * match.group().count('\n'), read(os.path.join(repo, document)))
+        for number, line in enumerate(text.split('\n'), 1):
+            for span in re.findall(r'`([^`]+)`', line):
+                for path in DOC_PATH.findall(span):
+                    stem = os.path.splitext(os.path.basename(path))[0]
+                    if stem in listed:
+                        quoted.add(stem)
+                    elif '/' + path.lstrip('/') not in suffixes:
+                        out.append(('ERROR', 'docsymbols', f'{document}:{number}: no file {path}'))
+                for word in DOC_WORD.findall(DOC_PLACEHOLDER.sub(' ', DOC_PATH.sub(' ', span))):
+                    if word in listed:
+                        quoted.add(word)
+                    elif len(word.replace('*', '')) >= 4 and not exists(word):
+                        out.append(('ERROR', 'docsymbols', f'{document}:{number}: {word} is not in the package'))
+    for word, reason in sorted(listed.items()):
+        if word not in quoted:
+            out.append(('ERROR', 'docsymbols', f'DOC_EXTERNAL_SYMBOLS {reason}: {word} is quoted by no living document'))
+        elif exists(word):
+            out.append(('ERROR', 'docsymbols', f'DOC_EXTERNAL_SYMBOLS {reason}: {word} exists in the package'))
+
+
 # Unity concept names that contain a flagged word but are not compatibility residue.
 LEGACY_ALLOWED = {'LegacyLightProbes', 'BuiltinLegacy'}
 # Members a Unity interface still requires although Unity marks them obsolete.
@@ -1635,7 +1734,7 @@ def main():
                      ('meshbindings', check_mesh_bindings), ('meshsubmit', check_mesh_submit),
                      ('meshpasses', check_mesh_passes), ('meshmechanism', check_mesh_mechanism), ('meshvisibility', check_mesh_visibility), ('findproperty', check_find_property), ('lodither', check_lod_dither), ('stencilmask', check_stencil_mask),
                      ('fprefix', check_fprefix), ('generationname', check_generationname),
-                     ('agentsize', check_agents_size), ('docfacts', check_doc_facts),
+                     ('agentsize', check_agents_size), ('docfacts', check_doc_facts), ('docsymbols', check_doc_symbols),
                      ('legacyresidue', check_legacy_residue), ('unusedtypes', check_unused_types), ('assemblies', check_assemblies),
                      ('diagnostics', check_diagnostics), ('layering', check_layering), ('staticid', check_static_ids),
                      ('hotpathlookup', check_hot_path_lookups), ('physicalalloc', check_physical_alloc), ('rgapi', check_rg_api),

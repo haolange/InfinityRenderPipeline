@@ -400,6 +400,42 @@ class StaticCheckTests(unittest.TestCase):
         static_check.check_doc_facts(str(self.repo), out)
         self.assertEqual([], out)
 
+    def doc_symbols(self, line, external=None):
+        self.write('Runtime/Lighting/LightRecord.cs', '// StaleName\nclass LightRecord { int SRV_Depth, HistorySSRColor; }')
+        self.write('ARCHITECTURE.md', line)
+        out = []
+        static_check.check_doc_symbols(str(self.repo), out, external or {})
+        return [message for _, _, message in out]
+
+    def test_doc_symbols_accept_code_names_prefixes_globs_and_paths(self):
+        self.assertEqual([], self.doc_symbols('`LightRecord` `SRV_` `HistorySSR*` `*Record` `Lighting/LightRecord.cs` `LightRecord<T>` '
+                                              '`<root cause>`'))
+
+    def test_doc_symbols_reject_missing_names_globs_and_paths(self):
+        self.assertEqual(['ARCHITECTURE.md:2: no file Mesh/LightRecord.cs', 'ARCHITECTURE.md:2: LightRow is not in the package',
+                          'ARCHITECTURE.md:2: CopyHistory* is not in the package', 'ARCHITECTURE.md:2: UAV_ is not in the package'],
+                         self.doc_symbols('title\n`Mesh/LightRecord.cs` `LightRow` `CopyHistory*` `UAV_`'))
+
+    def test_doc_symbols_ignore_code_comments_as_evidence(self):
+        self.assertEqual(['ARCHITECTURE.md:1: StaleName is not in the package'], self.doc_symbols('`StaleName`'))
+
+    def test_doc_symbols_ignore_fences_prose_and_records(self):
+        self.write('Docs~/Record/History/Plan.md', '`Removed`')
+        self.write('Docs~/Project/Status/FeatureStatus.md', '`Removed`')
+        self.assertEqual([], self.doc_symbols('Prose about Removed.\n```csharp\nRemoved `Removed`\n```\n'))
+
+    def test_doc_symbols_cover_manual_and_style(self):
+        self.write('Docs~/Manual/lights.md', '`Removed`')
+        self.write('Docs~/Project/Style/Type.md', '`Removed`')
+        self.assertEqual(['Docs~/Manual/lights.md:1: Removed is not in the package', 'Docs~/Project/Style/Type.md:1: Removed is not in the package'],
+                         self.doc_symbols(''))
+
+    def test_doc_symbol_external_names_are_quoted_and_absent_from_the_package(self):
+        self.assertEqual([], self.doc_symbols('`GetTemporaryRT` `DESIGN.md`', {'platform': 'GetTemporaryRT', 'notation': 'DESIGN'}))
+        self.assertEqual(['DOC_EXTERNAL_SYMBOLS platform: GetTemporaryRT is quoted by no living document',
+                          'DOC_EXTERNAL_SYMBOLS platform: LightRecord exists in the package'],
+                         self.doc_symbols('`LightRecord`', {'platform': 'GetTemporaryRT LightRecord'}))
+
     def test_lower_layer_naming_an_upper_layer_fails(self):
         self.write('Runtime/RenderGraph/RGBuilder.cs', 'using InfinityTech.Rendering.MeshPipeline;\nclass RGBuilder {}')
         self.write('Runtime/RenderGraph/RGPass.cs', '// InfinityTech.Rendering.MeshPipeline extends this graph.\nusing InfinityTech.Rendering.GPUResource;\nclass RGPass {}')
