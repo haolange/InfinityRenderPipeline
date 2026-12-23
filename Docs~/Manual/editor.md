@@ -23,7 +23,7 @@ Assigning an Infinity pipeline asset selects the camera, light and Volume Profil
 | Rendering Debugger | Window > Analysis > Rendering Debugger | See [Rendering Debugger](rendering-debugger.md). |
 | Render Graph Viewer | Window > Analysis > Infinity Render Graph Viewer | See below. |
 | Validation fixtures | Window > Infinity > Create … Fixture | Scenes for lights, shadows, cookies, probes, baked lighting, screen space, decals, translucency, temporal effects, output, volumes and UI. |
-| Image regression | Window > Infinity > Image Regression | Record Baselines and Run Comparison on fixture cameras in Play mode. Baselines live in `ImageBaselines/<graphics API>/` next to `Assets`. Reports live in `Library/InfinityImageRegression/`. |
+| Image regression | Window > Infinity > Image Regression | Record Baselines and Run Comparison on fixture cameras in Play mode. Baselines live in `ImageBaselines/<graphics API>/` next to `Assets`. Each run writes its report to a new folder under `intermediate/image-regression/`, also next to `Assets`. |
 
 Create menus are GameObject > Light > Infinity, GameObject > Rendering > Infinity (volumes, decal projector, reflection probes, light probe group, directional and spherical wind zones), GameObject > 3D Object > Infinity > MeshEntity, Assets > Create > Rendering > Infinity, and Assets > Create > Shader Graph > Infinity.
 

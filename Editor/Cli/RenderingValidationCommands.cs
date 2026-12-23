@@ -33,7 +33,7 @@ namespace InfinityTech.Rendering.Editor
                 c.pixelWidth, c.pixelHeight, type = c.cameraType.ToString() }).ToArray()
         };
 
-        [CliCommand("infinity_capture_start", "Start a normal RenderGraph frame capture from an explicit request JSON file; returns acceptance, not completion.")]
+        [CliCommand("infinity_capture_start", "Start a normal RenderGraph frame capture from an explicit request JSON file; returns acceptance, not completion. requestPath is a JSON file of RenderCaptureRequest.")]
         public static object CaptureStart(string requestPath)
         {
             if (EditorApplication.isCompiling || UnityEngine.FrameDebugger.enabled)
@@ -215,7 +215,7 @@ namespace InfinityTech.Rendering.Editor
             return new { cameraEntity, docked = view.docked };
         }
 
-        [CliCommand("infinity_camera_motion_start", "Run normal-frame camera motion, disocclusion, resize and camera-switch captures; restore the original camera after drain.")]
+        [CliCommand("infinity_camera_motion_start", "Run normal-frame camera motion, disocclusion, resize and camera-switch captures; restore the original camera after drain. requestPath is a JSON file of CameraMotionRequest.")]
         public static object MotionStart(string requestPath)
         {
             ReloadLock.Acquire(MotionHolder);

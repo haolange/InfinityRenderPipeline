@@ -54,7 +54,7 @@ On conflict: P1–P4, then P5–P6, then P7, then local readability. P8 decides 
 
 ## 3. Conventions
 
-Conventions are uniform choices, not principles; static checks enforce them.
+Conventions are uniform choices, not principles; static checks enforce some, review covers the rest.
 
 | Kind | Convention | Examples |
 |---|---|---|
@@ -76,7 +76,7 @@ Conventions are uniform choices, not principles; static checks enforce them.
 - A pipeline derives `InfinityRenderPipelineBase` with a `PipelineCapabilities` and overrides `RecordCamera`. A pass is an `internal sealed class XxxPass` in `Runtime/Pipeline/Pass/<domain>/` with its `XxxPassData` and optional `XxxPassUtilityData`; its constructor takes setup-time dependencies; it records from `in ViewContext` and handle parameters and never names the pipeline or render context. One primary type per file.
 - Follow [Style](Docs~/Project/Style). Inspector edits go to their serialized owner.
 - Assemblies are `Unity.RenderPipelines.Infinity.*`. Components use `[ExecuteAlways]`, `AddComponentMenu("InfinityRenderer/...")`. Asset fields are `[SerializeField] private`, names kept (§5).
-- Shader names start with `InfinityPipeline/`; the tag is `RenderPipeline=InfinityRenderPipeline`; compute files are `Compute_<Feature>.compute`. Owned LightModes are `RasterXXXPass` (`InfinityPassIDs`), other owned raster passes `Raster*`; Unity `ShadowCaster`, `MotionVectors`, `Meta` and `SRPDefaultUnlit` stay. GPU work types are Raster, Compute, Copy, Upload. Pass names come from `ProfilingSampler`. A surface shader is an `.infinityshader` composition (ARCHITECTURE §8); a feature is a `_FEATURE` local keyword.
+- Shader names start with `InfinityPipeline/`; the tag is `RenderPipeline=InfinityRenderPipeline`; compute files are `Compute_<Feature>.compute`. Owned LightModes are `RasterXXXPass` (`InfinityPassIDs`), other owned raster passes `Raster*`; Unity `ShadowCaster`, `MotionVectors`, `Meta` and `SRPDefaultUnlit` stay. GPU work types are Raster, Compute, RayTracing, Copy, Upload. Pass names come from `ProfilingSampler`. A surface shader is an `.infinityshader` composition (ARCHITECTURE §8); a feature is a `_FEATURE` local keyword.
 - Comments are English. A TODO is `// TODO: <action>`. No large commented-out blocks.
 
 ## 4. Work method
