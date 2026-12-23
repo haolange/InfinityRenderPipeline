@@ -16,42 +16,42 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class RenderGraphInputAttachmentGpuTests
     {
-        const int Size = 16;
-        const string ContractShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/InputAttachmentContractRaster.shader";
-        const string DrawFullScreenShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Utility/DrawFullScreen.shader";
-        static readonly int s_ScreenParamsID = Shader.PropertyToID("_ScreenParams");
-        static readonly int s_SeedResolutionID = Shader.PropertyToID("_SeedResolution");
-        static readonly int s_DepthTextureID = Shader.PropertyToID("SRV_DepthTexture");
-        static readonly int s_TestDepthTexID = Shader.PropertyToID("_TestDepthTex");
+        private const int Size = 16;
+        private const string ContractShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/InputAttachmentContractRaster.shader";
+        private const string DrawFullScreenShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Utility/DrawFullScreen.shader";
+        private static readonly int s_ScreenParamsID = Shader.PropertyToID("_ScreenParams");
+        private static readonly int s_SeedResolutionID = Shader.PropertyToID("_SeedResolution");
+        private static readonly int s_DepthTextureID = Shader.PropertyToID("SRV_DepthTexture");
+        private static readonly int s_TestDepthTexID = Shader.PropertyToID("_TestDepthTex");
 
-        struct DrawPassData
+        private struct DrawPassData
         {
             public Material material;
             public int passIndex;
         }
 
-        struct GBufferStubData
+        private struct GBufferStubData
         {
             public Material material;
             public int deferredPass;
             public int skinPass;
         }
 
-        struct CameraMotionData
+        private struct CameraMotionData
         {
             public Material material;
             public int passIndex;
             public RGTextureHandle depthHandle;
         }
 
-        struct CopyDepthPassData
+        private struct CopyDepthPassData
         {
             public Material material;
             public int passIndex;
             public RGTextureHandle depthHandle;
         }
 
-        struct VerifyStencilData
+        private struct VerifyStencilData
         {
             public Material material;
             public int bit0Pass;
@@ -59,14 +59,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public int bit2Pass;
         }
 
-        struct MotionCaseResult
+        private struct MotionCaseResult
         {
             public uint[] motionBits;
             public float[] depthValues;
             public Color32[] stencilBits;
         }
 
-        static ViewUniform CreateViewUniform(bool orthographic, float jitterX, float jitterY)
+        private static ViewUniform CreateViewUniform(bool orthographic, float jitterX, float jitterY)
         {
             var cameraObject = new GameObject("InputAttachmentTestCam");
             try
@@ -119,12 +119,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void Compile(RGBuilder graph)
+        private static void Compile(RGBuilder graph)
         {
             typeof(RGBuilder).GetMethod("CompilePass", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(graph, null);
         }
 
-        static void RecordPoisonDirtyStencilGraph(RGBuilder graph, Material contractMaterial, int poisonPass)
+        private static void RecordPoisonDirtyStencilGraph(RGBuilder graph, Material contractMaterial, int poisonPass)
         {
             var depthDesc = new TextureDescriptor(Size, Size)
             {
@@ -145,7 +145,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             });
         }
 
-        static void RecordMotionGraph(
+        private static void RecordMotionGraph(
             RGBuilder graph,
             Material contractMaterial,
             Material blitMaterial,
@@ -295,7 +295,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void RecordColorInputGraph(
+        private static void RecordColorInputGraph(
             RGBuilder graph,
             Material contractMaterial,
             int producePass,
@@ -349,7 +349,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static RenderTexture CreateRT(GraphicsFormat colorFormat, GraphicsFormat depthFormat = GraphicsFormat.None)
+        private static RenderTexture CreateRT(GraphicsFormat colorFormat, GraphicsFormat depthFormat = GraphicsFormat.None)
         {
             var rt = new RenderTexture(new RenderTextureDescriptor(Size, Size)
             {
@@ -361,7 +361,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return rt;
         }
 
-        static RGPassSnapshot FindSnapshotPass(RGGraphSnapshot snapshot, string passName)
+        private static RGPassSnapshot FindSnapshotPass(RGGraphSnapshot snapshot, string passName)
         {
             Assert.IsNotNull(snapshot, "Expected RGDebugSession snapshot.");
             for (int i = 0; i < snapshot.passes.Count; ++i)
@@ -375,7 +375,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return default;
         }
 
-        static IEnumerator ExecuteGraph(RGBuilder graph, ResourcePool pool)
+        private static IEnumerator ExecuteGraph(RGBuilder graph, ResourcePool pool)
         {
             bool executed = false;
             Exception failure = null;
@@ -428,7 +428,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static IEnumerator WaitReadbacks(params AsyncGPUReadbackRequest[] requests)
+        private static IEnumerator WaitReadbacks(params AsyncGPUReadbackRequest[] requests)
         {
             AsyncGPUReadback.WaitAllRequests();
             double readbackDeadline = EditorApplication.timeSinceStartup + 5;
@@ -453,7 +453,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.Fail("AsyncGPUReadback timed out.");
         }
 
-        static IEnumerator RunMotionFixture(bool orthographic, MotionCaseResult[] outputSlot)
+        private static IEnumerator RunMotionFixture(bool orthographic, MotionCaseResult[] outputSlot)
         {
             var contractShader = AssetDatabase.LoadAssetAtPath<Shader>(ContractShaderPath);
             var blitShader = AssetDatabase.LoadAssetAtPath<Shader>(DrawFullScreenShaderPath);

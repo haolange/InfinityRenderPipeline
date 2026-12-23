@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.Pipeline
         public const string PackagePath = InfinityRenderPipelineRuntimeShaders.PackagePath;
 
         [SerializeField]
-        RenderPipelineGraphicsSettingsContainer m_Settings = new();
+        private RenderPipelineGraphicsSettingsContainer m_Settings = new();
 
         protected override List<IRenderPipelineGraphicsSettings> settingsList => m_Settings.settingsList;
 
@@ -39,7 +39,7 @@ namespace InfinityTech.Rendering.Pipeline
             return settings;
         }
 
-        static T RequireContainer<T>(InfinityRenderPipelineGlobalSettings settings)
+        private static T RequireContainer<T>(InfinityRenderPipelineGlobalSettings settings)
             where T : class, IRenderPipelineGraphicsSettings
         {
             if (!settings.TryGet(typeof(T), out IRenderPipelineGraphicsSettings value) || value is not T typed)
@@ -60,7 +60,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
 #if UNITY_EDITOR
-        void OnValidate()
+        private void OnValidate()
         {
             if (GraphicsSettings.GetSettingsForRenderPipeline<InfinityRenderPipeline>() == this &&
                 GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset asset)
@@ -133,7 +133,7 @@ namespace InfinityTech.Rendering.Pipeline
             return true;
         }
 
-        IEnumerable<(IRenderPipelineGraphicsSettings setting, System.Reflection.FieldInfo field, ResourcePathAttribute attr)> EnumerateMissingResourceFields()
+        private IEnumerable<(IRenderPipelineGraphicsSettings setting, System.Reflection.FieldInfo field, ResourcePathAttribute attr)> EnumerateMissingResourceFields()
         {
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
             foreach (IRenderPipelineGraphicsSettings setting in m_Settings.settingsList)

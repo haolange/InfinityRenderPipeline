@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.SceneModules
         public readonly TerrainModule terrains;
         public readonly WindModule wind;
 
-        readonly List<MeshEntityId> m_PendingRemovals = new List<MeshEntityId>(64);
+        private readonly List<MeshEntityId> m_PendingRemovals = new List<MeshEntityId>(64);
 
         /// <param name="meshPasses">The pipeline's mesh pass table; the mesh world builds one pass cache per entry.</param>
         /// <param name="shadowCasterPass">The entry of that table whose members cast shadows.</param>
@@ -88,7 +88,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // An enable queued before a later disable must not resurrect the component: CompleteRegistration checks the epoch.
         // A removal names the world that holds the entity; a removal for an earlier world is not this world's to apply.
-        void ProcessMeshRegistrations()
+        private void ProcessMeshRegistrations()
         {
             foreach ((MeshComponent component, uint epoch) in MeshComponent.s_PendingRegistrations)
             {
@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.SceneModules
         // One structural transaction: pending removals, then every dirty component. Components publish their staged state
         // only after the commit; on failure the world rolls back, the components abandon their staged state, and the
         // queues stay for the next frame while the original exception propagates.
-        void CommitMeshEdits()
+        private void CommitMeshEdits()
         {
             List<MeshComponent> syncs = MeshComponent.s_PendingSyncs;
             if (syncs.Count == 0 && m_PendingRemovals.Count == 0)

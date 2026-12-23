@@ -182,7 +182,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 #endif
         }
 
-        static JobHandle ScheduleCells(
+        private static JobHandle ScheduleCells(
             NativeList<MeshGridCell> cells, NativeList<int> cellEntities, MeshWorld world,
             NativeArray<MeshCullingContext> contexts, int contextOffset, int viewCount,
             in MeshLODProjection projection, uint unionLayerMask, ulong unionSceneMask, uint unionRenderingLayerMask, bool allFilterRenderingLayers,

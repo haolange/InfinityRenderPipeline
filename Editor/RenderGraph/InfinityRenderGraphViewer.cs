@@ -16,45 +16,45 @@ namespace InfinityTech.Rendering.Editor
     /// </summary>
     public sealed class InfinityRenderGraphViewer : EditorWindow
     {
-        const float kNameWidth = 260f;
-        const float kCellSize = 16f;
-        const float kHeaderHeight = 20f;
+        private const float kNameWidth = 260f;
+        private const float kCellSize = 16f;
+        private const float kHeaderHeight = 20f;
 
-        static readonly Color kRead = new Color(0.30f, 0.80f, 0.35f);
-        static readonly Color kWrite = new Color(0.90f, 0.30f, 0.25f);
-        static readonly Color kReadWrite = new Color(0.95f, 0.80f, 0.20f);
-        static readonly Color kLifetime = new Color(0.35f, 0.55f, 0.90f, 0.35f);
-        static readonly Color kGraphics = new Color(0.30f, 0.45f, 0.70f);
-        static readonly Color kAsync = new Color(0.90f, 0.55f, 0.15f);
-        static readonly Color kCulled = new Color(0.35f, 0.35f, 0.35f);
+        private static readonly Color kRead = new Color(0.30f, 0.80f, 0.35f);
+        private static readonly Color kWrite = new Color(0.90f, 0.30f, 0.25f);
+        private static readonly Color kReadWrite = new Color(0.95f, 0.80f, 0.20f);
+        private static readonly Color kLifetime = new Color(0.35f, 0.55f, 0.90f, 0.35f);
+        private static readonly Color kGraphics = new Color(0.30f, 0.45f, 0.70f);
+        private static readonly Color kAsync = new Color(0.90f, 0.55f, 0.15f);
+        private static readonly Color kCulled = new Color(0.35f, 0.35f, 0.35f);
 
-        [SerializeField] string m_SelectedGraph;
-        [SerializeField] bool m_ShowCulled = true;
-        [SerializeField] bool m_ShowImported = true;
-        [SerializeField] bool m_ShowUnused;
-        [SerializeField] string m_Filter = string.Empty;
-        Vector2 m_GridScroll;
-        Vector2 m_DetailScroll;
-        int m_SelectedPass = -1;
-        int m_SelectedResource = -1;
-        bool m_Dirty;
+        [SerializeField] private string m_SelectedGraph;
+        [SerializeField] private bool m_ShowCulled = true;
+        [SerializeField] private bool m_ShowImported = true;
+        [SerializeField] private bool m_ShowUnused;
+        [SerializeField] private string m_Filter = string.Empty;
+        private Vector2 m_GridScroll;
+        private Vector2 m_DetailScroll;
+        private int m_SelectedPass = -1;
+        private int m_SelectedResource = -1;
+        private bool m_Dirty;
 
         [MenuItem("Window/Analysis/Infinity Render Graph Viewer")]
-        static void Open()
+        private static void Open()
         {
             var window = GetWindow<InfinityRenderGraphViewer>();
             window.titleContent = new GUIContent("Render Graph Viewer");
             window.Show();
         }
 
-        void OnEnable()
+        private void OnEnable()
         {
             RGDebugSession.captureEnabled = true;
             RGDebugSession.changed += OnGraphChanged;
             EditorApplication.update += OnUpdate;
         }
 
-        void OnDisable()
+        private void OnDisable()
         {
             RGDebugSession.changed -= OnGraphChanged;
             EditorApplication.update -= OnUpdate;
@@ -62,11 +62,11 @@ namespace InfinityTech.Rendering.Editor
             RGDebugSession.paused = false;
         }
 
-        void OnGraphChanged() => m_Dirty = true;
+        private void OnGraphChanged() => m_Dirty = true;
 
         // Graphs compile every frame; repainting at most a few times per second keeps the Editor responsive.
-        double m_LastRepaint;
-        void OnUpdate()
+        private double m_LastRepaint;
+        private void OnUpdate()
         {
             if (!m_Dirty || EditorApplication.timeSinceStartup - m_LastRepaint < 0.25) return;
             m_Dirty = false;
@@ -74,7 +74,7 @@ namespace InfinityTech.Rendering.Editor
             Repaint();
         }
 
-        void OnGUI()
+        private void OnGUI()
         {
             IReadOnlyDictionary<string, RGGraphSnapshot> graphs = RGDebugSession.latest;
             DrawToolbar(graphs);
@@ -100,7 +100,7 @@ namespace InfinityTech.Rendering.Editor
             DrawDetails(graph, detailHeight);
         }
 
-        void DrawToolbar(IReadOnlyDictionary<string, RGGraphSnapshot> graphs)
+        private void DrawToolbar(IReadOnlyDictionary<string, RGGraphSnapshot> graphs)
         {
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
@@ -130,7 +130,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        List<int> VisiblePasses(RGGraphSnapshot graph)
+        private List<int> VisiblePasses(RGGraphSnapshot graph)
         {
             var list = new List<int>(graph.passes.Count);
             for (int i = 0; i < graph.passes.Count; i++)
@@ -141,7 +141,7 @@ namespace InfinityTech.Rendering.Editor
             return list;
         }
 
-        List<int> VisibleResources(RGGraphSnapshot graph)
+        private List<int> VisibleResources(RGGraphSnapshot graph)
         {
             var list = new List<int>(graph.resources.Count);
             for (int i = 0; i < graph.resources.Count; i++)
@@ -155,7 +155,7 @@ namespace InfinityTech.Rendering.Editor
             return list;
         }
 
-        void DrawGrid(Rect area, RGGraphSnapshot graph, List<int> passes, List<int> resources)
+        private void DrawGrid(Rect area, RGGraphSnapshot graph, List<int> passes, List<int> resources)
         {
             var content = new Rect(0, 0, kNameWidth + passes.Count * kCellSize, kHeaderHeight + resources.Count * kCellSize);
             m_GridScroll = GUI.BeginScrollView(area, m_GridScroll, content);
@@ -219,7 +219,7 @@ namespace InfinityTech.Rendering.Editor
             GUI.EndScrollView();
         }
 
-        void DrawDetails(RGGraphSnapshot graph, float height)
+        private void DrawDetails(RGGraphSnapshot graph, float height)
         {
             m_DetailScroll = EditorGUILayout.BeginScrollView(m_DetailScroll, GUILayout.Height(height));
             if (m_SelectedPass >= 0 && m_SelectedPass < graph.passes.Count)
@@ -270,12 +270,12 @@ namespace InfinityTech.Rendering.Editor
             EditorGUILayout.EndScrollView();
         }
 
-        static string PassName(RGGraphSnapshot graph, int index)
+        private static string PassName(RGGraphSnapshot graph, int index)
         {
             return index >= 0 && index < graph.passes.Count ? index + " " + graph.passes[index].name : "-";
         }
 
-        static void DrawResourceList(RGGraphSnapshot graph, string label, int[] resources)
+        private static void DrawResourceList(RGGraphSnapshot graph, string label, int[] resources)
         {
             if (resources == null || resources.Length == 0) return;
             EditorGUILayout.LabelField(label, string.Join(", ", resources.Select(r => graph.resources[r].name)), EditorStyles.wordWrappedLabel);

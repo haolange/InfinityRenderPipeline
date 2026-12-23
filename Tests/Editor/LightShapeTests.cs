@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(position, InfinityLightInspectorGUI.PositionFromKelvin(kelvin), 1e-5f);
         }
 
-        static Light NewLight(LightType type, out GameObject go)
+        private static Light NewLight(LightType type, out GameObject go)
         {
             go = new GameObject("LightShapeTest");
             Light light = go.AddComponent<Light>();
@@ -817,19 +817,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void SetUnauthored(InfinityAdditionalLightData data)
+        private static void SetUnauthored(InfinityAdditionalLightData data)
         {
             var serialized = new SerializedObject(data);
             serialized.FindProperty("m_ShapeAuthored").boolValue = false;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        sealed class LightInspectorFixture : System.IDisposable
+        private sealed class LightInspectorFixture : System.IDisposable
         {
-            readonly UnityEngine.SceneManagement.Scene m_OriginalScene;
-            readonly bool m_OriginalDirty;
-            readonly List<GameObject> m_GameObjects = new List<GameObject>();
-            readonly List<InfinityLightInspectorSnapshot> m_Snapshots = new List<InfinityLightInspectorSnapshot>();
+            private readonly UnityEngine.SceneManagement.Scene m_OriginalScene;
+            private readonly bool m_OriginalDirty;
+            private readonly List<GameObject> m_GameObjects = new List<GameObject>();
+            private readonly List<InfinityLightInspectorSnapshot> m_Snapshots = new List<InfinityLightInspectorSnapshot>();
 
             internal UnityEngine.SceneManagement.Scene scene { get; }
 
@@ -1390,7 +1390,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void DrawEditorHostPass(Object[] targets, float width)
+        private static void DrawEditorHostPass(Object[] targets, float width)
         {
             var host = ScriptableObject.CreateInstance<InspectorLayoutTestWindow>();
             var editor = UnityEditor.Editor.CreateEditor(targets);
@@ -1414,13 +1414,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        sealed class InspectorLayoutTestWindow : EditorWindow
+        private sealed class InspectorLayoutTestWindow : EditorWindow
         {
             [System.NonSerialized] public UnityEditor.Editor editor;
             [System.NonSerialized] public System.Exception caughtException;
             [System.NonSerialized] public int drawCount;
 
-            void OnGUI()
+            private void OnGUI()
             {
                 drawCount++;
                 try

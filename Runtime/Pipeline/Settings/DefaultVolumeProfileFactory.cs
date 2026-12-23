@@ -25,7 +25,7 @@ namespace InfinityTech.Rendering.Pipeline
         public const float PackagedExpandGamut = 0.0f;
         public const float PackagedBlueCorrection = 0.0f;
 
-        static readonly System.Type[] s_OptionalComponentTypes =
+        private static readonly System.Type[] s_OptionalComponentTypes =
         {
             typeof(Bloom),
             typeof(Vignette),
@@ -136,7 +136,7 @@ namespace InfinityTech.Rendering.Pipeline
             return true;
         }
 
-        static void Override(ClampedFloatParameter parameter, float value)
+        private static void Override(ClampedFloatParameter parameter, float value)
         {
             parameter.overrideState = true;
             parameter.value = value;

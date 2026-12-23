@@ -13,10 +13,10 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class DepthPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
         // The depth pass of the pipeline's mesh pass table.
-        readonly MeshPassId m_DepthMeshPass;
+        private readonly MeshPassId m_DepthMeshPass;
 
         internal DepthPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId depthMeshPass)
         {
@@ -66,9 +66,9 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
 #if UNITY_EDITOR
-        static readonly int s_ViewUniformId = Shader.PropertyToID(nameof(ViewUniform));
+        private static readonly int s_ViewUniformId = Shader.PropertyToID(nameof(ViewUniform));
 
-        struct EditorOverlayDepthPassData
+        private struct EditorOverlayDepthPassData
         {
             public RGMeshDrawListHandle meshDrawListHandle;
             public RGMeshDrawListHandle recoveryDrawListHandle;

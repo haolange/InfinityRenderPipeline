@@ -16,7 +16,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(expectedMiB, Editor.InfinityRenderPipelineAssetEditor.EstimateShadowAtlasMiB(2048, width, height, 2048));
         }
 
-        static int Select(float[] scores, int[] records, int[] faces, int maxLights, int tileBudget, out int[] accepted, out int tiles, out int dropped)
+        private static int Select(float[] scores, int[] records, int[] faces, int maxLights, int tileBudget, out int[] accepted, out int tiles, out int dropped)
         {
             using var scoreArray = new NativeArray<float>(scores, Allocator.Temp);
             using var recordArray = new NativeArray<int>(records, Allocator.Temp);
@@ -55,7 +55,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(1, dropped);
         }
 
-        static int SelectVariable(float[] scores, int[] faces, int[] desired, int maxLights, long totalTexels, int minTile,
+        private static int SelectVariable(float[] scores, int[] faces, int[] desired, int maxLights, long totalTexels, int minTile,
             out int[] records, out int[] resolutions, out long texelsUsed, out int downgraded, out int dropped)
         {
             var recordValues = new int[scores.Length];
@@ -214,7 +214,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 new LightRecord { positionRange = new UnityEngine.Vector4(0, 0, 150, 5) }, UnityEngine.Vector3.zero, 0), "No shadow distance, no distance fade.");
         }
 
-        static LightRecord ConeSpot(float range, float halfAngleDegrees) => new LightRecord
+        private static LightRecord ConeSpot(float range, float halfAngleDegrees) => new LightRecord
         {
             flags = LightRecordFlags.SpotCone,
             positionRange = new UnityEngine.Vector4(0, 0, 0, range),

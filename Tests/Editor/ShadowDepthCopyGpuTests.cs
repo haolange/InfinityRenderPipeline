@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class ShadowDepthCopyGpuTests
     {
-        static RenderTexture Depth(int width, int height)
+        private static RenderTexture Depth(int width, int height)
         {
             var descriptor = new RenderTextureDescriptor(width, height)
             {
@@ -30,7 +30,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void Copy(CommandBuffer commands, Material material, int pass,
+        private static void Copy(CommandBuffer commands, Material material, int pass,
             Texture source, RenderTexture destination, RectInt sourceRect, RectInt destinationRect)
         {
             commands.SetRenderTarget(destination, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
@@ -42,7 +42,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             commands.DrawProcedural(Matrix4x4.identity, material, pass, MeshTopology.Triangles, 3);
         }
 
-        static void ExpectedCopy(float[] source, int sourceWidth, int sourceHeight, float[] destination,
+        private static void ExpectedCopy(float[] source, int sourceWidth, int sourceHeight, float[] destination,
             int destinationWidth, int destinationHeight, RectInt sourceRect, RectInt destinationRect)
         {
             // CPU oracle indexes the raw physical rows, independently of the production offset helper.
@@ -54,7 +54,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         source[(sourceY + y) * sourceWidth + sourceRect.x + x];
         }
 
-        static float[] ReadDepth(RenderTexture depth, ComputeShader readback)
+        private static float[] ReadDepth(RenderTexture depth, ComputeShader readback)
         {
             var output = new RenderTexture(depth.width, depth.height, 0, GraphicsFormat.R32_SFloat)
             {

@@ -16,8 +16,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class AtmosphericSkyFogPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal AtmosphericSkyFogPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -25,7 +25,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct AtmosphericSkyFogPassData
+        private struct AtmosphericSkyFogPassData
         {
             public RGConstantsHandle parametersHandle;
             public int2 resolution;

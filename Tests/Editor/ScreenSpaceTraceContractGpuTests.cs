@@ -10,8 +10,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // change the result. Rays end at the near/far planes and the screen edge.
     public class ScreenSpaceTraceContractGpuTests
     {
-        const int Size = 64;
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/ScreenSpaceTraceContract.compute";
+        private const int Size = 64;
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/ScreenSpaceTraceContract.compute";
 
         [Test]
         public void Plane_HiZAndLinearAgreeWithinOneTexel()
@@ -62,7 +62,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             AssertSilhouette(depth, origin, direction, true);
         }
 
-        static void AssertSilhouette(float[] depth, Vector3 origin, Vector3 direction, bool relative)
+        private static void AssertSilhouette(float[] depth, Vector3 origin, Vector3 direction, bool relative)
         {
             float wall = ProjectedDepth(new Vector3(0, 0, -6));
             Vector4[] hit = Trace(depth, origin, direction, 3, relative);
@@ -115,7 +115,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsFalse(float.IsNaN(relative[0].w) || float.IsNaN(relative[1].w));
         }
 
-        static void AssertNotOnRod(Vector4 hit, float bar, string label)
+        private static void AssertNotOnRod(Vector4 hit, float bar, string label)
         {
             if (hit.w <= 0) return;
             Assert.That(Mathf.Abs(hit.z - bar), Is.GreaterThan(1e-3f), label + " thickened the rod " + hit);
@@ -414,23 +414,23 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static float ProjectedDepth(Vector3 view, float aspect = 1f)
+        private static float ProjectedDepth(Vector3 view, float aspect = 1f)
         {
             Matrix4x4 projection = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, aspect, 0.1f, 100), false);
             Vector4 clip = projection * new Vector4(view.x, view.y, view.z, 1);
             return clip.z / clip.w;
         }
 
-        static float[] Fill(float value)
+        private static float[] Fill(float value)
         {
             var depth = new float[Size * Size];
             Array.Fill(depth, value);
             return depth;
         }
 
-        static void AssertHit(Vector4 hit, float depth) => AssertHitSized(hit, depth, Size, Size);
+        private static void AssertHit(Vector4 hit, float depth) => AssertHitSized(hit, depth, Size, Size);
 
-        static void AssertHitSized(Vector4 hit, float depth, int width, int height)
+        private static void AssertHitSized(Vector4 hit, float depth, int width, int height)
         {
             Assert.AreEqual(1, hit.w);
             Assert.That(hit.z, Is.EqualTo(depth).Within(1e-4f));
@@ -438,14 +438,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.That(hit.y * height - 0.5f, Is.EqualTo(Mathf.Round(hit.y * height - 0.5f)).Within(1e-4f));
         }
 
-        static float EyeDepth(float raw)
+        private static float EyeDepth(float raw)
         {
             const float near = 0.1f, far = 100f;
             float denominator = SystemInfo.usesReversedZBuffer ? near + raw * (far - near) : far - raw * (far - near);
             return near * far / Mathf.Max(denominator, 1e-8f);
         }
 
-        static float RawCloser(float raw, float eyeScale)
+        private static float RawCloser(float raw, float eyeScale)
         {
             const float near = 0.1f, far = 100f;
             float eye = EyeDepth(raw) * eyeScale;
@@ -453,7 +453,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return SystemInfo.usesReversedZBuffer ? (denominator - near) / (far - near) : (far - denominator) / (far - near);
         }
 
-        static Vector3 ViewAtRaw(int x, float raw, int width = Size, int height = Size)
+        private static Vector3 ViewAtRaw(int x, float raw, int width = Size, int height = Size)
         {
             float u = ((x + 0.5f) / width) * 2f - 1f;
             Matrix4x4 projection = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(60, (float)width / height, 0.1f, 100), false);
@@ -462,17 +462,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return new Vector3(view.x, view.y, view.z);
         }
 
-        static int RampIndex(Vector4 hit)
+        private static int RampIndex(Vector4 hit)
         {
             int x = Mathf.Clamp(Mathf.RoundToInt(hit.x * Size - 0.5f), 0, Size - 1);
             int y = Mathf.Clamp(Mathf.RoundToInt(hit.y * Size - 0.5f), 0, Size - 1);
             return y * Size + x;
         }
 
-        static Vector4[] Trace(float[] depth, Vector3 origin, Vector3 direction, int flags, bool relative = false, int budget = 32, float? relativeThickness = null, int steps = 48)
+        private static Vector4[] Trace(float[] depth, Vector3 origin, Vector3 direction, int flags, bool relative = false, int budget = 32, float? relativeThickness = null, int steps = 48)
             => TraceSized(depth, Size, Size, origin, direction, flags, 0f, budget, relativeThickness ?? (relative ? 0.02f : 0f), steps);
 
-        static Vector4[] TraceSized(float[] depth, int width, int height, Vector3 origin, Vector3 direction, int flags, float jitter, int budget, float relativeThickness, int steps = 48)
+        private static Vector4[] TraceSized(float[] depth, int width, int height, Vector3 origin, Vector3 direction, int flags, float jitter, int budget, float relativeThickness, int steps = 48)
         {
             if (!SystemInfo.supportsComputeShaders || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("A compute device is required.");
@@ -520,7 +520,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void BuildPyramid(float[] full, int width, int height, bool reversed, bool closestPyramid, Texture2D texture)
+        private static void BuildPyramid(float[] full, int width, int height, bool reversed, bool closestPyramid, Texture2D texture)
         {
             float[] source = full;
             int sourceWidth = width;

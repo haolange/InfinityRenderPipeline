@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.Editor.Validation
         }
 
         [MenuItem("Window/Infinity/Add Liveness Marker", false, 62)]
-        static void AddLivenessMarker()
+        private static void AddLivenessMarker()
         {
             Camera camera = RequireActiveGameCamera();
             LivenessMarker marker = EnsureLitLivenessMarker(camera);

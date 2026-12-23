@@ -10,11 +10,11 @@ namespace InfinityTech.Rendering.LightPipeline
     //   Rect, Disk, DiskCone                     -> Nits (cd / m^2)
     public static class LightIntensityUtility
     {
-        const float MinPhotometricDenominator = 1e-12f;
-        static readonly LightUnit[] s_LuxOnly = { LightUnit.Lux };
-        static readonly LightUnit[] s_LumensCandelaLux = { LightUnit.Lumen, LightUnit.Candela, LightUnit.Lux };
-        static readonly LightUnit[] s_LumensCandelaNitsLux = { LightUnit.Lumen, LightUnit.Candela, LightUnit.Nits, LightUnit.Lux };
-        static readonly LightUnit[] s_LumensNits = { LightUnit.Lumen, LightUnit.Nits };
+        private const float MinPhotometricDenominator = 1e-12f;
+        private static readonly LightUnit[] s_LuxOnly = { LightUnit.Lux };
+        private static readonly LightUnit[] s_LumensCandelaLux = { LightUnit.Lumen, LightUnit.Candela, LightUnit.Lux };
+        private static readonly LightUnit[] s_LumensCandelaNitsLux = { LightUnit.Lumen, LightUnit.Candela, LightUnit.Nits, LightUnit.Lux };
+        private static readonly LightUnit[] s_LumensNits = { LightUnit.Lumen, LightUnit.Nits };
 
         public static LightUnit GetCanonicalUnit(EResolvedLightShape resolved)
         {
@@ -390,7 +390,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return previousCanonicalIntensity;
         }
 
-        static float ScaleFinite(float value, float ratio)
+        private static float ScaleFinite(float value, float ratio)
         {
             float scaled = value * ratio;
             return float.IsFinite(scaled) ? scaled : value;

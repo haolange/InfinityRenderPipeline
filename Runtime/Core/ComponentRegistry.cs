@@ -10,7 +10,7 @@ namespace InfinityTech.Core
     /// </summary>
     public sealed class ComponentRegistry<T> where T : UnityEngine.Object
     {
-        readonly Dictionary<ulong, T> m_Components = new Dictionary<ulong, T>(64);
+        private readonly Dictionary<ulong, T> m_Components = new Dictionary<ulong, T>(64);
 
         /// <summary>Advances on every registration and removal; a table compares it with the version it was built from.</summary>
         public int version { get; private set; }

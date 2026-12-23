@@ -12,27 +12,27 @@ namespace InfinityTech.Component.Editor
     [CustomEditor(typeof(MeshComponent))]
     public class MeshComponentEditor : UnityEditor.Editor
     {
-        const string FoldoutPrefix = "InfinityRP.Mesh.Foldout.";
+        private const string FoldoutPrefix = "InfinityRP.Mesh.Foldout.";
 
-        SerializedProperty m_Mobility;
-        SerializedProperty m_Asset;
-        SerializedProperty m_Materials;
-        SerializedProperty m_CastShadow;
-        SerializedProperty m_ReceiveShadow;
-        SerializedProperty m_AffectIndirectLighting;
-        SerializedProperty m_Visible;
-        SerializedProperty m_RenderingLayer;
-        SerializedProperty m_RenderPriority;
-        SerializedProperty m_MotionVector;
+        private SerializedProperty m_Mobility;
+        private SerializedProperty m_Asset;
+        private SerializedProperty m_Materials;
+        private SerializedProperty m_CastShadow;
+        private SerializedProperty m_ReceiveShadow;
+        private SerializedProperty m_AffectIndirectLighting;
+        private SerializedProperty m_Visible;
+        private SerializedProperty m_RenderingLayer;
+        private SerializedProperty m_RenderPriority;
+        private SerializedProperty m_MotionVector;
         // Inspector-only source of the explicit "create from Mesh" action; never serialized.
-        Mesh m_SourceMesh;
+        private Mesh m_SourceMesh;
 
-        readonly List<Material> m_UniqueMaterials = new List<Material>();
-        readonly List<MaterialEditor> m_MaterialEditors = new List<MaterialEditor>();
-        GUIContent[] m_MaterialLabels = System.Array.Empty<GUIContent>();
-        int m_PreviewMaterialIndex;
+        private readonly List<Material> m_UniqueMaterials = new List<Material>();
+        private readonly List<MaterialEditor> m_MaterialEditors = new List<MaterialEditor>();
+        private GUIContent[] m_MaterialLabels = System.Array.Empty<GUIContent>();
+        private int m_PreviewMaterialIndex;
 
-        void OnEnable()
+        private void OnEnable()
         {
             m_Mobility = serializedObject.FindProperty("mobility");
             m_Asset = serializedObject.FindProperty("asset");
@@ -47,7 +47,7 @@ namespace InfinityTech.Component.Editor
             SyncMaterialEditors();
         }
 
-        void OnDisable()
+        private void OnDisable()
         {
             ClearMaterialEditors();
         }
@@ -154,7 +154,7 @@ namespace InfinityTech.Component.Editor
             }
         }
 
-        MaterialEditor ActiveMaterialEditor()
+        private MaterialEditor ActiveMaterialEditor()
         {
             if (m_MaterialEditors.Count == 0)
             {
@@ -164,7 +164,7 @@ namespace InfinityTech.Component.Editor
             return m_MaterialEditors[m_PreviewMaterialIndex];
         }
 
-        void SyncMaterialEditors()
+        private void SyncMaterialEditors()
         {
             m_UniqueMaterials.Clear();
             Object[] selection = targets;
@@ -213,7 +213,7 @@ namespace InfinityTech.Component.Editor
             m_PreviewMaterialIndex = Mathf.Clamp(m_PreviewMaterialIndex, 0, m_MaterialEditors.Count - 1);
         }
 
-        bool MatchesMaterialCache()
+        private bool MatchesMaterialCache()
         {
             if (m_UniqueMaterials.Count != m_MaterialEditors.Count)
             {
@@ -230,7 +230,7 @@ namespace InfinityTech.Component.Editor
             return true;
         }
 
-        void ClearMaterialEditors()
+        private void ClearMaterialEditors()
         {
             for (int i = 0; i < m_MaterialEditors.Count; ++i)
             {
@@ -243,7 +243,7 @@ namespace InfinityTech.Component.Editor
             m_MaterialLabels = System.Array.Empty<GUIContent>();
         }
 
-        void DrawMaterialInspectors()
+        private void DrawMaterialInspectors()
         {
             for (int i = 0; i < m_MaterialEditors.Count; ++i)
             {
@@ -264,7 +264,7 @@ namespace InfinityTech.Component.Editor
             }
         }
 
-        void CopyMaterials(MeshAsset source)
+        private void CopyMaterials(MeshAsset source)
         {
             System.ReadOnlySpan<Material> defaults = source.Materials;
             m_Materials.arraySize = defaults.Length;
@@ -278,7 +278,7 @@ namespace InfinityTech.Component.Editor
         /// Explicit action: the shared one-level asset of a Mesh, created with this component's materials when it does not
         /// exist, is assigned without changing the materials. CreateAsset is the only file write.
         /// </summary>
-        void DrawCreateFromMesh()
+        private void DrawCreateFromMesh()
         {
             m_SourceMesh = (Mesh)EditorGUILayout.ObjectField(new GUIContent("Create MeshAsset from Mesh"), m_SourceMesh, typeof(Mesh), false);
             using (new EditorGUI.DisabledScope(m_SourceMesh == null))

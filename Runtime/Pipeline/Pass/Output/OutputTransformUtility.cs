@@ -382,17 +382,17 @@ namespace InfinityTech.Rendering.Pipeline
             return ResolveBackbufferFormat(target, active, hasImportDescriptor: false, GraphicsFormat.None);
         }
 
-        static bool IsResolvedFormat(GraphicsFormat? format)
+        private static bool IsResolvedFormat(GraphicsFormat? format)
         {
             return format.HasValue && format.Value != GraphicsFormat.None;
         }
 
-        static bool IsResolvedFormat(GraphicsFormat format)
+        private static bool IsResolvedFormat(GraphicsFormat format)
         {
             return format != GraphicsFormat.None;
         }
 
-        static bool TryReadEditorPresentFormat(Camera camera, out GraphicsFormat format)
+        private static bool TryReadEditorPresentFormat(Camera camera, out GraphicsFormat format)
         {
             format = GraphicsFormat.None;
 #if UNITY_EDITOR
@@ -416,11 +416,11 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
 #if UNITY_EDITOR
-        static Func<EditorWindow> s_GetMainPlayModeView;
-        static FieldInfo s_PlayModeTargetTexture;
-        static bool s_PlayModeViewResolved;
+        private static Func<EditorWindow> s_GetMainPlayModeView;
+        private static FieldInfo s_PlayModeTargetTexture;
+        private static bool s_PlayModeViewResolved;
 
-        static bool TryReadSceneViewFormat(Camera camera, out GraphicsFormat format)
+        private static bool TryReadSceneViewFormat(Camera camera, out GraphicsFormat format)
         {
             format = GraphicsFormat.None;
             SceneView current = SceneView.currentDrawingSceneView;
@@ -446,7 +446,7 @@ namespace InfinityTech.Rendering.Pipeline
             return false;
         }
 
-        static bool TryReadSceneViewCameraFormat(SceneView sceneView, Camera camera, out GraphicsFormat format)
+        private static bool TryReadSceneViewCameraFormat(SceneView sceneView, Camera camera, out GraphicsFormat format)
         {
             format = GraphicsFormat.None;
             if (sceneView == null)
@@ -464,7 +464,7 @@ namespace InfinityTech.Rendering.Pipeline
             return false;
         }
 
-        static bool TryReadPlayModeViewFormat(out GraphicsFormat format)
+        private static bool TryReadPlayModeViewFormat(out GraphicsFormat format)
         {
             format = GraphicsFormat.None;
             if (!s_PlayModeViewResolved)

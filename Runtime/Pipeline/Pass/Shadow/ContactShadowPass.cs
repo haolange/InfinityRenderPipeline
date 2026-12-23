@@ -48,8 +48,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class ContactShadowPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal ContactShadowPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -57,7 +57,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct ContactShadowPassData
+        private struct ContactShadowPassData
         {
             public RGConstantsHandle parametersHandle;
             public int2 resolution;

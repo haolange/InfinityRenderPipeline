@@ -6,10 +6,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class ShadowMomentGpuTests
     {
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/ShadowMomentContract.compute";
-        const int CaseCount = 5;
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/ShadowMomentContract.compute";
+        private const int CaseCount = 5;
 
-        static Vector4[] Run()
+        private static Vector4[] Run()
         {
             if (!SystemInfo.supportsComputeShaders) Assert.Ignore("Compute shaders are required.");
             var shader = Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath));

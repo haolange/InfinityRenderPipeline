@@ -6,7 +6,7 @@ namespace InfinityTech.Rendering.Pipeline
     // table. A camera that renders sparsely keeps its accepted version until its next successful submission.
     internal sealed class MeshMotionHistory
     {
-        MeshTransformVersion m_Accepted, m_Pending;
+        private MeshTransformVersion m_Accepted, m_Pending;
         internal MeshTransformVersion accepted => m_Accepted;
 
         internal MeshMotionBinding Prepare(MeshTransformVersion current)

@@ -8,9 +8,9 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     internal static class RenderFaultValidationMenus
     {
-        static bool s_Locked;
+        private static bool s_Locked;
         [MenuItem("Window/Infinity/Faults/Run Dual Camera Suite")]
-        static void Start()
+        private static void Start()
         {
             if (!EditorApplication.isPlaying || EditorApplication.isCompiling)
                 throw new InvalidOperationException("Start the fixed Game scene in Play mode before running faults.");
@@ -35,8 +35,8 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log("[InfinityRP] Fault suite started: " + path);
         }
         [MenuItem("Window/Infinity/Faults/Cancel And Drain")]
-        static void Cancel() => RenderFaultValidation.current?.Cancel();
-        static void Pump()
+        private static void Cancel() => RenderFaultValidation.current?.Cancel();
+        private static void Pump()
         {
             if (!EditorApplication.isPlaying)
             {

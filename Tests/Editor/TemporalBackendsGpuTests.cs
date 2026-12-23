@@ -695,7 +695,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void ClearRt(RenderTexture target, float value)
+        private static void ClearRt(RenderTexture target, float value)
         {
             RenderTexture previous = RenderTexture.active;
             RenderTexture.active = target;
@@ -703,7 +703,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             RenderTexture.active = previous;
         }
 
-        static Texture2D CreateTex(int width, int height, Func<int, int, Color> fill, List<Object> owned)
+        private static Texture2D CreateTex(int width, int height, Func<int, int, Color> fill, List<Object> owned)
         {
             var tex = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true)
             {
@@ -724,7 +724,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return tex;
         }
 
-        static RenderTexture CreateRt(int width, int height, GraphicsFormat format, FilterMode filterMode, List<Object> owned)
+        private static RenderTexture CreateRt(int width, int height, GraphicsFormat format, FilterMode filterMode, List<Object> owned)
         {
             var rt = new RenderTexture(width, height, 0, format)
             {
@@ -737,7 +737,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return rt;
         }
 
-        static Color[] ReadRt(RenderTexture rt)
+        private static Color[] ReadRt(RenderTexture rt)
         {
             AsyncGPUReadbackRequest req = AsyncGPUReadback.Request(rt, 0, TextureFormat.RGBAFloat);
             req.WaitForCompletion();
@@ -745,7 +745,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return req.GetData<Color>().ToArray();
         }
 
-        static void AssertFiniteNonBlack(Color[] pixels, int count)
+        private static void AssertFiniteNonBlack(Color[] pixels, int count)
         {
             float sum = 0.0f;
             for (int i = 0; i < count; ++i)
@@ -759,7 +759,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.Greater(sum / count, 0.05f, "Expected non-black upscaled HDR output.");
         }
 
-        static void CleanupOwned(List<Object> owned)
+        private static void CleanupOwned(List<Object> owned)
         {
             foreach (Object item in owned)
             {

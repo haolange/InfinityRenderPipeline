@@ -5,7 +5,7 @@ namespace InfinityTech.Rendering.RenderGraph
 {
     internal static partial class TextureViewBindings
     {
-        static readonly Dictionary<int,int> s_ViewIDs = new Dictionary<int,int>
+        private static readonly Dictionary<int,int> s_ViewIDs = new Dictionary<int,int>
         {
             { Shader.PropertyToID("CombineLookupTexture"), Shader.PropertyToID("CombineLookupTexture_InfinityView") },
             { Shader.PropertyToID("SRV_AerialPerspectiveLUT"), Shader.PropertyToID("SRV_AerialPerspectiveLUT_InfinityView") },

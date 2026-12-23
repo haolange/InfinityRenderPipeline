@@ -152,19 +152,19 @@ namespace InfinityTech.Rendering.RenderGraph
 
     internal class RGResourceFactory
     {
-        readonly ResourcePool m_Pool;
-        readonly bool m_OwnsPool;
+        private readonly ResourcePool m_Pool;
+        private readonly bool m_OwnsPool;
         internal TextureCapacityContext textureCapacity;
         internal readonly RGConstantStaging constants = new RGConstantStaging();
-        readonly List<TextureHandle> m_RetiredTextures = new List<TextureHandle>();
-        readonly List<BufferHandle> m_RetiredBuffers = new List<BufferHandle>();
+        private readonly List<TextureHandle> m_RetiredTextures = new List<TextureHandle>();
+        private readonly List<BufferHandle> m_RetiredBuffers = new List<BufferHandle>();
         internal int RetiredResourceCount => m_RetiredTextures.Count + m_RetiredBuffers.Count;
-        readonly Dictionary<GraphicsBuffer, int> m_ImportedBuffers = new Dictionary<GraphicsBuffer, int>();
-        readonly Dictionary<RenderTargetIdentifier, int> m_ImportedTextures = new Dictionary<RenderTargetIdentifier, int>();
-        RTHandle m_Backbuffer;
-        RenderTargetIdentifier m_BackbufferIdentifier;
+        private readonly Dictionary<GraphicsBuffer, int> m_ImportedBuffers = new Dictionary<GraphicsBuffer, int>();
+        private readonly Dictionary<RenderTargetIdentifier, int> m_ImportedTextures = new Dictionary<RenderTargetIdentifier, int>();
+        private RTHandle m_Backbuffer;
+        private RenderTargetIdentifier m_BackbufferIdentifier;
         // Slot objects survive Clear with their generation, so a slot reused next frame cannot match a handle from the previous graph.
-        DynamicArray<IRGResource>[] m_Resources = new DynamicArray<IRGResource>[(int)ERGResourceType.Max];
+        private DynamicArray<IRGResource>[] m_Resources = new DynamicArray<IRGResource>[(int)ERGResourceType.Max];
 
         public RGResourceFactory(ResourcePool pool = null)
         {
@@ -177,7 +177,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         // The one checked lookup: every handle-taking accessor resolves through it.
-        IRGResource Resolve(in RGResourceHandle handle, string api)
+        private IRGResource Resolve(in RGResourceHandle handle, string api)
         {
             RequireLive(handle, api);
             return m_Resources[handle.iType][handle.index];
@@ -205,7 +205,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return GetTextureResource(textureHandle.handle).resource;
         }
 
-        static void RetainRecording(IRGResource resource, ResourceUsage usage)
+        private static void RetainRecording(IRGResource resource, ResourceUsage usage)
         {
             resource.usage = usage;
             if (usage == null)
@@ -215,7 +215,7 @@ namespace InfinityTech.Rendering.RenderGraph
             usage.RetainRecording();
             resource.recordingLease = true;
         }
-        static void ReleaseRecording(IRGResource resource)
+        private static void ReleaseRecording(IRGResource resource)
         {
             if (!resource.recordingLease)
             {
@@ -280,7 +280,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        static bool ContainsHandle(List<RGResourceHandle> handles, in RGResourceHandle handle)
+        private static bool ContainsHandle(List<RGResourceHandle> handles, in RGResourceHandle handle)
         {
             for (int i = 0; i < handles.Count; ++i)
             {
@@ -343,7 +343,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        int AddNewResource<ResType>(int type, DynamicArray<IRGResource> resourceArray, out ResType outRes) where ResType : IRGResource, new()
+        private int AddNewResource<ResType>(int type, DynamicArray<IRGResource> resourceArray, out ResType outRes) where ResType : IRGResource, new()
         {
             int result = resourceArray.size;
             resourceArray.Resize(resourceArray.size + 1, true);
@@ -376,7 +376,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return buffer;
         }
 
-        RGBufferHandle BufferHandle(int index)
+        private RGBufferHandle BufferHandle(int index)
         {
             return new RGBufferHandle(index, m_Resources[(int)ERGResourceType.Buffer][index].generation);
         }
@@ -428,7 +428,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        RGBuffer GetBufferResource(in RGResourceHandle handle)
+        private RGBuffer GetBufferResource(in RGResourceHandle handle)
         {
             return (RGBuffer)Resolve(handle, "RGBufferHandle");
         }
@@ -478,7 +478,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return referenceHandle;
         }
 
-        static void SetImportedTextureDescriptor(RGTexture resource, in TextureDescriptor descriptor)
+        private static void SetImportedTextureDescriptor(RGTexture resource, in TextureDescriptor descriptor)
         {
             if (resource.hasExplicitDescriptor)
             {
@@ -533,7 +533,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        RGTexture GetTextureResource(in RGResourceHandle handle)
+        private RGTexture GetTextureResource(in RGResourceHandle handle)
         {
             return (RGTexture)Resolve(handle, "RGTextureHandle");
         }

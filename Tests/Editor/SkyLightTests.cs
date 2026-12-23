@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class SkyLightTests
     {
-        const string ViewContractShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/ViewUniformContract.compute";
+        private const string ViewContractShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/ViewUniformContract.compute";
 
         [Test]
         public void ResolveActive_OrdersByPriorityThenSmallestEntityId_RegardlessOfEnableOrder()

@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.RenderGraph
     // were looking for.
     public readonly struct RGResourceKey : IEquatable<RGResourceKey>
     {
-        static readonly Dictionary<int, string> s_Names = new Dictionary<int, string>(128);
+        private static readonly Dictionary<int, string> s_Names = new Dictionary<int, string>(128);
 
         public readonly int id;
         public readonly string name;

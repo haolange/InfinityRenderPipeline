@@ -12,7 +12,7 @@ using InfinityTech.Rendering.MeshPipeline;
 
 namespace InfinityTech.Rendering.LightPipeline
 {
-    struct ShadowCasterQueryOutput
+    internal struct ShadowCasterQueryOutput
     {
         public int found;
         public float3 bmin;
@@ -25,7 +25,7 @@ namespace InfinityTech.Rendering.LightPipeline
     /// min/max union with the other half ignores.
     /// </summary>
     [BurstCompile]
-    struct ShadowCasterQueryJob : IJob
+    internal struct ShadowCasterQueryJob : IJob
     {
         public byte stopAtFirst;
         public MeshCullingContext context;
@@ -45,7 +45,7 @@ namespace InfinityTech.Rendering.LightPipeline
             result[0] = new ShadowCasterQueryOutput { found = found, bmin = bmin, bmax = bmax };
         }
 
-        int Walk(ref float3 bmin, ref float3 bmax)
+        private int Walk(ref float3 bmin, ref float3 bmax)
         {
             int found = 0;
             for (int c = 0; c < cells.Length; ++c)
@@ -93,20 +93,20 @@ namespace InfinityTech.Rendering.LightPipeline
     // shadow pass revision or the light's own facts change. A slot that was not queried for more than one frame is dropped.
     internal sealed class ShadowCasterBounds
     {
-        static readonly MeshLODProjection s_QueryLod = new MeshLODProjection { origin = float3.zero, scale = 1f, bias = 1f };
+        private static readonly MeshLODProjection s_QueryLod = new MeshLODProjection { origin = float3.zero, scale = 1f, bias = 1f };
 
-        MeshWorld m_World;
-        MeshPassId m_ShadowPass;
-        BoundsSlot[] m_Bounds = Array.Empty<BoundsSlot>();
-        int m_BoundsCount;
-        LocalSlot[] m_Local = Array.Empty<LocalSlot>();
-        int m_LocalCount;
-        readonly Dictionary<(ulong, ulong), int> m_BoundsMap = new Dictionary<(ulong, ulong), int>();
-        readonly Dictionary<(ulong, ulong), int> m_LocalMap = new Dictionary<(ulong, ulong), int>();
-        int m_Frame = int.MinValue;
-        readonly Plane[] m_LocalPlanes = new Plane[6];
+        private MeshWorld m_World;
+        private MeshPassId m_ShadowPass;
+        private BoundsSlot[] m_Bounds = Array.Empty<BoundsSlot>();
+        private int m_BoundsCount;
+        private LocalSlot[] m_Local = Array.Empty<LocalSlot>();
+        private int m_LocalCount;
+        private readonly Dictionary<(ulong, ulong), int> m_BoundsMap = new Dictionary<(ulong, ulong), int>();
+        private readonly Dictionary<(ulong, ulong), int> m_LocalMap = new Dictionary<(ulong, ulong), int>();
+        private int m_Frame = int.MinValue;
+        private readonly Plane[] m_LocalPlanes = new Plane[6];
         // One culling context per valid face of the local light being queried; both grid halves read the same contexts.
-        readonly MeshCullingContext[] m_LocalContexts = new MeshCullingContext[6];
+        private readonly MeshCullingContext[] m_LocalContexts = new MeshCullingContext[6];
 
         internal int BoundsSlotCount => m_BoundsCount;
         internal int LocalSlotCount => m_LocalCount;
@@ -204,7 +204,7 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // A half without a member holds the empty extremes, so the min/max union equals the bounds of the other half.
-        static bool UnionHalves(in ShadowCasterQueryOutput staticHalf, in ShadowCasterQueryOutput dynamicHalf, out Bounds bounds)
+        private static bool UnionHalves(in ShadowCasterQueryOutput staticHalf, in ShadowCasterQueryOutput dynamicHalf, out Bounds bounds)
         {
             if (staticHalf.found == 0 && dynamicHalf.found == 0)
             {
@@ -276,7 +276,7 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // Writes the culling context of every valid face of the local light into m_LocalContexts and returns their count.
-        int BuildLocalContexts(in LightRecord record, Light light, ulong sceneMask, uint renderingMask, int tileResolution, float guardTexels)
+        private int BuildLocalContexts(in LightRecord record, Light light, ulong sceneMask, uint renderingMask, int tileResolution, float guardTexels)
         {
             int contextCount = 0;
             int faces = LightRecordPack.LocalShadowSliceCount(record);
@@ -294,7 +294,7 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // Whether any face context sees a member of one grid half.
-        bool QueryLocalHalf(int contextCount, bool dynamicHalf)
+        private bool QueryLocalHalf(int contextCount, bool dynamicHalf)
         {
             for (int i = 0; i < contextCount; ++i)
             {
@@ -306,7 +306,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return false;
         }
 
-        ShadowCasterQueryOutput RunQuery(in MeshCullingContext context, bool stopAtFirst, bool dynamicHalf)
+        private ShadowCasterQueryOutput RunQuery(in MeshCullingContext context, bool stopAtFirst, bool dynamicHalf)
         {
             MeshEntityGrid grid = m_World.grid;
             MeshPassCache cache = m_World.GetPassCache(m_ShadowPass);
@@ -343,7 +343,7 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        struct BoundsSlot
+        private struct BoundsSlot
         {
             internal ulong lightId, sceneMask;
             internal int staticGrid, dynamicGrid, cullingMask;
@@ -352,7 +352,7 @@ namespace InfinityTech.Rendering.LightPipeline
             internal int frame;
         }
 
-        struct LocalSlot
+        private struct LocalSlot
         {
             internal ulong lightId, sceneMask;
             internal int staticGrid, dynamicGrid, cullingMask, flags, tileResolution;
@@ -365,10 +365,10 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // The facts of the light and the pass that both halves depend on. The grid revisions are compared per half.
-        static bool SameBoundsLight(in BoundsSlot slot, uint passRevision, Light light, uint renderingMask)
+        private static bool SameBoundsLight(in BoundsSlot slot, uint passRevision, Light light, uint renderingMask)
             => slot.passRevision == passRevision && slot.cullingMask == light.cullingMask && slot.renderingMask == renderingMask;
 
-        static bool SameLocalLight(in LocalSlot slot, in LightRecord record, Light light, uint renderingMask, int tileResolution, float guardTexels,
+        private static bool SameLocalLight(in LocalSlot slot, in LightRecord record, Light light, uint renderingMask, int tileResolution, float guardTexels,
             uint passRevision)
             => slot.passRevision == passRevision
                 && slot.cullingMask == light.cullingMask && slot.renderingMask == renderingMask
@@ -377,7 +377,7 @@ namespace InfinityTech.Rendering.LightPipeline
                 && slot.position == record.positionRange && slot.forward == record.forward && slot.right == record.right
                 && slot.shape == record.shape && slot.area == record.area;
 
-        void CompactBounds(int frame)
+        private void CompactBounds(int frame)
         {
             int write = 0;
             for (int i = 0; i < m_BoundsCount; ++i)
@@ -395,7 +395,7 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        void CompactLocal(int frame)
+        private void CompactLocal(int frame)
         {
             int write = 0;
             for (int i = 0; i < m_LocalCount; ++i)
@@ -413,7 +413,7 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        static void Add<T>(ref T[] slots, ref int count, T value)
+        private static void Add<T>(ref T[] slots, ref int count, T value)
         {
             if (count == slots.Length)
             {

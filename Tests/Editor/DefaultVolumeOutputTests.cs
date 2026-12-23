@@ -284,7 +284,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     lastKnownFormat: GraphicsFormat.B8G8R8A8_SRGB));
         }
 
-        static void AssertPackagedFilmAndGrade(FilmTonemap film, ColorGrading grading)
+        private static void AssertPackagedFilmAndGrade(FilmTonemap film, ColorGrading grading)
         {
             Assert.AreEqual(DefaultVolumeProfileFactory.PackagedFilmSlope, film.slope.value);
             Assert.AreEqual(DefaultVolumeProfileFactory.PackagedFilmToe, film.toe.value);
@@ -297,7 +297,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(DefaultVolumeProfileFactory.PackagedBlueCorrection, grading.BlueCorrection.value);
         }
 
-        static CombineLutParameterDescriptor CreateFilledDescriptor()
+        private static CombineLutParameterDescriptor CreateFilledDescriptor()
         {
             CombineLutParameterDescriptor descriptor = default;
             descriptor.WhiteTemp = 6500.0f;
@@ -335,7 +335,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return descriptor;
         }
 
-        static void AssertFieldChangesEquals(CombineLutParameterDescriptor original, Func<CombineLutParameterDescriptor, CombineLutParameterDescriptor> mutate)
+        private static void AssertFieldChangesEquals(CombineLutParameterDescriptor original, Func<CombineLutParameterDescriptor, CombineLutParameterDescriptor> mutate)
         {
             CombineLutParameterDescriptor mutated = mutate(original);
             Assert.IsFalse(original.Equals(mutated));

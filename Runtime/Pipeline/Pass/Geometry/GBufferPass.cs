@@ -35,9 +35,9 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class GBufferPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly MeshPassId m_GBufferMeshPass;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly MeshPassId m_GBufferMeshPass;
 
         internal GBufferPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId gbufferMeshPass)
         {
@@ -46,7 +46,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_GBufferMeshPass = gbufferMeshPass;
         }
 
-        struct GBufferPassData
+        private struct GBufferPassData
         {
             public bool bindDBuffer;
             public ClusteredDecalInputs clusteredDecals;

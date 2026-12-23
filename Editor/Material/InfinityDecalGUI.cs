@@ -13,14 +13,14 @@ namespace InfinityTech.Rendering.Editor
     /// </summary>
     public sealed class InfinityDecalGUI : ShaderGUI
     {
-        static readonly string[] s_Targets = { "DBuffer", "GBuffer" };
-        static readonly GUIContent s_TargetLabel = new GUIContent("Target", "DBuffer draws before the GBuffer, so baked and indirect lighting see the decal. GBuffer blends into the stored surface after it.");
-        static readonly GUIContent s_ReplaceNormalLabel = new GUIContent("Replace Normal", "Clip-replaces the GBuffer channels the decal affects, the normal with Affect Normal, where it covers at least half. The mask's material opacity does not weight it.");
-        static readonly GUIContent s_BaseMapLabel = new GUIContent("Base Map", "RGB color and A opacity, times Base Color.");
-        static readonly GUIContent s_NormalMapLabel = new GUIContent("Normal Map", "Tangent normal in the projector frame: x along the box's right axis, y along its forward axis.");
-        static readonly GUIContent s_MaskMapLabel = new GUIContent("Mask Map", "R metallic scale, G occlusion, B material opacity, A roughness scale.");
-        static readonly GUIContent s_AffectNormalLabel = new GUIContent("Normal", "On the GBuffer target only Replace Normal writes the normal.");
-        static readonly GUIContent s_AffectMaterialLabel = new GUIContent("Material", "Roughness, metallic and specular level, weighted by the mask's B.");
+        private static readonly string[] s_Targets = { "DBuffer", "GBuffer" };
+        private static readonly GUIContent s_TargetLabel = new GUIContent("Target", "DBuffer draws before the GBuffer, so baked and indirect lighting see the decal. GBuffer blends into the stored surface after it.");
+        private static readonly GUIContent s_ReplaceNormalLabel = new GUIContent("Replace Normal", "Clip-replaces the GBuffer channels the decal affects, the normal with Affect Normal, where it covers at least half. The mask's material opacity does not weight it.");
+        private static readonly GUIContent s_BaseMapLabel = new GUIContent("Base Map", "RGB color and A opacity, times Base Color.");
+        private static readonly GUIContent s_NormalMapLabel = new GUIContent("Normal Map", "Tangent normal in the projector frame: x along the box's right axis, y along its forward axis.");
+        private static readonly GUIContent s_MaskMapLabel = new GUIContent("Mask Map", "R metallic scale, G occlusion, B material opacity, A roughness scale.");
+        private static readonly GUIContent s_AffectNormalLabel = new GUIContent("Normal", "On the GBuffer target only Replace Normal writes the normal.");
+        private static readonly GUIContent s_AffectMaterialLabel = new GUIContent("Material", "Roughness, metallic and specular level, weighted by the mask's B.");
 
         public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] properties)
         {
@@ -71,13 +71,13 @@ namespace InfinityTech.Rendering.Editor
             DecalTargetUtility.Read(material);
         }
 
-        static void ApplyMaterialState(Material material)
+        private static void ApplyMaterialState(Material material)
         {
             MaterialKeywordUtility.ApplyTextureKeywords(material);
             DecalTargetUtility.ApplyPassState(material);
         }
 
-        static void DrawTarget(MaterialProperty target)
+        private static void DrawTarget(MaterialProperty target)
         {
             EditorGUI.showMixedValue = target.hasMixedValue;
             int value = EditorGUILayout.Popup(s_TargetLabel, Mathf.Clamp((int)target.floatValue, 0, s_Targets.Length - 1), s_Targets);
@@ -88,7 +88,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static void DrawDecalLook(MaterialEditor materialEditor, MaterialProperty[] properties)
+        private static void DrawDecalLook(MaterialEditor materialEditor, MaterialProperty[] properties)
         {
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Surface Inputs", EditorStyles.boldLabel);

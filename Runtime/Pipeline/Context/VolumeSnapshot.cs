@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly VolumetricCloud volumetricCloud;
         internal readonly ContactShadow contactShadow;
 
-        VolumeSnapshot(VolumeStack stack)
+        private VolumeSnapshot(VolumeStack stack)
         {
             filmTonemap = Require<FilmTonemap>(stack);
             colorGrading = Require<ColorGrading>(stack);
@@ -43,7 +43,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal static VolumeSnapshot Capture(VolumeStack stack) => new VolumeSnapshot(stack);
 
-        static T Require<T>(VolumeStack stack) where T : VolumeComponent
+        private static T Require<T>(VolumeStack stack) where T : VolumeComponent
         {
             return stack.GetComponent<T>() ?? throw new InvalidOperationException(
                 "The camera Volume stack has no " + typeof(T).Name + "; the default Volume profile must contain every consumed component.");

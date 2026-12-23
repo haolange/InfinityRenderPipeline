@@ -10,7 +10,7 @@ namespace InfinityTech.Component.Editor
     [CustomEditor(typeof(InfinityAdditionalWindZoneData))]
     public sealed class InfinityWindZoneEditor : UnityEditor.Editor
     {
-        static readonly Color s_GustColor = new Color(0.55f, 0.85f, 1.0f, 0.8f);
+        private static readonly Color s_GustColor = new Color(0.55f, 0.85f, 1.0f, 0.8f);
 
         public override void OnInspectorGUI()
         {
@@ -21,7 +21,7 @@ namespace InfinityTech.Component.Editor
                 + "the four strongest spherical zones of the scene blow on Surface materials with the Wind feature; any other zone is ignored.", MessageType.None);
         }
 
-        void OnSceneGUI()
+        private void OnSceneGUI()
         {
             var data = (InfinityAdditionalWindZoneData)target;
             if (!data.TryGetComponent(out WindZone zone) || zone.mode != WindZoneMode.Directional)

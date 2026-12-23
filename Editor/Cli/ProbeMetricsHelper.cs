@@ -87,7 +87,7 @@ namespace InfinityTech.Rendering.Editor
 
     internal sealed class SceneShadowOverrideScope : IDisposable
     {
-        readonly List<(MeshComponent component, ECastShadowMethod original)> m_Saved = new List<(MeshComponent, ECastShadowMethod)>();
+        private readonly List<(MeshComponent component, ECastShadowMethod original)> m_Saved = new List<(MeshComponent, ECastShadowMethod)>();
 
         internal SceneShadowOverrideScope(bool enable)
         {
@@ -119,11 +119,11 @@ namespace InfinityTech.Rendering.Editor
 
     internal sealed class FrameTimingCollector
     {
-        readonly FrameTiming[] m_Buffer = new FrameTiming[16];
-        readonly List<double> m_GpuMs = new List<double>(256);
-        readonly List<double> m_CpuMs = new List<double>(256);
-        readonly double[] m_Scratch = new double[256];
-        int m_Capacity = 256;
+        private readonly FrameTiming[] m_Buffer = new FrameTiming[16];
+        private readonly List<double> m_GpuMs = new List<double>(256);
+        private readonly List<double> m_CpuMs = new List<double>(256);
+        private readonly double[] m_Scratch = new double[256];
+        private int m_Capacity = 256;
 
         internal void Sample()
         {
@@ -147,7 +147,7 @@ namespace InfinityTech.Rendering.Editor
         internal RuntimeProbeStat GpuStat() => ComputeStat(m_GpuMs);
         internal RuntimeProbeStat CpuStat() => ComputeStat(m_CpuMs);
 
-        RuntimeProbeStat ComputeStat(List<double> list)
+        private RuntimeProbeStat ComputeStat(List<double> list)
         {
             int n = list.Count;
             if (n == 0) return new RuntimeProbeStat();
@@ -168,7 +168,7 @@ namespace InfinityTech.Rendering.Editor
 
     internal static class ProbeMetricsHelper
     {
-        static readonly string[] s_TrackedPrefixes =
+        private static readonly string[] s_TrackedPrefixes =
         {
             "MeshCellCullingJob",
             "MeshClearCullingArraysJob",
@@ -305,7 +305,7 @@ namespace InfinityTech.Rendering.Editor
             return result;
         }
 
-        static bool IsTracked(string name)
+        private static bool IsTracked(string name)
         {
             for (int i = 0; i < s_TrackedPrefixes.Length; ++i)
             {
@@ -317,7 +317,7 @@ namespace InfinityTech.Rendering.Editor
             return false;
         }
 
-        static void WalkMarkers(HierarchyFrameDataView view, int id, bool isMain, List<int> children,
+        private static void WalkMarkers(HierarchyFrameDataView view, int id, bool isMain, List<int> children,
             Dictionary<string, (double mainMs, long mainCalls, double workerMs, long workerCalls)> totals)
         {
             string name = view.GetItemName(id);

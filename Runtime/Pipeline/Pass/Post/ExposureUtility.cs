@@ -14,7 +14,7 @@ namespace InfinityTech.Rendering.Pipeline
             return math.exp2(ev);
         }
 
-        static void ValidateSnapshot(Exposure exposure)
+        private static void ValidateSnapshot(Exposure exposure)
         {
             if (exposure == null || !math.isfinite(exposure.evCompensation.value))
                 throw new System.InvalidOperationException("InfinityRP: a finite resolved Exposure snapshot is required.");

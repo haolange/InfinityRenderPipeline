@@ -12,9 +12,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class LightAngularGpuTests
     {
-        const string k_Shader = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/LightAngularContract.compute";
+        private const string k_Shader = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/LightAngularContract.compute";
 
-        static Vector2[] Evaluate(LightRecord record, Vector4[] positions)
+        private static Vector2[] Evaluate(LightRecord record, Vector4[] positions)
         {
             if (!SystemInfo.supportsComputeShaders || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("A compute graphics device is required for the angular contract.");

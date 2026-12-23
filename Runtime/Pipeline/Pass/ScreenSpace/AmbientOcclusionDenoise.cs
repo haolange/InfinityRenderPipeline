@@ -134,7 +134,7 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal static class AmbientOcclusionDenoise
     {
-        static TextureDescriptor CreateTraceDescriptor(int width, int height, string name, GraphicsFormat format, int divisor)
+        private static TextureDescriptor CreateTraceDescriptor(int width, int height, string name, GraphicsFormat format, int divisor)
         {
             return TextureDescriptor.Create2D(name, width, height, format, ETextureSizingDomain.Internal, divisor);
         }
@@ -343,7 +343,7 @@ namespace InfinityTech.Rendering.Pipeline
             });
         }
 
-        static void DispatchAtrousStep(
+        private static void DispatchAtrousStep(
             in RGComputeEncoder cmdEncoder,
             ComputeShader shader,
             int kernel,

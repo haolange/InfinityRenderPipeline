@@ -11,10 +11,10 @@ namespace InfinityTech.Rendering.LightPipeline
     /// </summary>
     internal sealed class AtlasQuadAllocator
     {
-        readonly int m_AtlasSize;
-        readonly int m_MinSize;
+        private readonly int m_AtlasSize;
+        private readonly int m_MinSize;
         // Free blocks per level; level 0 is the whole atlas, level l has size atlasSize >> l.
-        readonly List<HashSet<Vector2Int>> m_Free = new List<HashSet<Vector2Int>>();
+        private readonly List<HashSet<Vector2Int>> m_Free = new List<HashSet<Vector2Int>>();
 
         public int AtlasSize => m_AtlasSize;
         public int MinSize => m_MinSize;
@@ -44,7 +44,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return Mathf.Clamp(size, minSize, maxSize);
         }
 
-        int Level(int size) => (int)Math.Round(Math.Log(m_AtlasSize / (double)size, 2));
+        private int Level(int size) => (int)Math.Round(Math.Log(m_AtlasSize / (double)size, 2));
 
         // Pixel position of a free block of the given power-of-two size, or false when none fits.
         public bool TryAllocate(int size, out Vector2Int position)
@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // Deterministic choice: lowest y, then lowest x.
-        static Vector2Int First(HashSet<Vector2Int> set)
+        private static Vector2Int First(HashSet<Vector2Int> set)
         {
             Vector2Int best = default;
             bool found = false;

@@ -7,11 +7,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class ReflectionProbeTransactionTests
     {
-        Cubemap m_Texture;
-        ResourcePool m_Pool;
-        ReflectionProbeAtlas m_Atlas;
-        const ulong TextureId = 17;
-        static ProbeCubeKey Key => new ProbeCubeKey(7, TextureId);
+        private Cubemap m_Texture;
+        private ResourcePool m_Pool;
+        private ReflectionProbeAtlas m_Atlas;
+        private const ulong TextureId = 17;
+        private static ProbeCubeKey Key => new ProbeCubeKey(7, TextureId);
 
         [SetUp]
         public void SetUp()
@@ -30,28 +30,28 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { m_Pool.Dispose(); Object.DestroyImmediate(m_Texture); }
         }
 
-        int Acquire(uint version, int frame = 1, bool realtime = false)
+        private int Acquire(uint version, int frame = 1, bool realtime = false)
         {
             Assert.IsTrue(m_Atlas.Acquire(Key, m_Texture, version, realtime, false, frame, out int slot));
             return slot;
         }
 
         // A camera's filter pass records the queued filters (TakeUploads): how many it runs.
-        int RecordUploads()
+        private int RecordUploads()
         {
             m_Atlas.TakeUploads(out _, out int count);
             return count;
         }
 
         // The pass records one filter and reaches the queue: its observer marks the recorded filters produced.
-        void AcceptQueuedUpload()
+        private void AcceptQueuedUpload()
         {
             Assert.AreEqual(1, RecordUploads());
             m_Atlas.MarkRecordedProduced();
         }
 
         // The camera fails before its pass reaches the queue.
-        void FailCamera() => m_Atlas.CameraFailed(false);
+        private void FailCamera() => m_Atlas.CameraFailed(false);
 
         [Test]
         public void FailedCamera_RequeuesConsumedUnacceptedUploadInSameFrame()

@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
 {
     public class MeshPassCacheTests
     {
-        static bool ExpectedElement(MeshWorld world, in MeshPassDesc desc, in MeshElementSetElement element, out MeshDrawCommandKey key)
+        private static bool ExpectedElement(MeshWorld world, in MeshPassDesc desc, in MeshElementSetElement element, out MeshDrawCommandKey key)
         {
             key = default;
             if (element.materialIndex < 0) return false;
@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             return true;
         }
 
-        static Dictionary<MeshDrawCommandKey, int> LiveCommandRefCounts(MeshPassCache cache)
+        private static Dictionary<MeshDrawCommandKey, int> LiveCommandRefCounts(MeshPassCache cache)
         {
             var result = new Dictionary<MeshDrawCommandKey, int>();
             NativeArray<MeshDrawCommand> commands = cache.commands;
@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             return result;
         }
 
-        static void AssertMatchesRule(MeshWorld world, MeshPassCache cache)
+        private static void AssertMatchesRule(MeshWorld world, MeshPassCache cache)
         {
             var eligibleCounts = new Dictionary<int, int>();
             for (int e = 0; e < world.entityHighWater; ++e)
@@ -108,7 +108,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             Assert.AreEqual(expectedMaxFading, cache.maxFadingInstanceCount, $"{cache.desc}: maxFadingInstanceCount");
         }
 
-        static void AssertSameContent(MeshWorld world, MeshPassCache incremental, MeshPassCache fresh)
+        private static void AssertSameContent(MeshWorld world, MeshPassCache incremental, MeshPassCache fresh)
         {
             AssertMatchesRule(world, incremental);
             AssertMatchesRule(world, fresh);
@@ -295,7 +295,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
         }
 
-        static void AssertPassesMatchFullBuild(MeshWorld world)
+        private static void AssertPassesMatchFullBuild(MeshWorld world)
         {
             for (int pass = 0; pass < world.passes.Length; ++pass)
             {
@@ -320,7 +320,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
         }
 
-        static void AssignRandomSet(in MeshWorldUpdate update, MeshEntityId entity, Mesh[] meshes, Material[] materials,
+        private static void AssignRandomSet(in MeshWorldUpdate update, MeshEntityId entity, Mesh[] meshes, Material[] materials,
             MeshLODChain[] chains, System.Random random)
         {
             if (random.Next(10) == 0)
@@ -350,7 +350,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             update.SetEntityElementSet(entity, chain, list.ToArray());
         }
 
-        static EMeshEntityFlags RandomFlags(System.Random random)
+        private static EMeshEntityFlags RandomFlags(System.Random random)
         {
             EMeshEntityFlags flags = EMeshEntityFlags.Visible;
             if (random.Next(2) == 0) flags |= EMeshEntityFlags.CastShadow;
@@ -358,7 +358,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             return flags;
         }
 
-        static void CollectLive(MeshWorld world, List<MeshEntityId> entities)
+        private static void CollectLive(MeshWorld world, List<MeshEntityId> entities)
         {
             entities.Clear();
             for (int i = 0; i < world.entityHighWater; ++i)
@@ -383,7 +383,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             finally { lookup.Dispose(); }
         }
 
-        static bool TryFindCollision(out MeshDrawCommandKey first, out MeshDrawCommandKey second)
+        private static bool TryFindCollision(out MeshDrawCommandKey first, out MeshDrawCommandKey second)
         {
             var seen = new Dictionary<int, MeshDrawCommandKey>(1 << 16);
             for (int section = 0; section < 1024; ++section)

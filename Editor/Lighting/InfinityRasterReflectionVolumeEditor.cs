@@ -12,10 +12,10 @@ namespace InfinityTech.Component.Editor
     [CustomEditor(typeof(InfinityRasterReflectionVolume))]
     public sealed class InfinityRasterReflectionVolumeEditor : UnityEditor.Editor
     {
-        const string ShaderName = "InfinityPipeline/RasterReflection";
-        static readonly Color s_InfluenceColor = new Color(1.0f, 0.75f, 0.3f, 1.0f);
-        static readonly Color s_BlendColor = new Color(1.0f, 0.75f, 0.3f, 0.35f);
-        static readonly Color s_ProjectionColor = new Color(0.4f, 0.8f, 1.0f, 1.0f);
+        private const string ShaderName = "InfinityPipeline/RasterReflection";
+        private static readonly Color s_InfluenceColor = new Color(1.0f, 0.75f, 0.3f, 1.0f);
+        private static readonly Color s_BlendColor = new Color(1.0f, 0.75f, 0.3f, 0.35f);
+        private static readonly Color s_ProjectionColor = new Color(0.4f, 0.8f, 1.0f, 1.0f);
 
         public override void OnInspectorGUI()
         {
@@ -67,7 +67,7 @@ namespace InfinityTech.Component.Editor
             }
         }
 
-        void OnSceneGUI()
+        private void OnSceneGUI()
         {
             var volume = (InfinityRasterReflectionVolume)target;
             Transform transform = volume.transform;

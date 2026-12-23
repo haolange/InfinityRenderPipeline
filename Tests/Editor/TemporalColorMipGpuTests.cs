@@ -142,7 +142,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Object.DestroyImmediate(color);Object.DestroyImmediate(shader);
             }
         }
-        static Color[] Reduce(Color[] source,int width,int height,int outputWidth,int outputHeight,bool valid,bool halfPrecision)
+        private static Color[] Reduce(Color[] source,int width,int height,int outputWidth,int outputHeight,bool valid,bool halfPrecision)
         {
             var result=new Color[outputWidth*outputHeight];
             for(int y=0;y<outputHeight;++y) for(int x=0;x<outputWidth;++x)

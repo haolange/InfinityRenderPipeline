@@ -350,22 +350,22 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
     internal sealed class MeshProducerRun : IDisposable
     {
         internal const string ViewOcclusion = "MeshViewOcclusion", ViewOcclusionHistory = "MeshViewOcclusionHistory";
-        static readonly string[] s_OccludedKernels = { ViewOcclusion, ViewOcclusionHistory };
+        private static readonly string[] s_OccludedKernels = { ViewOcclusion, ViewOcclusionHistory };
 
-        readonly ComputeShader m_Shader;
-        readonly LocalKeyword m_FadingKeyword;
-        readonly MeshEntityColumns m_Columns;
-        readonly MeshWorld m_World;
-        readonly MeshPassCache m_Pass;
-        readonly int m_CommandCount, m_EntityCount;
-        readonly EMeshEntityFlags m_RequireFlags;
-        readonly bool m_OwnsTables;
-        readonly GraphicsBuffer m_EntityElementSet, m_LevelRanges, m_ElementToCommand;
-        readonly GraphicsBuffer m_SlotInfo, m_Args, m_Instances, m_Fades, m_ViewMask, m_ViewLod, m_OccludedMask, m_Drawn;
-        readonly uint4[] m_SlotInfoData;
-        readonly uint[] m_InitialArgs;
+        private readonly ComputeShader m_Shader;
+        private readonly LocalKeyword m_FadingKeyword;
+        private readonly MeshEntityColumns m_Columns;
+        private readonly MeshWorld m_World;
+        private readonly MeshPassCache m_Pass;
+        private readonly int m_CommandCount, m_EntityCount;
+        private readonly EMeshEntityFlags m_RequireFlags;
+        private readonly bool m_OwnsTables;
+        private readonly GraphicsBuffer m_EntityElementSet, m_LevelRanges, m_ElementToCommand;
+        private readonly GraphicsBuffer m_SlotInfo, m_Args, m_Instances, m_Fades, m_ViewMask, m_ViewLod, m_OccludedMask, m_Drawn;
+        private readonly uint4[] m_SlotInfoData;
+        private readonly uint[] m_InitialArgs;
 
-        MeshProducerRun(ComputeShader shader, in MeshEntityColumns columns, MeshWorld world, MeshPassCache pass, int entityCount, int commandCount, int levels, bool synthetic)
+        private MeshProducerRun(ComputeShader shader, in MeshEntityColumns columns, MeshWorld world, MeshPassCache pass, int entityCount, int commandCount, int levels, bool synthetic)
         {
             m_Shader = shader;
             m_FadingKeyword = new LocalKeyword(shader, "MESH_FADING");
@@ -504,7 +504,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             return BuildSyntheticOrRemainderList(dither, remainder, viewBitMask, maskOverride);
         }
 
-        List<MeshDrawnInstance> BuildOccupiedWorldList(bool dither, uint viewBitMask)
+        private List<MeshDrawnInstance> BuildOccupiedWorldList(bool dither, uint viewBitMask)
         {
             var viewMaskData = new uint[m_ViewMask.count];
             var viewLodData = new uint[m_ViewLod.count];
@@ -574,7 +574,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
         }
 
-        List<MeshDrawnInstance> BuildSyntheticOrRemainderList(bool dither, bool remainder, uint viewBitMask, GraphicsBuffer maskOverride)
+        private List<MeshDrawnInstance> BuildSyntheticOrRemainderList(bool dither, bool remainder, uint viewBitMask, GraphicsBuffer maskOverride)
         {
             int perRange = m_Instances.count / (m_CommandCount * 2);
             int fadeBase = m_CommandCount * perRange;
@@ -663,7 +663,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
         internal readonly ComputeShader shader;
         internal readonly ResourcePool pool;
         internal readonly MeshWorld world;
-        readonly List<Object> m_Objects = new List<Object>();
+        private readonly List<Object> m_Objects = new List<Object>();
 
         internal MeshWorldFixture()
         {

@@ -7,11 +7,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class LightCookieTransactionTests
     {
-        Texture2D m_Texture;
-        ResourcePool m_Pool;
-        LightCookieAtlas m_Atlas;
-        const ulong TextureId = 17;
-        static CookieKey Key => new CookieKey(TextureId, ECookieLayout.Projected);
+        private Texture2D m_Texture;
+        private ResourcePool m_Pool;
+        private LightCookieAtlas m_Atlas;
+        private const ulong TextureId = 17;
+        private static CookieKey Key => new CookieKey(TextureId, ECookieLayout.Projected);
 
         [SetUp]
         public void SetUp()
@@ -30,7 +30,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { m_Pool.Dispose(); Object.DestroyImmediate(m_Texture); }
         }
 
-        Vector4 Acquire(uint version, int frame = 1)
+        private Vector4 Acquire(uint version, int frame = 1)
         {
             Assert.IsTrue(m_Atlas.Acquire(m_Texture, ECookieLayout.Projected, ECookieChannels.RGB,
                 TextureId, version, 16, 16, frame, out Vector4 rect));
@@ -38,21 +38,21 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // A camera's cookie pass records the queued uploads (TakeUploads): how many it copies.
-        int RecordUploads()
+        private int RecordUploads()
         {
             m_Atlas.TakeUploads(out _, out int count);
             return count;
         }
 
         // The pass records one upload and reaches the queue: its observer marks the recorded uploads produced.
-        void AcceptQueuedUpload()
+        private void AcceptQueuedUpload()
         {
             Assert.AreEqual(1, RecordUploads());
             m_Atlas.MarkRecordedProduced();
         }
 
         // The camera fails before its pass reaches the queue.
-        void FailCamera() => m_Atlas.CameraFailed(false);
+        private void FailCamera() => m_Atlas.CameraFailed(false);
 
         [Test]
         public void FailedCamera_RequeuesConsumedUnacceptedUploadInSameFrame()

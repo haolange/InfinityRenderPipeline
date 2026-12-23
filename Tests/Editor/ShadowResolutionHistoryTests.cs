@@ -6,8 +6,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class ShadowResolutionHistoryTests
     {
-        const ulong CameraA = 1;
-        const ulong CameraB = 2;
+        private const ulong CameraA = 1;
+        private const ulong CameraB = 2;
 
         [Test]
         public void ProjectedPixels_MapToPowerOfTwoTiers_AndCapSixFaceCubes()
@@ -149,7 +149,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(0L, after - before, "Steady-state ShadowResolutionHistory must allocate 0 managed bytes.");
         }
 
-        static void AllocateTwoLights(ShadowResolutionHistory history, int frame)
+        private static void AllocateTwoLights(ShadowResolutionHistory history, int frame)
         {
             double time = frame / 60.0;
             ShadowResolutionHistory.Allocation allocation = history.BeginAllocation(CameraA, frame);

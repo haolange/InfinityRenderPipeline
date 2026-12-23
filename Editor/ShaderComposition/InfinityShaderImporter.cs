@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.ShaderComposition.Editor
 
         // Reads composition sources through the asset database's physical paths, so package paths resolve like asset paths,
         // and records every path the compiler asked for, read or not.
-        sealed class SourceProvider : ICompositionSourceProvider
+        private sealed class SourceProvider : ICompositionSourceProvider
         {
             internal readonly HashSet<string> requested = new HashSet<string>(System.StringComparer.Ordinal);
 
@@ -41,7 +41,7 @@ namespace InfinityTech.Rendering.ShaderComposition.Editor
             }
         }
 
-        const string ErrorShaderSource = @"Shader ""{0}""
+        private const string ErrorShaderSource = @"Shader ""{0}""
 {{
     SubShader
     {{

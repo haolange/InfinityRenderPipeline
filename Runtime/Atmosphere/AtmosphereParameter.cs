@@ -62,7 +62,7 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly float SunAngleMin = 0.1f / 180.0f * Mathf.PI;
         public static readonly float SunAngleMax = 5.0f / 180.0f * Mathf.PI;
 
-        const string InvalidRangeHint = "Open AtmosphericalProfile Inspector and restore Earth physical ranges.";
+        private const string InvalidRangeHint = "Open AtmosphericalProfile Inspector and restore Earth physical ranges.";
 
         public Vector4 RayleighScatteringPerMeter => (Vector4)rayleighScattering * ScatterPerKmToPerMeter;
         public float MieScatteringPerMeter => mieScattering * ScatterPerKmToPerMeter;
@@ -166,12 +166,12 @@ namespace InfinityTech.Rendering.Pipeline
             return sunAngleRadians >= SunAngleMin && sunAngleRadians <= SunAngleMax;
         }
 
-        static bool ChannelInEarthScale(float value, float earth)
+        private static bool ChannelInEarthScale(float value, float earth)
         {
             return value >= earth * ScatterScaleMin && value <= earth * ScatterScaleMax;
         }
 
-        static void ThrowIfOutOfRange(bool valid, string fieldName, string rangeText)
+        private static void ThrowIfOutOfRange(bool valid, string fieldName, string rangeText)
         {
             if (!valid)
             {
@@ -245,12 +245,12 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        static bool ColorEquals(Color a, Color b)
+        private static bool ColorEquals(Color a, Color b)
         {
             return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
         }
 
-        static int ColorHash(Color color)
+        private static int ColorHash(Color color)
         {
             unchecked
             {
@@ -433,7 +433,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         public bool usesCubemapBackground => usesCubemapSource && overrideSkyBackground;
 
-        SkyLightState(
+        private SkyLightState(
             bool hasSkyLight,
             ESkyLightSource sourceMode,
             Texture cubemap,

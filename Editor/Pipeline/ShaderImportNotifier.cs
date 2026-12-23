@@ -12,9 +12,9 @@ namespace InfinityTech.Rendering.Pipeline.Editor
     /// their pass indices again and mesh components validate their materials again in the next frame; no asset is
     /// changed. A composed shader (.infinityshader) is registered so Shader.Find resolves it, as Shader Graph does.
     /// </summary>
-    sealed class ShaderImportNotifier : AssetPostprocessor
+    internal sealed class ShaderImportNotifier : AssetPostprocessor
     {
-        static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths)
+        private static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths)
         {
             bool shader = false;
             bool compute = false;
@@ -35,7 +35,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             }
         }
 
-        static void RegisterComposedShaders(string[] paths)
+        private static void RegisterComposedShaders(string[] paths)
         {
             foreach (string path in paths)
             {
@@ -46,7 +46,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             }
         }
 
-        static void ClassifyShaders(string[] paths, ref bool shader, ref bool compute)
+        private static void ClassifyShaders(string[] paths, ref bool shader, ref bool compute)
         {
             foreach (string path in paths)
             {

@@ -13,9 +13,9 @@ namespace InfinityTech.Component.Editor
     [CustomEditor(typeof(DecalComponent))]
     public sealed class DecalComponentEditor : UnityEditor.Editor
     {
-        const string FoldoutKey = "InfinityRP.Decal.Foldout.";
+        private const string FoldoutKey = "InfinityRP.Decal.Foldout.";
 
-        readonly BoxBoundsHandle m_BoxHandle = new BoxBoundsHandle();
+        private readonly BoxBoundsHandle m_BoxHandle = new BoxBoundsHandle();
 
         public override void OnInspectorGUI()
         {
@@ -53,7 +53,7 @@ namespace InfinityTech.Component.Editor
         }
 
         // A clustered decal takes its look from an InfinityPipeline/Decal material; any other material fails the camera.
-        void DrawClusteredMaterialNotice()
+        private void DrawClusteredMaterialNotice()
         {
             foreach (Object item in targets)
             {
@@ -72,7 +72,7 @@ namespace InfinityTech.Component.Editor
             }
         }
 
-        void OnSceneGUI()
+        private void OnSceneGUI()
         {
             var decal = (DecalComponent)target;
             Transform transform = decal.transform;

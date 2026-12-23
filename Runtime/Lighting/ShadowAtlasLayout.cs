@@ -9,22 +9,22 @@ namespace InfinityTech.Rendering.LightPipeline
     /// </summary>
     internal sealed class ShadowAtlasLayout
     {
-        const byte StateFree = 0;
-        const byte StateSplit = 1;
-        const byte StateUsed = 2;
+        private const byte StateFree = 0;
+        private const byte StateSplit = 1;
+        private const byte StateUsed = 2;
 
-        byte[] m_State = Array.Empty<byte>();
-        int[] m_NodeSize = Array.Empty<int>();
-        int[] m_MaxFreeSize = Array.Empty<int>();
-        int[] m_ParentNode = Array.Empty<int>();
-        int[] m_FirstChildNode = Array.Empty<int>();
-        int[] m_NodeLevel = Array.Empty<int>();
-        Vector4[] m_NodeRect = Array.Empty<Vector4>();
+        private byte[] m_State = Array.Empty<byte>();
+        private int[] m_NodeSize = Array.Empty<int>();
+        private int[] m_MaxFreeSize = Array.Empty<int>();
+        private int[] m_ParentNode = Array.Empty<int>();
+        private int[] m_FirstChildNode = Array.Empty<int>();
+        private int[] m_NodeLevel = Array.Empty<int>();
+        private Vector4[] m_NodeRect = Array.Empty<Vector4>();
 
-        int m_RootCount;
-        int m_NodesPerTree;
-        int m_TotalNodes;
-        int m_LevelCount;
+        private int m_RootCount;
+        private int m_NodesPerTree;
+        private int m_TotalNodes;
+        private int m_LevelCount;
 
         public int AtlasWidth { get; private set; }
         public int AtlasHeight { get; private set; }
@@ -274,7 +274,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return m_NodeSize[handle];
         }
 
-        int SnapRequestedTileSize(int tileSize)
+        private int SnapRequestedTileSize(int tileSize)
         {
             if (tileSize <= 0 || tileSize > RootBlockSize)
                 return 0;
@@ -284,7 +284,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return pow2 <= RootBlockSize ? pow2 : 0;
         }
 
-        void PropagateUpward(int node)
+        private void PropagateUpward(int node)
         {
             while (node >= 0)
             {
@@ -318,7 +318,7 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        void EnsureArrayCapacity(int requiredNodes)
+        private void EnsureArrayCapacity(int requiredNodes)
         {
             if (m_State.Length >= requiredNodes)
                 return;
@@ -331,7 +331,7 @@ namespace InfinityTech.Rendering.LightPipeline
             m_NodeRect = new Vector4[requiredNodes];
         }
 
-        void BuildTreeMetadata(int treeBase, int level, int levelOffset, float x, float y, int size, int parentGlobalIndex)
+        private void BuildTreeMetadata(int treeBase, int level, int levelOffset, float x, float y, int size, int parentGlobalIndex)
         {
             int levelStart = LevelStartOffset(level);
             int globalIndex = treeBase + levelStart + levelOffset;
@@ -357,7 +357,7 @@ namespace InfinityTech.Rendering.LightPipeline
             BuildTreeMetadata(treeBase, level + 1, firstChildOffset + 3, x + half, y + half, half, globalIndex);
         }
 
-        static int LevelStartOffset(int level)
+        private static int LevelStartOffset(int level)
         {
             int offset = 0;
             int nodes = 1;

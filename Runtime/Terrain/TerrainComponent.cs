@@ -56,7 +56,7 @@ namespace InfinityTech.Component
 
         // The live set of terrains by entity id: the authority the scene world's terrain table derives from.
         internal static readonly ComponentRegistry<TerrainComponent> s_Registry = new ComponentRegistry<TerrainComponent>();
-        ulong m_RegistryId;
+        private ulong m_RegistryId;
 
         protected override void OnRegister()
         {
@@ -114,7 +114,7 @@ namespace InfinityTech.Component
             terrainSector.DrawBound(useLODColor);
         }
 
-        void OnDrawGizmosSelected()
+        private void OnDrawGizmosSelected()
         {
 
         }

@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.Pipeline
     internal sealed class NativeDisplayProbe : RenderGraph.IRGPassQueueObserver
     {
         [StructLayout(LayoutKind.Sequential)]
-        struct Result
+        private struct Result
         {
             public ulong pixelFormat, width, height, samples;
             public int status;
@@ -29,10 +29,10 @@ namespace InfinityTech.Rendering.Pipeline
         internal IntPtr callback;
 
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
-        const string Library = "InfinityCaptureMetal";
-        [DllImport(Library)] static extern IntPtr InfinityCaptureMetalEvent();
-        [DllImport(Library)] static extern int InfinityCaptureMetalReady(IntPtr payload);
-        [DllImport(Library)] static extern IntPtr InfinityCaptureMetalFormatName(ulong value);
+        private const string Library = "InfinityCaptureMetal";
+        [DllImport(Library)] private static extern IntPtr InfinityCaptureMetalEvent();
+        [DllImport(Library)] private static extern int InfinityCaptureMetalReady(IntPtr payload);
+        [DllImport(Library)] private static extern IntPtr InfinityCaptureMetalFormatName(ulong value);
 #endif
         internal static NativeDisplayProbe Create(int frame)
         {

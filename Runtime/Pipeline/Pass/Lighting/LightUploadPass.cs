@@ -7,15 +7,15 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal sealed class LightUploadPass
     {
-        readonly RGBuilder m_RGBuilder;
+        private readonly RGBuilder m_RGBuilder;
 
         internal LightUploadPass(RGBuilder graph)
         {
             m_RGBuilder = graph;
         }
 
-        static readonly ProfilingSampler s_LightUpload = new ProfilingSampler("UploadLightData");
-        struct LightUploadPassData
+        private static readonly ProfilingSampler s_LightUpload = new ProfilingSampler("UploadLightData");
+        private struct LightUploadPassData
         {
             public LightContext context;
         }

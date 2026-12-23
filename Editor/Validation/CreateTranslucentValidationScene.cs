@@ -125,7 +125,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] Translucent fixture written: {ScenePath}");
         }
 
-        static Material CreateLitMaterial(string assetPath, Shader litShader, Color baseColor, float roughness, float specular, int translucentStage)
+        private static Material CreateLitMaterial(string assetPath, Shader litShader, Color baseColor, float roughness, float specular, int translucentStage)
         {
             Material existing = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
             if (existing != null)
@@ -146,7 +146,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             return material;
         }
 
-        static void OverrideAll(VolumeComponent component)
+        private static void OverrideAll(VolumeComponent component)
         {
             component.active = true;
             var parameters = component.parameters;

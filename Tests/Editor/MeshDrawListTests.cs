@@ -151,7 +151,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
         }
 
-        struct DrawSpec
+        private struct DrawSpec
         {
             public int material, priority;
             public float depth;
@@ -162,7 +162,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
         }
 
-        static void Build(MeshWorldFixture fixture, MeshPassId pass, Material[] materials, DrawSpec[] specs,
+        private static void Build(MeshWorldFixture fixture, MeshPassId pass, Material[] materials, DrawSpec[] specs,
             out int[] entities, out (int command, int offset, int count)[] runs, out int[] commandOfMaterial)
         {
             MeshWorld world = fixture.world;
@@ -571,7 +571,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
         }
 
-        static JobHandle ScheduleCount(MeshWorld world, MeshPassCache cache, NativeArray<uint> masks, NativeArray<uint> lods,
+        private static JobHandle ScheduleCount(MeshWorld world, MeshPassCache cache, NativeArray<uint> masks, NativeArray<uint> lods,
             int entityCount, int commandHighWater, NativeArray<int> chunkCounts)
         {
             return new MeshStateCountJob

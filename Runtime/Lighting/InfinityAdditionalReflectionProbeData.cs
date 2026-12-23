@@ -49,7 +49,7 @@ namespace InfinityTech.Component
 
         // The live set of probe extensions by ReflectionProbe entity id: the authority the scene world's probe table derives from.
         internal static readonly ComponentRegistry<InfinityAdditionalReflectionProbeData> s_Registry = new ComponentRegistry<InfinityAdditionalReflectionProbeData>();
-        ulong m_RegisteredProbeId;
+        private ulong m_RegisteredProbeId;
 
         protected override void OnRegister()
         {

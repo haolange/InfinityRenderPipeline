@@ -6,9 +6,9 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
     // An unlit graph: an emissive translucent surface drawn in the T2 stage, with motion vectors and reactive mask like
     // InfinityPipeline/Unlit.
-    sealed class InfinityUnlitSubTarget : InfinitySubTarget
+    internal sealed class InfinityUnlitSubTarget : InfinitySubTarget
     {
-        static readonly GUID kSourceCodeGuid = new GUID("364e95d048654395820f179db1a6c842"); // InfinityUnlitSubTarget.cs
+        private static readonly GUID kSourceCodeGuid = new GUID("364e95d048654395820f179db1a6c842"); // InfinityUnlitSubTarget.cs
 
         public InfinityUnlitSubTarget()
         {

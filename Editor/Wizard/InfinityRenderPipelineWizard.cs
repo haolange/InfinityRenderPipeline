@@ -7,12 +7,12 @@ namespace InfinityTech.Rendering.Editor
     // is an explicit button press.
     internal sealed class InfinityRenderPipelineWizard : EditorWindow
     {
-        Vector2 m_Scroll;
+        private Vector2 m_Scroll;
 
         [MenuItem("Window/Infinity/Render Pipeline Wizard", false, 0)]
-        static void Open() => GetWindow<InfinityRenderPipelineWizard>("Infinity Wizard");
+        private static void Open() => GetWindow<InfinityRenderPipelineWizard>("Infinity Wizard");
 
-        void OnGUI()
+        private void OnGUI()
         {
             EditorGUILayout.HelpBox("Checks read the project and the loaded scenes. Fix applies one correction; Fix All applies every available correction.", MessageType.None);
             m_Scroll = EditorGUILayout.BeginScrollView(m_Scroll);
@@ -31,7 +31,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static void DrawScope(EWizardScope scope, string label)
+        private static void DrawScope(EWizardScope scope, string label)
         {
             EditorGUILayout.LabelField(label, EditorStyles.boldLabel);
             foreach (InfinityWizardCheck check in InfinityWizardChecks.All)

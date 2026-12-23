@@ -7,14 +7,14 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal sealed class UIOverlayPass
     {
-        readonly RGBuilder m_RGBuilder;
+        private readonly RGBuilder m_RGBuilder;
 
         internal UIOverlayPass(RGBuilder graph)
         {
             m_RGBuilder = graph;
         }
 
-        struct UIOverlayPassData
+        private struct UIOverlayPassData
         {
             public RendererList rendererList;
             public Vector4 screenParams;

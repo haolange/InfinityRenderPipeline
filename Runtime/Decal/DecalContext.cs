@@ -109,21 +109,21 @@ namespace InfinityTech.Rendering.Decal
         public const int ClusterTileSize = 64;
         public const int ClusterZSlices = 16;
 
-        static readonly int s_RecordStride = Marshal.SizeOf<DecalRecord>();
+        private static readonly int s_RecordStride = Marshal.SizeOf<DecalRecord>();
         // The properties a clustered decal material must declare, with their names for the error.
-        static readonly int[] s_LookPropertyIDs =
+        private static readonly int[] s_LookPropertyIDs =
         {
             DecalMaterialShaderIDs.BaseMap, DecalMaterialShaderIDs.BaseColor, DecalMaterialShaderIDs.NormalMap, DecalMaterialShaderIDs.NormalScale,
             DecalMaterialShaderIDs.MaskMap, DecalMaterialShaderIDs.Roughness, DecalMaterialShaderIDs.Metallic, DecalMaterialShaderIDs.SpecularLevel,
             DecalMaterialShaderIDs.AffectBaseColor, DecalMaterialShaderIDs.AffectNormal, DecalMaterialShaderIDs.AffectMaterial,
         };
-        static readonly string[] s_LookPropertyNames =
+        private static readonly string[] s_LookPropertyNames =
         {
             "_BaseMap", "_BaseColor", "_NormalMap", "_NormalScale", "_MaskMap", "_Roughness", "_Metallic", "_SpecularLevel",
             "_AffectBaseColor", "_AffectNormal", "_AffectMaterial",
         };
 
-        struct ClusteredCandidate
+        private struct ClusteredCandidate
         {
             public DecalComponent component;
             public Material material;
@@ -132,21 +132,21 @@ namespace InfinityTech.Rendering.Decal
             public float2 depthRange;
         }
 
-        static readonly Comparison<ClusteredCandidate> s_ByDrawOrder = (a, b) => a.drawOrder.CompareTo(b.drawOrder);
+        private static readonly Comparison<ClusteredCandidate> s_ByDrawOrder = (a, b) => a.drawOrder.CompareTo(b.drawOrder);
 
-        readonly SpatialClusterIndex m_ClusterIndex = new SpatialClusterIndex();
-        readonly List<ClusteredCandidate> m_Candidates = new List<ClusteredCandidate>();
-        readonly List<DecalRecord> m_Records = new List<DecalRecord>();
-        readonly Dictionary<ulong, ClusteredDecalLook> m_Looks = new Dictionary<ulong, ClusteredDecalLook>();
-        readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
-        DecalRecord[] m_Upload = new DecalRecord[1];
-        GraphicsBuffer m_RecordBuffer;
-        int m_RecordCapacity;
-        int m_DBufferCount;
-        int m_DirectCount;
-        int m_DirectNormalCount;
+        private readonly SpatialClusterIndex m_ClusterIndex = new SpatialClusterIndex();
+        private readonly List<ClusteredCandidate> m_Candidates = new List<ClusteredCandidate>();
+        private readonly List<DecalRecord> m_Records = new List<DecalRecord>();
+        private readonly Dictionary<ulong, ClusteredDecalLook> m_Looks = new Dictionary<ulong, ClusteredDecalLook>();
+        private readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
+        private DecalRecord[] m_Upload = new DecalRecord[1];
+        private GraphicsBuffer m_RecordBuffer;
+        private int m_RecordCapacity;
+        private int m_DBufferCount;
+        private int m_DirectCount;
+        private int m_DirectNormalCount;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        int m_LastRejectionFrame = int.MinValue;
+        private int m_LastRejectionFrame = int.MinValue;
 #endif
 
         internal DecalContext()
@@ -328,7 +328,7 @@ namespace InfinityTech.Rendering.Decal
             return null;
         }
 
-        static float MapSlice(Texture map, EDecalTextureChannel channel, DecalTextureArray textures, int frame, ref bool admitted)
+        private static float MapSlice(Texture map, EDecalTextureChannel channel, DecalTextureArray textures, int frame, ref bool admitted)
         {
             if (map == null)
             {
@@ -364,7 +364,7 @@ namespace InfinityTech.Rendering.Decal
 
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         // Once per run of frames with rejections: their decals draw nothing until slots free.
-        void ReportRejections(int rejected, int frame)
+        private void ReportRejections(int rejected, int frame)
         {
             if (rejected == 0)
             {

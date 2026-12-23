@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.Pipeline
     [SupportedOnRenderPipeline(typeof(InfinityRenderPipelineAsset))]
     public sealed class InfinityRenderPipelineRayTracingShaders : IRenderPipelineResources, IRenderPipelineGraphicsSettings
     {
-        [SerializeField] int m_Version = 1;
+        [SerializeField] private int m_Version = 1;
         public int version => m_Version;
         public bool isAvailableInPlayerBuild => true;
 

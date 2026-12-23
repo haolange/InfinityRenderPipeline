@@ -400,6 +400,82 @@ class StaticCheckTests(unittest.TestCase):
         static_check.check_doc_facts(str(self.repo), out)
         self.assertEqual([], out)
 
+    def missing_access(self, text):
+        return [text[offset:].splitlines()[0].strip() for offset in static_check.csharp_missing_access(text)]
+
+    def test_access_modifier_is_required_on_types_and_members(self):
+        self.assertEqual(['class Outer', 'static readonly int[] s_Table = { 1, 2 };', 'int m_Count;', 'T Own<T>(T value) where T : System.Object',
+                          '(int, int) Pair() => (1, 2);', 'float Weight { get; set; } = 1f;', 'Outer()', 'enum Mode { A, B }', 'struct Inner',
+                          'int m_Value;', 'delegate void Callback(int value);', 'event System.Action Changed;', 'int this[int index] => index;'],
+                         self.missing_access("""using System;
+namespace A.B
+{
+    [Serializable, Tag(new[] { 1 }, Name = "x")]
+    class Outer
+    {
+        static readonly int[] s_Table = { 1, 2 };
+        [SerializeField] int m_Count;
+        T Own<T>(T value) where T : System.Object
+        {
+            return value;
+        }
+        (int, int) Pair() => (1, 2);
+        float Weight { get; set; } = 1f;
+        Outer()
+        {
+        }
+        enum Mode { A, B }
+        struct Inner
+        {
+            int m_Value;
+        }
+        delegate void Callback(int value);
+        event System.Action Changed;
+        int this[int index] => index;
+    }
+}
+"""))
+
+    def test_access_modifier_is_not_required_where_csharp_forbids_or_scopes_it(self):
+        self.assertEqual([], self.missing_access("""namespace A;
+internal interface IShape { float Area { get; } void Draw(); }
+internal enum Kind { Point = 1, Spot }
+internal partial class Shape : IShape, IEquatable<Shape>
+{
+    static Shape() { s_All = null; }
+    ~Shape() { }
+    partial void OnReset();
+    float IShape.Area => 1f;
+    void IShape.Draw() { }
+    bool System.IEquatable<Shape>.Equals(Shape other) { return true; }
+    public static bool operator ==(Shape a, Shape b) => true;
+    private static readonly System.Func<int, int> s_Map = x => { int y = x; return y; };
+    private readonly Dictionary<string, int> m_Names = new Dictionary<string, int> { { "a;{", 1 }, { $"b{1}}}", 2 } };
+    private int m_A = 1, m_B;
+    public int Run(int count = 2)
+    {
+        int local = count;
+        int Twice(int value) { return value * 2; }
+        for (int i = 0; i < count; ++i) { local += Twice(i); }
+        return local;
+    }
+    // int m_Comment;
+    private const string Text = @"class Quoted { int m_X; ""}"" }";
+}
+"""))
+
+    def test_access_modifier_covers_both_preprocessor_branches(self):
+        self.assertEqual(['int m_Editor;', 'int m_Player;'], self.missing_access(
+            'internal class A\n{\n#if UNITY_EDITOR\n    int m_Editor;\n#else\n    int m_Player;\n#endif\n    private int m_Both;\n}\n'))
+
+    def test_access_modifier_check_reports_package_sources_only(self):
+        self.write('Runtime/A.cs', 'namespace N\n{\n    internal class A\n    {\n        int m_X;\n    }\n}\n')
+        self.write('Docs~/Record/Evidence/B.cs', 'class B { int m_X; }')
+        self.write('Tools/Harness~/obj/C.cs', 'class C { int m_X; }')
+        out = []
+        static_check.check_access_modifiers(str(self.repo), out)
+        self.assertEqual([('ERROR', 'accessmodifier', 'Runtime/A.cs:5: no access modifier: int m_X;')], out)
+
     def doc_symbols(self, line, external=None):
         self.write('Runtime/Lighting/LightRecord.cs', '// StaleName\nclass LightRecord { int SRV_Depth, HistorySSRColor; }')
         self.write('ARCHITECTURE.md', line)

@@ -79,7 +79,7 @@ namespace InfinityTech.Rendering.Decal
         // The GBuffer channels the clip-replace writes (ColorWriteMask): A holds base color (RGB) and roughness (A), B the
         // octahedral normal (RG), metallic (B) and specular level (A). A Shader Graph decal has no affect choices and
         // replaces everything.
-        static void ReplaceMasks(Material material, out int maskA, out int maskB)
+        private static void ReplaceMasks(Material material, out int maskA, out int maskB)
         {
             bool baseColor = Affects(material, DecalMaterialShaderIDs.AffectBaseColor);
             bool normal = Affects(material, DecalMaterialShaderIDs.AffectNormal);
@@ -88,6 +88,6 @@ namespace InfinityTech.Rendering.Decal
             maskB = (normal ? (int)(ColorWriteMask.Red | ColorWriteMask.Green) : 0) | (attributes ? (int)(ColorWriteMask.Blue | ColorWriteMask.Alpha) : 0);
         }
 
-        static bool Affects(Material material, int choice) => !material.HasProperty(choice) || material.GetFloat(choice) > 0.5f;
+        private static bool Affects(Material material, int choice) => !material.HasProperty(choice) || material.GetFloat(choice) > 0.5f;
     }
 }

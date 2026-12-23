@@ -91,7 +91,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             EmitCells(ref entries, entities, bounds, ref cells, ref cellEntities);
         }
 
-        static void AddIfMember(int entity, in NativeArray<MeshEntity> entities, in NativeArray<BoundingBox> bounds, ref NativeList<MeshGridEntry> entries)
+        private static void AddIfMember(int entity, in NativeArray<MeshEntity> entities, in NativeArray<BoundingBox> bounds, ref NativeList<MeshGridEntry> entries)
         {
             MeshEntity record = entities[entity];
             if (record.elementSetIndex < 0 || (record.desc.flags & EMeshEntityFlags.Visible) == 0)
@@ -106,7 +106,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         // Stable LSD radix: entity index first, then the cell key, so equal keys keep ascending entity order.
-        static unsafe void RadixSort(ref NativeList<MeshGridEntry> entries, ref NativeList<MeshGridEntry> scratch)
+        private static unsafe void RadixSort(ref NativeList<MeshGridEntry> entries, ref NativeList<MeshGridEntry> scratch)
         {
             int count = entries.Length;
             if (count <= 1)
@@ -132,7 +132,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        static unsafe bool CountingPass(ref NativeList<MeshGridEntry> entries, ref NativeList<MeshGridEntry> scratch, int count, int shift, bool key, bool inScratch)
+        private static unsafe bool CountingPass(ref NativeList<MeshGridEntry> entries, ref NativeList<MeshGridEntry> scratch, int count, int shift, bool key, bool inScratch)
         {
             NativeArray<MeshGridEntry> src = inScratch ? scratch.AsArray() : entries.AsArray();
             NativeArray<MeshGridEntry> dst = inScratch ? entries.AsArray() : scratch.AsArray();
@@ -159,7 +159,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return !inScratch;
         }
 
-        static byte Digit(in MeshGridEntry entry, int shift, bool key)
+        private static byte Digit(in MeshGridEntry entry, int shift, bool key)
             => key ? (byte)(entry.key >> shift) : (byte)((uint)entry.entity >> shift);
 
         // entries are already ordered by (key, entity). Oversized keys stay one entity per cell.
@@ -264,22 +264,22 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     internal sealed class MeshEntityGrid : IDisposable
     {
-        NativeList<MeshGridCell> m_StaticCells;
-        NativeList<int> m_StaticEntities;
-        NativeList<MeshGridCell> m_DynamicCells;
-        NativeList<int> m_DynamicEntities;
-        NativeList<MeshGridEntry> m_StaticEntries;
-        NativeList<MeshGridEntry> m_StaticScratch;
-        NativeList<MeshGridEntry> m_DynamicEntries;
-        NativeList<MeshGridEntry> m_DynamicScratch;
-        JobHandle m_BuildHandle;
-        JobHandle m_Readers;
-        int m_ScheduledStatic = int.MinValue;
-        int m_ScheduledDynamic = int.MinValue;
-        bool m_Disposed;
+        private NativeList<MeshGridCell> m_StaticCells;
+        private NativeList<int> m_StaticEntities;
+        private NativeList<MeshGridCell> m_DynamicCells;
+        private NativeList<int> m_DynamicEntities;
+        private NativeList<MeshGridEntry> m_StaticEntries;
+        private NativeList<MeshGridEntry> m_StaticScratch;
+        private NativeList<MeshGridEntry> m_DynamicEntries;
+        private NativeList<MeshGridEntry> m_DynamicScratch;
+        private JobHandle m_BuildHandle;
+        private JobHandle m_Readers;
+        private int m_ScheduledStatic = int.MinValue;
+        private int m_ScheduledDynamic = int.MinValue;
+        private bool m_Disposed;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        NativeArray<int> m_StaticBuildCount;
-        NativeArray<int> m_DynamicBuildCount;
+        private NativeArray<int> m_StaticBuildCount;
+        private NativeArray<int> m_DynamicBuildCount;
 #endif
 
         internal NativeArray<MeshGridCell> staticCells => m_StaticCells.AsArray();
@@ -361,7 +361,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return m_BuildHandle;
         }
 
-        JobHandle ScheduleHalf(MeshWorld world, bool dynamic, NativeList<MeshGridEntry> entries, NativeList<MeshGridEntry> scratch,
+        private JobHandle ScheduleHalf(MeshWorld world, bool dynamic, NativeList<MeshGridEntry> entries, NativeList<MeshGridEntry> scratch,
             NativeList<MeshGridCell> cells, NativeList<int> cellEntities,
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             NativeArray<int> buildCount,

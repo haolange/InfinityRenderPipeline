@@ -9,8 +9,8 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     internal struct ElementSpanAllocator : IDisposable
     {
-        NativeList<int2> m_FreeSpans;
-        int m_HighWater;
+        private NativeList<int2> m_FreeSpans;
+        private int m_HighWater;
 
         public int HighWater => m_HighWater;
 

@@ -13,8 +13,8 @@ namespace InfinityTech.Rendering.Editor
     // reload now.
     internal static class ReloadLock
     {
-        static readonly HashSet<string> s_Holders = new HashSet<string>();
-        static readonly MethodInfo s_CanReload = typeof(EditorApplication).GetMethod("CanReloadAssemblies", BindingFlags.NonPublic | BindingFlags.Static);
+        private static readonly HashSet<string> s_Holders = new HashSet<string>();
+        private static readonly MethodInfo s_CanReload = typeof(EditorApplication).GetMethod("CanReloadAssemblies", BindingFlags.NonPublic | BindingFlags.Static);
 
         internal static void Acquire(string holder)
         {

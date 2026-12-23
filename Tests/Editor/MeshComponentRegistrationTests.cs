@@ -157,7 +157,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void AssertWorldBox(MeshWorld world, MeshEntityId entity, Mesh mesh, Transform transform, float margin)
+        private static void AssertWorldBox(MeshWorld world, MeshEntityId entity, Mesh mesh, Transform transform, float margin)
         {
             Assert.IsTrue(world.TryGetPose(entity, out Unity.Mathematics.float4x4 _, out InfinityTech.Core.Geometry.BoundingBox bounds));
             InfinityTech.Core.Geometry.BoundingBox expected = new MeshEntityBounds(mesh.bounds, margin).ToWorld(transform.localToWorldMatrix);

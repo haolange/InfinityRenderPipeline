@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
     [CustomEditor(typeof(InfinityRenderPipelineAsset))]
     public class InfinityRenderPipelineAssetEditor : UnityEditor.Editor
     {
-        const string FoldoutPrefix = "InfinityRP.Asset.Foldout.";
+        private const string FoldoutPrefix = "InfinityRP.Asset.Foldout.";
 
         internal static double EstimateShadowAtlasMiB(int cascadeTileResolution, int localWidth, int localHeight, int cachedWidth)
         {
@@ -23,103 +23,103 @@ namespace InfinityTech.Rendering.Pipeline.Editor
                 * 4.0 / (1024.0 * 1024.0);
         }
 
-        static readonly int[] s_ShadowResolutionValues = { 512, 1024, 2048, 4096 };
-        static readonly GUIContent[] s_ShadowResolutionLabels =
+        private static readonly int[] s_ShadowResolutionValues = { 512, 1024, 2048, 4096 };
+        private static readonly GUIContent[] s_ShadowResolutionLabels =
         {
             new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px")
         };
 
-        static readonly int[] s_LocalShadowAtlasValues = { 512, 1024, 2048, 4096, 8192 };
-        static readonly GUIContent[] s_LocalShadowAtlasLabels =
+        private static readonly int[] s_LocalShadowAtlasValues = { 512, 1024, 2048, 4096, 8192 };
+        private static readonly GUIContent[] s_LocalShadowAtlasLabels =
         {
             new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px"), new GUIContent("8192 px")
         };
-        static readonly int[] s_LocalShadowHeightValues = { 0, 512, 1024, 2048, 4096, 8192 };
-        static readonly GUIContent[] s_LocalShadowHeightLabels =
+        private static readonly int[] s_LocalShadowHeightValues = { 0, 512, 1024, 2048, 4096, 8192 };
+        private static readonly GUIContent[] s_LocalShadowHeightLabels =
         {
             new GUIContent("Same As Width"), new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px"), new GUIContent("8192 px")
         };
-        static readonly int[] s_CachedShadowWidthValues = { 0, 1024, 2048, 4096, 8192 };
-        static readonly GUIContent[] s_CachedShadowWidthLabels =
+        private static readonly int[] s_CachedShadowWidthValues = { 0, 1024, 2048, 4096, 8192 };
+        private static readonly GUIContent[] s_CachedShadowWidthLabels =
         {
             new GUIContent("Disabled"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px"), new GUIContent("8192 px")
         };
 
-        static readonly int[] s_CookieAtlasValues = { 0, 256, 512, 1024, 2048, 4096 };
-        static readonly GUIContent[] s_CookieAtlasLabels =
+        private static readonly int[] s_CookieAtlasValues = { 0, 256, 512, 1024, 2048, 4096 };
+        private static readonly GUIContent[] s_CookieAtlasLabels =
         {
             new GUIContent("Disabled"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px")
         };
 
-        static readonly int[] s_CookieMaxSizeValues = { 64, 128, 256, 512, 1024 };
-        static readonly GUIContent[] s_CookieMaxSizeLabels =
+        private static readonly int[] s_CookieMaxSizeValues = { 64, 128, 256, 512, 1024 };
+        private static readonly GUIContent[] s_CookieMaxSizeLabels =
         {
             new GUIContent("64 px"), new GUIContent("128 px"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px")
         };
 
-        static readonly int[] s_DecalTextureResolutionValues = { 0, 128, 256, 512, 1024, 2048 };
-        static readonly GUIContent[] s_DecalTextureResolutionLabels =
+        private static readonly int[] s_DecalTextureResolutionValues = { 0, 128, 256, 512, 1024, 2048 };
+        private static readonly GUIContent[] s_DecalTextureResolutionLabels =
         {
             new GUIContent("Disabled"), new GUIContent("128 px"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px")
         };
-        static readonly int[] s_ReflectionProbeResolutionValues = { 0, 32, 64, 128, 256, 512, 1024 };
-        static readonly GUIContent[] s_ReflectionProbeResolutionLabels =
+        private static readonly int[] s_ReflectionProbeResolutionValues = { 0, 32, 64, 128, 256, 512, 1024 };
+        private static readonly GUIContent[] s_ReflectionProbeResolutionLabels =
         {
             new GUIContent("Disabled"), new GUIContent("32 px"), new GUIContent("64 px"), new GUIContent("128 px"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px")
         };
 
-        SerializedProperty m_RayTrace;
-        SerializedProperty m_SRPBatch;
-        SerializedProperty m_GPUInstance;
-        SerializedProperty m_MeshBackendPolicy;
-        SerializedProperty m_QualityVolumeProfile;
-        SerializedProperty m_AtmosphericalProfile;
-        SerializedProperty m_DiffusionProfiles;
-        SerializedProperty m_OutputMode;
-        SerializedProperty m_HDREncoding;
-        SerializedProperty m_CascadeShadowMapResolution;
-        SerializedProperty m_LocalShadowMapResolution;
-        SerializedProperty m_LocalShadowMapHeight;
-        SerializedProperty m_ShadowDistance;
-        SerializedProperty m_CascadeSplitRatios;
-        SerializedProperty m_MaxShadowedLocalLights;
-        SerializedProperty m_CascadeCount;
-        SerializedProperty m_CachedShadowAtlasWidth;
-        SerializedProperty m_CookieAtlasResolution;
-        SerializedProperty m_LightProbeSystem;
-        SerializedProperty m_ReflectionProbeResolution;
-        SerializedProperty m_MaxReflectionProbes;
-        SerializedProperty m_DecalTextureResolution;
-        SerializedProperty m_DecalTextureSlots;
-        SerializedProperty m_ProbeVolumeMemoryBudget;
-        SerializedProperty m_ProbeVolumeBlendingMemoryBudget;
-        SerializedProperty m_ProbeVolumeSHBands;
-        SerializedProperty m_ProbeVolumeGPUStreaming;
-        SerializedProperty m_ProbeVolumeDiskStreaming;
-        SerializedProperty m_ProbeVolumeScenarios;
-        SerializedProperty m_ProbeVolumeScenarioBlending;
-        SerializedProperty m_CookieMaxSize;
-        SerializedProperty m_CascadeBlendWidth;
-        SerializedProperty m_ShadowFilterQuality;
-        SerializedProperty m_CustomShadowFilter;
-        SerializedProperty m_DefaultShader;
-        SerializedProperty m_DefaultMaterial;
-        SerializedProperty m_DefaultParticleMaterial;
-        SerializedProperty m_DefaultLineMaterial;
-        SerializedProperty m_DefaultTerrainMaterial;
-        SerializedProperty m_Default2DMaterial;
-        SerializedProperty m_DepthStencilFormat;
-        SerializedProperty m_EnableRenderingLayers;
-        SerializedProperty m_EnableAnalyticShadow;
-        SerializedProperty m_EnableAnalyticIndirectOcclusion;
-        SerializedProperty m_EnableAnalyticDirectShadow;
-        SerializedProperty m_TemporalBackend;
-        SerializedProperty m_TemporalMode;
-        SerializedProperty m_TemporalQuality;
-        SerializedProperty m_TemporalSharpness;
-        bool m_ShowEffectiveConfiguration;
+        private SerializedProperty m_RayTrace;
+        private SerializedProperty m_SRPBatch;
+        private SerializedProperty m_GPUInstance;
+        private SerializedProperty m_MeshBackendPolicy;
+        private SerializedProperty m_QualityVolumeProfile;
+        private SerializedProperty m_AtmosphericalProfile;
+        private SerializedProperty m_DiffusionProfiles;
+        private SerializedProperty m_OutputMode;
+        private SerializedProperty m_HDREncoding;
+        private SerializedProperty m_CascadeShadowMapResolution;
+        private SerializedProperty m_LocalShadowMapResolution;
+        private SerializedProperty m_LocalShadowMapHeight;
+        private SerializedProperty m_ShadowDistance;
+        private SerializedProperty m_CascadeSplitRatios;
+        private SerializedProperty m_MaxShadowedLocalLights;
+        private SerializedProperty m_CascadeCount;
+        private SerializedProperty m_CachedShadowAtlasWidth;
+        private SerializedProperty m_CookieAtlasResolution;
+        private SerializedProperty m_LightProbeSystem;
+        private SerializedProperty m_ReflectionProbeResolution;
+        private SerializedProperty m_MaxReflectionProbes;
+        private SerializedProperty m_DecalTextureResolution;
+        private SerializedProperty m_DecalTextureSlots;
+        private SerializedProperty m_ProbeVolumeMemoryBudget;
+        private SerializedProperty m_ProbeVolumeBlendingMemoryBudget;
+        private SerializedProperty m_ProbeVolumeSHBands;
+        private SerializedProperty m_ProbeVolumeGPUStreaming;
+        private SerializedProperty m_ProbeVolumeDiskStreaming;
+        private SerializedProperty m_ProbeVolumeScenarios;
+        private SerializedProperty m_ProbeVolumeScenarioBlending;
+        private SerializedProperty m_CookieMaxSize;
+        private SerializedProperty m_CascadeBlendWidth;
+        private SerializedProperty m_ShadowFilterQuality;
+        private SerializedProperty m_CustomShadowFilter;
+        private SerializedProperty m_DefaultShader;
+        private SerializedProperty m_DefaultMaterial;
+        private SerializedProperty m_DefaultParticleMaterial;
+        private SerializedProperty m_DefaultLineMaterial;
+        private SerializedProperty m_DefaultTerrainMaterial;
+        private SerializedProperty m_Default2DMaterial;
+        private SerializedProperty m_DepthStencilFormat;
+        private SerializedProperty m_EnableRenderingLayers;
+        private SerializedProperty m_EnableAnalyticShadow;
+        private SerializedProperty m_EnableAnalyticIndirectOcclusion;
+        private SerializedProperty m_EnableAnalyticDirectShadow;
+        private SerializedProperty m_TemporalBackend;
+        private SerializedProperty m_TemporalMode;
+        private SerializedProperty m_TemporalQuality;
+        private SerializedProperty m_TemporalSharpness;
+        private bool m_ShowEffectiveConfiguration;
 
-        void OnEnable()
+        private void OnEnable()
         {
             m_RayTrace = serializedObject.FindProperty("enableRayTrace");
             m_SRPBatch = serializedObject.FindProperty("enableSRPBatch");
@@ -172,7 +172,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             m_TemporalSharpness = serializedObject.FindProperty("m_TemporalSharpness");
         }
 
-        static void DrawResolvedField(SerializedProperty property, GUIContent label, in ConfigFieldState state,
+        private static void DrawResolvedField(SerializedProperty property, GUIContent label, in ConfigFieldState state,
             bool allowEditWhenUnsupported = true, System.Enum lockedValue = null)
         {
             string tooltip = string.IsNullOrEmpty(state.reason) ? label.tooltip : $"{label.tooltip}\n[{state.status}] {state.reason}";
@@ -205,7 +205,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             }
         }
 
-        static void DrawStatusLine(string label, in ConfigFieldState state)
+        private static void DrawStatusLine(string label, in ConfigFieldState state)
         {
             MessageType type = state.status == EConfigStatus.Conflict ? MessageType.Error
                 : (state.status == EConfigStatus.Unsupported || state.status == EConfigStatus.Required || state.status == EConfigStatus.PlatformOverride)
@@ -217,7 +217,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
 
         // Filter quality follows the Quality preset pattern: Low..Ultra show the hardcoded preset read-only, Custom edits
         // the asset's own copy.
-        void DrawShadowFilter()
+        private void DrawShadowFilter()
         {
             EditorGUILayout.PropertyField(m_ShadowFilterQuality, new GUIContent("Shadow Filter Quality", "Low..Ultra select QualityPresets.ShadowFilter; Custom uses the values below."));
             EQualityLevel level = (EQualityLevel)m_ShadowFilterQuality.enumValueIndex;
@@ -250,7 +250,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             --EditorGUI.indentLevel;
         }
 
-        static System.Collections.Generic.IEnumerable<SerializedProperty> ChildProperties(SerializedProperty parent)
+        private static System.Collections.Generic.IEnumerable<SerializedProperty> ChildProperties(SerializedProperty parent)
         {
             SerializedProperty iterator = parent.Copy();
             SerializedProperty end = parent.GetEndProperty();

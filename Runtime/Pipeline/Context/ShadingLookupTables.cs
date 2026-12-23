@@ -21,13 +21,13 @@ namespace InfinityTech.Rendering.Pipeline
         internal const string PreIntegratedSkinName = "PreIntegratedSkin";
         internal const string DiffusionProfilesName = "DiffusionProfiles";
 
-        readonly HistoryCache m_History;
-        DiffusionProfileRecord[] m_Records = Array.Empty<DiffusionProfileRecord>();
-        DiffusionProfileRecord[] m_PendingRecords = Array.Empty<DiffusionProfileRecord>();
-        bool m_HasLookup;
-        bool m_HasProfiles;
-        bool m_LookupProducedThisFrame;
-        bool m_ProfilesProducedThisFrame;
+        private readonly HistoryCache m_History;
+        private DiffusionProfileRecord[] m_Records = Array.Empty<DiffusionProfileRecord>();
+        private DiffusionProfileRecord[] m_PendingRecords = Array.Empty<DiffusionProfileRecord>();
+        private bool m_HasLookup;
+        private bool m_HasProfiles;
+        private bool m_LookupProducedThisFrame;
+        private bool m_ProfilesProducedThisFrame;
 
         public ShadingLookupTables(ResourcePool pool)
         {
@@ -123,10 +123,10 @@ namespace InfinityTech.Rendering.Pipeline
             m_ProfilesProducedThisFrame = true;
         }
 
-        static DiffusionProfileRecord SlotRecord(DiffusionProfile[] profiles, int slot)
+        private static DiffusionProfileRecord SlotRecord(DiffusionProfile[] profiles, int slot)
             => profiles != null && slot < profiles.Length && profiles[slot] != null ? profiles[slot].ToRecord() : default;
 
-        static bool Matches(DiffusionProfileRecord[] records, DiffusionProfile[] profiles)
+        private static bool Matches(DiffusionProfileRecord[] records, DiffusionProfile[] profiles)
         {
             if (records.Length != ProfileSlotCount(profiles))
             {
@@ -144,7 +144,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // Allocates at profile-change rate only.
-        static DiffusionProfileRecord[] RebuildRecords(DiffusionProfile[] profiles, int slotCount)
+        private static DiffusionProfileRecord[] RebuildRecords(DiffusionProfile[] profiles, int slotCount)
         {
             var records = new DiffusionProfileRecord[slotCount];
             for (int slot = 0; slot < slotCount; ++slot)

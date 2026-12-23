@@ -17,9 +17,9 @@ namespace InfinityTech.Rendering.Pipeline
     public static class InfinityLightmapperDelegate
     {
         public static readonly Lightmapping.RequestLightsDelegate Delegate = RequestLights;
-        static readonly Dictionary<ulong, string> s_LastLoggedIssue = new Dictionary<ulong, string>();
+        private static readonly Dictionary<ulong, string> s_LastLoggedIssue = new Dictionary<ulong, string>();
 
-        static void RequestLights(Light[] requests, NativeArray<LightDataGI> lightsOutput)
+        private static void RequestLights(Light[] requests, NativeArray<LightDataGI> lightsOutput)
         {
             var directional = new DirectionalLight();
             var point = new PointLight();
@@ -112,7 +112,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        static void ReportUnsupportedBakeLight(Light light, string reason)
+        private static void ReportUnsupportedBakeLight(Light light, string reason)
         {
             if (light == null || light.lightmapBakeType == LightmapBakeType.Realtime)
             {
@@ -129,7 +129,7 @@ namespace InfinityTech.Rendering.Pipeline
             Debug.LogWarning(message, light);
         }
 
-        static void ClearLoggedIssue(Light light)
+        private static void ClearLoggedIssue(Light light)
         {
             if (light != null)
             {
@@ -137,7 +137,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        static string GetHierarchyPath(Light light)
+        private static string GetHierarchyPath(Light light)
         {
             Transform current = light.transform;
             if (current.parent == null)
@@ -155,7 +155,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // Same extraction as LightmapperUtils for the shapes it has no helper for.
-        static void FillCommon(Light light, ref EntityId entityId, ref bool shadow, ref LightMode mode, ref Vector3 position, ref Quaternion orientation,
+        private static void FillCommon(Light light, ref EntityId entityId, ref bool shadow, ref LightMode mode, ref Vector3 position, ref Quaternion orientation,
             ref LinearColor color, ref LinearColor indirectColor, ref float indirectMultiplier, ref float range)
         {
             var reference = new SpotLight();

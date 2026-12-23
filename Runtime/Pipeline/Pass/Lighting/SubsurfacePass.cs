@@ -20,9 +20,9 @@ namespace InfinityTech.Rendering.Pipeline
     // diffusion profile records come from ShadingLookupTables through the graph.
     internal sealed class SubsurfacePass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
 
         internal SubsurfacePass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings)
         {
@@ -31,7 +31,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Settings = settings;
         }
 
-        struct SubsurfacePassData
+        private struct SubsurfacePassData
         {
             public int shaderPass;
             public Vector4 resolution;

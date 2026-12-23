@@ -17,12 +17,12 @@ namespace InfinityTech.Rendering.Pipeline
     // pre-integrated skin table whenever the asset's profile records change. Shading passes query the registered handles.
     internal sealed class ShadingLookupPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly ShadingLookupTables m_Tables;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly ShadingLookupTables m_Tables;
         // One observer for the pipeline's lifetime; each record rewrites its fields before the graph queues it.
-        readonly ShadingLookupProduction m_Production = new ShadingLookupProduction();
+        private readonly ShadingLookupProduction m_Production = new ShadingLookupProduction();
 
         internal ShadingLookupPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings, ShadingLookupTables tables)
         {
@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Tables = tables;
         }
 
-        sealed class ShadingLookupProduction : IRGPassQueueObserver
+        private sealed class ShadingLookupProduction : IRGPassQueueObserver
         {
             public ShadingLookupTables tables;
             public bool generateLookup;
@@ -51,7 +51,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        struct ShadingLookupPassData
+        private struct ShadingLookupPassData
         {
             public int generateLookup;
             public int generateProfiles;

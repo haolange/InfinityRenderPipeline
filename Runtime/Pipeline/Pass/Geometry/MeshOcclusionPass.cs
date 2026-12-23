@@ -33,11 +33,11 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class MeshOcclusionPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly HiZPass m_HiZPass;
-        readonly MeshPassId m_DepthMeshPass;
-        readonly MeshViewDesc[] m_MainViewDescs = new MeshViewDesc[1];
-        readonly RGMeshViewHandle[] m_MainViewsHandle = new RGMeshViewHandle[1];
+        private readonly RGBuilder m_RGBuilder;
+        private readonly HiZPass m_HiZPass;
+        private readonly MeshPassId m_DepthMeshPass;
+        private readonly MeshViewDesc[] m_MainViewDescs = new MeshViewDesc[1];
+        private readonly RGMeshViewHandle[] m_MainViewsHandle = new RGMeshViewHandle[1];
 
         internal MeshOcclusionPass(RGBuilder graph, HiZPass hiZPass, MeshPassId depthMeshPass)
         {
@@ -94,7 +94,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // Mip 0 of a pyramid is half the full extent (HiZDescriptor).
-        static int HiZMipCount(int2 size) => PyramidMipBatch.MipCount((size.x + 1) / 2, (size.y + 1) / 2);
+        private static int HiZMipCount(int2 size) => PyramidMipBatch.MipCount((size.x + 1) / 2, (size.y + 1) / 2);
 
         // The remainder depth list: what the history view's depth list left visible under the early occluder.
         internal RGMeshDrawListHandle RasterDepthRecovery(in RGMeshViewHandle recoveryViewHandle)

@@ -75,9 +75,9 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class PostProcessingPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly FinalOutputPass m_FinalOutputPass;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly FinalOutputPass m_FinalOutputPass;
 
         internal PostProcessingPass(RGBuilder graph, InfinityRenderPipelineResources resources, FinalOutputPass finalOutputPass)
         {
@@ -86,9 +86,9 @@ namespace InfinityTech.Rendering.Pipeline
             m_FinalOutputPass = finalOutputPass;
         }
 
-        static readonly GlobalKeyword s_PostBloomKeyword = GlobalKeyword.Create("INFINITY_POST_BLOOM");
+        private static readonly GlobalKeyword s_PostBloomKeyword = GlobalKeyword.Create("INFINITY_POST_BLOOM");
 
-        struct BloomPassData
+        private struct BloomPassData
         {
             public ComputeKernel bloomDownsample;
             public ComputeKernel bloomUpsample;
@@ -100,7 +100,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle exposureEVHandle;
         }
 
-        struct PostCombinePassData
+        private struct PostCombinePassData
         {
             public bool hasBloom;
             public int2 resolution;
@@ -119,7 +119,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle exposureEVHandle;
         }
 
-        struct ExposurePassData
+        private struct ExposurePassData
         {
             public ComputeKernel exposureClear;
             public ComputeKernel exposureHistogram;
@@ -133,7 +133,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGBufferHandle histogramHandle;
         }
 
-        struct PostVolumeState
+        private struct PostVolumeState
         {
             public float exposureMultiplier;
             public float autoExposure;
@@ -235,7 +235,7 @@ namespace InfinityTech.Rendering.Pipeline
             context.features.MarkProduced(EFrameFeature.PostProcess);
         }
 
-        static PostVolumeState ResolvePostVolumeState(in ViewContext context)
+        private static PostVolumeState ResolvePostVolumeState(in ViewContext context)
         {
             Exposure exposure = context.volumes.exposure;
             Bloom bloom = context.volumes.bloom;
@@ -281,14 +281,14 @@ namespace InfinityTech.Rendering.Pipeline
             return state;
         }
 
-        static TextureDescriptor CreateExposureEVDescriptor()
+        private static TextureDescriptor CreateExposureEVDescriptor()
         {
             TextureDescriptor evDsc = TextureDescriptor.Create2D(PostProcessingPassUtilityData.ExposureEVName, 1, 1, GraphicsFormat.R32_SFloat, ETextureSizingDomain.Exact);
             evDsc.filterMode = FilterMode.Point;
             return evDsc;
         }
 
-        RGTextureHandle ImportIdleExposureEV(in ViewContext context)
+        private RGTextureHandle ImportIdleExposureEV(in ViewContext context)
         {
             TextureDescriptor evDsc = CreateExposureEVDescriptor();
             TextureHandle evReadHandle = context.historyCache.GetTexture(InfinityShaderIDs.ExposureEVBuffer, evDsc);
@@ -297,7 +297,7 @@ namespace InfinityTech.Rendering.Pipeline
             return exposureReadHandle;
         }
 
-        RGTextureHandle ComputeAutoExposure(in ViewContext context, in RGTextureHandle sceneColorTextureHandle, in PostVolumeState volumes)
+        private RGTextureHandle ComputeAutoExposure(in ViewContext context, in RGTextureHandle sceneColorTextureHandle, in PostVolumeState volumes)
         {
             TextureDescriptor evDsc = CreateExposureEVDescriptor();
 
@@ -372,7 +372,7 @@ namespace InfinityTech.Rendering.Pipeline
             return exposureWriteHandle;
         }
 
-        void ComputeBloom(in ViewContext context, in RGTextureHandle sceneColorTextureHandle, in RGTextureHandle bloomTextureHandle, in RGTextureHandle exposureEVHandle, in PostVolumeState volumes)
+        private void ComputeBloom(in ViewContext context, in RGTextureHandle sceneColorTextureHandle, in RGTextureHandle bloomTextureHandle, in RGTextureHandle exposureEVHandle, in PostVolumeState volumes)
         {
             {
                 RGComputePassHandle<BloomPassData> passHandle = m_RGBuilder.AddComputePass<BloomPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeBloom));
@@ -443,7 +443,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void RasterPostCombine(in ViewContext context, RGTextureHandle sceneColorHandle, RGTextureHandle bloomHandle, RGTextureHandle lutHandle, RGTextureHandle exposureHandle, RGTextureHandle targetHandle, in PostVolumeState volumes, bool finalTarget)
+        private void RasterPostCombine(in ViewContext context, RGTextureHandle sceneColorHandle, RGTextureHandle bloomHandle, RGTextureHandle lutHandle, RGTextureHandle exposureHandle, RGTextureHandle targetHandle, in PostVolumeState volumes, bool finalTarget)
         {
             var sampler = finalTarget ? CustomSamplerId.RasterFinalOutput : CustomSamplerId.RasterPostCombine;
             {

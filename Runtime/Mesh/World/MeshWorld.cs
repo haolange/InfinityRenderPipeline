@@ -76,32 +76,32 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     public sealed partial class MeshWorld : IDisposable
     {
-        const int k_InitialCapacity = 1024;
-        static int s_NextWorldId;
+        private const int k_InitialCapacity = 1024;
+        private static int s_NextWorldId;
 
-        SlotTable<MeshEntity> m_Entities;
-        NativeList<float4x4> m_EntityTransforms;
-        NativeList<BoundingBox> m_EntityBounds;
-        NativeList<int> m_EntityToDynamic;
-        SlotTable<MeshElementSet> m_ElementSets;
-        NativeList<MeshElementSetElement> m_SetElements;
-        ElementSpanAllocator m_SpanAllocator;
-        NativeParallelMultiHashMap<ulong, int> m_ElementSetBuckets;
-        NativeList<MeshElementSetElement> m_ScratchSetElements;
-        int m_LiveSetElementCount;
-        SlotTable<MeshSection> m_Sections;
-        SlotTable<MeshMaterial> m_Materials;
-        NativeParallelHashMap<SectionKey, int> m_SectionLookup;
-        NativeParallelHashMap<ulong, int> m_MaterialLookup;
-        DirtyPageBitmap m_TransformDirty;
-        DirtyPageBitmap m_EntityDirty;
+        private SlotTable<MeshEntity> m_Entities;
+        private NativeList<float4x4> m_EntityTransforms;
+        private NativeList<BoundingBox> m_EntityBounds;
+        private NativeList<int> m_EntityToDynamic;
+        private SlotTable<MeshElementSet> m_ElementSets;
+        private NativeList<MeshElementSetElement> m_SetElements;
+        private ElementSpanAllocator m_SpanAllocator;
+        private NativeParallelMultiHashMap<ulong, int> m_ElementSetBuckets;
+        private NativeList<MeshElementSetElement> m_ScratchSetElements;
+        private int m_LiveSetElementCount;
+        private SlotTable<MeshSection> m_Sections;
+        private SlotTable<MeshMaterial> m_Materials;
+        private NativeParallelHashMap<SectionKey, int> m_SectionLookup;
+        private NativeParallelHashMap<ulong, int> m_MaterialLookup;
+        private DirtyPageBitmap m_TransformDirty;
+        private DirtyPageBitmap m_EntityDirty;
 
-        TransformAccessArray m_DynamicTransforms;
-        NativeList<int> m_DynamicToEntity;
-        NativeList<MeshEntityBounds> m_DynamicBounds;
-        MeshEntityGrid m_Grid;
+        private TransformAccessArray m_DynamicTransforms;
+        private NativeList<int> m_DynamicToEntity;
+        private NativeList<MeshEntityBounds> m_DynamicBounds;
+        private MeshEntityGrid m_Grid;
 
-        bool m_Disposed;
+        private bool m_Disposed;
 
         /// <summary>Process-unique identity, used to keep transform versions and visibility results of different worlds apart.</summary>
         public int worldId
@@ -168,7 +168,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         /// <summary>Schedules a cell-grid rebuild when either grid revision is newer than the published build. Does not wait.</summary>
         internal void ScheduleGridBuild() => m_Grid.ScheduleBuild(this);
 
-        void TouchOccupiedGrid(int entityIndex)
+        private void TouchOccupiedGrid(int entityIndex)
         {
             if (m_EntityToDynamic[entityIndex] >= 0)
             {
@@ -180,7 +180,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void TouchBothGrids()
+        private void TouchBothGrids()
         {
             staticGridRevision++;
             dynamicGridRevision++;
@@ -326,7 +326,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         #region Dynamic poses
         [BurstCompile]
-        struct MeshDynamicPoseJob : IJobParallelForTransform
+        private struct MeshDynamicPoseJob : IJobParallelForTransform
         {
             [ReadOnly] public NativeArray<int> dynamicToEntity;
             [ReadOnly] public NativeArray<MeshEntityBounds> bounds;
@@ -350,7 +350,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         [BurstCompile]
-        struct MeshDynamicDirtyJob : IJob
+        private struct MeshDynamicDirtyJob : IJob
         {
             [ReadOnly] public NativeArray<byte> changed;
             [ReadOnly] public NativeArray<int> dynamicToEntity;
@@ -423,7 +423,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             changedCount.Dispose();
         }
 
-        void RegisterDynamic(int entity, Transform transform, in MeshEntityBounds bounds)
+        private void RegisterDynamic(int entity, Transform transform, in MeshEntityBounds bounds)
         {
             int slot = m_EntityToDynamic[entity];
             if (slot >= 0)
@@ -449,7 +449,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         // The world box of a dynamic entity follows its bounds at its last read transform until the pose job reads a new
         // one, so a changed margin applies without a transform change.
-        void WriteDerivedBounds(int entity, in MeshEntityBounds bounds)
+        private void WriteDerivedBounds(int entity, in MeshEntityBounds bounds)
         {
             BoundingBox world = bounds.ToWorld(m_EntityTransforms[entity]);
             if (m_EntityBounds[entity].Equals(world))
@@ -462,7 +462,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             transformRevision++;
         }
 
-        void UnregisterDynamic(int entity)
+        private void UnregisterDynamic(int entity)
         {
             int slot = m_EntityToDynamic[entity];
             if (slot < 0)
@@ -493,7 +493,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal void ClearTransformDirty() => m_TransformDirty.Clear();
         internal void ClearEntityDirty() => m_EntityDirty.Clear();
 
-        void ThrowIfDisposed()
+        private void ThrowIfDisposed()
         {
             if (m_Disposed)
             {

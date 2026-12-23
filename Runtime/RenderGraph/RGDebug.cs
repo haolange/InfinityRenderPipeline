@@ -123,7 +123,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return text.ToString();
         }
 
-        void AppendResources(StringBuilder text, string label, int[] list)
+        private void AppendResources(StringBuilder text, string label, int[] list)
         {
             if (list == null || list.Length == 0)
             {
@@ -145,7 +145,7 @@ namespace InfinityTech.Rendering.RenderGraph
     /// </summary>
     internal static class RGDebugSession
     {
-        static readonly Dictionary<string, RGGraphSnapshot> s_Latest = new Dictionary<string, RGGraphSnapshot>();
+        private static readonly Dictionary<string, RGGraphSnapshot> s_Latest = new Dictionary<string, RGGraphSnapshot>();
 
         public static bool captureEnabled;
         // Keeps the current snapshots while the viewer inspects them.

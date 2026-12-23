@@ -27,7 +27,7 @@ namespace InfinityTech.Component.Editor
             serializedObject.ApplyModifiedProperties();
         }
 
-        void OnSceneGUI()
+        private void OnSceneGUI()
         {
             var data = (InfinityAdditionalReflectionProbeData)target;
             if (data.influence != EReflectionProbeInfluence.Sphere || !data.TryGetComponent(out ReflectionProbe probe))

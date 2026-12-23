@@ -16,15 +16,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // and one array slice: the whole picture lands in that mip, at that mip's size, and the other slice is untouched.
     public class DecalTextureCopyGpuTests
     {
-        struct CopyPassData
+        private struct CopyPassData
         {
             public Material material;
             public int shaderPass;
             public Texture source;
         }
 
-        static readonly int s_SourceID = Shader.PropertyToID("SRV_DecalCopySource");
-        static readonly int s_ParametersID = Shader.PropertyToID("_DecalCopyParameters");
+        private static readonly int s_SourceID = Shader.PropertyToID("SRV_DecalCopySource");
+        private static readonly int s_ParametersID = Shader.PropertyToID("_DecalCopyParameters");
 
         [UnityTest]
         public IEnumerator CopyIntoMipOneOfSliceOne_KeepsTheWholePicture()
@@ -187,7 +187,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // One raster pass bound to mip 1 of slice 1 (outside the iterator: it holds a ref local).
-        static void RecordCopy(RGBuilder graph, RenderTexture target, TextureDescriptor targetDescriptor, Material material, int maskPass, Texture source)
+        private static void RecordCopy(RGBuilder graph, RenderTexture target, TextureDescriptor targetDescriptor, Material material, int maskPass, Texture source)
         {
             RGTextureHandle targetHandle = graph.ImportBackbuffer(new RenderTargetIdentifier(target), targetDescriptor);
             RGRasterPassHandle<CopyPassData> passHandle = graph.AddRasterPass<CopyPassData>(new ProfilingSampler("CopyDecalTexture"));
@@ -207,7 +207,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             });
         }
 
-        static void AssertColor(Color32 texel, int r, int g, int b, string message)
+        private static void AssertColor(Color32 texel, int r, int g, int b, string message)
         {
             Assert.That(texel.r, Is.EqualTo(r).Within(3), message);
             Assert.That(texel.g, Is.EqualTo(g).Within(3), message);

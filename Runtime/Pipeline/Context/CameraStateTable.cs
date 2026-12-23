@@ -11,11 +11,11 @@ namespace InfinityTech.Rendering.Pipeline
     // rendering (CameraFrameState.ShouldRecycle) or the render context is disposed.
     internal sealed class CameraStateTable : IDisposable
     {
-        readonly ResourcePool m_ResourcePool;
-        readonly Dictionary<int, CameraFrameState> m_States = new Dictionary<int, CameraFrameState>(8);
-        readonly Dictionary<int, ProfilingSampler> m_Samplers = new Dictionary<int, ProfilingSampler>(8);
+        private readonly ResourcePool m_ResourcePool;
+        private readonly Dictionary<int, CameraFrameState> m_States = new Dictionary<int, CameraFrameState>(8);
+        private readonly Dictionary<int, ProfilingSampler> m_Samplers = new Dictionary<int, ProfilingSampler>(8);
         // Recycle scratch: its last reader is Recycle's removal loop, bounded by the camera count.
-        readonly List<int> m_RecycleIds = new List<int>(8);
+        private readonly List<int> m_RecycleIds = new List<int>(8);
 
         internal CameraStateTable(ResourcePool resourcePool)
         {

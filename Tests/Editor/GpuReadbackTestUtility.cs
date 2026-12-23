@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // its GPU resources pending before awaiting and keeps them alive when the request does not complete in time.
     internal static class GpuReadbackTestUtility
     {
-        const double k_TimeoutSeconds = 30;
+        private const double k_TimeoutSeconds = 30;
 
         internal static IEnumerator Await(AsyncGPUReadbackRequest request)
         {

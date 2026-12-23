@@ -6,8 +6,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class PipelineCapabilitiesTests
     {
-        static readonly MeshPassDesc[] s_MeshPasses = { new MeshPassDesc("RasterShadowPass", "Shadow", 0, 2999, EMeshEntityFlags.CastShadow) };
-        static readonly MeshPassId s_ShadowPass = new MeshPassId(0);
+        private static readonly MeshPassDesc[] s_MeshPasses = { new MeshPassDesc("RasterShadowPass", "Shadow", 0, 2999, EMeshEntityFlags.CastShadow) };
+        private static readonly MeshPassId s_ShadowPass = new MeshPassId(0);
 
         [Test]
         public void RequiredProducerOutsideFeatures_Throws()

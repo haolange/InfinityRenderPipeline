@@ -113,8 +113,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class SSRPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal SSRPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -122,7 +122,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct SSRPassData
+        private struct SSRPassData
         {
             public RGConstantsHandle parametersHandle;
             public int2 tileCount;
@@ -524,14 +524,14 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // Depth and GBuffer inputs shared by every kernel that tests or reconstructs the surface.
-        static void BindSSRSurface(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, in SSRPassData passData)
+        private static void BindSSRSurface(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, in SSRPassData passData)
         {
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
             cmdEncoder.SetComputeTextureParam(shader, kernel, SSRPassUtilityData.SRV_GBufferAID, passData.gBufferAHandle);
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_GBufferB, passData.gBufferBHandle);
         }
 
-        static void RecordSSRTrace(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, in SSRPassData passData)
+        private static void RecordSSRTrace(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, in SSRPassData passData)
         {
             BindSSRSurface(cmdEncoder, shader, kernel, passData);
             cmdEncoder.SetComputeBufferParam(shader, kernel, SSRPassUtilityData.SRV_TileListID, passData.tileListHandle);

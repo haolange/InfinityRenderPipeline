@@ -162,7 +162,7 @@ namespace InfinityTech.Rendering.Atmosphere
             return changed;
         }
 
-        static bool UpgradeIf(ref float field, float earth, bool invalid, string name, List<string> changedFields)
+        private static bool UpgradeIf(ref float field, float earth, bool invalid, string name, List<string> changedFields)
         {
             if (!invalid || field == earth)
             {
@@ -174,7 +174,7 @@ namespace InfinityTech.Rendering.Atmosphere
             return true;
         }
 
-        static bool UpgradeIf(ref int field, int earth, bool invalid, string name, List<string> changedFields)
+        private static bool UpgradeIf(ref int field, int earth, bool invalid, string name, List<string> changedFields)
         {
             if (!invalid || field == earth)
             {
@@ -186,7 +186,7 @@ namespace InfinityTech.Rendering.Atmosphere
             return true;
         }
 
-        static bool UpgradeIf(ref Color field, Color earth, bool invalid, string name, List<string> changedFields)
+        private static bool UpgradeIf(ref Color field, Color earth, bool invalid, string name, List<string> changedFields)
         {
             if (!invalid || ColorRgbEquals(field, earth))
             {
@@ -198,12 +198,12 @@ namespace InfinityTech.Rendering.Atmosphere
             return true;
         }
 
-        static bool UpgradeColorIf(ref Color field, Color earth, bool invalid, string name, List<string> changedFields)
+        private static bool UpgradeColorIf(ref Color field, Color earth, bool invalid, string name, List<string> changedFields)
         {
             return UpgradeIf(ref field, earth, invalid, name, changedFields);
         }
 
-        static bool ColorRgbEquals(Color a, Color b)
+        private static bool ColorRgbEquals(Color a, Color b)
         {
             return a.r == b.r && a.g == b.g && a.b == b.b;
         }

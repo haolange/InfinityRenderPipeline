@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     public static class NativeRendererOwnershipReport
     {
         [MenuItem("Window/Infinity/Mesh/List Native Renderer Ownership")]
-        static void ListLoaded()
+        private static void ListLoaded()
         {
             var report = new StringBuilder();
             int count = 0;
@@ -43,7 +43,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP] Native RendererList candidates: {count}\n{report}");
         }
 
-        static string GetPath(Transform transform)
+        private static string GetPath(Transform transform)
         {
             if (transform.parent == null)
             {

@@ -75,12 +75,12 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class ReflectionProbePass
     {
-        static readonly ProfilingSampler s_UploadReflection = new ProfilingSampler("UploadReflectionData");
+        private static readonly ProfilingSampler s_UploadReflection = new ProfilingSampler("UploadReflectionData");
 
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly ReflectionProbeAtlas m_ReflectionProbeAtlas;
-        readonly ReflectionProbeProduction m_ReflectionProbeProduction;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly ReflectionProbeAtlas m_ReflectionProbeAtlas;
+        private readonly ReflectionProbeProduction m_ReflectionProbeProduction;
 
         internal ReflectionProbePass(RGBuilder graph, InfinityRenderPipelineResources resources, ReflectionProbeAtlas reflectionProbeAtlas)
         {
@@ -90,12 +90,12 @@ namespace InfinityTech.Rendering.Pipeline
             m_ReflectionProbeProduction = new ReflectionProbeProduction { atlas = reflectionProbeAtlas };
         }
 
-        struct ReflectionUploadPassData
+        private struct ReflectionUploadPassData
         {
             public ReflectionContext context;
         }
 
-        struct ReflectionProbeFilterPassData
+        private struct ReflectionProbeFilterPassData
         {
             public ComputeKernel filterCubeToArray;
             public ProbeCubeUpload[] uploads;
@@ -105,7 +105,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle atlasHandle;
         }
 
-        struct RasterReflectionPassData
+        private struct RasterReflectionPassData
         {
             public Vector4 resolution;
             public RGRendererListHandle rendererListHandle;
@@ -115,7 +115,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle atlasHandle;
         }
 
-        sealed class ReflectionProbeProduction : IRGPassQueueObserver
+        private sealed class ReflectionProbeProduction : IRGPassQueueObserver
         {
             public ReflectionProbeAtlas atlas;
             public void OnQueueFailed() { }

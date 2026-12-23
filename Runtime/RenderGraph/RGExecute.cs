@@ -10,9 +10,9 @@ namespace InfinityTech.Rendering.RenderGraph
 {
     public partial class RGBuilder
     {
-        static readonly GlobalKeyword s_InputAttachmentFetchKeyword = GlobalKeyword.Create("INFINITY_INPUT_ATTACHMENT_FETCH");
+        private static readonly GlobalKeyword s_InputAttachmentFetchKeyword = GlobalKeyword.Create("INFINITY_INPUT_ATTACHMENT_FETCH");
         // Unity reserves _UnityFBInput* for render-pass fallback; these are ordinary graph-owned sampled textures.
-        static readonly int[] s_FallbackInputTextureIDs =
+        private static readonly int[] s_FallbackInputTextureIDs =
         {
             Shader.PropertyToID("SRV_InputAttachment0"),
             Shader.PropertyToID("SRV_InputAttachment1"),
@@ -24,7 +24,7 @@ namespace InfinityTech.Rendering.RenderGraph
             Shader.PropertyToID("SRV_InputAttachment7"),
         };
 
-        void QueueGraphics(ScriptableRenderContext context, CommandBuffer commands)
+        private void QueueGraphics(ScriptableRenderContext context, CommandBuffer commands)
         {
             try
             {
@@ -37,7 +37,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void QueueAsync(ScriptableRenderContext context, CommandBuffer commands)
+        private void QueueAsync(ScriptableRenderContext context, CommandBuffer commands)
         {
             try
             {
@@ -84,14 +84,14 @@ namespace InfinityTech.Rendering.RenderGraph
 
         // A raster pass outside a native render-pass group binds its targets with SetRenderTarget. A clear becomes an
         // explicit ClearRenderTarget followed by a load, and stores follow the compiled store decision of this graph.
-        static RenderBufferLoadAction TargetColorLoad(RenderBufferLoadAction action)
+        private static RenderBufferLoadAction TargetColorLoad(RenderBufferLoadAction action)
             => action == RenderBufferLoadAction.Clear ? RenderBufferLoadAction.Load : action;
 
-        RenderBufferStoreAction TargetColorStore(in RGPassCompileInfo info, int colorIndex) => CompiledColorStore(info.pass.index, colorIndex);
+        private RenderBufferStoreAction TargetColorStore(in RGPassCompileInfo info, int colorIndex) => CompiledColorStore(info.pass.index, colorIndex);
 
-        RenderBufferStoreAction TargetDepthStore(in RGPassCompileInfo info) => CompiledDepthStore(info.pass.index);
+        private RenderBufferStoreAction TargetDepthStore(in RGPassCompileInfo info) => CompiledDepthStore(info.pass.index);
 
-        void ClearTargetColors(CommandBuffer commands, IRGPass pass)
+        private void ClearTargetColors(CommandBuffer commands, IRGPass pass)
         {
             for (int i = 0; i <= pass.colorBufferMaxIndex; ++i)
             {
@@ -103,7 +103,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         // A color attachment, or the mip and slice of it the pass declared (RGPass.colorBufferMipLevels, colorBufferDepthSlices).
-        RenderTargetIdentifier ColorTarget(IRGPass pass, int index)
+        private RenderTargetIdentifier ColorTarget(IRGPass pass, int index)
         {
             RenderTargetIdentifier target = m_Resources.GetTexture(pass.colorBuffersHandle[index]);
             int mipLevel = pass.colorBufferMipLevels[index];
@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return mipLevel == 0 && depthSlice == 0 ? target : new RenderTargetIdentifier(target, mipLevel, CubemapFace.Unknown, depthSlice);
         }
 
-        void SetRenderTarget(ref RGContext graphContext, in RGPassCompileInfo passCompileInfo)
+        private void SetRenderTarget(ref RGContext graphContext, in RGPassCompileInfo passCompileInfo)
         {
             IRGPass pass = passCompileInfo.pass;
             ClearTargetColors(graphContext.cmdBuffer, pass);
@@ -223,7 +223,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return flags;
         }
 
-        void BeginNativeGroup(ref RGContext graphContext, RGNativePassGroup group)
+        private void BeginNativeGroup(ref RGContext graphContext, RGNativePassGroup group)
         {
             var attachments = new NativeArray<AttachmentDescriptor>(group.attachments.Count, Allocator.Temp);
             var subpasses = new NativeArray<SubPassDescriptor>(group.subpasses.Count, Allocator.Temp);
@@ -281,7 +281,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        RenderBufferStoreAction StoreOfGroupAttachment(RGNativePassGroup group, int attachmentIndex)
+        private RenderBufferStoreAction StoreOfGroupAttachment(RGNativePassGroup group, int attachmentIndex)
         {
             RGGroupAttachment attachment = group.attachments[attachmentIndex];
             int lastOutputPass = -1;
@@ -325,14 +325,14 @@ namespace InfinityTech.Rendering.RenderGraph
             return EffectiveStore(attachment.textureHandle, declared, lastUsePass);
         }
 
-        static void ApplyAttachmentClearValues(ref AttachmentDescriptor attachment, Color clearColor)
+        private static void ApplyAttachmentClearValues(ref AttachmentDescriptor attachment, Color clearColor)
         {
             attachment.clearColor = clearColor;
             attachment.clearDepth = GraphicsConventions.ClearDepthFar;
             attachment.clearStencil = 0;
         }
 
-        void BindRasterTarget(ref RGContext graphContext, in RGPassCompileInfo info, ref bool inNativeRenderPass)
+        private void BindRasterTarget(ref RGContext graphContext, in RGPassCompileInfo info, ref bool inNativeRenderPass)
         {
             IRGPass pass = info.pass;
             if (pass.enableNativeRenderPass && info.mergeGroup >= 0)
@@ -368,7 +368,7 @@ namespace InfinityTech.Rendering.RenderGraph
             graphContext.cmdBuffer.SetViewport(new Rect(0, 0, Mathf.Max(1, descriptor.width >> mipLevel), Mathf.Max(1, descriptor.height >> mipLevel)));
         }
 
-        void BindInputAttachments(ref RGContext graphContext, in RGPassCompileInfo info)
+        private void BindInputAttachments(ref RGContext graphContext, in RGPassCompileInfo info)
         {
             IRGPass pass = info.pass;
             if (pass.inputAttachmentMaxIndex < 0)
@@ -386,7 +386,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void UploadPassConstants(CommandBuffer commands, IRGPass pass)
+        private void UploadPassConstants(CommandBuffer commands, IRGPass pass)
         {
             foreach (RGConstantsHandle constantsHandle in pass.constants)
             {
@@ -394,7 +394,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void PrePassExecute(ref RGContext graphContext, in RGPassCompileInfo passCompileInfo, ref bool inNativeRenderPass)
+        private void PrePassExecute(ref RGContext graphContext, in RGPassCompileInfo passCompileInfo, ref bool inNativeRenderPass)
         {
             if (passCompileInfo.syncToPassIndex != -1)
             {
@@ -444,7 +444,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void PostPassExecute(ref RGContext graphContext, ref RGPassCompileInfo passCompileInfo, ref bool inNativeRenderPass)
+        private void PostPassExecute(ref RGContext graphContext, ref RGPassCompileInfo passCompileInfo, ref bool inNativeRenderPass)
         {
             if (passCompileInfo.useNativeInputAttachments)
             {
@@ -461,7 +461,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 passCompileInfo.completionFence = graphContext.cmdBuffer.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation, SynchronisationStageFlags.AllGPUOperations);
         }
 
-        void ReleasePassResources(ref RGPassCompileInfo passCompileInfo)
+        private void ReleasePassResources(ref RGPassCompileInfo passCompileInfo)
         {
             foreach (int buffer in passCompileInfo.resourceReleaseList[(int)ERGResourceType.Buffer])
                 m_Resources.ReleaseBufferResource(buffer, GetResourceReuseFence(ERGResourceType.Buffer, buffer));
@@ -469,7 +469,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 m_Resources.ReleaseTextureResource(texture, GetResourceReuseFence(ERGResourceType.Texture, texture));
         }
 
-        static void BeginSamples(List<ProfilingSampler> samplers, CommandBuffer commands)
+        private static void BeginSamples(List<ProfilingSampler> samplers, CommandBuffer commands)
         {
             if (samplers == null)
             {
@@ -481,7 +481,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        static void EndSamples(List<ProfilingSampler> samplers, CommandBuffer commands)
+        private static void EndSamples(List<ProfilingSampler> samplers, CommandBuffer commands)
         {
             if (samplers == null)
             {
@@ -493,7 +493,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void ExecutePass(ref RGContext graphContext)
+        private void ExecutePass(ref RGContext graphContext)
         {
             CommandBuffer graphicsCommands = graphContext.cmdBuffer;
             bool hasQueuedAsync = false;
@@ -562,7 +562,7 @@ namespace InfinityTech.Rendering.RenderGraph
             failure?.Throw();
         }
 
-        void ExecuteSegment(ref RGContext graphContext, CommandBuffer graphicsCommands, int first, int end, ref bool hasQueuedAsync, ref GraphicsFence lastAsyncFence)
+        private void ExecuteSegment(ref RGContext graphContext, CommandBuffer graphicsCommands, int first, int end, ref bool hasQueuedAsync, ref GraphicsFence lastAsyncFence)
         {
             ref RGPassCompileInfo firstInfo = ref m_PassCompileInfos[first];
             bool async = firstInfo.enableAsyncCompute;
@@ -722,7 +722,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void QueueAcceptedPasses(ref RGContext graphContext, CommandBuffer graphicsCommands, CommandBuffer asyncCommands, bool async, List<int> passes, ref bool hasQueuedAsync, ref GraphicsFence lastAsyncFence)
+        private void QueueAcceptedPasses(ref RGContext graphContext, CommandBuffer graphicsCommands, CommandBuffer asyncCommands, bool async, List<int> passes, ref bool hasQueuedAsync, ref GraphicsFence lastAsyncFence)
         {
             if (passes.Count == 0)
             {
@@ -802,13 +802,13 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void FailSegment(List<int> passes)
+        private void FailSegment(List<int> passes)
         {
             for (int i = 0; i < passes.Count; ++i)
                 m_PassCompileInfos[passes[i]].pass.queueObserver?.OnQueueFailed();
         }
 
-        void DrainAsync(ScriptableRenderContext context, ref GraphicsFence lastAsyncFence, ref bool hasQueuedAsync)
+        private void DrainAsync(ScriptableRenderContext context, ref GraphicsFence lastAsyncFence, ref bool hasQueuedAsync)
         {
             var drain = CommandBufferPool.Get();
             try

@@ -34,7 +34,7 @@ namespace InfinityTech.Rendering.Pipeline
     public struct FrameSettings
     {
         [SerializeField]
-        uint m_Disabled;
+        private uint m_Disabled;
 
         public static FrameSettings AllEnabled => default;
 
@@ -95,10 +95,10 @@ namespace InfinityTech.Rendering.Pipeline
     public struct FrameSettingsOverride
     {
         [SerializeField]
-        uint m_Overridden;
+        private uint m_Overridden;
 
         [SerializeField]
-        FrameSettings m_Values;
+        private FrameSettings m_Values;
 
         public bool IsOverridden(EFrameSetting setting) => (m_Overridden & FrameSettings.Bit(setting)) != 0;
 

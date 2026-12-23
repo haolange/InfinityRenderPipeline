@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Editor
     public static class MaterialRouteValidation
     {
         [Serializable]
-        sealed class MaterialEvidence
+        private sealed class MaterialEvidence
         {
             public string path;
             public string guid;
@@ -30,7 +30,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [Serializable]
-        sealed class Report
+        private sealed class Report
         {
             public string status;
             public string unity;
@@ -39,7 +39,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [MenuItem("Window/Infinity/Materials/Inspect Route States")]
-        static void Inspect()
+        private static void Inspect()
         {
             string root = Path.GetFullPath(Path.Combine(Application.dataPath, "../../InfinityRP-Validation"));
             string directory = Path.Combine(root, "material-route-inspect-" + DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffffffZ") + "-" + Guid.NewGuid().ToString("N"));
@@ -115,7 +115,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static string Hash(string path)
+        private static string Hash(string path)
         {
             using (SHA256 hash = SHA256.Create())
                 return BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(path))).Replace("-", "").ToLowerInvariant();

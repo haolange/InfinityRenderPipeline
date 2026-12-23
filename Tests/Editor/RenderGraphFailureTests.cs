@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class RenderGraphFailureTests
     {
-        sealed class Observation : IRGPassQueueObserver
+        private sealed class Observation : IRGPassQueueObserver
         {
             public int queued;
             public void OnQueued() => queued++;
@@ -20,12 +20,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public RenderTexture allocated;
             public RGResourceFactory resources;
         }
-        struct FailurePassData
+        private struct FailurePassData
         {
             public Observation observation;
             public RGTextureHandle textureHandle;
         }
-        struct ConsumerPassData { public RGTextureHandle textureHandle; }
+        private struct ConsumerPassData { public RGTextureHandle textureHandle; }
 
         [TestCase(RenderBufferLoadAction.Load, true)]
         [TestCase(RenderBufferLoadAction.Clear, false)]
@@ -107,7 +107,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static void InjectFailure(Exception error) => throw error;
+        private static void InjectFailure(Exception error) => throw error;
 
         [TestCase(false)]
         [TestCase(true)]

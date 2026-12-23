@@ -8,23 +8,23 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal sealed class AtmosphereSharedCache : IFrameTransaction, IDisposable
     {
-        readonly HistoryCache m_History;
-        AtmosphereParameter m_SharedKey;
-        AtmosphereParameter m_PendingSharedKey;
-        AtmosphereIBLKey m_IBLKey;
-        AtmosphereIBLKey m_PendingIBLKey;
-        PreviewIBLKey m_PreviewIBLKey;
-        PreviewIBLKey m_PendingPreviewIBLKey;
-        CustomSkyIBLKey m_CustomSkyIBLKey;
-        CustomSkyIBLKey m_PendingCustomSkyIBLKey;
-        bool m_HasShared;
-        bool m_HasIBL;
-        bool m_HasPreviewIBL;
-        bool m_HasCustomSkyIBL;
-        bool m_SharedProducedThisFrame;
-        bool m_IBLProducedThisFrame;
-        bool m_PreviewIBLProducedThisFrame;
-        bool m_CustomSkyIBLProducedThisFrame;
+        private readonly HistoryCache m_History;
+        private AtmosphereParameter m_SharedKey;
+        private AtmosphereParameter m_PendingSharedKey;
+        private AtmosphereIBLKey m_IBLKey;
+        private AtmosphereIBLKey m_PendingIBLKey;
+        private PreviewIBLKey m_PreviewIBLKey;
+        private PreviewIBLKey m_PendingPreviewIBLKey;
+        private CustomSkyIBLKey m_CustomSkyIBLKey;
+        private CustomSkyIBLKey m_PendingCustomSkyIBLKey;
+        private bool m_HasShared;
+        private bool m_HasIBL;
+        private bool m_HasPreviewIBL;
+        private bool m_HasCustomSkyIBL;
+        private bool m_SharedProducedThisFrame;
+        private bool m_IBLProducedThisFrame;
+        private bool m_PreviewIBLProducedThisFrame;
+        private bool m_CustomSkyIBLProducedThisFrame;
 
         public AtmosphereSharedCache(ResourcePool pool)
         {
@@ -291,11 +291,11 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class AtmosphereViewCache : IFrameTransaction, IDisposable
     {
-        readonly HistoryCache m_History;
-        AtmosphereViewKey m_Key;
-        AtmosphereViewKey m_PendingKey;
-        bool m_HasKey;
-        bool m_ProducedThisFrame;
+        private readonly HistoryCache m_History;
+        private AtmosphereViewKey m_Key;
+        private AtmosphereViewKey m_PendingKey;
+        private bool m_HasKey;
+        private bool m_ProducedThisFrame;
 
         public AtmosphereViewCache(ResourcePool pool)
         {

@@ -42,7 +42,7 @@ namespace InfinityTech.Rendering.Editor
     // Reads the CPU ProfilerMarker tables outside the pipeline. It does not allocate during the sampled frames.
     internal static class CpuMarkerProbeCommands
     {
-        static CpuMarkerProbeSession s_Session;
+        private static CpuMarkerProbeSession s_Session;
 
         [CliCommand("infinity_cpu_markers_start", "Record CPU marker means, call counts and optional GC.Alloc stacks in Play mode. Does not save assets. requestPath is a JSON file of CpuMarkerProbeRequest.")]
         public static object Start(string requestPath)
@@ -79,54 +79,54 @@ namespace InfinityTech.Rendering.Editor
 
     internal sealed class CpuMarkerProbeSession
     {
-        const string ReloadHolder = "infinity_cpu_markers";
-        const int WindowCount = 3;
+        private const string ReloadHolder = "infinity_cpu_markers";
+        private const int WindowCount = 3;
         // Allocation buckets by the camera types of one Render call: Game, SceneView, and any other combination.
-        static readonly string[] s_CameraTypeBuckets = { "Game", "SceneView", "Other" };
-        const int SampleCapacity = 512;
-        static readonly ProfilerRecorderOptions s_Options = ProfilerRecorderOptions.CollectOnlyOnCurrentThread | ProfilerRecorderOptions.WrapAroundWhenCapacityReached;
-        static readonly FieldInfo s_InlineMarker = typeof(ProfilingSampler).GetField("m_InlineMarker", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly string[] s_CameraTypeBuckets = { "Game", "SceneView", "Other" };
+        private const int SampleCapacity = 512;
+        private static readonly ProfilerRecorderOptions s_Options = ProfilerRecorderOptions.CollectOnlyOnCurrentThread | ProfilerRecorderOptions.WrapAroundWhenCapacityReached;
+        private static readonly FieldInfo s_InlineMarker = typeof(ProfilingSampler).GetField("m_InlineMarker", BindingFlags.Instance | BindingFlags.NonPublic);
 
-        readonly CpuMarkerProbeRequest m_Request;
-        readonly Camera m_Camera;
-        readonly Vector3 m_CameraPosition;
-        readonly Quaternion m_CameraRotation;
-        readonly bool m_PreviousRunInBackground;
-        readonly bool m_PreviousMeasurement;
-        readonly EMeshDrawBackendPolicy? m_PreviousBackend;
-        readonly bool m_PreviousProfiler;
-        readonly bool m_PreviousProfilerEnabled;
-        readonly int m_PreviousProfilerMaxMem;
-        readonly bool m_PreviousAllocationCallstacks;
-        readonly SceneShadowOverrideScope m_ShadowScope;
-        readonly FrameTimingCollector m_FrameTimings = new FrameTimingCollector();
-        readonly string[] m_Names;
-        readonly ProfilerRecorder[] m_Recorders;
-        readonly long[] m_TimeNs;
-        readonly long[] m_Calls;
-        readonly long[] m_CoverageTimeNs;
-        readonly int m_UpdateIndex;
-        readonly long[] m_ParentTimeNs;
-        readonly long[] m_ParentCalls;
-        readonly ProfilerRecorder[] m_Parents;
-        readonly long[] m_WindowAllocations;
-        readonly long[] m_WindowSubmitAllocations;
-        readonly int[] m_WindowFrames;
-        long m_ReadSequence;
-        int m_Frame;
-        int m_Sampled;
-        int m_AllocFrames;
-        int m_WorkerFramesRemaining;
-        int m_WorkerStartFrame = -1;
-        bool m_Sampling;
-        bool m_HasPending;
-        bool m_WorkerTail;
-        bool m_Allocating;
-        List<ProbeMarkerSummary> m_WorkerMarkers;
-        int m_WorkerFrames;
-        ProbeMeshSnapshotSummary m_MeshSnapshot;
-        string m_Status = "Warmup";
-        string m_Error;
+        private readonly CpuMarkerProbeRequest m_Request;
+        private readonly Camera m_Camera;
+        private readonly Vector3 m_CameraPosition;
+        private readonly Quaternion m_CameraRotation;
+        private readonly bool m_PreviousRunInBackground;
+        private readonly bool m_PreviousMeasurement;
+        private readonly EMeshDrawBackendPolicy? m_PreviousBackend;
+        private readonly bool m_PreviousProfiler;
+        private readonly bool m_PreviousProfilerEnabled;
+        private readonly int m_PreviousProfilerMaxMem;
+        private readonly bool m_PreviousAllocationCallstacks;
+        private readonly SceneShadowOverrideScope m_ShadowScope;
+        private readonly FrameTimingCollector m_FrameTimings = new FrameTimingCollector();
+        private readonly string[] m_Names;
+        private readonly ProfilerRecorder[] m_Recorders;
+        private readonly long[] m_TimeNs;
+        private readonly long[] m_Calls;
+        private readonly long[] m_CoverageTimeNs;
+        private readonly int m_UpdateIndex;
+        private readonly long[] m_ParentTimeNs;
+        private readonly long[] m_ParentCalls;
+        private readonly ProfilerRecorder[] m_Parents;
+        private readonly long[] m_WindowAllocations;
+        private readonly long[] m_WindowSubmitAllocations;
+        private readonly int[] m_WindowFrames;
+        private long m_ReadSequence;
+        private int m_Frame;
+        private int m_Sampled;
+        private int m_AllocFrames;
+        private int m_WorkerFramesRemaining;
+        private int m_WorkerStartFrame = -1;
+        private bool m_Sampling;
+        private bool m_HasPending;
+        private bool m_WorkerTail;
+        private bool m_Allocating;
+        private List<ProbeMarkerSummary> m_WorkerMarkers;
+        private int m_WorkerFrames;
+        private ProbeMeshSnapshotSummary m_MeshSnapshot;
+        private string m_Status = "Warmup";
+        private string m_Error;
 
         internal bool Finished { get; private set; }
         internal int SampledFrames => m_Sampled;
@@ -217,7 +217,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static Camera[] SelectCameras(string name)
+        private static Camera[] SelectCameras(string name)
         {
             var found = new List<Camera>();
             Camera[] cameras = Camera.allCameras;
@@ -232,7 +232,7 @@ namespace InfinityTech.Rendering.Editor
             return found.ToArray();
         }
 
-        static void Add(List<string> names, List<ProfilerMarker> markers, IReadOnlyList<string> sourceNames, IReadOnlyList<ProfilerMarker> sourceMarkers)
+        private static void Add(List<string> names, List<ProfilerMarker> markers, IReadOnlyList<string> sourceNames, IReadOnlyList<ProfilerMarker> sourceMarkers)
         {
             for (int i = 0; i < sourceNames.Count; ++i)
             {
@@ -241,7 +241,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static ProfilerRecorder Inline(string name)
+        private static ProfilerRecorder Inline(string name)
         {
             if (s_InlineMarker == null)
             {
@@ -252,7 +252,7 @@ namespace InfinityTech.Rendering.Editor
             return new ProfilerRecorder(marker, SampleCapacity, s_Options);
         }
 
-        void OnPlayModeChanged(PlayModeStateChange change)
+        private void OnPlayModeChanged(PlayModeStateChange change)
         {
             if (change == PlayModeStateChange.ExitingPlayMode)
             {
@@ -260,9 +260,9 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        void OnBeforeReload() => Stop("Cancelled", new InvalidOperationException("A forced assembly reload started before the probe finished."));
+        private void OnBeforeReload() => Stop("Cancelled", new InvalidOperationException("A forced assembly reload started before the probe finished."));
 
-        void OnBeginContextRendering(ScriptableRenderContext context, List<Camera> cameras)
+        private void OnBeginContextRendering(ScriptableRenderContext context, List<Camera> cameras)
         {
             if (Finished)
             {
@@ -297,13 +297,13 @@ namespace InfinityTech.Rendering.Editor
             m_HasPending = true;
         }
 
-        int CurrentWindow()
+        private int CurrentWindow()
         {
             int window = m_Sampled / (m_Request.sampleFrames / WindowCount);
             return window >= WindowCount ? WindowCount - 1 : window;
         }
 
-        void AccumulateRenderRecord()
+        private void AccumulateRenderRecord()
         {
             int types = PipelineFrameMeasurement.frameCameraTypes;
             int bucket = types == (int)CameraType.Game ? 0 : types == (int)CameraType.SceneView ? 1 : 2;
@@ -313,7 +313,7 @@ namespace InfinityTech.Rendering.Editor
             m_WindowFrames[index]++;
         }
 
-        void Accumulate()
+        private void Accumulate()
         {
             long updateTime = 0;
             int updateCalls = 0;
@@ -344,7 +344,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         // 0 RecordRG, 1 ExecuteRG, 2 ProcessLight, 3 UpdateMeshWorldGPU. Nested markers return -1.
-        void ResetRecorders()
+        private void ResetRecorders()
         {
             for (int i = 0; i < m_Recorders.Length; ++i)
             {
@@ -358,7 +358,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static void Read(ref ProfilerRecorder recorder, out long time, out int calls)
+        private static void Read(ref ProfilerRecorder recorder, out long time, out int calls)
         {
             calls = recorder.Count;
             time = 0;
@@ -370,7 +370,7 @@ namespace InfinityTech.Rendering.Editor
             recorder.Start();
         }
 
-        static int CoverageGroup(string name)
+        private static int CoverageGroup(string name)
         {
             if (name.StartsWith("Record.", StringComparison.Ordinal))
             {
@@ -393,7 +393,7 @@ namespace InfinityTech.Rendering.Editor
             return -1;
         }
 
-        void OnUpdate()
+        private void OnUpdate()
         {
             if (Finished)
             {
@@ -483,7 +483,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        void StartAllocations()
+        private void StartAllocations()
         {
             m_Allocating = true;
             m_Status = "Allocations";
@@ -493,7 +493,7 @@ namespace InfinityTech.Rendering.Editor
             m_AllocFrames = 0;
         }
 
-        void Pump()
+        private void Pump()
         {
             EditorApplication.QueuePlayerLoopUpdate();
             if (m_Request.includeSceneView)
@@ -515,7 +515,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        void Move()
+        private void Move()
         {
             if (!m_Request.moveCamera || m_Camera == null)
             {
@@ -529,7 +529,7 @@ namespace InfinityTech.Rendering.Editor
                 m_CameraRotation);
         }
 
-        void WriteMarkers()
+        private void WriteMarkers()
         {
             var text = new StringBuilder();
             text.Append("{\n");
@@ -597,7 +597,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [Serializable]
-        sealed class WorkerMarkersReport
+        private sealed class WorkerMarkersReport
         {
             public int frames;
             public RuntimeProbeStat gpuFrameMs;
@@ -605,12 +605,12 @@ namespace InfinityTech.Rendering.Editor
             public List<ProbeMarkerSummary> markers;
         }
 
-        static void Field(string name, string value, StringBuilder text, bool comma)
+        private static void Field(string name, string value, StringBuilder text, bool comma)
         {
             text.Append("  \"").Append(name).Append("\": \"").Append(value.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append(comma ? "\",\n" : "\"\n");
         }
 
-        void WriteAllocations()
+        private void WriteAllocations()
         {
             var text = new StringBuilder();
             int frame = ProfilerDriver.lastFrameIndex;
@@ -645,7 +645,7 @@ namespace InfinityTech.Rendering.Editor
             File.WriteAllText(Path.Combine(m_Request.outputDirectory, "alloc-stacks.txt"), text.ToString());
         }
 
-        static void Walk(HierarchyFrameDataView view, int id, List<int> children, List<string> path, Dictionary<string, double> totals, HashSet<string> sceneCameras)
+        private static void Walk(HierarchyFrameDataView view, int id, List<int> children, List<string> path, Dictionary<string, double> totals, HashSet<string> sceneCameras)
         {
             string name = view.GetItemName(id);
             path.Add(name);
@@ -671,7 +671,7 @@ namespace InfinityTech.Rendering.Editor
             path.RemoveAt(path.Count - 1);
         }
 
-        static string CameraTypeOf(List<string> path, HashSet<string> sceneCameras)
+        private static string CameraTypeOf(List<string> path, HashSet<string> sceneCameras)
         {
             for (int i = 0; i < path.Count; ++i)
             {
@@ -683,7 +683,7 @@ namespace InfinityTech.Rendering.Editor
             return "Game-or-shared";
         }
 
-        static bool Interests(List<string> path)
+        private static bool Interests(List<string> path)
         {
             for (int i = 0; i < path.Count; ++i)
             {

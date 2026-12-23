@@ -150,22 +150,22 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     internal sealed class MeshViewRegistry : IDisposable
     {
-        readonly MeshWorld m_World;
-        readonly List<MeshViewBatch> m_Batches = new List<MeshViewBatch>(8);
-        readonly List<MeshViewRecord> m_Views = new List<MeshViewRecord>(32);
-        readonly List<MeshDrawListRecord> m_Lists = new List<MeshDrawListRecord>(64);
-        readonly List<int2> m_ListKeys = new List<int2>(64);
-        readonly Stack<List<int>> m_ConsumerLists = new Stack<List<int>>();
-        readonly HashSet<MeshTransformVersion> m_ScheduledVersions = new HashSet<MeshTransformVersion>();
+        private readonly MeshWorld m_World;
+        private readonly List<MeshViewBatch> m_Batches = new List<MeshViewBatch>(8);
+        private readonly List<MeshViewRecord> m_Views = new List<MeshViewRecord>(32);
+        private readonly List<MeshDrawListRecord> m_Lists = new List<MeshDrawListRecord>(64);
+        private readonly List<int2> m_ListKeys = new List<int2>(64);
+        private readonly Stack<List<int>> m_ConsumerLists = new Stack<List<int>>();
+        private readonly HashSet<MeshTransformVersion> m_ScheduledVersions = new HashSet<MeshTransformVersion>();
         // Pooled CPU batch arrays handed out in schedule order and taken back by count in ReleaseAll (R17).
-        NativeList<MeshCullingContext> m_BatchContexts;
-        readonly List<NativeList<uint>> m_BatchViewMasks = new List<NativeList<uint>>(8);
-        readonly List<NativeList<uint>> m_BatchLodSelections = new List<NativeList<uint>>(8);
-        int m_BatchBufferCount;
+        private NativeList<MeshCullingContext> m_BatchContexts;
+        private readonly List<NativeList<uint>> m_BatchViewMasks = new List<NativeList<uint>>(8);
+        private readonly List<NativeList<uint>> m_BatchLodSelections = new List<NativeList<uint>>(8);
+        private int m_BatchBufferCount;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        readonly List<NativeList<int>> m_BatchCounters = new List<NativeList<int>>(8);
+        private readonly List<NativeList<int>> m_BatchCounters = new List<NativeList<int>>(8);
 #endif
-        int m_GraphGeneration = 1;
+        private int m_GraphGeneration = 1;
 
         internal MeshViewRegistry(MeshWorld world)
         {
@@ -378,7 +378,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return new RGMeshViewHandle(this, index, m_GraphGeneration);
         }
 
-        static unsafe bool SameCullingContext(MeshCullingContext a, MeshCullingContext b)
+        private static unsafe bool SameCullingContext(MeshCullingContext a, MeshCullingContext b)
             => UnsafeUtility.MemCmp(&a, &b, UnsafeUtility.SizeOf<MeshCullingContext>()) == 0;
 
         internal int FindList(int view, MeshPassId pass)
@@ -555,7 +555,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             JobHandle.ScheduleBatchedJobs();
         }
 
-        void EnsureBatchScheduled(int batchIndex)
+        private void EnsureBatchScheduled(int batchIndex)
         {
             MeshViewBatch batch = m_Batches[batchIndex];
             if (batch.cullingScheduled)
@@ -565,7 +565,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             ScheduleBatchCulling(batchIndex);
         }
 
-        unsafe void ScheduleBatchCulling(int batchIndex)
+        private unsafe void ScheduleBatchCulling(int batchIndex)
         {
             using (MeshCpuMarkers.s_ScheduleViewCulling.Auto())
             {
@@ -602,7 +602,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void RentBatchCPUArrays(int entityCount, out NativeArray<uint> viewMask, out NativeArray<uint> lodSelection
+        private void RentBatchCPUArrays(int entityCount, out NativeArray<uint> viewMask, out NativeArray<uint> lodSelection
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             , out NativeList<int> counters
 #endif
@@ -655,7 +655,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 #endif
         }
 
-        void RequireUnchanged(in MeshDrawListRecord record)
+        private void RequireUnchanged(in MeshDrawListRecord record)
         {
             if (record.cache.revision != record.cacheRevision)
             {

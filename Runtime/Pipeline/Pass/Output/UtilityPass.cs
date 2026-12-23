@@ -16,16 +16,16 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal sealed class UtilityPass
     {
-        readonly RGBuilder m_RGBuilder;
+        private readonly RGBuilder m_RGBuilder;
 #if UNITY_EDITOR
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly InfinityRenderPipelineResources m_Resources;
 #endif
-        readonly PostProcessingPass m_PostProcessingPass;
-        readonly UIOverlayPass m_UIOverlayPass;
-        readonly FinalOutputPass m_FinalOutputPass;
+        private readonly PostProcessingPass m_PostProcessingPass;
+        private readonly UIOverlayPass m_UIOverlayPass;
+        private readonly FinalOutputPass m_FinalOutputPass;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        readonly DebugViewPass m_DebugViewPass;
-        readonly RenderCapturePass m_RenderCapturePass;
+        private readonly DebugViewPass m_DebugViewPass;
+        private readonly RenderCapturePass m_RenderCapturePass;
 #endif
 
         internal UtilityPass(RGBuilder graph, InfinityRenderPipelineResources resources, PostProcessingPass postProcessingPass, UIOverlayPass uiOverlayPass,
@@ -50,7 +50,7 @@ namespace InfinityTech.Rendering.Pipeline
 
 #if UNITY_EDITOR
         // Reuse camera depth only when it already lies on the unjittered display grid.
-        void PrepareEditorOverlayDepth(in ViewContext context, in RGMeshDrawListHandle depthDrawListHandle,
+        private void PrepareEditorOverlayDepth(in ViewContext context, in RGMeshDrawListHandle depthDrawListHandle,
             in RGMeshDrawListHandle recoveryDrawListHandle, DepthPass depthPass)
         {
             RGTextureHandle sourceHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
@@ -66,13 +66,13 @@ namespace InfinityTech.Rendering.Pipeline
 
         // SceneWire Graph
         // Unity's default Scene view wireframe color (Preferences > Colors > Scene > Wireframe).
-        static readonly Color s_SceneWireColor = new Color(0f, 0f, 0f, 0.5f);
-        static readonly int s_SceneWireDepthTextureID = Shader.PropertyToID("SRV_SceneWireDepthTexture");
-        static readonly int s_DisplayDepthTextureID = Shader.PropertyToID("SRV_DisplayDepthTexture");
-        static readonly int s_SceneWireColorID = Shader.PropertyToID("_InfinitySceneWireColor");
-        static readonly int s_SceneWireBackgroundID = Shader.PropertyToID("_InfinitySceneWireBackground");
+        private static readonly Color s_SceneWireColor = new Color(0f, 0f, 0f, 0.5f);
+        private static readonly int s_SceneWireDepthTextureID = Shader.PropertyToID("SRV_SceneWireDepthTexture");
+        private static readonly int s_DisplayDepthTextureID = Shader.PropertyToID("SRV_DisplayDepthTexture");
+        private static readonly int s_SceneWireColorID = Shader.PropertyToID("_InfinitySceneWireColor");
+        private static readonly int s_SceneWireBackgroundID = Shader.PropertyToID("_InfinitySceneWireBackground");
 
-        struct SceneWirePassData
+        private struct SceneWirePassData
         {
             public RGTextureHandle wireDepthHandle;
             public RGTextureHandle sceneDepthHandle;
@@ -82,7 +82,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // The wire line depth composited onto the display color. Overlay tests the lines against the shaded display depth;
         // Only replaces the image with the background and the lines.
-        void RasterSceneWire(in ViewContext context, ESceneWireMode mode, RGTextureHandle wireDepthHandle, int shaderPass)
+        private void RasterSceneWire(in ViewContext context, ESceneWireMode mode, RGTextureHandle wireDepthHandle, int shaderPass)
         {
             RGTextureHandle colorTextureHandle = m_RGBuilder.scoper.QueryTexture(context.sceneColor.display);
             RGRasterPassHandle<SceneWirePassData> passHandle = m_RGBuilder.AddRasterPass<SceneWirePassData>(ProfilingSampler.Get(CustomSamplerId.RasterSceneWireComposite));
@@ -106,13 +106,13 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // Gizmos Graph
-        struct GizmosPassData
+        private struct GizmosPassData
         {
             public RendererList rendererList;
             public Vector4 screenParams;
         }
 
-        void RasterGizmos(in ViewContext context)
+        private void RasterGizmos(in ViewContext context)
         {
             if (Handles.ShouldRenderGizmos())
             {

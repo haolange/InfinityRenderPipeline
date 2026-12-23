@@ -9,14 +9,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class ShadowMomentProductionGpuTests
     {
-        static RenderTexture Target(int size = 64)
+        private static RenderTexture Target(int size = 64)
         {
             var texture = new RenderTexture(size, size, 0, GraphicsFormat.R16G16B16A16_SFloat) { enableRandomWrite = true };
             try { Assert.IsTrue(texture.Create()); return texture; }
             catch { Object.DestroyImmediate(texture); throw; }
         }
 
-        static ushort[] Read(RenderTexture texture)
+        private static ushort[] Read(RenderTexture texture)
         {
             var request = AsyncGPUReadback.Request(texture); request.WaitForCompletion();
             Assert.IsFalse(request.hasError); return request.GetData<ushort>().ToArray();
@@ -30,7 +30,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [TestCase(1)]
         public void ProductionKernels_PerspectiveClearDepthMatchesFarPlaneAndBothBlurs(int mode) => Constant(mode, true);
 
-        static void Constant(int mode, bool perspective)
+        private static void Constant(int mode, bool perspective)
         {
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback)
                 Assert.Ignore("Compute and async readback required.");

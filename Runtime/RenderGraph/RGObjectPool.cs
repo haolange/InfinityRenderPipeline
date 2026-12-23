@@ -6,7 +6,7 @@ namespace InfinityTech.Rendering.RenderGraph
 {
     internal class RGSharedObjectPool<T> where T : new()
     {
-        readonly Stack<T> m_Pool = new Stack<T>();
+        private readonly Stack<T> m_Pool = new Stack<T>();
 
         public T Get()
         {
@@ -18,7 +18,7 @@ namespace InfinityTech.Rendering.RenderGraph
             m_Pool.Push(value);
         }
 
-        static readonly Lazy<RGSharedObjectPool<T>> s_Instance = new Lazy<RGSharedObjectPool<T>>();
+        private static readonly Lazy<RGSharedObjectPool<T>> s_Instance = new Lazy<RGSharedObjectPool<T>>();
         public static RGSharedObjectPool<T> sharedPool => s_Instance.Value;
     }
 
@@ -28,23 +28,23 @@ namespace InfinityTech.Rendering.RenderGraph
     // execution cannot replace an array recorded earlier in the same graph.
     public sealed class RGObjectPool
     {
-        static int s_NextType;
-        Arena[] m_Arenas = new Arena[8];
-        readonly List<Arena> m_Live = new List<Arena>(8);
+        private static int s_NextType;
+        private Arena[] m_Arenas = new Arena[8];
+        private readonly List<Arena> m_Live = new List<Arena>(8);
 
-        static class TypeIndex<T>
+        private static class TypeIndex<T>
         {
             internal static readonly int Index = Interlocked.Increment(ref s_NextType) - 1;
         }
 
-        abstract class Arena
+        private abstract class Arena
         {
             public abstract void Reset();
         }
 
-        sealed class Arena<T> : Arena
+        private sealed class Arena<T> : Arena
         {
-            struct Bucket
+            private struct Bucket
             {
                 public int length;
                 public int cursor;
@@ -52,8 +52,8 @@ namespace InfinityTech.Rendering.RenderGraph
                 public T[][] slots;
             }
 
-            Bucket[] m_Buckets = new Bucket[4];
-            int m_Count;
+            private Bucket[] m_Buckets = new Bucket[4];
+            private int m_Count;
 
             public T[] Rent(int size)
             {
@@ -74,7 +74,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 return Take(ref m_Buckets[index]);
             }
 
-            static T[] Take(ref Bucket bucket)
+            private static T[] Take(ref Bucket bucket)
             {
                 if (bucket.cursor < bucket.count)
                 {
@@ -112,7 +112,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
         public T[] GetRecordingArray<T>(int size) => Rent<T>(size);
 
-        T[] Rent<T>(int size)
+        private T[] Rent<T>(int size)
         {
             if (size < 0)
             {
@@ -121,7 +121,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return ArenaFor<T>().Rent(size);
         }
 
-        Arena<T> ArenaFor<T>()
+        private Arena<T> ArenaFor<T>()
         {
             int index = TypeIndex<T>.Index;
             if (index >= m_Arenas.Length)

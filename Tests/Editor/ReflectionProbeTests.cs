@@ -14,7 +14,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // Reflection probe list: record layout, blending priority and the slot state of the probe atlas. No cube is filtered.
     public class ReflectionProbeTests
     {
-        const string ProbePath = "Packages/com.infinity.render-pipeline/Shaders/Library/Lighting/ReflectionProjection.hlsl";
+        private const string ProbePath = "Packages/com.infinity.render-pipeline/Shaders/Library/Lighting/ReflectionProjection.hlsl";
 
         [Test]
         public void ProbeRecord_MatchesHlslFieldForField()
@@ -50,10 +50,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(24.0f, ReflectionProbePriority.Volume(new Bounds(Vector3.zero, new Vector3(2, 3, 4))), 1e-5f);
         }
 
-        static Cubemap CreateCube() => new Cubemap(16, TextureFormat.RGBAHalf, false) { hideFlags = HideFlags.HideAndDontSave };
+        private static Cubemap CreateCube() => new Cubemap(16, TextureFormat.RGBAHalf, false) { hideFlags = HideFlags.HideAndDontSave };
 
         // A camera's filter pass records the queued filters (TakeUploads): how many it runs.
-        static int RecordUploads(ReflectionProbeAtlas atlas)
+        private static int RecordUploads(ReflectionProbeAtlas atlas)
         {
             atlas.TakeUploads(out _, out int count);
             return count;

@@ -6,10 +6,10 @@ namespace InfinityTech.Rendering.LightPipeline
     // CPU stages of light build and shadow allocation. Names stay in this layer.
     internal static class LightCpuMarkers
     {
-        static readonly List<string> s_Names = new List<string>();
-        static readonly List<ProfilerMarker> s_Markers = new List<ProfilerMarker>();
+        private static readonly List<string> s_Names = new List<string>();
+        private static readonly List<ProfilerMarker> s_Markers = new List<ProfilerMarker>();
 
-        static ProfilerMarker Define(string name)
+        private static ProfilerMarker Define(string name)
         {
             ProfilerMarker marker = new ProfilerMarker(name);
             s_Names.Add(name);

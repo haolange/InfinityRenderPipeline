@@ -21,7 +21,7 @@ namespace InfinityTech.Rendering.LightPipeline
         // Sort-score factor of a light that holds a tile, so a newcomer must clearly outrank it to take its place.
         public const float IncumbentScoreBias = 1.25f;
 
-        struct Entry
+        private struct Entry
         {
             public int resolution;
             public double changeTime;
@@ -33,7 +33,7 @@ namespace InfinityTech.Rendering.LightPipeline
             public int lastSeenFrame;
         }
 
-        struct CameraAllocation
+        private struct CameraAllocation
         {
             public long serial;
             public int lastSeenFrame;
@@ -52,12 +52,12 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        readonly Dictionary<(ulong, ulong), Entry> m_Entries = new Dictionary<(ulong, ulong), Entry>(64);
-        readonly List<(ulong, ulong)> m_PruneScratch = new List<(ulong, ulong)>(64);
-        readonly Dictionary<ulong, CameraAllocation> m_Cameras = new Dictionary<ulong, CameraAllocation>(8);
-        readonly List<ulong> m_CameraPruneScratch = new List<ulong>(8);
-        long m_LastSerial;
-        int m_LastPrunedFrame = int.MinValue;
+        private readonly Dictionary<(ulong, ulong), Entry> m_Entries = new Dictionary<(ulong, ulong), Entry>(64);
+        private readonly List<(ulong, ulong)> m_PruneScratch = new List<(ulong, ulong)>(64);
+        private readonly Dictionary<ulong, CameraAllocation> m_Cameras = new Dictionary<ulong, CameraAllocation>(8);
+        private readonly List<ulong> m_CameraPruneScratch = new List<ulong>(8);
+        private long m_LastSerial;
+        private int m_LastPrunedFrame = int.MinValue;
 
         public int EntryCount => m_Entries.Count;
 
@@ -82,7 +82,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return allocation;
         }
 
-        static int CurrentAssigned(in Entry entry, in Allocation allocation)
+        private static int CurrentAssigned(in Entry entry, in Allocation allocation)
             => entry.assignedSerial != 0 && entry.assignedSerial == allocation.previousSerial ? entry.assignedResolution : 0;
 
         public static int CapResolutionForFaceCount(int maxTile, int minTile, int atlasResolution, int faceCount)
@@ -188,7 +188,7 @@ namespace InfinityTech.Rendering.LightPipeline
             PruneIfDue(frame);
         }
 
-        void PruneIfDue(int frame)
+        private void PruneIfDue(int frame)
         {
             if (frame == m_LastPrunedFrame || (m_LastPrunedFrame != int.MinValue && frame - m_LastPrunedFrame < PruneFrames))
                 return;

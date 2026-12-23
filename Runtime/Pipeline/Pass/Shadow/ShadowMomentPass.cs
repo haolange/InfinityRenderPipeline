@@ -45,9 +45,9 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class ShadowMomentPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
 
         internal ShadowMomentPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings)
         {
@@ -56,7 +56,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Settings = settings;
         }
 
-        struct ShadowMomentPassData
+        private struct ShadowMomentPassData
         {
             public ComputeKernel fromDepth, blurH, blurV;
             public int sliceCount;
@@ -138,7 +138,7 @@ namespace InfinityTech.Rendering.Pipeline
             context.features.MarkProduced(EFrameFeature.ShadowMoments);
         }
 
-        void AddShadowMomentPass(RGResourceKey depthKey, RGResourceKey momentKey, string name, string blurName, int atlasWidth, int atlasHeight, int sliceCount,
+        private void AddShadowMomentPass(RGResourceKey depthKey, RGResourceKey momentKey, string name, string blurName, int atlasWidth, int atlasHeight, int sliceCount,
             Vector4[] rects, Vector4[] depthParams, Vector4[] momentParams)
         {
             var descriptor = new TextureDescriptor(atlasWidth, atlasHeight)

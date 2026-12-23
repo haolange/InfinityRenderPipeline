@@ -24,7 +24,7 @@ namespace InfinityTech.Rendering.Editor.Build
             InfinityComputeShaderStripper.ResetCounts();
         }
 
-        static void ValidatePipelineConfigurations()
+        private static void ValidatePipelineConfigurations()
         {
             var assets = InfinityShaderStripper.CollectInfinityAssets();
             foreach (InfinityRenderPipelineAsset asset in assets)
@@ -46,7 +46,7 @@ namespace InfinityTech.Rendering.Editor.Build
             ValidateContainer(resources.materials);
         }
 
-        static void ValidateContainer(IRenderPipelineResources resources)
+        private static void ValidateContainer(IRenderPipelineResources resources)
         {
             foreach (var field in resources.GetType().GetFields())
             {
@@ -76,12 +76,12 @@ namespace InfinityTech.Rendering.Editor.Build
 
     public sealed class InfinityShaderStripper : IPreprocessShaders
     {
-        static readonly ShaderTagId s_RenderPipelineTag = new ShaderTagId("RenderPipeline");
-        static readonly ShaderTagId s_LightModeTag = new ShaderTagId("LightMode");
-        static readonly ShaderTagId s_InfinityPipelineTag = new ShaderTagId("InfinityRenderPipeline");
+        private static readonly ShaderTagId s_RenderPipelineTag = new ShaderTagId("RenderPipeline");
+        private static readonly ShaderTagId s_LightModeTag = new ShaderTagId("LightMode");
+        private static readonly ShaderTagId s_InfinityPipelineTag = new ShaderTagId("InfinityRenderPipeline");
         // LightModes the pipeline actually draws. An empty LightMode is SRPDefaultUnlit. ShadowCaster, MotionVectors
         // and Meta are Unity-recognized passes drawn by shadow/motion RendererLists or the lightmapper.
-        static readonly HashSet<ShaderTagId> s_UsedLightModes = new HashSet<ShaderTagId>
+        private static readonly HashSet<ShaderTagId> s_UsedLightModes = new HashSet<ShaderTagId>
         {
             ShaderTagId.none, new ShaderTagId("SRPDefaultUnlit"), new ShaderTagId("ShadowCaster"), new ShaderTagId("MotionVectors"), new ShaderTagId("Meta"),
             InfinityPassIDs.RasterDepthPass, InfinityPassIDs.RasterDBufferPass, InfinityPassIDs.RasterDirectDecalPass,
@@ -91,10 +91,10 @@ namespace InfinityTech.Rendering.Editor.Build
             InfinityPassIDs.RasterTranslucentDepthPass, InfinityPassIDs.RasterTranslucentT0Pass,
             InfinityPassIDs.RasterTranslucentT1Pass, InfinityPassIDs.RasterTranslucentT2Pass,
         };
-        static int s_Kept;
-        static int s_StrippedForeignTag;
-        static int s_StrippedLightMode;
-        static int s_StrippedProbeVolume;
+        private static int s_Kept;
+        private static int s_StrippedForeignTag;
+        private static int s_StrippedLightMode;
+        private static int s_StrippedProbeVolume;
         public int callbackOrder => 0;
         public static bool IsInfinityActive => GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset;
         public static int Kept => s_Kept;
@@ -145,7 +145,7 @@ namespace InfinityTech.Rendering.Editor.Build
 
         // PROBE_VOLUMES_L1 / L2 variants exist for Adaptive Probe Volumes; a build keeps a band only when an Infinity
         // asset of the build (Graphics default or any Quality level) uses Adaptive Probe Volumes with that band.
-        static void StripUnusedProbeVolumeVariants(Shader shader, IList<ShaderCompilerData> data)
+        private static void StripUnusedProbeVolumeVariants(Shader shader, IList<ShaderCompilerData> data)
         {
             bool hasL1 = shader.keywordSpace.FindKeyword("PROBE_VOLUMES_L1").isValid;
             bool hasL2 = shader.keywordSpace.FindKeyword("PROBE_VOLUMES_L2").isValid;
@@ -239,7 +239,7 @@ namespace InfinityTech.Rendering.Editor.Build
 
     public sealed class InfinityComputeShaderStripper : IPreprocessComputeShaders
     {
-        static int s_Kept;
+        private static int s_Kept;
         public int callbackOrder => 0;
         public static int Kept => s_Kept;
         public static void ResetCounts()

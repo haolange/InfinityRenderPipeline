@@ -26,16 +26,16 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class LocalShadowPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly LocalShadowCache m_LocalShadowCache;
-        readonly MeshPassId m_ShadowMeshPass;
-        MeshViewDesc[] m_LocalViewDescs = new MeshViewDesc[16];
-        RGMeshViewHandle[] m_LocalViewsHandle = new RGMeshViewHandle[16];
-        int[] m_ViewToSlice = new int[16];
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly LocalShadowCache m_LocalShadowCache;
+        private readonly MeshPassId m_ShadowMeshPass;
+        private MeshViewDesc[] m_LocalViewDescs = new MeshViewDesc[16];
+        private RGMeshViewHandle[] m_LocalViewsHandle = new RGMeshViewHandle[16];
+        private int[] m_ViewToSlice = new int[16];
 
-        void EnsureLocalViewCapacity(int sliceCount)
+        private void EnsureLocalViewCapacity(int sliceCount)
         {
             if (m_LocalViewDescs.Length >= sliceCount)
             {
@@ -57,7 +57,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_ShadowMeshPass = shadowMeshPass;
         }
 
-        struct LocalShadowPassData
+        private struct LocalShadowPassData
         {
             public int sliceCount;
             public Matrix4x4[] shadowMatrices;
@@ -67,7 +67,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGRendererListHandle[] rendererListsHandle;
         }
 
-        struct CopyCachedLocalShadowPassData
+        private struct CopyCachedLocalShadowPassData
         {
             public int shaderPass;
             public int count;
@@ -77,9 +77,9 @@ namespace InfinityTech.Rendering.Pipeline
 
         // One observer for the pipeline's lifetime: the graph that queues it is executed and cleared before the next
         // camera records and rewrites its fields.
-        readonly CachedShadowProduction m_CachedShadowProduction = new CachedShadowProduction();
+        private readonly CachedShadowProduction m_CachedShadowProduction = new CachedShadowProduction();
 
-        sealed class CachedShadowProduction : IRGPassQueueObserver
+        private sealed class CachedShadowProduction : IRGPassQueueObserver
         {
             public LocalShadowCache cache;
             public ShadowCacheKey[] keys;
@@ -90,7 +90,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Identity of a cached tile's content: the shadow matrix (position, orientation, projection), caster bias and
         // the caster filters. Scene visibility is part of the exact cache key.
-        static int CachedShadowHash(in LocalShadowSlice slice, Light light, bool excludeStatic)
+        private static int CachedShadowHash(in LocalShadowSlice slice, Light light, bool excludeStatic)
         {
             var hash = new System.HashCode();
             hash.Add(excludeStatic);
@@ -322,7 +322,7 @@ namespace InfinityTech.Rendering.Pipeline
             RecordCachedLocalShadows(context, sliceCount, shadowMapTextureHandle, tileRects, cacheSlots, cacheRender, cacheKeys);
         }
 
-        static void DrawShadowSlice(in RGRasterEncoder cmdEncoder, Vector4 rect, Vector4 casterBias, Vector4 casterLight, Matrix4x4 shadowMatrix,
+        private static void DrawShadowSlice(in RGRasterEncoder cmdEncoder, Vector4 rect, Vector4 casterBias, Vector4 casterLight, Matrix4x4 shadowMatrix,
             RGMeshDrawListHandle drawsHandle, RGRendererListHandle rendererListHandle)
         {
             cmdEncoder.SetViewport(new Rect(rect.x, rect.y, rect.z, rect.w));
@@ -345,7 +345,7 @@ namespace InfinityTech.Rendering.Pipeline
         // into its cache slot; a current tile is loaded from its cache slot. Drawing into the frame atlas avoids a
         // partial depth clear of the persistent atlas. Saving is the cache production: the slot commits when this
         // pass is queued and the frame is submitted.
-        void RecordCachedLocalShadows(in ViewContext context, int sliceCount, RGTextureHandle shadowMapTextureHandle, Vector4[] tileRects, int[] cacheSlots,
+        private void RecordCachedLocalShadows(in ViewContext context, int sliceCount, RGTextureHandle shadowMapTextureHandle, Vector4[] tileRects, int[] cacheSlots,
             bool[] cacheRender, ShadowCacheKey[] cacheKeys)
         {
             int saveCount = 0, loadCount = 0;
@@ -420,7 +420,7 @@ namespace InfinityTech.Rendering.Pipeline
                 RecordShadowDepthCopies(cacheAtlasHandle, shadowMapTextureHandle, cacheRects, frameRects, saveCount, loadCount, shaderPass, null);
         }
 
-        void RecordShadowDepthCopies(RGTextureHandle sourceHandle, RGTextureHandle destinationHandle, Vector4[] sourceRects, Vector4[] destinationRects,
+        private void RecordShadowDepthCopies(RGTextureHandle sourceHandle, RGTextureHandle destinationHandle, Vector4[] sourceRects, Vector4[] destinationRects,
             int first, int count, int shaderPass, IRGPassQueueObserver observer)
         {
             {

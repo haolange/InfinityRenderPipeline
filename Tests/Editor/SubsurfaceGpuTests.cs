@@ -13,8 +13,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // Out = t·blur(SceneColor·R) + SceneColor·(1 − t·R) within one profile.
     public class SubsurfaceGpuTests
     {
-        const int k_Width = 17;
-        const int k_Height = 19;
+        private const int k_Width = 17;
+        private const int k_Height = 19;
 
         public enum EScatterCase
         {
@@ -36,7 +36,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             ProfileOutsideList
         }
 
-        static readonly EScatterCase[] s_ScatterCases = (EScatterCase[])System.Enum.GetValues(typeof(EScatterCase));
+        private static readonly EScatterCase[] s_ScatterCases = (EScatterCase[])System.Enum.GetValues(typeof(EScatterCase));
 
         [UnityTest]
         public IEnumerator RasterScatter_ConservesUnscatteredColorAndKeepsProfilesApart([ValueSource(nameof(s_ScatterCases))] EScatterCase scatterCase)

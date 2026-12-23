@@ -20,8 +20,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal static int frameCameraTypes;
         // GC.Alloc count inside ScriptableRenderContext.Submit of the last completed Render call (part of frameAllocations).
         internal static long nativeSubmitAllocations;
-        static ProfilerRecorder s_FrameAllocations, s_ProxyAllocations, s_SubmitAllocations;
-        static ProfilerRecorder Recorder(bool proxy)
+        private static ProfilerRecorder s_FrameAllocations, s_ProxyAllocations, s_SubmitAllocations;
+        private static ProfilerRecorder Recorder(bool proxy)
         {
             ref var recorder = ref (proxy ? ref s_ProxyAllocations : ref s_FrameAllocations);
             if (!recorder.Valid)
@@ -51,7 +51,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static long transformTicks, applyTicks;
         internal readonly struct NativeSubmitScope : IDisposable
         {
-            readonly bool m_Enabled;
+            private readonly bool m_Enabled;
             internal NativeSubmitScope(bool enabledMeasurement)
             {
                 m_Enabled = enabled && enabledMeasurement;
@@ -81,8 +81,8 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal readonly struct Section : IDisposable
         {
-            readonly long m_Start;
-            readonly int m_Kind;
+            private readonly long m_Start;
+            private readonly int m_Kind;
             internal Section(int kind)
             {
                 m_Kind = kind;
@@ -118,10 +118,10 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal readonly struct Scope : IDisposable
         {
-            readonly bool m_Enabled, m_Proxy;
-            readonly int m_CameraTypes;
-            readonly long m_Ticks;
-            readonly ProfilerRecorder m_Allocations;
+            private readonly bool m_Enabled, m_Proxy;
+            private readonly int m_CameraTypes;
+            private readonly long m_Ticks;
+            private readonly ProfilerRecorder m_Allocations;
             internal Scope(bool proxy, int cameraTypes)
             {
                 m_Enabled = enabled;

@@ -135,13 +135,13 @@ namespace InfinityTech.Rendering.RenderGraph
         public string name;
         // Label of the next Execute in the RenderGraph Viewer (the pipeline sets the camera name).
         public string debugLabel;
-        RGResourceFactory m_Resources;
-        readonly List<RGProfileScope> m_ProfileScopes = new List<RGProfileScope>(8);
-        readonly List<RGProfileScope> m_OpenScopes = new List<RGProfileScope>(4);
-        readonly List<RGNativePassGroup> m_NativeGroups = new List<RGNativePassGroup>(8);
+        private RGResourceFactory m_Resources;
+        private readonly List<RGProfileScope> m_ProfileScopes = new List<RGProfileScope>(8);
+        private readonly List<RGProfileScope> m_OpenScopes = new List<RGProfileScope>(4);
+        private readonly List<RGNativePassGroup> m_NativeGroups = new List<RGNativePassGroup>(8);
         // Set by the owner of graph-level work that the core does not model, such as mesh draw lists.
         internal IRGGraphExtension extension;
-        bool m_ExtensionContributed;
+        private bool m_ExtensionContributed;
         internal int passCount => m_PassList.Count;
         internal IRGPass GetPass(int index) => m_PassList[index];
         internal bool IsCulled(int passIndex) => m_PassCompileInfos[passIndex].culled;
@@ -154,25 +154,25 @@ namespace InfinityTech.Rendering.RenderGraph
         internal static IRGExecutionObserver executionObserver;
 #endif
 
-        List<IRGPass> m_PassList = new List<IRGPass>(64);
+        private List<IRGPass> m_PassList = new List<IRGPass>(64);
         // Passes declared outside the sequence. Compile inserts each one; Clear releases any that were not inserted.
-        readonly List<IRGPass> m_DeclaredPasses = new List<IRGPass>(16);
-        readonly List<IRGPass> m_PlacedPasses = new List<IRGPass>(128);
-        readonly List<RGNativePassGroup> m_ProvisionalGroups = new List<RGNativePassGroup>(8);
-        int[] m_ProvisionalGroupStart = Array.Empty<int>();
-        int[] m_DeclaredInsertAt = Array.Empty<int>();
-        int[] m_DeclaredGroupLimit = Array.Empty<int>();
-        int[] m_DeclaredOrder = Array.Empty<int>();
-        int[] m_DeclaredEdgeBefore = Array.Empty<int>();
-        int[] m_DeclaredEdgeAfter = Array.Empty<int>();
-        int m_DeclaredEdgeCount;
-        RGObjectPool m_ObjectPool = new RGObjectPool();
-        DynamicArray<RGPassCompileInfo> m_PassCompileInfos;
-        DynamicArray<RGResourceCompileInfo>[] m_ResourcesCompileInfos;
-        RGRendererListContext m_RendererListRecords = new RGRendererListContext();
+        private readonly List<IRGPass> m_DeclaredPasses = new List<IRGPass>(16);
+        private readonly List<IRGPass> m_PlacedPasses = new List<IRGPass>(128);
+        private readonly List<RGNativePassGroup> m_ProvisionalGroups = new List<RGNativePassGroup>(8);
+        private int[] m_ProvisionalGroupStart = Array.Empty<int>();
+        private int[] m_DeclaredInsertAt = Array.Empty<int>();
+        private int[] m_DeclaredGroupLimit = Array.Empty<int>();
+        private int[] m_DeclaredOrder = Array.Empty<int>();
+        private int[] m_DeclaredEdgeBefore = Array.Empty<int>();
+        private int[] m_DeclaredEdgeAfter = Array.Empty<int>();
+        private int m_DeclaredEdgeCount;
+        private RGObjectPool m_ObjectPool = new RGObjectPool();
+        private DynamicArray<RGPassCompileInfo> m_PassCompileInfos;
+        private DynamicArray<RGResourceCompileInfo>[] m_ResourcesCompileInfos;
+        private RGRendererListContext m_RendererListRecords = new RGRendererListContext();
 
-        readonly bool m_AsyncComputeSupported;
-        readonly bool m_ColorInputAttachmentSupported;
+        private readonly bool m_AsyncComputeSupported;
+        private readonly bool m_ColorInputAttachmentSupported;
 
         public RGBuilder(string name, ResourcePool resourcePool = null)
             : this(name, resourcePool, SystemInfo.supportsAsyncCompute, true) { }
@@ -289,7 +289,7 @@ namespace InfinityTech.Rendering.RenderGraph
         internal string GetTextureProducer(in RGTextureHandle textureHandle, out string queue) => GetProducer(textureHandle.handle, out queue);
         internal string GetBufferProducer(in RGBufferHandle bufferHandle, out string queue) => GetProducer(bufferHandle.handle, out queue);
 
-        string GetProducer(in RGResourceHandle handle, out string queue)
+        private string GetProducer(in RGResourceHandle handle, out string queue)
         {
             m_Resources.RequireLive(handle, "GetProducer");
             for (int i = m_PassList.Count - 1; i >= 0; --i)
@@ -464,7 +464,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return snapshot;
         }
 
-        static int[] FlattenHandles(List<RGResourceHandle>[] lists, int[] offsets, List<int> scratch)
+        private static int[] FlattenHandles(List<RGResourceHandle>[] lists, int[] offsets, List<int> scratch)
         {
             scratch.Clear();
             for (int type = 0; type < lists.Length && type < offsets.Length; ++type)
@@ -475,7 +475,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return scratch.ToArray();
         }
 
-        static int[] FlattenIndices(List<int>[] lists, int[] offsets, List<int> scratch)
+        private static int[] FlattenIndices(List<int>[] lists, int[] offsets, List<int> scratch)
         {
             scratch.Clear();
             for (int type = 0; type < lists.Length && type < offsets.Length; ++type)
@@ -486,7 +486,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return scratch.ToArray();
         }
 
-        static void MarkUse(RGGraphSnapshot snapshot, int[] resources, int passIndex)
+        private static void MarkUse(RGGraphSnapshot snapshot, int[] resources, int passIndex)
         {
             foreach (int resource in resources)
             {
@@ -540,7 +540,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return new RGComputePassHandle<T>(computePass, m_Resources);
         }
 
-        RGPass<T> NewPass<T>(ProfilingSampler profilerSampler, EPassType passType) where T : struct
+        private RGPass<T> NewPass<T>(ProfilingSampler profilerSampler, EPassType passType) where T : struct
         {
             RGPass<T> pass = m_ObjectPool.Get<RGPass<T>>();
             pass.Clear();
@@ -550,7 +550,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return pass;
         }
 
-        void DeclarePass(IRGPass pass)
+        private void DeclarePass(IRGPass pass)
         {
             pass.index = -1;
             m_DeclaredPasses.Add(pass);
@@ -565,9 +565,9 @@ namespace InfinityTech.Rendering.RenderGraph
 
         // A pass is named by its profiling sampler. ProfilingSampler.Get returns null in non-development players, which
         // have no profiler; their passes record and execute the same, without a name.
-        static string PassName(ProfilingSampler sampler) => sampler != null ? sampler.name : null;
+        private static string PassName(ProfilingSampler sampler) => sampler != null ? sampler.name : null;
 
-        void RegisterPass(IRGPass pass)
+        private void RegisterPass(IRGPass pass)
         {
             pass.index = m_PassList.Count;
             m_PassList.Add(pass);
@@ -673,8 +673,8 @@ namespace InfinityTech.Rendering.RenderGraph
             failure?.Throw();
         }
 
-        bool m_QueueSubmissionFailed;
-        bool m_UnrecoverableAsyncSubmission;
+        private bool m_QueueSubmissionFailed;
+        private bool m_UnrecoverableAsyncSubmission;
         internal bool HasQueueSubmissionFailure => m_QueueSubmissionFailed;
         internal bool CanRetireSubmittedResources => !m_UnrecoverableAsyncSubmission;
 
@@ -682,7 +682,7 @@ namespace InfinityTech.Rendering.RenderGraph
         internal void FlushRetiredResources(ResourceReuseFence reuseFence = default) => m_Resources.FlushRetired(reuseFence);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void ClearPass()
+        private void ClearPass()
         {
             Exception failure = null;
             scoper.Clear();
@@ -786,7 +786,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void ReleaseAllRendererLists()
+        private void ReleaseAllRendererLists()
         {
             m_RendererListRecords.ReleaseAll();
         }
@@ -815,9 +815,9 @@ namespace InfinityTech.Rendering.RenderGraph
 
     public struct RGProfilingScope : IDisposable
     {
-        RGBuilder m_Builder;
-        ProfilingSampler m_Sampler;
-        bool m_Disposed;
+        private RGBuilder m_Builder;
+        private ProfilingSampler m_Sampler;
+        private bool m_Disposed;
 
         public RGProfilingScope(RGBuilder builder, ProfilingSampler sampler)
         {

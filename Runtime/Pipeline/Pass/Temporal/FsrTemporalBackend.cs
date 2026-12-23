@@ -50,63 +50,63 @@ namespace InfinityTech.Rendering.Pipeline
     {
         ETemporalBackend ITemporalExecutionBackend.Backend => ETemporalBackend.FSR;
 
-        static readonly int s_Constants = Shader.PropertyToID("CBV_TemporalFsrParameters");
-        const string InputColorProperty = "r_input_color_jittered";
-        const string InputDepthProperty = "r_input_depth";
-        const string InputMotionProperty = "r_input_motion_vectors";
-        const string InputReactiveMaskProperty = "r_reactive_mask";
-        const string OutputProperty = "rw_upscaled_output";
+        private static readonly int s_Constants = Shader.PropertyToID("CBV_TemporalFsrParameters");
+        private const string InputColorProperty = "r_input_color_jittered";
+        private const string InputDepthProperty = "r_input_depth";
+        private const string InputMotionProperty = "r_input_motion_vectors";
+        private const string InputReactiveMaskProperty = "r_reactive_mask";
+        private const string OutputProperty = "rw_upscaled_output";
 
-        static readonly int s_InputColor = Shader.PropertyToID(InputColorProperty);
-        static readonly int s_InputDepth = Shader.PropertyToID(InputDepthProperty);
-        static readonly int s_InputMotion = Shader.PropertyToID(InputMotionProperty);
-        static readonly int s_InputReactiveMask = Shader.PropertyToID(InputReactiveMaskProperty);
-        static readonly int s_DepthRead = Shader.PropertyToID("r_dilated_depth");
-        static readonly int s_DepthWrite = Shader.PropertyToID("rw_dilated_depth");
-        static readonly int s_MotionRead = Shader.PropertyToID("r_dilated_motion_vectors");
-        static readonly int s_MotionWrite = Shader.PropertyToID("rw_dilated_motion_vectors");
-        static readonly int s_PreviousNearestDepthRead = Shader.PropertyToID("r_reconstructed_previous_nearest_depth");
-        static readonly int s_PreviousNearestDepthWrite = Shader.PropertyToID("rw_reconstructed_previous_nearest_depth");
-        static readonly int s_FarthestDepthRead = Shader.PropertyToID("r_farthest_depth");
-        static readonly int s_FarthestDepthWrite = Shader.PropertyToID("rw_farthest_depth");
-        static readonly int s_FarthestMipRead = Shader.PropertyToID("r_farthest_depth_mip1");
-        static readonly int s_FarthestMipWrite = Shader.PropertyToID("rw_farthest_depth_mip1");
-        static readonly int s_PreviousLuma = Shader.PropertyToID("r_previous_luma");
-        static readonly int s_CurrentLumaRead = Shader.PropertyToID("r_current_luma");
-        static readonly int s_CurrentLumaWrite = Shader.PropertyToID("rw_current_luma");
-        static readonly int s_FrameInfoRead = Shader.PropertyToID("r_frame_info");
-        static readonly int s_PreviousFrameInfo = Shader.PropertyToID("r_previous_frame_info");
-        static readonly int s_FrameInfoWrite = Shader.PropertyToID("rw_frame_info");
-        static readonly int s_LumaTilesRead = Shader.PropertyToID("r_luma_tiles");
-        static readonly int s_LumaTilesWrite = Shader.PropertyToID("rw_luma_tiles");
-        static readonly int s_ShadingMipsRead = Shader.PropertyToID("r_spd_mips");
-        static readonly int s_ShadingMipZero = Shader.PropertyToID("rw_spd_mip0");
-        static readonly int s_ShadingMipOne = Shader.PropertyToID("rw_spd_mip1");
-        static readonly int s_ShadingMipTwo = Shader.PropertyToID("rw_spd_mip2");
-        static readonly int s_ShadingChangeRead = Shader.PropertyToID("r_shading_change");
-        static readonly int s_ShadingChangeWrite = Shader.PropertyToID("rw_shading_change");
-        static readonly int s_AccumulationRead = Shader.PropertyToID("r_accumulation");
-        static readonly int s_AccumulationWrite = Shader.PropertyToID("rw_accumulation");
-        static readonly int s_ReactivityRead = Shader.PropertyToID("r_dilated_reactive_masks");
-        static readonly int s_ReactivityWrite = Shader.PropertyToID("rw_dilated_reactive_masks");
-        static readonly int s_LocksWrite = Shader.PropertyToID("rw_new_locks");
-        static readonly int s_LumaHistoryRead = Shader.PropertyToID("r_luma_history");
-        static readonly int s_LumaHistoryWrite = Shader.PropertyToID("rw_luma_history");
-        static readonly int s_LumaInstabilityRead = Shader.PropertyToID("r_luma_instability");
-        static readonly int s_LumaInstabilityWrite = Shader.PropertyToID("rw_luma_instability");
-        static readonly int s_InternalColorRead = Shader.PropertyToID("r_internal_upscaled_color");
-        static readonly int s_InternalColorWrite = Shader.PropertyToID("rw_internal_upscaled_color");
-        static readonly int s_LockRead = Shader.PropertyToID("r_lock_status");
-        static readonly int s_LockWrite = Shader.PropertyToID("rw_lock_status");
-        static readonly int s_RcasInput = Shader.PropertyToID("r_rcas_input");
-        static readonly int s_Output = Shader.PropertyToID(OutputProperty);
-        static readonly int s_FrameInfoHistory = Shader.PropertyToID("FsrFrameInfo");
-        static readonly int s_LumaHistory = Shader.PropertyToID("FsrTemporalLuma");
-        static readonly int s_Luma = Shader.PropertyToID("FsrLuma");
-        static readonly int s_Accumulation = Shader.PropertyToID("FsrAccumulation");
-        static readonly int s_Lock = Shader.PropertyToID("FsrLock");
+        private static readonly int s_InputColor = Shader.PropertyToID(InputColorProperty);
+        private static readonly int s_InputDepth = Shader.PropertyToID(InputDepthProperty);
+        private static readonly int s_InputMotion = Shader.PropertyToID(InputMotionProperty);
+        private static readonly int s_InputReactiveMask = Shader.PropertyToID(InputReactiveMaskProperty);
+        private static readonly int s_DepthRead = Shader.PropertyToID("r_dilated_depth");
+        private static readonly int s_DepthWrite = Shader.PropertyToID("rw_dilated_depth");
+        private static readonly int s_MotionRead = Shader.PropertyToID("r_dilated_motion_vectors");
+        private static readonly int s_MotionWrite = Shader.PropertyToID("rw_dilated_motion_vectors");
+        private static readonly int s_PreviousNearestDepthRead = Shader.PropertyToID("r_reconstructed_previous_nearest_depth");
+        private static readonly int s_PreviousNearestDepthWrite = Shader.PropertyToID("rw_reconstructed_previous_nearest_depth");
+        private static readonly int s_FarthestDepthRead = Shader.PropertyToID("r_farthest_depth");
+        private static readonly int s_FarthestDepthWrite = Shader.PropertyToID("rw_farthest_depth");
+        private static readonly int s_FarthestMipRead = Shader.PropertyToID("r_farthest_depth_mip1");
+        private static readonly int s_FarthestMipWrite = Shader.PropertyToID("rw_farthest_depth_mip1");
+        private static readonly int s_PreviousLuma = Shader.PropertyToID("r_previous_luma");
+        private static readonly int s_CurrentLumaRead = Shader.PropertyToID("r_current_luma");
+        private static readonly int s_CurrentLumaWrite = Shader.PropertyToID("rw_current_luma");
+        private static readonly int s_FrameInfoRead = Shader.PropertyToID("r_frame_info");
+        private static readonly int s_PreviousFrameInfo = Shader.PropertyToID("r_previous_frame_info");
+        private static readonly int s_FrameInfoWrite = Shader.PropertyToID("rw_frame_info");
+        private static readonly int s_LumaTilesRead = Shader.PropertyToID("r_luma_tiles");
+        private static readonly int s_LumaTilesWrite = Shader.PropertyToID("rw_luma_tiles");
+        private static readonly int s_ShadingMipsRead = Shader.PropertyToID("r_spd_mips");
+        private static readonly int s_ShadingMipZero = Shader.PropertyToID("rw_spd_mip0");
+        private static readonly int s_ShadingMipOne = Shader.PropertyToID("rw_spd_mip1");
+        private static readonly int s_ShadingMipTwo = Shader.PropertyToID("rw_spd_mip2");
+        private static readonly int s_ShadingChangeRead = Shader.PropertyToID("r_shading_change");
+        private static readonly int s_ShadingChangeWrite = Shader.PropertyToID("rw_shading_change");
+        private static readonly int s_AccumulationRead = Shader.PropertyToID("r_accumulation");
+        private static readonly int s_AccumulationWrite = Shader.PropertyToID("rw_accumulation");
+        private static readonly int s_ReactivityRead = Shader.PropertyToID("r_dilated_reactive_masks");
+        private static readonly int s_ReactivityWrite = Shader.PropertyToID("rw_dilated_reactive_masks");
+        private static readonly int s_LocksWrite = Shader.PropertyToID("rw_new_locks");
+        private static readonly int s_LumaHistoryRead = Shader.PropertyToID("r_luma_history");
+        private static readonly int s_LumaHistoryWrite = Shader.PropertyToID("rw_luma_history");
+        private static readonly int s_LumaInstabilityRead = Shader.PropertyToID("r_luma_instability");
+        private static readonly int s_LumaInstabilityWrite = Shader.PropertyToID("rw_luma_instability");
+        private static readonly int s_InternalColorRead = Shader.PropertyToID("r_internal_upscaled_color");
+        private static readonly int s_InternalColorWrite = Shader.PropertyToID("rw_internal_upscaled_color");
+        private static readonly int s_LockRead = Shader.PropertyToID("r_lock_status");
+        private static readonly int s_LockWrite = Shader.PropertyToID("rw_lock_status");
+        private static readonly int s_RcasInput = Shader.PropertyToID("r_rcas_input");
+        private static readonly int s_Output = Shader.PropertyToID(OutputProperty);
+        private static readonly int s_FrameInfoHistory = Shader.PropertyToID("FsrFrameInfo");
+        private static readonly int s_LumaHistory = Shader.PropertyToID("FsrTemporalLuma");
+        private static readonly int s_Luma = Shader.PropertyToID("FsrLuma");
+        private static readonly int s_Accumulation = Shader.PropertyToID("FsrAccumulation");
+        private static readonly int s_Lock = Shader.PropertyToID("FsrLock");
 
-        static readonly Dictionary<int, string> s_ExternalTexturePropertyNames = new Dictionary<int, string>
+        private static readonly Dictionary<int, string> s_ExternalTexturePropertyNames = new Dictionary<int, string>
         {
             { s_InputColor, InputColorProperty },
             { s_InputDepth, InputDepthProperty },
@@ -115,18 +115,18 @@ namespace InfinityTech.Rendering.Pipeline
             { s_Output, OutputProperty },
         };
 
-        static readonly ProfilingSampler s_ClearSampler = new ProfilingSampler("ComputeTemporalFSR.Clear");
-        static readonly ProfilingSampler s_PrepareSampler = new ProfilingSampler("ComputeTemporalFSR.PrepareInputs");
-        static readonly ProfilingSampler s_LumaSampler = new ProfilingSampler("ComputeTemporalFSR.LumaPyramid");
-        static readonly ProfilingSampler s_FinalizeLumaSampler = new ProfilingSampler("ComputeTemporalFSR.FinalizeLuma");
-        static readonly ProfilingSampler s_ShadingPyramidSampler = new ProfilingSampler("ComputeTemporalFSR.ShadingPyramid");
-        static readonly ProfilingSampler s_ShadingChangeSampler = new ProfilingSampler("ComputeTemporalFSR.ShadingChange");
-        static readonly ProfilingSampler s_ReactivitySampler = new ProfilingSampler("ComputeTemporalFSR.PrepareReactivity");
-        static readonly ProfilingSampler s_InstabilitySampler = new ProfilingSampler("ComputeTemporalFSR.LumaInstability");
-        static readonly ProfilingSampler s_AccumulateSampler = new ProfilingSampler("ComputeTemporalFSR.Accumulate");
-        static readonly ProfilingSampler s_RcasSampler = new ProfilingSampler("ComputeTemporalFSR.RCAS");
+        private static readonly ProfilingSampler s_ClearSampler = new ProfilingSampler("ComputeTemporalFSR.Clear");
+        private static readonly ProfilingSampler s_PrepareSampler = new ProfilingSampler("ComputeTemporalFSR.PrepareInputs");
+        private static readonly ProfilingSampler s_LumaSampler = new ProfilingSampler("ComputeTemporalFSR.LumaPyramid");
+        private static readonly ProfilingSampler s_FinalizeLumaSampler = new ProfilingSampler("ComputeTemporalFSR.FinalizeLuma");
+        private static readonly ProfilingSampler s_ShadingPyramidSampler = new ProfilingSampler("ComputeTemporalFSR.ShadingPyramid");
+        private static readonly ProfilingSampler s_ShadingChangeSampler = new ProfilingSampler("ComputeTemporalFSR.ShadingChange");
+        private static readonly ProfilingSampler s_ReactivitySampler = new ProfilingSampler("ComputeTemporalFSR.PrepareReactivity");
+        private static readonly ProfilingSampler s_InstabilitySampler = new ProfilingSampler("ComputeTemporalFSR.LumaInstability");
+        private static readonly ProfilingSampler s_AccumulateSampler = new ProfilingSampler("ComputeTemporalFSR.Accumulate");
+        private static readonly ProfilingSampler s_RcasSampler = new ProfilingSampler("ComputeTemporalFSR.RCAS");
 
-        readonly struct TextureBinding
+        private readonly struct TextureBinding
         {
             public readonly int id;
             public readonly RGTextureHandle textureHandle;
@@ -144,7 +144,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        enum EReconstructedDepthAccess
+        private enum EReconstructedDepthAccess
         {
             None,
             Read,
@@ -152,7 +152,7 @@ namespace InfinityTech.Rendering.Pipeline
             ReadWrite
         }
 
-        struct PassData
+        private struct PassData
         {
             public ComputeKernel kernel;
             public int2 groups;
@@ -321,7 +321,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         }
 
-        static TemporalFsrParameters BuildParameters(in ViewContext view, bool reset, uint mipCount, int2 pyramidGroups)
+        private static TemporalFsrParameters BuildParameters(in ViewContext view, bool reset, uint mipCount, int2 pyramidGroups)
         {
             CameraUniform uniform = view.cameraUniform;
             int2 render = view.temporalRequirements.renderSize;
@@ -363,7 +363,7 @@ namespace InfinityTech.Rendering.Pipeline
             };
         }
 
-        static bool ReadHistory(HistoryCache history, RGBuilder graph, int id, string name, int2 size, GraphicsFormat format, bool reset,
+        private static bool ReadHistory(HistoryCache history, RGBuilder graph, int id, string name, int2 size, GraphicsFormat format, bool reset,
             out RGTextureHandle previousHandle, out RGTextureHandle currentHandle)
         {
             TextureDescriptor descriptor = TemporalReconstructionUtility.CreateScratchDescriptor(
@@ -373,7 +373,7 @@ namespace InfinityTech.Rendering.Pipeline
             return valid;
         }
 
-        static RGTextureHandle Scratch(RGBuilder graph, string name, int2 size, GraphicsFormat format, bool mips = false)
+        private static RGTextureHandle Scratch(RGBuilder graph, string name, int2 size, GraphicsFormat format, bool mips = false)
         {
             TextureDescriptor descriptor = TemporalReconstructionUtility.CreateScratchDescriptor(
                 size.x, size.y, name, format, FilterMode.Bilinear, ETextureSizingDomain.Exact);
@@ -381,7 +381,7 @@ namespace InfinityTech.Rendering.Pipeline
             return graph.CreateTexture(descriptor);
         }
 
-        static void RecordPass(RGBuilder graph, ComputeKernel kernel, ProfilingSampler sampler,
+        private static void RecordPass(RGBuilder graph, ComputeKernel kernel, ProfilingSampler sampler,
             in TemporalFsrParameters constants, int2 groups, ReadOnlySpan<TextureBinding> textures,
             RGBufferHandle reconstructedDepthHandle = default, EReconstructedDepthAccess depthAccess = EReconstructedDepthAccess.None,
             LocalKeyword? reactiveKeyword = null, bool reactive = false, LocalKeyword? sharpenKeyword = null, bool sharpen = false)

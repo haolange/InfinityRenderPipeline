@@ -42,6 +42,7 @@ Checks
   docfacts         no sentence of 80 or more characters appears in both AGENTS.md and ARCHITECTURE.md
   docsymbols       every identifier and file path in an inline code span of a living document (AGENTS, ARCHITECTURE, README,
                    Manual, Style) exists in the package, or DOC_EXTERNAL_SYMBOLS names why it cannot
+  accessmodifier   every C# type and member states its access modifier where the language allows one (Style/Type.md)
   legacyresidue    no [Obsolete], FormerlySerializedAs or Legacy/Deprecated/Compat/Migrate identifier in package code
   unusedtypes      every type declared in Runtime is referenced outside its declaration
   assemblies       Infinity assemblies grant InternalsVisibleTo to each Infinity consumer; diagnostics exist only for UNITY_EDITOR or UNITY_ENABLE_CHECKS
@@ -1375,12 +1376,17 @@ def living_documents(repo):
     return [name for name in names if os.path.exists(os.path.join(repo, name))]
 
 
+def package_folders(repo):
+    """(relative path, path, file names) of every folder, "~" folders included, without hidden folders and build output."""
+    for directory, folders, files in os.walk(repo):
+        folders[:] = [name for name in folders if not name.startswith('.') and name not in ('__pycache__', 'bin', 'obj')]
+        yield os.path.relpath(directory, repo).replace('\\', '/'), directory, files
+
+
 def package_vocabulary(repo):
     """Identifiers of package code outside comments, plus file and folder names; and every repository file path."""
     words, paths = set(re.findall(r'^  ([a-z]+) ', __doc__, re.M)), []
-    for directory, folders, files in os.walk(repo):
-        folders[:] = [name for name in folders if not name.startswith('.') and name != '__pycache__']
-        relative = os.path.relpath(directory, repo).replace('\\', '/')
+    for relative, directory, files in package_folders(repo):
         paths += [f'/{name}' if relative == '.' else f'/{relative}/{name}' for name in files]
         if relative.split('/')[0] not in DOC_SYMBOL_ROOTS:
             continue
@@ -1436,6 +1442,98 @@ def check_doc_symbols(repo, out, external=None):
             out.append(('ERROR', 'docsymbols', f'DOC_EXTERNAL_SYMBOLS {reason}: {word} is quoted by no living document'))
         elif exists(word):
             out.append(('ERROR', 'docsymbols', f'DOC_EXTERNAL_SYMBOLS {reason}: {word} exists in the package'))
+
+
+CSHARP_OPAQUE = re.compile(r"""//[^\n]*|/\*.*?\*/|^[ \t]*\#[^\n]*|(?:\$@|@\$|@)"(?:""|[^"])*"|"""
+                           r"""\$"(?:\\.|\{\{|\}\}|\{(?:"(?:\\.|[^"\\\n])*"|[^{}"])*\}|[^"\\{}\n])*"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])+'""", re.S | re.M)
+CSHARP_ACCESS = {'public', 'private', 'protected', 'internal', 'file'}
+CSHARP_MODIFIERS = {'static', 'readonly', 'const', 'volatile', 'unsafe', 'extern', 'sealed', 'abstract', 'virtual', 'override', 'new', 'async',
+                    'partial', 'ref', 'fixed', 'required'}
+CSHARP_TYPES = {'class', 'struct', 'interface', 'enum', 'record'}
+
+
+def csharp_declaration(header):
+    """(offset, modifiers, following text) of one declaration header, after its attributes."""
+    offset = 0
+    while True:
+        offset += len(header[offset:]) - len(header[offset:].lstrip())
+        if header[offset:offset + 1] != '[':
+            break
+        depth = 0
+        for offset in range(offset, len(header)):
+            depth += {'[': 1, ']': -1}.get(header[offset], 0)
+            if depth == 0:
+                break
+        offset += 1
+    modifiers, position = [], offset
+    for word in re.finditer(r'(\w+)\s+', header[offset:]):
+        if offset + word.start() != position or word.group(1) not in CSHARP_ACCESS | CSHARP_MODIFIERS:
+            break
+        modifiers.append(word.group(1))
+        position = offset + word.end()
+    return offset, modifiers, header[position:]
+
+
+def csharp_missing_access(text):
+    """Offsets of the type and member declarations in text that state no access modifier although C# allows one."""
+    text = CSHARP_OPAQUE.sub(lambda match: re.sub(r'[^\n]', ' ', match.group()), text)
+    missing, scopes, start, nesting, value = [], ['namespace'], 0, 0, False
+
+    def declare(header, in_type):
+        offset, modifiers, rest = csharp_declaration(header)
+        first = re.match(r'\w+', rest)
+        kind = first.group() if first else ''
+        is_type = kind in CSHARP_TYPES or kind == 'delegate'
+        if CSHARP_ACCESS.isdisjoint(modifiers) and rest and (is_type or in_type and rest[0] not in '=~'):
+            # The name, without parameters, type arguments, constraints and initializer.
+            name = re.split(r'[={]|\bwhere\b', re.sub(r'\[[^\]]*\]', '', rest))[0]
+            while re.search(r'<[^<>]*>|\([^()]*\)', name):
+                name = re.sub(r'<[^<>]*>', '', re.sub(r'\([^()]*\)', ' ; ', name))
+            name = name.strip(' ;\n\r\t').split()
+            static_constructor = 'static' in modifiers and re.match(r'\w+\s*\(', rest)
+            explicit = name and '.' in name[-1]
+            if is_type or not (static_constructor or explicit or 'partial' in modifiers):
+                missing.append(start + offset)
+        return kind
+
+    for token in re.finditer(r'[{}();\[\]]|=>|(?<![=!<>])=(?!=)', text):
+        symbol, scope = token.group(), scopes[-1]
+        if symbol == '}':
+            if len(scopes) > 1:
+                scopes.pop()
+            if scopes[-1] in ('namespace', 'type') and scope != 'value':
+                start, nesting, value = token.end(), 0, False
+        elif scope not in ('namespace', 'type'):
+            if symbol == '{':
+                scopes.append('body')
+        elif symbol in '([':
+            nesting += 1
+        elif symbol in ')]':
+            nesting -= 1
+        elif symbol == '{' and (nesting > 0 or value):
+            scopes.append('value')
+        elif symbol == '{':
+            kind = declare(text[start:token.start()], scope == 'type')
+            scopes.append('namespace' if kind == 'namespace' else 'type' if kind in ('class', 'struct', 'record') else 'body')
+            start = token.end()
+        elif symbol == ';':
+            declare(text[start:token.start()], scope == 'type')
+            start, nesting, value = token.end(), 0, False
+        elif nesting == 0:
+            value = True
+    return missing
+
+
+def check_access_modifiers(repo, out):
+    for relative, directory, files in package_folders(repo):
+        if relative.split('/')[0] not in DOC_SYMBOL_ROOTS:
+            continue
+        for name in sorted(files):
+            if name.endswith('.cs'):
+                text = read(os.path.join(directory, name))
+                for offset in csharp_missing_access(text):
+                    line = text.count('\n', 0, offset) + 1
+                    out.append(('ERROR', 'accessmodifier', f'{relative}/{name}:{line}: no access modifier: {text[offset:].splitlines()[0][:90]}'))
 
 
 # Unity concept names that contain a flagged word but are not compatibility residue.
@@ -1734,7 +1832,7 @@ def main():
                      ('meshbindings', check_mesh_bindings), ('meshsubmit', check_mesh_submit),
                      ('meshpasses', check_mesh_passes), ('meshmechanism', check_mesh_mechanism), ('meshvisibility', check_mesh_visibility), ('findproperty', check_find_property), ('lodither', check_lod_dither), ('stencilmask', check_stencil_mask),
                      ('fprefix', check_fprefix), ('generationname', check_generationname),
-                     ('agentsize', check_agents_size), ('docfacts', check_doc_facts), ('docsymbols', check_doc_symbols),
+                     ('agentsize', check_agents_size), ('docfacts', check_doc_facts), ('docsymbols', check_doc_symbols), ('accessmodifier', check_access_modifiers),
                      ('legacyresidue', check_legacy_residue), ('unusedtypes', check_unused_types), ('assemblies', check_assemblies),
                      ('diagnostics', check_diagnostics), ('layering', check_layering), ('staticid', check_static_ids),
                      ('hotpathlookup', check_hot_path_lookups), ('physicalalloc', check_physical_alloc), ('rgapi', check_rg_api),

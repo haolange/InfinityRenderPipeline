@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // Scene-color stages are derived from the features that record; producers write fixed keys and nothing moves a key.
     public class FogTranslucentFeatureTests
     {
-        static FrameFeatureSet Recording(params EFrameFeature[] recorded)
+        private static FrameFeatureSet Recording(params EFrameFeature[] recorded)
         {
             var features = new FrameFeatureSet();
             foreach (EFrameFeature feature in recorded)

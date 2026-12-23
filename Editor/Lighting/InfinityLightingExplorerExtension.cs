@@ -13,8 +13,8 @@ namespace InfinityTech.Rendering.Editor
     [SupportedOnRenderPipeline(typeof(InfinityRenderPipelineAsset))]
     public sealed class InfinityLightingExplorerExtension : DefaultLightingExplorerExtension
     {
-        static readonly GUIContent s_Enabled = new GUIContent("Enabled");
-        static readonly GUIContent s_Name = new GUIContent("Name");
+        private static readonly GUIContent s_Enabled = new GUIContent("Enabled");
+        private static readonly GUIContent s_Name = new GUIContent("Name");
 
         public override LightingExplorerTab[] GetContentTabs()
         {
@@ -30,11 +30,11 @@ namespace InfinityTech.Rendering.Editor
             };
         }
 
-        static Object[] GetInfinityLights() => GetObjectsForLightingExplorer<InfinityAdditionalLightData>().Cast<Object>().ToArray();
-        static Object[] GetInfinityProbes() => GetObjectsForLightingExplorer<InfinityAdditionalReflectionProbeData>().Cast<Object>().ToArray();
-        static Object[] GetVolumes() => GetObjectsForLightingExplorer<UnityEngine.Rendering.Volume>().Cast<Object>().ToArray();
+        private static Object[] GetInfinityLights() => GetObjectsForLightingExplorer<InfinityAdditionalLightData>().Cast<Object>().ToArray();
+        private static Object[] GetInfinityProbes() => GetObjectsForLightingExplorer<InfinityAdditionalReflectionProbeData>().Cast<Object>().ToArray();
+        private static Object[] GetVolumes() => GetObjectsForLightingExplorer<UnityEngine.Rendering.Volume>().Cast<Object>().ToArray();
 
-        static LightingExplorerTableColumn Column(LightingExplorerTableColumn.DataType type, string label, string property, int width) =>
+        private static LightingExplorerTableColumn Column(LightingExplorerTableColumn.DataType type, string label, string property, int width) =>
             new LightingExplorerTableColumn(type, new GUIContent(label), property, width);
 
         protected override LightingExplorerTableColumn[] GetLightColumns()
@@ -87,7 +87,7 @@ namespace InfinityTech.Rendering.Editor
             return columns;
         }
 
-        static LightingExplorerTableColumn[] GetInfinityLightColumns()
+        private static LightingExplorerTableColumn[] GetInfinityLightColumns()
         {
             return new[]
             {
@@ -110,7 +110,7 @@ namespace InfinityTech.Rendering.Editor
             };
         }
 
-        static string DescribeShape(in LightSourceShape shape)
+        private static string DescribeShape(in LightSourceShape shape)
         {
             if (!LightShapeUtility.IsValidCombination(shape.kind, shape.emitter, shape.distribution))
             {
@@ -133,7 +133,7 @@ namespace InfinityTech.Rendering.Editor
             };
         }
 
-        static LightingExplorerTableColumn[] GetInfinityProbeColumns()
+        private static LightingExplorerTableColumn[] GetInfinityProbeColumns()
         {
             return new[]
             {
@@ -144,7 +144,7 @@ namespace InfinityTech.Rendering.Editor
             };
         }
 
-        static LightingExplorerTableColumn[] GetVolumeColumns()
+        private static LightingExplorerTableColumn[] GetVolumeColumns()
         {
             return new[]
             {

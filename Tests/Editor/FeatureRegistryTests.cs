@@ -5,14 +5,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class FeatureRegistryTests
     {
-        static bool[] AllFeatures()
+        private static bool[] AllFeatures()
         {
             var mask = new bool[FrameFeatureSet.Count];
             for (int i = 0; i < mask.Length; ++i) mask[i] = true;
             return mask;
         }
 
-        static FeatureSupportContext NoShaders(bool temporal) => new FeatureSupportContext
+        private static FeatureSupportContext NoShaders(bool temporal) => new FeatureSupportContext
         {
             pipelineFeatures = AllFeatures(),
             resourceReasons = FeatureRegistry.ResolveResourceSupport(new PipelineKernels(new InfinityRenderPipelineRuntimeShaders()), new InfinityRenderPipelineRuntimeTextures()),

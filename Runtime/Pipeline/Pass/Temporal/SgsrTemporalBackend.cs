@@ -25,25 +25,25 @@ namespace InfinityTech.Rendering.Pipeline
     {
         ETemporalBackend ITemporalExecutionBackend.Backend => ETemporalBackend.SGSR;
 
-        static readonly int s_Constants = Shader.PropertyToID("CBV_TemporalSgsrParameters");
-        static readonly int s_MotionRead = Shader.PropertyToID("SRV_SgsrMotion");
-        static readonly int s_MotionWrite = Shader.PropertyToID("UAV_SgsrMotion");
-        static readonly int s_ClosestDepthRead = Shader.PropertyToID("SRV_SgsrClosestDepth");
-        static readonly int s_ClosestDepthWrite = Shader.PropertyToID("UAV_SgsrClosestDepth");
-        static readonly int s_PreviousColor = Shader.PropertyToID("SRV_SgsrPreviousColor");
-        static readonly int s_DepthClipRead = Shader.PropertyToID("SRV_SgsrDepthClip");
-        static readonly int s_DepthClipWrite = Shader.PropertyToID("UAV_SgsrDepthClip");
-        static readonly int s_PreviousHistory = Shader.PropertyToID("SRV_SgsrPreviousHistory");
-        static readonly int s_History = Shader.PropertyToID("UAV_SgsrHistory");
-        static readonly int s_HistoryID = Shader.PropertyToID("SgsrHistory");
-        static readonly int s_DisplayInput = Shader.PropertyToID("SRV_SgsrDisplayInput");
+        private static readonly int s_Constants = Shader.PropertyToID("CBV_TemporalSgsrParameters");
+        private static readonly int s_MotionRead = Shader.PropertyToID("SRV_SgsrMotion");
+        private static readonly int s_MotionWrite = Shader.PropertyToID("UAV_SgsrMotion");
+        private static readonly int s_ClosestDepthRead = Shader.PropertyToID("SRV_SgsrClosestDepth");
+        private static readonly int s_ClosestDepthWrite = Shader.PropertyToID("UAV_SgsrClosestDepth");
+        private static readonly int s_PreviousColor = Shader.PropertyToID("SRV_SgsrPreviousColor");
+        private static readonly int s_DepthClipRead = Shader.PropertyToID("SRV_SgsrDepthClip");
+        private static readonly int s_DepthClipWrite = Shader.PropertyToID("UAV_SgsrDepthClip");
+        private static readonly int s_PreviousHistory = Shader.PropertyToID("SRV_SgsrPreviousHistory");
+        private static readonly int s_History = Shader.PropertyToID("UAV_SgsrHistory");
+        private static readonly int s_HistoryID = Shader.PropertyToID("SgsrHistory");
+        private static readonly int s_DisplayInput = Shader.PropertyToID("SRV_SgsrDisplayInput");
 
-        static readonly ProfilingSampler s_ConvertSampler = new ProfilingSampler("ComputeTemporalSGSR.Convert");
-        static readonly ProfilingSampler s_ActivateSampler = new ProfilingSampler("ComputeTemporalSGSR.Activate");
-        static readonly ProfilingSampler s_UpscaleSampler = new ProfilingSampler("ComputeTemporalSGSR.Upscale");
-        static readonly ProfilingSampler s_SharpenSampler = new ProfilingSampler("ComputeTemporalSGSR.Sharpen");
+        private static readonly ProfilingSampler s_ConvertSampler = new ProfilingSampler("ComputeTemporalSGSR.Convert");
+        private static readonly ProfilingSampler s_ActivateSampler = new ProfilingSampler("ComputeTemporalSGSR.Activate");
+        private static readonly ProfilingSampler s_UpscaleSampler = new ProfilingSampler("ComputeTemporalSGSR.Upscale");
+        private static readonly ProfilingSampler s_SharpenSampler = new ProfilingSampler("ComputeTemporalSGSR.Sharpen");
 
-        struct ConvertData
+        private struct ConvertData
         {
             public ComputeKernel kernel;
             public int2 size;
@@ -51,7 +51,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle depthHandle, motionHandle, motionWriteHandle, closestDepthHandle;
         }
 
-        struct ActivateData
+        private struct ActivateData
         {
             public ComputeKernel kernel;
             public int2 size;
@@ -59,7 +59,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle motionHandle, closestDepthHandle, depthClipHandle;
         }
 
-        struct UpscaleData
+        private struct UpscaleData
         {
             public ComputeKernel kernel;
             public LocalKeyword reactiveKeyword;
@@ -70,7 +70,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle previousHistoryHandle, previousColorHandle, historyHandle, historyColorHandle;
         }
 
-        struct SharpenData
+        private struct SharpenData
         {
             public ComputeKernel kernel;
             public int2 size;

@@ -12,12 +12,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // reference, and the Editor's compiler produces exactly the reviewed snapshot.
     public class InfinityShaderImportTests
     {
-        const string PackageRoot = "Packages/com.infinity.render-pipeline";
+        private const string PackageRoot = "Packages/com.infinity.render-pipeline";
         // The local file identifier Unity derives from the "MainAsset" identifier (the one Shader Graph's main shader has).
-        const long MainAssetFileID = -6465566751694194690;
+        private const long MainAssetFileID = -6465566751694194690;
 
         // Package paths of every .infinityshader, enumerated like the snapshot writer does.
-        static string[] ComposedShaders()
+        private static string[] ComposedShaders()
         {
             string root = Path.GetFullPath(PackageRoot);
             var files = CompositionSnapshotWriter.ShaderFiles(root);

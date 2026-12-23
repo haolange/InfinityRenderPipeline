@@ -116,7 +116,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal AtmosphereViewCache atmosphereViewCache;
         internal CombineLutCache combineLutCache;
 
-        AtmosphereCameraState(ResourcePool pool)
+        private AtmosphereCameraState(ResourcePool pool)
         {
             atmosphereViewCache = new AtmosphereViewCache(pool);
             combineLutCache = new CombineLutCache(pool);

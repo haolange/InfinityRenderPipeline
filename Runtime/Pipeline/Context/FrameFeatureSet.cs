@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.Pipeline
 
     public class FrameFeatureSet
     {
-        struct FeatureState
+        private struct FeatureState
         {
             public bool requested;
             public bool supported;
@@ -75,11 +75,11 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly string[] supportReasons = new string[FeatureCount];
         internal readonly bool[] supportEvaluated = new bool[FeatureCount], requestedClosure = new bool[FeatureCount];
 
-        readonly FeatureState[] m_States = new FeatureState[FeatureCount];
+        private readonly FeatureState[] m_States = new FeatureState[FeatureCount];
 
         public static int Count => FeatureCount;
 
-        static readonly int FeatureCount = Enum.GetNames(typeof(EFrameFeature)).Length;
+        private static readonly int FeatureCount = Enum.GetNames(typeof(EFrameFeature)).Length;
 
         public void Reset()
         {
@@ -159,7 +159,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void EnsureProduced(EFrameFeature feature)
+        private void EnsureProduced(EFrameFeature feature)
         {
             if (!IsProduced(feature))
             {
@@ -276,7 +276,7 @@ namespace InfinityTech.Rendering.Pipeline
             FeatureRegistry.Resolve(this, support);
         }
 
-        static int Index(EFrameFeature feature)
+        private static int Index(EFrameFeature feature)
         {
             return (int)feature;
         }

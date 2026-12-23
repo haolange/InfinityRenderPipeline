@@ -85,7 +85,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Editor
             asset.Initialize(meshes, materials, lods, asset.FadeWidth);
         }
 
-        static void AddLevel(GameObject prefab, int level, Renderer renderer, float screenSize, List<Mesh> meshes, List<Material> materials, List<MeshLODInfo> lods)
+        private static void AddLevel(GameObject prefab, int level, Renderer renderer, float screenSize, List<Mesh> meshes, List<Material> materials, List<MeshLODInfo> lods)
         {
             if (!renderer.TryGetComponent(out MeshFilter filter) || filter.sharedMesh == null)
                 throw new InvalidOperationException($"LOD {level} renderer '{renderer.name}' of prefab '{prefab.name}' has no MeshFilter mesh.");

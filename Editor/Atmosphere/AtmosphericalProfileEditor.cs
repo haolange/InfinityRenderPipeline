@@ -7,36 +7,36 @@ namespace InfinityTech.Rendering.Editor
     [CustomEditor(typeof(AtmosphericalProfile))]
     public sealed class AtmosphericalProfileEditor : UnityEditor.Editor
     {
-        const string FoldoutPrefix = "InfinityRP.Atmosphere.Foldout.";
+        private const string FoldoutPrefix = "InfinityRP.Atmosphere.Foldout.";
 
-        SerializedProperty m_Radius;
-        SerializedProperty m_Thickness;
-        SerializedProperty m_Brightness;
-        SerializedProperty m_DrawGround;
-        SerializedProperty m_GroundAlbedo;
-        SerializedProperty m_RayleighScatter;
-        SerializedProperty m_RayleighStrength;
-        SerializedProperty m_RayleighHeight;
-        SerializedProperty m_MieStrength;
-        SerializedProperty m_MieAbsorption;
-        SerializedProperty m_MieHeight;
-        SerializedProperty m_MieAnisotropy;
-        SerializedProperty m_OzoneAbsorption;
-        SerializedProperty m_OzoneStrength;
-        SerializedProperty m_OzoneLayerCenter;
-        SerializedProperty m_OzoneLayerWidth;
-        SerializedProperty m_MultiScatterStrength;
-        SerializedProperty m_SunAngle;
-        SerializedProperty m_TransmittanceLUTWidth;
-        SerializedProperty m_TransmittanceLUTHeight;
-        SerializedProperty m_MultiScatteringLUTSize;
-        SerializedProperty m_SkyViewLUTWidth;
-        SerializedProperty m_SkyViewLUTHeight;
-        SerializedProperty m_AerialPerspectiveSize;
-        SerializedProperty m_AerialPerspectiveDistance;
-        SerializedProperty m_CubemapSize;
+        private SerializedProperty m_Radius;
+        private SerializedProperty m_Thickness;
+        private SerializedProperty m_Brightness;
+        private SerializedProperty m_DrawGround;
+        private SerializedProperty m_GroundAlbedo;
+        private SerializedProperty m_RayleighScatter;
+        private SerializedProperty m_RayleighStrength;
+        private SerializedProperty m_RayleighHeight;
+        private SerializedProperty m_MieStrength;
+        private SerializedProperty m_MieAbsorption;
+        private SerializedProperty m_MieHeight;
+        private SerializedProperty m_MieAnisotropy;
+        private SerializedProperty m_OzoneAbsorption;
+        private SerializedProperty m_OzoneStrength;
+        private SerializedProperty m_OzoneLayerCenter;
+        private SerializedProperty m_OzoneLayerWidth;
+        private SerializedProperty m_MultiScatterStrength;
+        private SerializedProperty m_SunAngle;
+        private SerializedProperty m_TransmittanceLUTWidth;
+        private SerializedProperty m_TransmittanceLUTHeight;
+        private SerializedProperty m_MultiScatteringLUTSize;
+        private SerializedProperty m_SkyViewLUTWidth;
+        private SerializedProperty m_SkyViewLUTHeight;
+        private SerializedProperty m_AerialPerspectiveSize;
+        private SerializedProperty m_AerialPerspectiveDistance;
+        private SerializedProperty m_CubemapSize;
 
-        void OnEnable()
+        private void OnEnable()
         {
             m_Radius = serializedObject.FindProperty("radius");
             m_Thickness = serializedObject.FindProperty("thickness");
@@ -134,7 +134,7 @@ namespace InfinityTech.Rendering.Editor
             serializedObject.ApplyModifiedProperties();
         }
 
-        void UpgradeIfNeeded()
+        private void UpgradeIfNeeded()
         {
             AtmosphericalProfile profile = (AtmosphericalProfile)target;
             if (profile == null)

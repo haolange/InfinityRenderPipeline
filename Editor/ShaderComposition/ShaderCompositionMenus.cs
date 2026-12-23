@@ -8,11 +8,11 @@ namespace InfinityTech.Rendering.ShaderComposition.Editor
     // snapshots (the same pass as Tools/ShaderComposition~ "snapshot"). Neither saves an asset.
     internal static class ShaderCompositionMenus
     {
-        const string PackagePath = "Packages/com.infinity.render-pipeline";
-        const string GeneratedFolder = "Temp/InfinityShaderComposition";
+        private const string PackagePath = "Packages/com.infinity.render-pipeline";
+        private const string GeneratedFolder = "Temp/InfinityShaderComposition";
 
         [MenuItem("Assets/Infinity/View Generated Shader", true)]
-        static bool CanViewGenerated()
+        private static bool CanViewGenerated()
         {
             string path = AssetDatabase.GetAssetPath(Selection.activeObject);
             return path.EndsWith("." + InfinityShaderImporter.Extension, System.StringComparison.OrdinalIgnoreCase);
@@ -20,7 +20,7 @@ namespace InfinityTech.Rendering.ShaderComposition.Editor
 
         // Writes the generated ShaderLab under Temp/ and opens it.
         [MenuItem("Assets/Infinity/View Generated Shader")]
-        static void ViewGenerated()
+        private static void ViewGenerated()
         {
             string path = AssetDatabase.GetAssetPath(Selection.activeObject);
             TextAsset generated = InfinityShaderImporter.LoadGenerated(path);
@@ -36,7 +36,7 @@ namespace InfinityTech.Rendering.ShaderComposition.Editor
         }
 
         [MenuItem("Infinity/Shaders/Write Composition Snapshots")]
-        static void WriteSnapshotsMenu()
+        private static void WriteSnapshotsMenu()
         {
             string summary = WriteSnapshots();
             Debug.Log("InfinityRP: " + summary);

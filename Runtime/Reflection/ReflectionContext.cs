@@ -76,9 +76,9 @@ namespace InfinityTech.Rendering.Reflection
         public const int ClusterTileSize = 64;
         public const int ClusterZSlices = 16;
 
-        static readonly int s_ProbeStride = Marshal.SizeOf<ReflectionProbeRecord>();
+        private static readonly int s_ProbeStride = Marshal.SizeOf<ReflectionProbeRecord>();
 
-        struct ProbeCandidate
+        private struct ProbeCandidate
         {
             public int visibleIndex;
             public bool containsCamera;
@@ -97,7 +97,7 @@ namespace InfinityTech.Rendering.Reflection
             public float2 depthRange;
         }
 
-        struct AdmittedProbe
+        private struct AdmittedProbe
         {
             public int importance;
             public float volume;
@@ -106,18 +106,18 @@ namespace InfinityTech.Rendering.Reflection
             public float2 depthRange;
         }
 
-        readonly SpatialClusterIndex m_ClusterIndex = new SpatialClusterIndex();
-        readonly List<ReflectionProbeRecord> m_Probes = new List<ReflectionProbeRecord>();
-        readonly List<ProbeCandidate> m_Candidates = new List<ProbeCandidate>(64);
-        readonly List<AdmittedProbe> m_Admitted = new List<AdmittedProbe>(64);
-        readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
-        ReflectionProbeRecord[] m_ProbeUpload = new ReflectionProbeRecord[1];
-        GraphicsBuffer m_ProbeBuffer;
-        int m_ProbeCapacity;
-        int m_RasterReflectionCount;
+        private readonly SpatialClusterIndex m_ClusterIndex = new SpatialClusterIndex();
+        private readonly List<ReflectionProbeRecord> m_Probes = new List<ReflectionProbeRecord>();
+        private readonly List<ProbeCandidate> m_Candidates = new List<ProbeCandidate>(64);
+        private readonly List<AdmittedProbe> m_Admitted = new List<AdmittedProbe>(64);
+        private readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
+        private ReflectionProbeRecord[] m_ProbeUpload = new ReflectionProbeRecord[1];
+        private GraphicsBuffer m_ProbeBuffer;
+        private int m_ProbeCapacity;
+        private int m_RasterReflectionCount;
 
-        readonly Comparison<ProbeCandidate> m_AdmissionComparison;
-        readonly Comparison<AdmittedProbe> m_BlendComparison;
+        private readonly Comparison<ProbeCandidate> m_AdmissionComparison;
+        private readonly Comparison<AdmittedProbe> m_BlendComparison;
 
         internal ReflectionContext()
         {
@@ -146,7 +146,7 @@ namespace InfinityTech.Rendering.Reflection
             m_ClusterIndex.FlushRetired();
         }
 
-        static int CompareCandidatesForAdmission(ProbeCandidate a, ProbeCandidate b)
+        private static int CompareCandidatesForAdmission(ProbeCandidate a, ProbeCandidate b)
         {
             if (a.containsCamera != b.containsCamera)
             {
@@ -160,7 +160,7 @@ namespace InfinityTech.Rendering.Reflection
             return distanceOrder != 0 ? distanceOrder : a.volume.CompareTo(b.volume);
         }
 
-        static int CompareAdmittedForBlending(AdmittedProbe a, AdmittedProbe b)
+        private static int CompareAdmittedForBlending(AdmittedProbe a, AdmittedProbe b)
             => ReflectionProbePriority.Compare(a.importance, a.volume, b.importance, b.volume);
 
         internal void Build(

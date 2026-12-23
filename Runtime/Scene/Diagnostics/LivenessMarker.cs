@@ -7,7 +7,7 @@ namespace InfinityTech.Component
     public class LivenessMarker : MonoBehaviour
     {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        void Update()
+        private void Update()
         {
             if (!Application.isPlaying)
             {

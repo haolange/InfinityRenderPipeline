@@ -8,8 +8,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class VisualContractGpuTests
     {
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/VisualContract.compute";
-        static Vector4[] Run(ComputeShader shader, string kernelName, int count)
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/VisualContract.compute";
+        private static Vector4[] Run(ComputeShader shader, string kernelName, int count)
         {
             using (var output = new GraphicsBuffer(GraphicsBuffer.Target.Structured, count, 16))
             {

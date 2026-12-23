@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public sealed class TemporalAndCameraStateTests
     {
-        sealed class CountingCameraExtension : ICameraStateExtension
+        private sealed class CountingCameraExtension : ICameraStateExtension
         {
             internal static readonly CameraExtensionKey<CountingCameraExtension> Key = CameraExtensionKey<CountingCameraExtension>.Default;
             internal static readonly Func<ResourcePool, CountingCameraExtension> Factory = _ => new CountingCameraExtension();

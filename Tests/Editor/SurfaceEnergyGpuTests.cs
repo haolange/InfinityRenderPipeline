@@ -11,13 +11,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // scattering; layers above the base never add energy; the sheen lobe reflects its table albedo.
     public class SurfaceEnergyGpuTests
     {
-        const string ContractPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/SurfaceEnergyContract.compute";
-        const string LookupPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/Lighting/Compute_ShadingLookup.compute";
-        const int ViewCount = 16;
+        private const string ContractPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/SurfaceEnergyContract.compute";
+        private const string LookupPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/Lighting/Compute_ShadingLookup.compute";
+        private const int ViewCount = 16;
         // Grazing views are left out of the tight bounds: the midpoint grid under-resolves the lobe's horizon there.
-        const int FirstTightView = 3;
+        private const int FirstTightView = 3;
 
-        static void RequireGpu()
+        private static void RequireGpu()
         {
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
             {
@@ -25,7 +25,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        struct Furnace
+        private struct Furnace
         {
             public bool coating;
             public bool sheen;
@@ -34,7 +34,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public Vector4 layers;
         }
 
-        static Vector4[] Run(Furnace furnace)
+        private static Vector4[] Run(Furnace furnace)
         {
             var contract = AssetDatabase.LoadAssetAtPath<ComputeShader>(ContractPath);
             var lookupShader = AssetDatabase.LoadAssetAtPath<ComputeShader>(LookupPath);

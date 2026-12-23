@@ -6,7 +6,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     // A test world shares the process-wide mesh component queues with the live pipeline's scene world. It consumes only
     // the work of the components it owns and the removals of its own world; every other object's work stays queued, in order.
-    static class SceneWorldTestUtility
+    internal static class SceneWorldTestUtility
     {
         public static void UpdateOwn(SceneWorld world, params MeshComponent[] components)
         {

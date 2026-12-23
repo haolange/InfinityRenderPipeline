@@ -54,7 +54,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly ProfilingSampler AtmoCubemapSampler = new ProfilingSampler("AtmoCubemap");
         internal static readonly ProfilingSampler AtmoSHProjectSampler = new ProfilingSampler("AtmoSHProject");
         internal static readonly ProfilingSampler AtmoSHReduceSampler = new ProfilingSampler("AtmoSHReduce");
-        static readonly ProfilingSampler[] s_GgxMips = new ProfilingSampler[16];
+        private static readonly ProfilingSampler[] s_GgxMips = new ProfilingSampler[16];
 
         internal static ProfilingSampler GgxMipSampler(int mip)
         {
@@ -100,9 +100,9 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class AtmosphericLUTPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly AtmosphereSharedCache m_AtmosphereSharedCache;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly AtmosphereSharedCache m_AtmosphereSharedCache;
 
         internal AtmosphericLUTPass(RGBuilder graph, InfinityRenderPipelineResources resources, AtmosphereSharedCache atmosphereSharedCache)
         {
@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_AtmosphereSharedCache = atmosphereSharedCache;
         }
 
-        struct AtmosphericLUTPassData
+        private struct AtmosphericLUTPassData
         {
             public AtmosphereParameter parameter;
             public RGConstantsHandle parametersHandle;
@@ -148,10 +148,10 @@ namespace InfinityTech.Rendering.Pipeline
             public RGBufferHandle shPartialHandle;
         }
 
-        static TextureDescriptor CreateAtmosphereLUTDescriptor(int width, int height, string name)
+        private static TextureDescriptor CreateAtmosphereLUTDescriptor(int width, int height, string name)
             => TextureDescriptor.Create2D(name, width, height, EffectivePipelineConfiguration.SceneColorFormat, ETextureSizingDomain.Exact);
 
-        static TextureDescriptor CreateAtmosphereCubemapDescriptor(int size, string name, bool useMips)
+        private static TextureDescriptor CreateAtmosphereCubemapDescriptor(int size, string name, bool useMips)
         {
             TextureDescriptor descriptor = TextureDescriptor.Create2D(name, size, size, EffectivePipelineConfiguration.SceneColorFormat, ETextureSizingDomain.Exact);
             descriptor.dimension = TextureDimension.Tex2DArray;
@@ -190,9 +190,9 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // One observer for the pipeline's lifetime; each record rewrites its fields before the graph queues it.
-        readonly AtmosphereProduction m_AtmosphereProduction = new AtmosphereProduction();
+        private readonly AtmosphereProduction m_AtmosphereProduction = new AtmosphereProduction();
 
-        sealed class AtmosphereProduction : IRGPassQueueObserver
+        private sealed class AtmosphereProduction : IRGPassQueueObserver
         {
             public AtmosphereSharedCache shared;
             public AtmosphereViewCache view;
@@ -489,7 +489,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void ComputePreviewEnvironmentIBL(in ViewContext context)
+        private void ComputePreviewEnvironmentIBL(in ViewContext context)
         {
             AtmosphereParameter parameter = context.atmosphere;
             PreviewEnvironmentSource previewSource = context.previewEnvironment;

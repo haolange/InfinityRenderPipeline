@@ -16,9 +16,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class MeshResidencySubmissionTests
     {
-        struct CopyData { public ComputeShader shader; public int kernel; public RGBufferHandle inputHandle, outputHandle; }
-        struct FailureData { }
-        static void Copy(RGBuilder graph, ComputeShader shader, BufferHandle inputHandle, GraphicsBuffer output)
+        private struct CopyData { public ComputeShader shader; public int kernel; public RGBufferHandle inputHandle, outputHandle; }
+        private struct FailureData { }
+        private static void Copy(RGBuilder graph, ComputeShader shader, BufferHandle inputHandle, GraphicsBuffer output)
         {
             {
                 RGComputePassHandle<CopyData> passHandle = graph.AddComputePass<CopyData>(new ProfilingSampler("SubmissionCopy"));
@@ -35,7 +35,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 });
             }
         }
-        static MeshEntityId Create(in MeshWorldUpdate update) => MeshTestUtility.CreateEntity(update, float3.zero);
+        private static MeshEntityId Create(in MeshWorldUpdate update) => MeshTestUtility.CreateEntity(update, float3.zero);
         [UnityTest]
         public IEnumerator TwoCameras_DelayedSubmit_KeepCpuUploadsIndependent() => Run(false, false);
         [UnityTest]
@@ -104,7 +104,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static IEnumerator Run(bool fail, bool grow, bool delayExecute = false)
+        private static IEnumerator Run(bool fail, bool grow, bool delayExecute = false)
         {
             if (!SystemInfo.supportsAsyncGPUReadback || !SystemInfo.supportsGraphicsFence)
                 Assert.Ignore("GPU readback and CPU-queryable fences are required.");

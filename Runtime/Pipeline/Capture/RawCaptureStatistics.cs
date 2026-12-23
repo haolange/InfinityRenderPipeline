@@ -138,7 +138,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             return result;
         }
-        static double DecodeFloat(uint value, int mantissaBits, bool signed)
+        private static double DecodeFloat(uint value, int mantissaBits, bool signed)
         {
             uint mantissa = value & ((1u << mantissaBits) - 1);
             uint exponent = (value >> mantissaBits) & 31;

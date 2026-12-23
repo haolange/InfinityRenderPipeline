@@ -2,6 +2,15 @@
 
 The plain account of the 2026-11-17 CPU and allocation work is [CPU time](CpuTime.md). The plain account of raster deferred shading is [Raster deferred shading](RasterDeferred.md). The sections below are the measurement record.
 
+### Document names and access modifiers, static gate only — 2026-12-23 (no Editor)
+
+The living documents name current code, four CLI descriptions name their request type, and 3,602 C# declarations in 385 files gained the `private` or `internal` that C# already applied to them.
+
+- **Gate:** `static_check` 0 errors, with the new `docsymbols` and `accessmodifier`; `test_static_check.py` 71 tests. The documents before this change fail `docsymbols` with 52 findings, and the C# before it fails `accessmodifier` on exactly the 3,602 declarations a compiler-based rewriter changed.
+- **Equivalence of the C# change:** removing the inserted words reproduces the previous bytes of every file except the `ShaderCompositionCompiler.Version` line. Roslyn 4.9.2, without Unity references, assigns every declaration the accessibility that was written, and reports no modifier or accessibility error under six preprocessor symbol sets.
+- **Composition compiler:** the offline harness compiled it and rewrote all eight snapshots; only their compiler hash and version lines changed.
+- TODO(UNVERIFIED): Editor compilation and domain reload; EditMode tests; the reimport of every composition at version 5; `unity command global` against the changed CLI descriptions and `infinity_reload_status`.
+
 ### Scene view wireframe — local Metal acceptance, 2026-12-10
 
 The 2026-12-09 macOS acceptance run reported Wireframe mode as a black image with large gray triangles and Shaded Wireframe with missing lines. `Render` now switches Unity's `GL.wireframe` off for the frame and back on after submission, and the pipeline draws the wireframe from its own opaque depth lists (`MeshComponent` included), composited onto the display color.

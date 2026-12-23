@@ -18,9 +18,9 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class TranslucentPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly MeshPassId m_TranslucentDepthMeshPass, m_TranslucentT0MeshPass, m_TranslucentT1MeshPass, m_TranslucentT2MeshPass;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly MeshPassId m_TranslucentDepthMeshPass, m_TranslucentT0MeshPass, m_TranslucentT1MeshPass, m_TranslucentT2MeshPass;
 
         internal TranslucentPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId translucentDepthMeshPass,
             MeshPassId translucentT0MeshPass, MeshPassId translucentT1MeshPass, MeshPassId translucentT2MeshPass)
@@ -33,13 +33,13 @@ namespace InfinityTech.Rendering.Pipeline
             m_TranslucentT2MeshPass = translucentT2MeshPass;
         }
 
-        struct TranslucentDepthPassData
+        private struct TranslucentDepthPassData
         {
             public RGMeshDrawListHandle meshDrawListHandle;
             public RGRendererListHandle rendererListHandle;
         }
 
-        struct TranslucentColorPassData
+        private struct TranslucentColorPassData
         {
             public RGMeshDrawListHandle meshDrawListHandle;
             public RGRendererListHandle rendererListHandle;
@@ -106,7 +106,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // MeshComponent content is drawn back to front before the native renderer list in the same pass. The two lists are
         // sorted separately: there is no distance order between MeshComponent and native translucent renderers.
-        void RasterTranslucentColor(in ViewContext context, in RGMeshViewHandle viewHandle, MeshPassId meshPass, ShaderTagId lightMode,
+        private void RasterTranslucentColor(in ViewContext context, in RGMeshViewHandle viewHandle, MeshPassId meshPass, ShaderTagId lightMode,
             CustomSamplerId samplerId, bool bindFog, bool bindPyramid)
         {
             RGMeshDrawListHandle meshDrawListHandle = m_RGBuilder.CreateMeshDrawList(viewHandle, meshPass);
