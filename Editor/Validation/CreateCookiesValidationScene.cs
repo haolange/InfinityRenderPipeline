@@ -7,7 +7,7 @@ using InfinityTech.Rendering.LightPipeline;
 
 namespace InfinityTech.Rendering.Editor.Validation
 {
-    // Cookies and IES (0.5.0 S11): a colored checker on a spot, a pyramid and a tiled directional cookie, a cubemap
+    // Cookies and IES: a colored checker on a spot, a pyramid and a tiled directional cookie, a cubemap
     // cookie on a point light, and an IES ring profile imported through CoreRP's IES importer (its Infinity prefab light
     // when the import produced one, otherwise a spot using the profile texture).
     public static class CreateCookiesValidationScene

@@ -145,7 +145,7 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     passHandle.SetColorAttachment(sidebandHandle, 3, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
                 }
-                // Native terrain can add depth to the prepass result. The stencil receives the deferred and subsurface admission bits.
+                // Every GBuffer draw tests the prepass depth and writes none; the stencil receives the deferred and subsurface admission bits.
                 passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.Write);
 
                 ref GBufferPassData passData = ref passHandle.GetPassData();

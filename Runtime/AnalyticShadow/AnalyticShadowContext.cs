@@ -72,7 +72,7 @@ namespace InfinityTech.Rendering.AnalyticShadow
 
     /// <summary>
     /// Per-camera analytic shadow and indirect occlusion view layer. Builds two separate 3D spatial cluster indices
-    /// for Indirect Occlusion Influence Bounds and Light-Extruded Direct Shadow Influence Bounds (PRD §8.4).
+    /// for Indirect Occlusion Influence Bounds and Light-Extruded Direct Shadow Influence Bounds.
     /// </summary>
     internal sealed class AnalyticShadowContext : IDisposable
     {

@@ -136,7 +136,7 @@ namespace InfinityTech.Rendering.Pipeline
     }
 
     /// <summary>
-    /// Unified RHI-style Temporal Reconstruction pass (PRD §9.1 & §10.2). Dispatches the active
+    /// Unified RHI-style Temporal Reconstruction pass. Dispatches the active
     /// ITemporalExecutionBackend through a fixed backend table with shared graph IO and unified history ownership.
     /// </summary>
     internal sealed class TemporalReconstructionPass

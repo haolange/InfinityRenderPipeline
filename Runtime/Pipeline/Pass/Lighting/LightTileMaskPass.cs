@@ -141,6 +141,7 @@ namespace InfinityTech.Rendering.Pipeline
             };
         }
 
+        // Builds the tile bitmasks (tiles x words) from the lights' tile rectangles.
         internal void ComputeLightTileMask(in ViewContext context)
         {
             LightContext lightContext = context.lights;
@@ -152,36 +153,29 @@ namespace InfinityTech.Rendering.Pipeline
             // Visible local lights make the list a required producer: a blocked feature fails at record time.
             context.features.ThrowIfCannotProduce(EFrameFeature.LocalLightList);
 
-            RecordTileMaskPass(LightShaderIDs.LightTileRectBuffer, InfinityShaderIDs.LightTileMaskBuffer, LightTileMaskPassUtilityData.MaskBufferName,
-                lightContext.LocalLightCount, lightContext.TileWordCount, lightContext.TileCount, CustomSamplerId.ComputeLightTileMask);
-            context.features.MarkProduced(EFrameFeature.LocalLightList);
-        }
-
-        // Builds tile bitmasks (tiles x words) from per-item tile rectangles: local lights, and reflection probes as the
-        // second index space of the clustered list.
-        internal void RecordTileMaskPass(int rectsKey, int masksKey, string masksName, int itemCount, int wordCount, int2 tileCount, CustomSamplerId sampler)
-        {
-            RGBufferHandle tileMasksHandle = m_RGBuilder.scoper.CreateBuffer(masksKey, new BufferDescriptor
+            int2 tileCount = lightContext.TileCount;
+            int wordCount = lightContext.TileWordCount;
+            RGBufferHandle tileMasksHandle = m_RGBuilder.scoper.CreateBuffer(InfinityShaderIDs.LightTileMaskBuffer, new BufferDescriptor
             {
-                name = masksName,
+                name = LightTileMaskPassUtilityData.MaskBufferName,
                 count = math.max(1, tileCount.x * tileCount.y * wordCount),
                 stride = sizeof(uint),
                 target = GraphicsBuffer.Target.Structured
             });
 
             {
-                RGComputePassHandle<LightTileMaskPassData> passHandle = m_RGBuilder.AddComputePass<LightTileMaskPassData>(ProfilingSampler.Get(sampler));
+                RGComputePassHandle<LightTileMaskPassData> passHandle = m_RGBuilder.AddComputePass<LightTileMaskPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeLightTileMask));
                 ref LightTileMaskPassData passData = ref passHandle.GetPassData();
                 passData.parametersHandle = passHandle.WriteConstants(new LightTileParameters
                 {
                     tileCount = new Vector4(tileCount.x, tileCount.y, 0, 0),
-                    itemCount = (uint)itemCount,
+                    itemCount = (uint)lightContext.LocalLightCount,
                     wordCount = (uint)wordCount
                 });
                 passData.wordCount = wordCount;
                 passData.tileCount = tileCount;
                 passData.kernel = m_Resources.kernels.lightTileMask;
-                passData.tileRectsHandle = passHandle.ReadBuffer(m_RGBuilder.scoper.QueryBuffer(rectsKey));
+                passData.tileRectsHandle = passHandle.ReadBuffer(m_RGBuilder.scoper.QueryBuffer(LightShaderIDs.LightTileRectBuffer));
                 passData.tileMasksHandle = passHandle.WriteBuffer(tileMasksHandle);
 
                 passHandle.EnablePassCulling(false);
@@ -197,6 +191,7 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.DispatchCompute(shader, kernel.index, kernel.GroupsX(total), 1, 1);
                 });
             }
+            context.features.MarkProduced(EFrameFeature.LocalLightList);
         }
     }
 }

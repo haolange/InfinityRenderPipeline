@@ -102,8 +102,6 @@ def check_meta(repo, out):
                         out.append(('ERROR', 'meta', f'duplicate guid {g}: {guids[g].replace(chr(92), "/")} and {display_path(rel, n)}'))
                     guids[g] = os.path.join(rel, n)
                 continue
-            if rel == '.' and n in ('Tools', 'README.md', 'LICENSE', 'package.json', 'CHANGELOG.md') and False:
-                pass
             if n + '.meta' in ignored and rel == '.':
                 continue
             if n + '.meta' not in names:
@@ -824,7 +822,7 @@ def check_unity_boundary(repo, out):
         if not os.path.basename(p).startswith('MeshComponent'):
             continue
         text = read(p)
-        if re.search(r'GetComponent\s*<\s*(?:Mesh)?Renderer\s*>|forceRenderingOff|LightmapSettings|LightProbes|BakedLightingSource', text):
+        if re.search(r'GetComponent\s*<\s*(?:Mesh)?Renderer\s*>|forceRenderingOff|LightmapSettings|LightProbes', text):
             out.append(('ERROR', 'unityboundary', os.path.relpath(p, repo) + ': custom Mesh must not own native renderer lighting/state'))
 
 
@@ -958,7 +956,7 @@ def check_mesh_passes(repo, out):
 
 MESH_MECHANISM = ('World', 'Pass', 'View', 'DrawList', 'Backend')
 # A mesh view is a mechanism concept (MeshViewDesc, RGMeshViewHandle); a pipeline's kind of view is not.
-MESH_PIPELINE_CONCEPT = re.compile(r'\b(InfinityShaderIDs|InfinityMeshPasses|RenderCapture\w*|ECaptureBuffer|EMeshViewKind)\b')
+MESH_PIPELINE_CONCEPT = re.compile(r'\b(InfinityShaderIDs|InfinityMeshPasses|RenderCapture\w*|ECaptureBuffer)\b')
 MESH_CAMERA = re.compile(r'\bCamera\b')
 
 

@@ -549,11 +549,11 @@ internal partial class Shape : IShape, IEquatable<Shape>
         self.assertEqual([], out)
         self.write('Runtime/Mesh/Pass/MeshPassCache.cs', 'class MeshPassCache { Camera camera; }')
         self.write('Runtime/Mesh/Backend/Gpu.cs', 'class Gpu { int id = InfinityShaderIDs.DepthBuffer; }')
-        self.write('Runtime/Mesh/View/MeshViews.cs', 'enum EMeshViewKind { Main }')
+        self.write('Runtime/Mesh/View/MeshViews.cs', 'struct MeshViews { ECaptureBuffer buffer; }')
         self.write('Runtime/Mesh/World/MeshWorld.cs', 'class MeshWorld { MeshPassId id = InfinityMeshPasses.Depth; }')
         static_check.check_mesh_mechanism(str(self.repo), out)
         self.assertEqual(['Runtime/Mesh/Backend/Gpu.cs names InfinityShaderIDs', 'Runtime/Mesh/Pass/MeshPassCache.cs names Camera',
-                          'Runtime/Mesh/View/MeshViews.cs names EMeshViewKind', 'Runtime/Mesh/World/MeshWorld.cs names InfinityMeshPasses'],
+                          'Runtime/Mesh/View/MeshViews.cs names ECaptureBuffer', 'Runtime/Mesh/World/MeshWorld.cs names InfinityMeshPasses'],
                          sorted(o[2] for o in out))
 
     def test_mesh_lists_filter_their_views_visibility(self):

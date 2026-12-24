@@ -1,4 +1,4 @@
-// Numeric contracts of Shaders/Library/ShadowMoments.hlsl (0.5.0 S9).
+// Numeric contracts of Shaders/Library/ShadowMoments.hlsl.
 // Results[i] = (VSM visibility, EVSM visibility, 0, 0) for case i:
 //   0: receiver in front of a single occluder depth  -> 1
 //   1: receiver at the occluder depth                -> 1

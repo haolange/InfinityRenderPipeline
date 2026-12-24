@@ -570,7 +570,7 @@ namespace InfinityTech.Rendering.Pipeline
             ResolvedFrameSettings frameSettings = FrameSettingsUtility.Resolve(m_Settings.defaultFrameSettings, m_Settings.reflectionFrameSettings,
                 policy.renderClass, cameraData != null && cameraData.customFrameSettings,
                 cameraData != null ? cameraData.frameSettings : default);
-            // Select TRC backend & declare FrameRequirements BEFORE CameraDimensionDescriptor and resource production (PRD §9.3).
+            // The temporal backend is chosen first: the camera dimensions and every resource follow its requirements.
             ETemporalCameraOverride cameraOverride = cameraData != null ? cameraData.temporalOverride : ETemporalCameraOverride.FollowPipeline;
             int2 displaySize = new int2(math.max(1, camera.pixelWidth), math.max(1, camera.pixelHeight));
             TemporalFrameRequirements temporalRequirements = resources.temporalPlanner.PlanFrame(
