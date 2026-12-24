@@ -6,16 +6,31 @@ This document describes the implementation in this package. Its **Contracts** su
 
 The target graphics APIs are Direct3D 12, Vulkan, and Metal. FeatureStatus states which of them have run.
 
-InfinityRP is a Scriptable Render Pipeline in two layers. `InfinityRenderPipelineBase` (`Runtime/Pipeline/InfinityRenderPipelineBase.cs`, with HDR output ownership in `HDROutputState.cs`) derives from `RenderPipeline` and owns the render context and the frame: global graphics state, `Render`, camera preparation and culling, graph execution, submission, frame transactions and disposal. `InfinityRenderPipeline` (`Runtime/Pipeline/InfinityRenderPipeline.cs`) derives from the base, owns its passes (one instance of each pass class, built at construction) and overrides `RecordCamera`, the base's only hook. A derived pipeline hands the base constructor its `PipelineCapabilities` (`Runtime/Pipeline/Context/`): the features it records, the producers every camera must produce, whether its graph may use the async compute queue, and its mesh pass table with the entry whose members cast shadows. `InfinityRenderPipeline` records every feature with async compute, requires Depth, GBuffer, DeferredShading and Display, and registers the nine passes of `InfinityMeshPasses` (`Runtime/Pipeline/PipelineIDs.cs`); `TestRenderPipeline` (`Tests/Editor/`) records depth and presents it with its own depth and shadow table, a second reader of the base API that is compiled and never instantiated. A camera frame collects Unity culling results, builds an Infinity light context, records a render graph, executes that graph, and submits the scriptable render context.
+InfinityRP is a Scriptable Render Pipeline in two layers:
+
+| Layer | Owns |
+|---|---|
+| `InfinityRenderPipelineBase`, the frame | global graphics state and HDR output, the render context, `Render`, camera preparation and culling, graph execution, submission, frame transactions, disposal |
+| a derived pipeline, what a camera records | one instance of each of its passes, and `RecordCamera`, the base's only hook |
+
+A derived pipeline hands the base constructor its `PipelineCapabilities`: the features it records, the producers every camera must produce, whether its graph may use the async compute queue, and its mesh pass table with the entry whose members cast shadows. `InfinityRenderPipeline` records every feature, allows async compute and requires Depth, GBuffer, DeferredShading and Display. `TestRenderPipeline` (`Tests/Editor/`) records depth and presents it. It is the base API's second reader: it is compiled and never instantiated.
 
 Two geometry paths share the frame:
 
-- Native renderers are submitted with Unity `CullingResults` and `RendererList`s, shadow lists created from `ShadowDrawingSettings`. Lightmaps, legacy probes, light-probe proxy volumes, shadowmask and motion data stay on those renderer lists. Camera renderer lists are built only by `CameraRendererLists` from `RendererListParams`; the asset's instancing flag sets `DrawingSettings.enableInstancing`; Unity 6000.6 removed dynamic batching from `DrawingSettings`. A renderer list is created after culling only when a live pass consumes it, and submitting a list this graph did not create for the pass throws.
-- `MeshComponent` instances are entities of `MeshWorld` and are submitted through `RGMeshDrawListHandle`. A mesh component does not discover or modify a `Renderer`.
+- Native renderers are drawn from Unity `CullingResults` as `RendererList`s, and as shadow lists built from `ShadowDrawingSettings`. Lightmaps, legacy probes, light-probe proxy volumes, shadowmask and motion data are per-object data of those lists. `CameraRendererLists` is the only builder of camera lists. A list is created after pass culling, only for a pass that survived.
+- `MeshComponent` instances are entities of `MeshWorld` and are drawn through `RGMeshDrawListHandle` (§7). A mesh component does not discover or modify a `Renderer`.
 
-The package owns the render graph, the physical resource pool, image history, the mesh world and its GPU entity columns, light records, shadow allocation and the atmosphere profile. Unity owns the device, command submission, fences, native culling and the Volume manager.
+Unity owns the device, command submission, fences, native culling and the Volume manager. The package owns everything between: the render graph, the physical resource pool, image history, the mesh world and its GPU columns, light records, shadow allocation and the atmosphere profile.
 
-Three contexts carry that state, one per clock. `RenderContext` (`Runtime/Pipeline/Context/`) is the pipeline-lifetime root: the resource pool, the scene world, the render graph, the shared atmosphere cache, Adaptive Probe Volumes, the `CameraStateTable` and the pipeline-wide frame transactions, built in that dependency order and disposed in reverse. `FrameContext` holds one `Render` call's engine facts: the scriptable render context, the frame number (`Time.frameCount`, read once), the realtime clock (`Time.realtimeSinceStartupAsDouble`, read once; it advances in Edit mode and ignores time scale) and the shadowmask mode. Capture reads that frame from the `FrameContext` passed to `PipelineDiagnostics.BeforeCamera` and counts a player frame once. The number is not stored on `CameraSetup`. A Game view repaint of the same frame is not another frame. `ViewContext` is one camera's record input, flattened from its `CameraSetup`, its `SceneCullingResults` and the frame context.
+State lives in the context of its clock:
+
+| Context | Lives for | Holds |
+|---|---|---|
+| `RenderContext` | the pipeline | the services that outlive a frame: resource pool, scene world, render graph, shared caches, Adaptive Probe Volumes, ray tracing, `CameraStateTable`, the pipeline-wide frame transactions (§6). Built in dependency order, disposed in reverse |
+| `FrameContext` | one `Render` call | the engine facts read once: scriptable render context, frame number, realtime clock, shadowmask mode |
+| `ViewContext` | one camera's recording | the flattened `CameraSetup`, `SceneCullingResults` and `FrameContext` (§4) |
+
+The realtime clock advances in Edit mode and ignores time scale. The frame number does not identify a rendered image: a Game view repaint calls `Render` again with the same number, so capture counts that player frame once.
 
 ### Contracts
 
@@ -31,7 +46,7 @@ Three contexts carry that state, one per clock. `RenderContext` (`Runtime/Pipeli
 |---|---|---|
 | `Runtime/` | `Unity.RenderPipelines.Infinity.Runtime` | Pipeline base and the desktop pipeline, passes, mesh and light pipelines, volumes, components |
 | `Editor/` | `Unity.RenderPipelines.Infinity.Editor` | Inspectors, menus, Infinity Shader importers, stripper, validation |
-| `Editor/Cli/` | `Unity.RenderPipelines.Infinity.Cli.Editor` | Command adapter, compiled only with `INFINITY_UNITY_CLI` (com.unity.pipeline ≥ 0.8.0-exp.1). Command declarations depend only on `Unity.Pipeline.Attributes` from that package. |
+| `Editor/Cli/` | `Unity.RenderPipelines.Infinity.Cli.Editor` | Command adapter, compiled only with `INFINITY_UNITY_CLI` (com.unity.pipeline ≥ 0.8.0-exp.1). Command declarations depend only on `Unity.Pipeline.Attributes` from that package |
 | `Editor/ShaderComposition/Core/` | `Unity.RenderPipelines.Infinity.ShaderComposition` | Engine-free composition compiler (`noEngineReferences`): parser, resolver, material layout, pass specializer, snapshot hashing |
 | `Runtime/Validation/` | `Unity.RenderPipelines.Infinity.Validation` | Validation scenarios; the assembly constraint is UNITY_EDITOR or UNITY_ENABLE_CHECKS |
 | `Editor/ShaderGraph/` | Compiled into `Unity.ShaderGraph.Editor` by one asmref | Shader Graph target only. It refers to Infinity by strings |
@@ -39,25 +54,40 @@ Three contexts carry that state, one per clock. `RenderContext` (`Runtime/Pipeli
 | `Tests/Editor/` | `Unity.RenderPipelines.Infinity.Tests` | EditMode tests and `TestRenderPipeline` |
 | `Tools/` | None | Offline checks, texture-view generation, refresh and capture scripts; `Tools/*~` folders hold offline and one-time tools Unity does not import (the composition harness, the asset upgrade) |
 
-Runtime code is grouped by owner: Core, Scene, Mesh, Terrain, Material, Lighting, Atmosphere, RayTracing, RenderGraph, GPUResource, Volume and Pipeline in the runtime assembly, and the validation scenarios in their own assembly. Dependencies point down: Core holds only neutral types (geometry, device conventions, entity identity, documentation links), GPUResource depends on Core, RenderGraph on GPUResource and Core, material routing (`InfinityTech.Rendering.MaterialPipeline`) on neither, and the mesh mechanism (world, pass caches, backends, culling contexts, draw lists) on those layers but not on the pipeline; mesh shader IDs live in `MeshShaderIDs`. A shader property name has one C# ID: a pass binding lives in its pass's `*UtilityData` class, a name several passes bind lives in `PassShaderIDs`, and camera matrices in the `ViewUniform` record. Material routing notifies mesh components through an event, not a call. `static_check.py` enforces these directions. `Runtime/Pipeline/Pass/` groups the pass classes by domain: Geometry, Lighting, Shadow, ScreenSpace, Volumetric, Translucent, Temporal, Post, Output, Debug. Volume components live in `Runtime/Volume/<domain>/` under `InfinityTech.Rendering.Volume`. The atmosphere profile lives in `Runtime/Atmosphere/` under `InfinityTech.Rendering.Atmosphere` and is not a Volume component. `AtmosphereParameter`, `AtmosphereSharedCache` and `AtmosphereViewCache` live beside it and stay in `InfinityTech.Rendering.Pipeline`. Shaders use `Shaders/Library`, `Shaders/Composition`, `Shaders/Surface`, `Shaders/Utility`, `Shaders/Mesh`, `Shaders/RayTracing` and `Shaders/Pass` with the same pass domains except Output. A shader's `InfinityPipeline/` name does not follow its file path.
+A shader's `InfinityPipeline/` name does not follow its file path.
+
+Dependencies in `Runtime/` point down. A directory names only what stands above it in this table, except that `SceneWorld` holds the terrain module. `static_check layering` rejects the upward references its table lists, by namespace:
+
+| Layer | Directories | Note |
+|---|---|---|
+| neutral types | `Core` | geometry, device conventions, entity identity, component registries |
+| GPU resources | `GPUResource` | |
+| render graph | `RenderGraph` | names no mesh, light or pipeline type; the mesh pipeline attaches as an extension (§5) |
+| shared mechanisms | `Spatial`, `Material` | depth-bin and cluster indices shared by lights, probes, decals and analytic occluders; material routing, which tells mesh components of a change through an event |
+| mesh mechanism | `Mesh`, except its component | §7 |
+| scene types | `Reflection`, `Decal`, `AnalyticShadow`, `Lighting`, `Temporal` | below the pipeline; only `Lighting` names the mesh pipeline |
+| scene world | `Scene/World` | one module per scene type |
+| pipeline | `Pipeline`, `Volume`, `Atmosphere`, `RayTracing`, `Terrain` (in development) | the frame, passes, settings |
 
 ### Scene world
 
-`SceneWorld` (`Runtime/Scene/World/`, namespace `InfinityTech.Rendering.SceneModules`) is the pipeline's derived view of the scene: one module per scene type. The namespace is not `Scene` or `SceneWorld`: inside `InfinityTech.Rendering` those simple names hide `UnityEngine.SceneManagement.Scene` and the `SceneWorld` type. Each module has a persistent layer derived from that type's component registry, a view layer rebuilt per camera and, where it draws, a graph layer reset with each graph.
+`SceneWorld` is the pipeline's derived view of the scene: one module per scene type. A module has a persistent layer derived from that type's component registry, a view layer rebuilt per camera and, where it draws, a graph layer reset with each graph.
 
 | Module | Persistent layer | View layer |
 |---|---|---|
 | `meshes` (`MeshWorld`) | entities, elements, pass caches, GPU columns | the camera's mesh culling context, views and draw lists (§7) |
 | `lights` (`LightModule`) | light table by light entity id, cookie atlas, cached local shadow atlas | `LightContext`, rebuilt from the camera's visible lights |
-| `probes` (`ProbeModule`) | probe table by `ReflectionProbe` entity id, probe atlas | `ReflectionContext`, two-stage admitted and priority-sorted probes |
-| `skyLights` (`SkyLightModule`) | sky-light table by `SkyLight` entity id | resolved active `SkyLightState` (higher `priority` first, then lower `entityId`) |
-| `decals` (`DecalModule`) | decal table, the clustered decal texture arrays | the DBuffer feature request |
+| `probes` (`ProbeModule`) | probe table by `ReflectionProbe` entity id, probe atlas | `ReflectionContext`: admitted, priority-sorted probes and their clusters |
+| `decals` (`DecalModule`) | decal table, the clustered decal texture arrays | `DecalContext`: DBuffer and direct decal counts, clustered decal records |
+| `analyticShadows` (`AnalyticShadowModule`) | analytic occluder table | `AnalyticShadowContext`: occluder records and their clusters |
+| `skyLights` (`SkyLightModule`) | sky-light table by `SkyLight` entity id | the active sky light: highest `priority`, then lowest entity id |
 | `wind` (`WindModule`) | wind zone table by `WindZone` entity id; this frame's wind and the last committed frame's | none: the wind is scene state, the same for every camera |
 | `terrains` (`TerrainModule`, in development) | terrain table | per-camera section LOD for a component that has a live sector and TerrainData; no pass draws it yet |
 
-- A component registers itself, once per enable and without a closure, in its type's `ComponentRegistry` (`Runtime/Core/`). That registry is the single authority for which components exist. It lives as long as the process, like the Unity objects it mirrors, and holds no work aimed at any world. Mesh components additionally queue their registration epochs, removals (each naming the world that holds the entity), syncs and static poses on `MeshComponent`; the world that consumes a removal applies it only when it holds the entity.
-- A module table is a `SceneTable` (`Runtime/Core/`): a rebuild is staged when its registry's version changed since the published table. `SceneWorld.Update` is one transaction: every table stages, the mesh world applies the structural edits in its own transaction, and only then do the tables publish and advance their revision. A failure rolls every module back and keeps the queued work. A new world rebuilds every module from the registries, so a replaced pipeline loses no light, probe, decal or terrain.
-- Spatial geometry, bounds, projection, Z-binning/tile-mask primitives (`SpatialZBinTile`), and priority-preserving 3D frustum clusters (`SpatialClusterIndex`) live in `Runtime/Spatial/` and `Shaders/Library/Spatial/` below lighting, reflection, mesh and pipeline layers; `static_check layering` enforces it.
+- A type's `ComponentRegistry` is the single authority for which components exist. A component registers itself there once per enable. The registry lives as long as the process, like the Unity objects it mirrors, and holds no work aimed at any world, so a new world rebuilds every module from it and a replaced pipeline loses no component.
+- Mesh components additionally queue registrations, removals, syncs and static poses on `MeshComponent`. A removal names the world that holds the entity, and only that world applies it.
+- `SceneWorld.Update` is one transaction, once per `Render`: every `SceneTable` whose registry changed stages a rebuild, the mesh world applies the structural edits in its own transaction, and only then do the tables publish. A failure rolls every module back and keeps the queued work.
+
 
 ## 3. Configuration
 
@@ -91,23 +121,50 @@ The Editor discovers Volume types by reflection. A Player builds its registry fr
 
 ## 4. Camera frame
 
-`Render(ScriptableRenderContext, List<Camera>)` is the frame entry; `RenderCamera` runs one camera in four stages. `PrepareCamera` returns a `CameraSetup` holding every decision that does not need culling: render policy, frame settings, `TemporalFrameRequirements` (`Runtime/Temporal/`), dimensions, history reset, the volume update and its `VolumeSnapshot`, the validated `AtmosphereParameter`, camera uniforms, debug view, output transform, and the requested features with their support context. `CullCamera` runs Unity camera setup and culling, the mesh culling context, the terrain module's view layer, `LightContext.Build`, atlas resolution, and `ReflectionContext.Build` (`ProbeModule`), and returns `SceneCullingResults`: Unity's culling results, the main mesh culling context, the light module's view layer, the reflection module's view layer, the mesh world and the published decal count. The derived pipeline's `RecordCamera(in ViewContext, CommandBuffer)` records its pass list (the desktop list is below) from the `ViewContext` built from the frame context and both stages; the command buffer takes constants uploaded ahead of the graph. The base then runs `EnsureRequiredProducers` with the capabilities' required producers, and the render context's graph executes the recording. `EPipelineProfileId.RecordRG` and `ExecuteRG` are profiler labels around the last two stages.
+`Render` updates the scene once (§2, §7), then runs each camera through four stages, then submits. Each stage returns an immutable result that the later ones read.
 
-`FrameFeatureSet.ResolveFrame` runs inside `PrepareCamera` on `FrameFeatureInputs` (the pipeline's required producers, frame settings, temporal resolve, `Motion`/`HiZ` requests from `CameraRenderPolicy` or active debug/capture demands, volumes, decal count, and the support context with the pipeline's feature mask and RTAO readiness). `CameraRenderPolicy` also gates shadows, physical atmosphere (`physicalAtmosphere = renderClass != ECameraRenderClass.Preview`), full post-processing (`Preview` keeps lightweight `ComputeCombineLuts` + `RasterPostCombine` only) and editor overlays (`Handles` gizmos and wireframe), while `FrameSettingsUtility.Resolve` selects `AssetDefault`, `ReflectionDefault`, or `FrameSettings.PreviewDefaults` (`PreviewDefault`) from `policy.renderClass`. Preview cameras skip atmospheric LUT/aerial froxel evaluation, resolve a `PreviewEnvironmentSource` (probe cubemap, `unity_SpecCube0`, custom reflection, or studio gradient), prefilter it into `AtmosphereGGXPrefilter` / `AtmosphereSkySH`, and composite the cubemap/studio backdrop without extra surface shader variants. `ResolveContent` runs after `LightContext.Build` on `ContentFeatureInputs` and decides tile masks, moment shadows, atlas updates and contact shadows from the collected lights. `ViewContext.sceneColor` (`SceneColorKeys`) is then derived from the resolved features: the key of the opaque, fogged, resolved and display scene color.
+| Stage | Settles | Result |
+|---|---|---|
+| `PrepareCamera` | every decision that needs no culling: render policy, frame settings, temporal backend, dimensions, history reset, volumes, atmosphere, camera uniforms, output transform, and the features they request | `CameraSetup` |
+| `CullCamera` | Unity camera setup and culling, the mesh culling context, the scene modules' view layers with their atlas slots, and the features that depend on what is visible | `SceneCullingResults` |
+| `RecordCamera` | the derived pipeline's passes, recorded from the `ViewContext`. Its command buffer takes constants uploaded ahead of the graph. The base then checks the required producers | the recorded graph |
+| execute | the graph compiles and queues its segments (§5) | work on the GPU queues |
 
-Recording order, with the gate that skips a step:
+**Features.** `FrameFeatureSet` decides twice what a camera records: `ResolveFrame` before culling, from settings, volumes and what the kernels support, and `ResolveContent` after the lights, probes and decals are built. `SceneColorKeys` follow from the result: the graph keys of the opaque, fogged, resolved and display scene color. A writer registers its own key, and a reader asks for a stage, not for the texture registered last.
 
-1. **Frame constants.** `UploadLightData`, `ComputeLightCookies`, `ComputeReflectionProbes`, `ComputeCombineLuts`, `ComputeAtmosphericLUT`, `ComputeTemporalColorPyramid`. Cookies, probes and the color pyramid record only when their feature is enabled. The atmosphere lookup requires `atmosphericalProfile`.
-2. **Geometry.** `MeshOcclusionPass.CullMainViews` returns the camera's `MeshMainViews`. When temporal rendering, Hi-Z, GPU indirect drawing, live instances and a valid Hi-Z history are all present, its depth view tests the previous frame's pyramid; otherwise the depth, recovery and main views are one frustum view. `RasterDepth` creates its list from the depth view. With two stages, `CreateEarlyOccluder` records `ComputeEarlyFurthestHiZ` of that depth, `CullEarlyViews` culls the main view against it and derives the remainder of the depth view from the depth and main views, and `RasterDepthRecovery` creates the remainder depth list. Optional `RasterDBuffer` when the world contains decals, then `RasterGBuffer`, `RasterMotion`; they, forward and the translucent passes create their lists from the main view they receive. Cascade and local shadow cull one light view per slice inside those passes, so the camera's occluder never reaches them. Creating a list declares its producer, and a view's first nonempty GPU list also declares the view's visibility producer. Compile places a list producer after every pass that writes its inputs and at the start of the native group that contains its first consumer, so shadow list producers run immediately before the shadow group, on the graphics queue. A view producer has no raster consumer and goes right after its inputs: a frustum or light view reads no graph-written input, so its producer is placed at the start of the graph and its visibility transient lives until its last list producer; an occluded view's producer follows what writes its inputs: this frame's early Hi-Z for the main view, the transform versions it compares for the history view. The recovery view has no producer; its list producer follows the depth and main view producers whose visibility it reads.
-3. **Depth-derived work.** `ComputeHiZ`, `ComputeHalfResDownsample`, `ComputeLightTileMask` when a local light list exists, ray-traced or ground-truth occlusion, `ComputeContactShadow`.
-4. **Shadows.** `CullShadowCasterSplits` (the camera's allocated cascade and local splits, sorted by light, in one Unity `CullShadowCasters` call), `RasterCascadeShadow`, `RasterLocalShadow`, `ComputeShadowMoments` when a moment filter is in use.
-5. **Lighting.** Screen-space reflection and screen-space indirect diffuse (after the shadow window, before the shading that consumes them), `RasterReflections`, `RasterDeferredShading`, optional deferred-lighting capture, `RasterEmissive`, `RasterForward`, `RasterSubsurfaceScattering` (extract and scatter), `ComputeAtmosphericSkyAndFog`, optional lighting capture. Reflection and indirect-diffuse history are written by those compute passes. The lighting buffer is the opaque scene color in every configuration.
-6. **Translucency.** `RasterTranslucentDepth`, volumetric cloud and its history copy, volumetric fog and its history copy, `ComputeFogComposite` when fog or clouds record (otherwise the opaque scene color is the fogged one), translucent T0, `ComputeColorPyramid`, translucent T1, translucent T2.
-7. **Temporal resolve and output.** `TemporalReconstructionPass.ComputeTemporalReconstruction` dispatches the active `ITemporalExecutionBackend` (`Native`, `STP`, `FSR`, or `SGSR`; capability-gated `XeSS` and `DLSS` fall back explicitly via `FSR -> STP -> Native`), writing unified `TemporalOutputBuffer` and unsharpened `TemporalHistoryColor`; preview cameras have none. Then `RecordCameraOutput`.
+**Camera classes.** `CameraRenderPolicy` maps the camera type to `Full` (Game and Scene view), `Preview` or `Capture` (probe faces), and feature gating reads the policy, not the camera type. The class also selects the default frame settings. A preview evaluates no physical atmosphere: `PreviewEnvironmentSource` picks a cubemap or the studio gradient, and `ComputeAtmosphericLUT` prefilters it into the same graph keys the atmosphere uses, so surface shaders need no extra variant.
 
-Draw-list release is paired with execution. A camera exception rolls the frame state back, discards unproduced shared reservations, and preserves the first exception. Queue-accepted work is still submitted. Physical retirement runs after a successful submit and a known completion fence.
+### Recording order
 
-Async eligibility is a queue assignment. It is not a measurement of overlap. A graph uses the async queue only when the pipeline's capabilities allow it and the device supports it. The current Metal validation host reports no async compute support. Early occlusion recovery and late shading, subsurface, temporal resolve and post stay on the graphics queue because their inputs are the surrounding raster work.
+The desktop pipeline records in this order. The graph keeps it, apart from declared producers (§5).
+
+| Step | Passes | Conditions and reasons |
+|---|---|---|
+| Frame constants | uploads of light, analytic occluder, cookie, probe and decal data; `ComputeCombineLuts`, `ComputeAtmosphericLUT`, `ComputeShadingLookup`, `ComputeTemporalColorPyramid` | They read nothing this frame rasterizes, so async work can overlap all of the geometry. Cached tables record only when their inputs changed |
+| Geometry | `RasterDepth`, the second occlusion stage, `RasterDBuffer`, `RasterGBuffer`, `RasterDirectDecals`, `RasterMotion` | Decals are drawn against the prepass depth, before and after the GBuffer (§9) |
+| Depth-derived | `ComputeHiZ`, `ComputeHalfResDownsample`, `ComputeLightTileMask`, ray-traced or ground-truth occlusion, `ComputeContactShadow` | The tile mask needs a visible local light |
+| Shadows | `CullShadowCasterSplits`, `RasterCascadeShadow`, `RasterLocalShadow`, `ComputeShadowMoments` | One Unity caster-culling call covers all splits. The shadow passes cull their own light views, so the camera's occluder never reaches a caster |
+| Lighting | SSR, SSGI, `RasterReflections`, `RasterDeferredShading`, `RasterEmissive`, `RasterForward`, `RasterSubsurfaceScattering`, `ComputeAtmosphericSkyAndFog` | SSR and SSGI need no shadow; ahead of the shadows they would run inside the shadow window on a device without async compute. Later passes load the opaque scene color that deferred shading writes |
+| Translucency | `RasterTranslucentDepth`, clouds, fog, `ComputeFogComposite`, T0, `ComputeColorPyramid`, T1, T2 | §12. Without fog and clouds the opaque scene color is the fogged one |
+| Resolve and output | `ComputeTemporalReconstruction`, then `RecordCameraOutput`: post processing, debug view, Editor overlays, overlay UI, final encoding | §13 |
+
+Async compute is a request: it takes the async queue only when the pipeline allows it and the device has one. The early Hi-Z, subsurface scattering, temporal resolve and post processing stay on the graphics queue, because their inputs are the raster work around them.
+
+### Two-stage occlusion
+
+A temporal camera culls its main view in two stages when its mesh depth pass draws indirectly, its Hi-Z history is valid and the previous frame's transforms were accepted. Three views refine one frustum view:
+
+| View | Tests | Drawn by |
+|---|---|---|
+| depth | the previous frame's Hi-Z; an entity that moved since then stays visible | `RasterDepth` |
+| main | the Hi-Z of that depth | every later camera pass, except the Editor display depth, which redraws the other two lists |
+| recovery | nothing: what the main view sees and the depth view left out | `RasterDepthRecovery` |
+
+Any other camera uses the frustum view for all three and skips the second stage.
+
+### Failure
+
+A camera that throws while it prepares, culls, records or executes rolls its own state back (§6), and the frame goes on with the next camera, unless a queue submission failed: that ends the camera loop. Work the queues already accepted is submitted in both cases, because it cannot be recalled. `Render` rethrows the first exception after submission.
 
 ### Contracts
 
@@ -187,21 +244,53 @@ These passes run outside native render passes:
 
 ## 6. Resources and history
 
-`ResourcePool` owns physical textures and buffers for the graph and for other clients; nothing else in GPUResource or RenderGraph allocates GPU memory. Every acquisition returns a handle carrying its lease (acquisition generation), and a return through a handle of an earlier acquisition throws. The pipeline requires graphics fences at construction. `BeginFrame` opens a recording epoch. Release keeps recording references and queued GPU use; the release overloads without a reuse fence rely on that tracking alone. Same-queue reuse follows queue order. Opposite-queue reuse waits on a queued dependency. CPU `SetData` requires no recording or pending use and a CPU-queryable completion, or a separate writable allocation. A CPU frame transition is not permission to write.
+### Pool
 
-Retention watermarks are 400 MiB for textures and 64 MiB for buffers. Resources idle for more than two successful submission epochs are evicted oldest first above those watermarks. The watermarks are not a working-set limit. Destruction waits for a CPU-queryable completion fence and does not block the CPU. Size counters are format estimates, not driver residency.
+`ResourcePool` owns the physical textures and buffers of the graph and of its other clients; nothing else in `GPUResource` or `RenderGraph` allocates GPU memory. A handle carries the lease of its acquisition, and returning a resource through a handle of an earlier acquisition throws. Returning a resource says that its owner is done, not that the GPU is; the pool keeps its recorded and queued uses and decides by the next use:
 
-`HistoryCache` is the only image-history store. It borrows its committed and pending targets from `ResourcePool` and returns replaced or discarded ones with the frame's reuse fence; its owner disposes it before the pool. Readers import the accepted history through `HistoryCache.Read(id, descriptor, resetHistory)`, the one validity rule: same logical layout, committed at least once, not discarded by the camera's reset; a feature that can skip frames also requires its accepted flag. Writers import a pending target with the same descriptor. A producer writes the pending target directly. Pending history is accepted only after the camera submission succeeds. A failed camera or a failed frame resets history. Every owner of speculative GPU state is an `IFrameTransaction`: the atmosphere shared cache, shading lookup tables, local shadow cache, cookie atlas, reflection probe atlas, decal texture arrays and scene wind are registered once on the render context; each camera's history cache, atmosphere view cache, combine LUT cache and typed feature state extensions (`ICameraStateExtension`, registered via `CameraExtensionKey<T>` on `CameraExtensionRegistry` — covering screen space, lighting, atmosphere, mesh motion and temporal backend state) are owned by its `CameraFrameState`. `Render` drives them in one order: `BeginFrame`, `CameraFailed(queueUncertain)` for a throwing camera, `CommitFrame` or `RollbackPending` by the frame's submission, `FlushRetired` with the reuse fence. Each owner states its own camera-failure policy: camera-owned caches discard all pending writes, the shared atmosphere cache drops unproduced pending targets, in-place atlases keep pending state after a queue failure so completion invalidates it, and the local shadow cache relies on commit to invalidate unqueued tiles. Committed and pending acquisitions swap with their descriptors. A failed pending resize does not replace committed history.
+| Next use | Allowed |
+|---|---|
+| the same GPU queue | at once; queue order separates the uses |
+| the other GPU queue | behind a queued wait on the earlier use |
+| CPU `SetData` | with no recorded or queued use left and a CPU-queryable completion passed; otherwise the caller needs another allocation. A new CPU frame is not such a completion |
 
-Logical width and height are the pixel coordinates and the dispatch bounds. Allocation width and height are the physical compatibility key. `TextureDescriptor.Equals` compares the full logical descriptor. Physical compatibility is a separate field-level compare. History is not rebuilt through `RenderTextureDescriptor`, because that conversion drops the depth-stencil format and the mip count.
+After each successful submission the pool evicts what has been idle for more than two submissions, oldest first, while it holds more than its retention watermark, and destroys it once its fence passes. The CPU never waits. The watermark bounds what the pool keeps, not what a frame may use. The byte counters are format estimates, not driver residency.
 
-Each camera has its own `TextureCapacityState` for internal and display extents. Capacity aligns to 64 texels, grows by at least 12.5% when exceeded, and shrinks after 30 accepted requests whose three-request peak is below 75% of the capacity area. Orientation changes reset that history. Failed submissions do not advance it. A capacity-only change does not invalidate history. Preview and capture cameras do not grow another view. Fixed lookup tables, atlases and external targets use exact allocation.
+### History
 
-Screen-texture bindings carry logical and physical metadata. Binding a graph texture to a property in the generated view registry writes that texture's descriptor view, mip-scaled for a mip binding, to the property's `_InfinityView` companion; a graph texture without a logical size is rejected there. A texture outside the graph has no descriptor, so the encoder rejects it for a registered property unless the caller states its view with `TextureView.Whole` or an explicit `TextureView`. Normalized sampling uses `TextureView.hlsl`. Integer loads use logical pixels. Material texture sampling is unchanged. Binding registries are generated with `python3 -B Tools/TextureViews.py --write`.
+`HistoryCache` is the only store of image history. It borrows a committed and a pending target per ID from the pool, and its owner disposes it before the pool.
 
-`MeshWorldGPU.transformVersions` is the exception to image-history ownership. It holds immutable matrix and generation buffers per entity slot. A camera keeps accepted and pending version references. A revision advances only when matrices or slot membership change. Dirty 64-slot pages upload once per version, and a compute producer copies the unchanged elements. Shader motion checks world identity, snapshot range and slot generation.
+- `HistoryCache.Read(id, descriptor, resetHistory)` is the one validity rule: same logical layout, committed at least once, not discarded by the camera's reset. An effect that can skip frames also checks that the last accepted frame produced it (`ScreenSpaceCameraState`).
+- A producer writes the pending target directly. Pending and committed swap, descriptors included, only after the camera executed and the frame was submitted. A failed camera or frame resets that camera's history.
+- Reading never replaces a committed texture, so a failed resize keeps it.
 
-Clear depth and sampled depth are different values. `ClearRenderTarget` and `AttachmentDescriptor.clearDepth` take `GraphicsConventions.ClearDepthFar`, which is normalized so that 1 means the far plane. Shader comparisons against a sampled depth buffer use `GraphicsConventions.SampledFarDepth`.
+Mesh transforms are the exception, because every camera shares them: `MeshWorldGPU.transformVersions` holds immutable matrix and generation buffers per entity slot, and a camera keeps a reference to the version its last accepted frame drew. A previous transform counts only when the world, the slot range and the slot generation still match.
+
+### Frame transactions
+
+GPU state written ahead of acceptance belongs to an `IFrameTransaction`. `Render` drives all of them in one order: `BeginFrame`; `CameraFailed` for a camera that threw; `CommitFrame` or `RollbackPending` by the frame's submission; `FlushRetired` with the fence behind which replaced resources return to the pool. Pipeline-wide owners are listed once on `RenderContext`, camera-owned ones on `CameraFrameState`, whose feature state registers through `CameraExtensionKey<T>` as an `ICameraStateExtension`.
+
+| Owner | When a camera fails |
+|---|---|
+| a camera's history, atmosphere view cache, combine LUT and feature state | discards all of that camera's pending writes |
+| shared atmosphere cache, shading lookup tables | drop pending targets that no queued pass produced; what another camera produced stays |
+| cookie atlas, probe atlas, decal texture arrays: written in place | return the unproduced reservations. After a queue failure an accepted copy may still write, so they stay pending until completion invalidates them |
+| local shadow cache: written in place | nothing; commit invalidates every tile recorded but not queued |
+| scene wind | nothing; a frame's wind becomes the previous wind only when the frame commits |
+
+The mesh transform versions and the ray tracing environment complete with the frame outside this interface.
+
+### Logical size and capacity
+
+A texture has two sizes. Its logical size is the pixel coordinates and the dispatch bounds; its allocation is what the pool matches. A camera keeps a `TextureCapacityState` each for internal and display extents: capacity grows ahead of the requested size and shrinks late, so resizing a view rarely reallocates, and a change of capacity alone keeps history valid. Lookup tables, atlases and external targets are allocated exactly.
+
+Shaders see both. Binding a graph texture to a property in the generated view registry also writes its logical size and capacity, scaled for a mip binding, to the property's `_InfinityView` companion; normalized sampling goes through `TextureView.hlsl`, integer loads use logical pixels, and material textures are unaffected. A graph texture without a logical size is rejected there, and so is a texture from outside the graph unless the caller states its view with `TextureView.Whole` or an explicit `TextureView`.
+
+A `RenderTextureDescriptor` is not a stand-in for `TextureDescriptor`: the conversion drops the depth-stencil format and the mip count.
+
+### Depth values
+
+A clear depth and a sampled depth are different values. Clears take `GraphicsConventions.ClearDepthFar`, where 1 is always the far plane; Unity flips it for reversed Z. A comparison against a sampled depth uses `GraphicsConventions.SampledFarDepth`, which follows reversed Z.
 
 ### Contracts
 
