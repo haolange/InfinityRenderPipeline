@@ -1318,7 +1318,7 @@ def check_keyword_guards(repo, out):
 
 DOC_SIZE_LIMITS = {
     'AGENTS.md': 15 * 1024,
-    'ARCHITECTURE.md': 136 * 1024,
+    'ARCHITECTURE.md': 126 * 1024,
     'Docs~/Project/Status/FeatureStatus.md': 10 * 1024,
 }
 
@@ -1771,10 +1771,10 @@ PIPELINE_BASE_PASS_TYPES = {
     'OutputTransformUtility',  # every camera resolves its output transform and HDR output ownership
     'CameraCulling',           # CullCamera builds the camera's main mesh culling context
     'ScreenSpaceModeUtility',  # FrameFeatureSet.ResolveFrame requests SSR and SSGI from the volumes
-    'CombineLutCache',         # CameraFrameState owns the camera's combine-LUT frame transaction
-    'ShadowUniform',           # CameraFrameState owns the camera's shadow constant buffer (ARCHITECTURE §16)
-    'LightLoopUniform',        # CameraFrameState owns the camera's light-loop constant buffer (ARCHITECTURE §16)
-    'TemporalColorView',       # CameraFrameState keeps the accepted temporal color between frames
+    'CombineLutCache',         # AtmosphereCameraState holds the camera's combine-LUT frame transaction (ARCHITECTURE §16)
+    'ShadowUniform',           # LightingCameraState holds the camera's shadow constant buffer (ARCHITECTURE §16)
+    'LightLoopUniform',        # LightingCameraState holds the camera's light-loop constant buffer (ARCHITECTURE §16)
+    'TemporalColorView',       # TemporalCameraState keeps the frame's temporal color for its readers
     'OutputTransformDecision', # CameraSetup carries the camera's output transform
     'EOutputMode', 'EScreenSpaceMode',  # inputs of the output decision and the feature request
 }
