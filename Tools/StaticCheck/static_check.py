@@ -38,7 +38,8 @@ Checks
   keywordguard     no include guard has the name of a shader keyword
   fprefix          no type name borrows another engine's F prefix
   generationname   no type, file or living-document line carries a generation version (V2, V3)
-  docsize          AGENTS.md and FeatureStatus stay within DOC_SIZE_LIMITS: the rules stay short, the status stays a table
+  docsize          AGENTS.md, ARCHITECTURE.md and FeatureStatus stay within DOC_SIZE_LIMITS: the rules stay short, the
+                   architecture keeps cross-file facts only, the status stays a table
   docfacts         no sentence of 80 or more characters appears in both AGENTS.md and ARCHITECTURE.md
   docsymbols       every identifier and file path in an inline code span of a living document (AGENTS, ARCHITECTURE, README,
                    Manual, Style) exists in the package, or DOC_EXTERNAL_SYMBOLS names why it cannot
@@ -1319,6 +1320,7 @@ def check_keyword_guards(repo, out):
 
 DOC_SIZE_LIMITS = {
     'AGENTS.md': 15 * 1024,
+    'ARCHITECTURE.md': 136 * 1024,
     'Docs~/Project/Status/FeatureStatus.md': 10 * 1024,
 }
 
@@ -1349,9 +1351,9 @@ def check_doc_facts(repo, out):
 # Names a living document may quote although the package does not contain them, by the reason it does not.
 DOC_EXTERNAL_SYMBOLS = {
     # Engine, driver, .NET and command-line names the package describes and does not call.
-    'platform': """ArrayPool Blit CLEAR DrawUIOverlay EnablePlaymode ForceNoMotion FormerlySerializedAs
-        GetTemporaryRT GraphicsStateCollection MotionVectorGenerationMode NativeInputSystem NotifyBeforeUpdate PRESERVE
-        ProfilerSession ScriptingProfiler ShaderVariantCollection WalkScriptingMetaData WarmUp _UnityFBInput* blackTexture
+    'platform': """ArrayPool Blit DrawUIOverlay EnablePlaymode FormerlySerializedAs
+        GetTemporaryRT GraphicsStateCollection MotionVectorGenerationMode NativeInputSystem NotifyBeforeUpdate
+        ProfilerSession ScriptingProfiler ShaderVariantCollection WalkScriptingMetaData WarmUp blackTexture
         consoleLogPath dotnet duplicated mono_string_new screenshot xlatMtlMain""",
     # A stand-in the reader replaces.
     'placeholder': """NAME RasterXXXPass XxxPass XxxPassData XxxPassUtilityData _Bound _BoundProperty _FEATURE _KEYWORD _OtherTexture
