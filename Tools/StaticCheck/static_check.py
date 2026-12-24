@@ -1349,7 +1349,7 @@ def check_doc_facts(repo, out):
 # Names a living document may quote although the package does not contain them, by the reason it does not.
 DOC_EXTERNAL_SYMBOLS = {
     # Engine, driver, .NET and command-line names the package describes and does not call.
-    'platform': """ArrayPool Blit DrawUIOverlay EnablePlaymode FormerlySerializedAs
+    'platform': """ArrayPool Blit EnablePlaymode FormerlySerializedAs
         GetTemporaryRT GraphicsStateCollection MotionVectorGenerationMode NativeInputSystem NotifyBeforeUpdate
         ProfilerSession ScriptingProfiler ShaderVariantCollection WalkScriptingMetaData WarmUp blackTexture
         consoleLogPath dotnet duplicated mono_string_new screenshot xlatMtlMain""",

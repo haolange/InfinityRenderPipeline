@@ -564,19 +564,81 @@ The cookie atlas (cookies and IES profiles), the probe atlas and the decal array
 
 ## 10. Shadows
 
-Cascade shadows use four splits in a 2×2 atlas. The asset owns resolution, split ratios, blend width and shadow distance. Local shadows use a shared power-of-two quadtree atlas (`ShadowAtlasLayout`) sized by `ShadowAllocator.ResolveLocalAtlasSize` from the asset's width (`localShadowMapResolution`) and height (`localShadowMapHeight`, 0 keeps the atlas square), each a power of two. Tile tiers and the cube cap follow the shorter side, so a 2:1 atlas holds twice the tiles of its square side at the same tiers; atlas UVs and `_LocalShadowMapSize` carry each dimension, and the cached atlas keeps the frame atlas height. `ShadowResolutionHistory`, keyed by light and camera, selects each light's desired tier (`[minTile, maxTile]`, 6-face cubes capped at a quarter of the shorter side) from screen-space projected pixels of `ShadowAllocator.ProjectedExtent` (for a cone or pyramid spot the tile's half width on a reference plane at `range · cos(min(half angle, 45°))`, so cones wider than 90° grow with `tan` like their projection) with hysteresis (`1.25×` upgrade / `0.75×` downgrade) and a `0.25 s` cooldown on `FrameContext.realtime`, and records the tier each allocation assigned, tagged with that allocation's serial: a light holding a tile from this camera's previous allocation ranks `1.25×` higher, and for `0.25 s` after its assigned tier changes it may not exceed that tier (downgrades apply at once). A local light's shadow distance is `InfinityAdditionalLightData.shadowDistance` when positive, otherwise the asset's `shadowDistance` (`ResolveShadowDistance`); culling uses the larger of the asset's distance and the longest enabled local one (`ResolveLongestShadowDistance`, rebuilt after an enable, disable, edit or shape change; non-positive or non-finite values follow the asset). A local light is a candidate while its nearest point (distance minus range) is inside its distance; its fade falls from 1 at `0.9 ×` the distance to 0 at the distance, scales its score, and is stored in `LightRecord.misc.y`. `MixBakedAndRealtimeShadow` joins it with the receiver's view-depth fade against the same distance (`misc.w`; the asset's for a directional light) into one fade of the realtime shadow toward baked visibility (only Mixed directional lights read a shadowmask), so no receiver keeps a shadow past the culling distance; volumetric fog and clouds fade the realtime shadow by `misc.y`. Candidates are scored by luminance-weighted strength over distance (single-tile shapes win ties), all admitted at `minTile` in score order up to `maxShadowedLocalLights` (`1–128`) and the atlas area, then upgraded in the same order to the largest power-of-two tier up to their desired one that still fits, and packed descending by assigned resolution for zero fragmentation. A packed light below its desired tier counts as downgraded; a candidate without a tile counts as dropped. Shadow filters compare their taps across the receiver plane of the geometric facet (`FacetNormalWS` in `Common.hlsl`), never the normal-mapped shading normal: forward and translucent passes take it from the screen derivatives of the position, deferred shading from the four depth neighbours (each axis uses the neighbour closer in eye depth, `ScreenSpaceAxisTangent`), falling back to the interpolated or GBuffer normal where the facet is degenerate. A spot, rectangle or disk uses one tile; a point, sphere, line or tube uses six cube faces. `SpotBox` is orthographic; rectangle and disk tiles cover a 120° cone from behind the emitter (`apexOffset`), and `DiskCone` traces from its rim apex. Local casters are culled against the culling shadow distance.
+Six sources can darken a surface. Each has one owner. For each light, `LightVisibility.hlsl` mixes the shadow map with baked visibility, then multiplies contact and analytic direct shadow:
 
-`LocalShadowSliceGPU` (96 bytes) projects emitter axes (`emitterAxisU`, `emitterAxisV`), `texelScaleY`, shape mode (`PCSS_SHAPE_DISK`, `PCSS_SHAPE_RECT`, `PCSS_SHAPE_CAPSULE`), and `apexOffset` (`momentParams.y`). `SampleShadowPCSS` in `ShadowSampling.hlsl` performs shape-aware anisotropic blocker search and filtering (Roberts R2 oriented box for `Rect`, projected segment + transverse disk for `Line`/`Tube`), uses an emitter-plane depth baseline (`depth - apexOffset`) for planar slices so near-emitter occluders keep full penumbra scale, and clamps taps to integer `[tileMin, tileMax]` texel bounds to prevent cross-tile bleed.
+| Source | Lights | Owner | Read by |
+|---|---|---|---|
+| Cascade shadow map: up to four splits (`cascadeCount`) in a 2×2 atlas | the first shadowed directional light | `ShadowAllocator` | surfaces, volumetrics |
+| Local shadow map: one tile or six cube faces in a shared atlas | up to `maxShadowedLocalLights` | `ShadowAllocator`, `LocalShadowCache` | surfaces, volumetrics |
+| Baked visibility | two Mixed + Shadowmask directional lights | Unity lightmapper | surfaces |
+| Contact shadow, screen space | the sun, plus up to 24 local lights, largest on screen first | `ContactShadowPass` | opaque surfaces |
+| Analytic direct shadow | every directional and local light | `AnalyticShadowContext` | surfaces |
+| Analytic indirect occlusion | none: it multiplies indirect diffuse and environment specular beside AO | `AnalyticShadowContext` | opaque surfaces |
 
-`EShadowFilter` is Hard, PCF, PCSS, VSM or EVSM, per light (`InfinityAdditionalLightData.shadowFilter` is the sole authority; bare lights without the component default to PCF, while native `Light.shadows != LightShadows.None` controls only shadow casting enable). PCSS requires `LightShapeUtility.HasPCSSSize`; zero-size emitters fall back to PCF and show guidance in the Light inspector. `InfinityRenderPipelineAsset.Settings.shadowFilter` holds the quality preset or the custom filter settings. VSM and EVSM build a half-resolution moment atlas for the slices that use them. The keywords `INFINITY_CASCADE_SHADOW_MOMENTS` and `INFINITY_LOCAL_SHADOW_MOMENTS` compile that sample only when the camera produced the atlas, and the pass binds that atlas. Volumetric fog and clouds sample shadows via `SampleCascadeShadowVolumetric` / `SampleLocalShadowVolumetric`: VSM / EVSM lights read the 1-tap moment atlas, while Hard / PCF / PCSS lights take a single tile-clamped `GatherRed` 2×2 bilinear depth comparison.
+### Shadow distance and fades
 
-`EShadowUpdateMode` is EveryFrame, OnEnable or OnDemand. Directional lights update every frame. `LocalShadowCache` uses `ShadowAtlasLayout` for variable power-of-two cache slots matching each light's frame tile resolution, atomically acquires or rolls back multi-face cube groups (`ReleasePendingGroup`), relocates and invalidates when resolution changes (`RelocatedThisFrame`), pre-resolves `OnEnable` casters onto cache slots, protects degraded `OnDemand` slots via `skipCacheSave`, evicts removed lights (`LocalShadowCache.EvictLight`) and LRU slots with buddy coalescing (`EvictedThisFrame`), and advances OnDemand versions through `RequestShadowMapRendering`. Cached tiles hold static casters as of their last render; there is no dynamic-caster overlay.
+A local light's shadow distance is `InfinityAdditionalLightData.shadowDistance` when positive, otherwise the asset's; a directional light always uses the asset's. Culling uses the longest distance in use, so no receiver keeps a shadow whose casters were culled. Two fades hand the realtime shadow over to baked visibility in the last tenth of that distance, whichever comes first:
 
-Contact shadows trace the sun as one long ray and up to 24 local lights, largest on screen first, as short rays. Other directional lights are not included. The Volume owns the step counts. Volumetrics do not consume contact shadows.
+- the receiver's view depth, resolved in the shader;
+- the light's nearest point, resolved by the allocator into `LightRecord.misc.y`, with the light's distance in `misc.w`.
 
-Mixed lighting supports baked indirect and shadowmask. Baked visibility belongs to Mixed + Shadowmask directional lights only: `LightContext.Build` gives the first two visible ones slots 0 and 1 (`LightRecord.bakedVisibilitySlot`; `_MixedLightChannels` maps a slot to its Unity shadowmask channel, −1 when empty). The geometry draw stores their visibility in the sideband's G and B; forward shading selects the same two values from the renderer's own shadowmask. A third such light is counted (`lastDroppedMixedLightCount` in the Rendering Debugger, a warning in the Light inspector) and has realtime shadows only. Local lights never read the shadowmask: a Mixed local light has realtime shadows and baked indirect. Distance shadowmask is the Quality shadowmask mode. Subtractive mixed lighting is not supported. Visible `Light.bakingOutput` decides shadowmask for native lights (`LightContext.MixedLightChannel`). Mesh state is not that authority.
+`MixBakedAndRealtimeShadow` joins them for surfaces. Volumetric fog and clouds apply only `misc.y`.
 
-Analytic shadow and indirect occlusion (`Runtime/AnalyticShadow/`, `AnalyticShadowModule` on `SceneWorld`, `AnalyticShadowPass`) complement shadow maps, contact shadows and screen-space AO using `InfinityAnalyticOccluder` primitives (`Sphere`, `Ellipsoid`, `Capsule`, `Box` over `SpatialVolume`) filtered by `ERenderingLayer`. `AnalyticShadowContext` builds two separate 3D `SpatialClusterIndex` instances (64×64 tiles × 16 logarithmic Z slices, bound via `AnalyticShadowUniform` 48 B and `AnalyticOccluderRecord` 112 B): an indirect cluster index from `ComputeIndirectInfluenceBounds` (`indirectFalloffDistance`) and a direct shadow cluster index from light-extruded `ComputeDirectShadowBounds` (`directMaxDistance` and penumbra cone across active directional and local lights), strictly keeping Geometry Bounds, Indirect Influence Bounds and Direct Shadow Influence Bounds distinct. `AnalyticShadow.hlsl` shares `SpatialGeometry.hlsl` primitives and runs in deferred, forward and translucent shading under `INFINITY_ANALYTIC_SHADOW`: indirect occlusion multiplies indirect diffuse and environment specular alongside AO, never emission or direct light, while direct cone shadow attenuates per-light visibility without merging into AO.
+### Local tiles
+
+The atlas is a quadtree (`ShadowAtlasLayout`) whose width and height are separate powers of two. Tile tiers and the cube cap follow the shorter side; atlas UVs and `_LocalShadowMapSize` carry each dimension.
+
+| Light shape | Slices | Projection |
+|---|---|---|
+| point, sphere, line, tube | six cube faces | perspective |
+| spot, pyramid | one | perspective |
+| box | one | orthographic |
+| rectangle, disk | one | a 120° cone from an apex behind the emitter |
+| disk with a cone | one | perspective from the apex its rim defines |
+
+`LocalShadowSliceGPU.momentParams.y` (`apexOffset`) carries the apex distance: PCSS measures blocker depth from the emitter plane, not from the apex.
+
+Allocation is in this order:
+
+1. A light with a complete cached tile asks for that tile's tier. For any other light `ShadowResolutionHistory`, keyed by light and camera, picks a desired tier from projected size, with hysteresis and a cooldown.
+2. Every candidate is admitted at the smallest tier in score order until the light count or the atlas area runs out.
+3. Admitted lights are upgraded in the same order, up to their desired tier.
+
+A light packed below its desired tier is counted as downgraded, and a candidate without a tile as dropped (Rendering Debugger).
+
+### Filters
+
+`InfinityAdditionalLightData.shadowFilter` is the only authority for a light's filter. A bare light uses PCF; `Light.shadows` only switches casting. The asset holds the quality of each filter.
+
+| Filter | Reads | Needs |
+|---|---|---|
+| Hard, PCF | depth atlas | |
+| PCSS | depth atlas | an emitter with a size (`LightShapeUtility.HasPCSSSize`), else PCF |
+| VSM, EVSM | half-resolution moment atlas from `ShadowMomentPass` | `INFINITY_CASCADE_SHADOW_MOMENTS` or `INFINITY_LOCAL_SHADOW_MOMENTS`, set only when the camera produced that atlas |
+
+Surface filters compare each tap across the receiver plane of the **geometric** facet (`FacetNormalWS`), never the normal-mapped shading normal. Forward and translucent passes derive the facet from position derivatives, deferred shading from the depth neighbours. Volumetrics have no receiver plane and use one tap: a moment sample or one 2×2 depth comparison.
+
+### Update modes
+
+| `EShadowUpdateMode` | The tile is rendered | Stored in |
+|---|---|---|
+| `EveryFrame`, and every directional light | each frame | the frame atlas |
+| `OnEnable` | when the light is enabled, its shadow parameters change or its tier changes | the cached atlas |
+| `OnDemand` | on first use, on `RequestShadowMapRendering()`, and every frame while the light is packed at another tier than its cached tile | the cached atlas |
+
+Cached tiles are copied into the frame atlas, so receivers read one atlas. A cached tile holds the casters as they stood at its last render: a caster that moves does not refresh it, and there is no dynamic overlay. The six faces of a cube are cached together or not at all.
+
+### Mixed lighting
+
+- Baked Indirect and Shadowmask are supported; Subtractive is not. Distance Shadowmask is the Quality setting.
+- `Light.bakingOutput` of a visible light decides, for native lights only. Mesh state is not that authority.
+- `LightContext.Build` gives the first two visible Mixed + Shadowmask directional lights slots 0 and 1 (`LightRecord.bakedVisibilitySlot`; `_MixedLightChannels` maps a slot to its Unity channel, −1 when empty). The geometry draw stores the two values in the sideband's G and B, and forward shading selects the same two from the renderer's own shadowmask.
+- A third such light is counted and keeps realtime shadows only.
+- Local lights never read the shadowmask. A Mixed local light has realtime shadows and baked indirect.
+
+### Analytic occluders
+
+`InfinityAnalyticOccluder` primitives (sphere, ellipsoid, capsule, box) are filtered by `ERenderingLayer`. Three bounds of one occluder stay separate, because they answer different questions: its geometry, its indirect influence (`indirectFalloffDistance`), and its direct influence, extruded along the lights (`directMaxDistance`). The last two each feed their own cluster index. Under `INFINITY_ANALYTIC_SHADOW`, direct shadow runs in deferred, forward and translucent shading, indirect occlusion only in deferred and forward. Indirect occlusion never touches direct light or emission, and direct shadow is never merged into AO.
 
 ### Contracts
 
@@ -635,15 +697,53 @@ The Volume owns the enable flag and the sample count; the pipeline asset owns th
 
 ## 12. Atmosphere, fog, clouds and translucency
 
-`AtmosphericalProfile` on the pipeline asset is the only physical atmosphere configuration. `AtmosphereParameter.FromProfile(null)` throws. `ThrowIfInvalid` rejects out-of-range thickness, scattering, heights, ozone and sun angle. Lengths are meters. Scattering and absorption are stored per kilometer and multiplied by `ScatterPerKmToPerMeter` (0.001) at bind. Volume does not override the atmosphere, and there is no `AtmosphereParameter.Default()`. The atmosphere's sun is the camera's sun record; a camera without a directional light has no sun, its sun radiance is zero and the sky and its irradiance are black.
+### Atmosphere and sky light
 
-Scene-level dynamic sky IBL is authored independently on `SkyLight` (`SkyLightModule`, `ESkyLightSource { Atmosphere, Cubemap }`, higher `priority` first, then lower `entityId`) without modifying physical atmosphere scattering or adding surface shader variants: `ViewUniform` stores offset-from-identity diffuse/specular modulation (`View_SkyLightDiffuse`, `View_SkyLightSpecular`, yaw rotation `RotateSkyDirection`). `Atmosphere` mode retains physical SH and GGX LUTs while `Cubemap` mode prefilters the active cubemap into `AtmosphereSharedCache`'s custom-sky slot (`CustomSkyIBLKey`) (`CubeFilterUtility`, SH projection/reduction) and optionally overrides the sky background (`overrideSkyBackground`) while preserving `enableAerialPerspective` fog over foreground geometry.
+| Fact | Authority | Not a source of it |
+|---|---|---|
+| physical atmosphere | `AtmosphericalProfile` on the pipeline asset; a missing profile or an invalid value throws | the Volume, a built-in default |
+| sun | the camera's sun record; without a directional light the sky and its irradiance are black | |
+| dynamic sky lighting | the enabled `SkyLight` with the highest priority, lowest entity ID on a tie | |
+| environment of a preview camera | `PreviewEnvironmentSource`; previews run no physical atmosphere | the scene's sky light |
 
-Lookup tables and the aerial-perspective volume are compute products. Cubemap faces are a `RWTexture2DArray` (`atmosphereCubemapHandle` dedicated to `AtmosphericSkyFogPass`). Sky and fog are applied in `ComputeAtmosphericSkyAndFog` after opaque lighting and before translucent depth.
+Lengths are meters. Scattering and absorption are authored per kilometer and converted when they are bound.
 
-Volumetric fog and volumetric clouds record when their frame setting is on, the Volume component is active, and their kernels exist. Fog builds an 8×8-pixel froxel volume and reads the light loop. Clouds trace at half internal resolution, require the atmosphere transmittance table, and read the light loop and shadow inputs. Both sample shadows through the O(1) volumetric shadow path (`SampleCascadeShadowVolumetric` / `SampleLocalShadowVolumetric`) instead of surface multi-tap PCF / PCSS loops. Each keeps its own history.
+A `SkyLight` changes the lighting the sky gives, never the scattering, and adds no surface variant: `ViewUniform` carries its diffuse and specular scale and its rotation as offsets from identity, so zero means no sky light.
 
-Translucent depth is followed by clouds, fog, fog composite, T0, the color pyramid, T1 and T2. T1 is the refraction stage and reads the pyramid. T0 is lit before that pyramid. T2 is the last translucent stage and includes unlit and overlay-canvas geometry that is not the screen-space overlay list. Lit translucent stages shade with the forward opaque model (`TranslucentShading.hlsl`, `ShadeTranslucent`) from their per-object baked data, without the opaque screen-space signals, and write premultiplied color under `Blend One OneMinusSrcAlpha`: `rgb = coverage · (specular + emission + (1 − T) · diffuse + T · interface · refracted · baseColor)`, `a = coverage`. Coverage is how much of the pixel the surface covers; the transmittance T is how much of its diffuse the scene seen through it replaces, with `interface` the base lobe's transmitted share. T0 and T2 have no pyramid, so the scene shows through the blend untinted, `a = coverage · (1 − T · interface)`. `TranslucentPass` requests lightmaps, light probes, occlusion probes, shadowmask and light-probe proxy volumes per object.
+| `ESkyLightSource` | Diffuse and specular come from | Sky background |
+|---|---|---|
+| `Atmosphere` | the physical atmosphere's SH and prefiltered cube | physical |
+| `Cubemap` | the author's cubemap, prefiltered into its own slot of `AtmosphereSharedCache` | physical, or the cubemap with `overrideSkyBackground`; aerial perspective over opaque geometry is a separate switch, which T0 and fog do not follow |
+
+Lookup tables, the aerial-perspective volume and cube faces are compute products. `ComputeAtmosphericSkyAndFog` applies sky and aerial perspective after opaque lighting and before anything translucent.
+
+### Volumetrics
+
+| | Volumetric fog | Volumetric clouds |
+|---|---|---|
+| Grid | froxels of 8×8 pixels | half internal resolution |
+| Reads | light loop, shadow maps, the atmosphere's sky-view and aerial-perspective tables | light loop, shadow maps, the atmosphere's transmittance table |
+| History | its own | its own |
+
+Each records when its frame setting is on, its Volume component is active and its kernels exist, and only for a temporal camera (§13). Both take one shadow tap per light (§10).
+
+### Translucent stages
+
+After opaque lighting and sky, the frame records translucent depth, clouds, fog, their composite, and then the stages in this order:
+
+| Stage | Scene behind the surface | In front of the surface | Also draws |
+|---|---|---|---|
+| T0 | through the blend, untinted | volumetric fog and aerial perspective, applied by the surface | |
+| color pyramid | built from the image with T0 in it | | |
+| T1 | refracted, from that pyramid | nothing | |
+| T2 | through the blend, untinted | nothing | unlit materials and canvases outside the screen-space overlay |
+
+Lit stages shade with the forward opaque model from the renderer's own baked data. They read no screen-space signal, because those exist only for opaque depth. Output is premultiplied under `Blend One OneMinusSrcAlpha` (`TranslucentShading.hlsl`):
+
+- `rgb = coverage · (specular + emission + (1 − T) · diffuse + T · interface · refracted · baseColor)`
+- `a = coverage` in T1, and `a = coverage · (1 − T · interface)` in T0 and T2, which have no refracted term.
+
+Coverage is how much of the pixel the surface covers. The transmittance `T` is how much of its diffuse the scene seen through it replaces. `interface` is the share of light the base lobe lets through. An additive Shader Graph material blends `One One` instead and adds no fog in-scatter, because the scene behind it already carries it.
 
 ### Contracts
 
@@ -653,35 +753,55 @@ Translucent depth is followed by clouds, fog, fog composite, T0, the color pyram
 
 ## 13. Temporal resolve and output
 
-`UNITY_MATRIX_VP` is `Matrix_ViewJitterProj`. Depth and GBuffer are rasterized in jittered clip space. Reconstruction from a depth buffer uses the jittered inverse view-projection. A `Matrix_*FlipY*` in this package means `GL.GetGPUProjectionMatrix` with `renderIntoTexture = false`. Motion vectors use the jittered position for coverage and the unjittered clip positions for velocity.
+`UNITY_MATRIX_VP` is `Matrix_ViewJitterProj`. Depth and GBuffer are rasterized with it, so reconstruction from depth uses the jittered inverse. Motion vectors take their coverage from the jittered position and their velocity from unjittered clip positions. A `Matrix_*FlipY*` in this package means `GL.GetGPUProjectionMatrix` with `renderIntoTexture = false`.
 
-Temporal reconstruction (`TemporalReconstructionPass`) executes through a single RHI backend table (`ITemporalExecutionBackend` indexed by `ETemporalBackend`):
+### Choosing a backend
 
-- `Native`: unifies `NativeAA` and `Upscaling` (`TAA_UPSCALING` local keyword) in `Compute_TemporalAntiAliasing.compute` with 3×3 closest-depth motion dilation, jitter-aware sub-pixel Gaussian reconstruction, bicubic YCoCg history with reversible luminance compression, linear-RGB accumulation, 8×8 + 1px halo LDS display-only sharpening, and `MainDebug` diagnostics.
-- `STP` uses Core RP 17.6.0 setup, pre-TAA and `StpTaaF` already supplied by the installed Unity package. The InfinityRP dispatches use the camera's three committed projections and views, with ceil-divided convergence for partial tiles. STP stores its encoded feedback and intermediate color in `A2B10G10R10_UNormPack32`. `StpTaaF` emits the public HDR result independently of that feedback.
-- `FSR` uses the AMD FidelityFX SDK v2.4.0 FSR 3.1.6 Upscaler shader sources in `Shaders/Pass/Temporal/FidelityFX`, with `NativeAA` and `Upscaling` modes. The integration preserves prepare inputs, luminance and shading-change pyramids, reactivity, luminance instability, accumulation and optional RCAS. The luma tail runs after a graph dependency on the tile output. Reconstructed depth uses atomic operations on a structured buffer. InfinityRP passes identity exposure because its exposure runs after TRC. The public `B10G11R11_UFloatPack32` history is the unsharpened color. AMD's lock is a separate `R16_SFloat`. [AMD FidelityFX SDK v2.4.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0)
-- `SGSR` uses Qualcomm's Unity v1.0.0 SGSR v2 Convert, Activate and Upscale path with the reference nine-tap filter. It keeps signed reactive feedback in private history. The camera adapter supplies jitter-free motion in the reference direction and actual projection depth. SGSR supports `Upscaling`. [Qualcomm SGSR for Unity v1.0.0](https://github.com/SnapdragonGameStudios/com.qualcomm.snapdragon.sgsr.for.unity/releases/tag/v1.0.0)
-- `XeSS` / `DLSS`: platform-gated backend slots in `ETemporalBackend` that advertise explicit hardware requirements and resolve deterministically through `FSR -> STP -> Native` when unavailable on the active host.
+`TemporalReconstructionSystem` (`Runtime/Temporal/`) turns four asset settings (backend, mode, quality, sharpness) and the camera's `ETemporalCameraOverride` into one `TemporalFrameRequirements` in `PrepareCamera`. `CameraDimensionDescriptor` freezes internal and display size from it for the frame. Upscaling applies to every temporal camera, Game and Scene view. Previews and probe faces are not temporal.
 
-`TemporalReconstructionSystem` (`Runtime/Temporal/`) resolves per-camera `TemporalFrameRequirements` in `PrepareCamera` from 4 authored asset settings (`backend`, `mode`, `quality` across 5 fixed tiers `UltraPerformance..UltraQuality`, `sharpness`) and per-camera `ETemporalCameraOverride` (`FollowPipeline`, `ForceNativeAA`, `Off`). Upscaling applies to every temporal camera, Game and Scene view (`CameraRenderPolicy.TemporalInput`; previews and probe faces are not temporal), and `CameraDimensionDescriptor` freezes `internalSize` and `displaySize` once per frame; Scene view overlays read display-grid depth (§13, `RasterEditorDisplayDepth`), and `CameraUniform` uploads `View_TemporalParameters.x` (`ViewTemporalMipBias()`) per view so surface shaders and Shader Graph apply negative mip bias in O(1) without per-texture state mutation. Every backend keeps sharpening display-only into `TemporalOutputBuffer` while writing unsharpened color to unified `TemporalHistoryColor` for `TemporalColorSource`. Both outputs use the scene's `B10G11R11_UFloatPack32` HDR format. Native stores its fractional sample count in a separate `R16_SFloat` camera history. The derived screen-space color pyramid keeps premultiplied radiance and fractional coverage.
+An unavailable backend falls back to FSR, then STP, then Native, then none. A camera that forces `NativeAA` on a backend without that mode uses Native.
 
-Shader imports, moves and removals invalidate the resource epoch. Before camera preparation, the runtime resource owner rebuilds the kernel table and its temporal planner together. It publishes one resource revision after validation succeeds. A failed rebuild leaves the previous revision intact and reports the owning resource error. The Asset and Camera Inspectors use the same capability rules through an Editor preview cache keyed by the current temporal shader and STP noise bindings and the resource epoch.
+| Backend | Modes | Source | Private history | InfinityRP adapts |
+|---|---|---|---|---|
+| `Native` | NativeAA, Upscaling | this package | fractional sample count | |
+| `STP` | both | the installed Core RP (`StpTaaF`) | encoded feedback, luma, convergence, depth and motion | the camera's current and last two committed views and projections |
+| `FSR` | both | [AMD FidelityFX SDK 2.4.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0), FSR 3.1.6, in `Shaders/Pass/Temporal/FidelityFX` | frame info, lock, accumulation, luma | pre-exposure is 1, because exposure is applied after the resolve |
+| `SGSR` | Upscaling | [Qualcomm SGSR for Unity 1.0.0](https://github.com/SnapdragonGameStudios/com.qualcomm.snapdragon.sgsr.for.unity/releases/tag/v1.0.0) | signed reactive feedback | jitter-free motion in the reference's direction |
+| `XeSS`, `DLSS` | none | not integrated | | slots that name their platform requirement and always fall back |
 
-FSR validates each active stage's required textures and reconstructed-depth buffer before adding that stage to the graph. `PrepareReactivity` binds the scene Reactive Mask only in the keyword variant that reads it. Accumulation writes the public display output when RCAS is disabled; otherwise RCAS is the sole display writer. Both paths publish the same unsharpened public history from accumulation.
+A backend plans its own render scale, jitter phase count and mip bias. The bias reaches surface shaders and Shader Graph through `View_TemporalParameters.x` (`ViewTemporalMipBias()`), so no texture or sampler state changes.
 
-FSR and SGSR use the same FP32 FidelityFX RCAS display filter with its dark-center limiter. Both apply the FSR SDK strength curve to `Output Sharpness`. The filter samples the public `B10G11R11_UFloatPack32` history. Both shader assets keep a binding adapter so their resource availability is independent. Zero sharpness registers that history as the display target and does not run a sharpen pass.
+### Shared textures
 
-The backends consume the camera's committed jitter phases in their respective conventions. FSR derives its phase count by truncating eight times the squared ratio of actual display width to render width. Orthographic jitter offsets the supplied projection. The depth callbacks use the camera's projection to recover positive eye distance. `TemporalColorSource` converts a hit from previous jittered space to the unjittered history grid by subtracting the previous jitter.
+`TemporalReconstructionPass` resolves the inputs, the public history and the display target; a backend records its passes between them and keeps its private history. Both color textures use the scene's HDR format.
 
-`CameraFrameState.ResolveHistoryReset` is the only writer of `EHistoryReset`, in this priority: a non-temporal camera (preview, probe face), a capture or validation lock (the Editor, or a player defining UNITY_ENABLE_CHECKS), no committed frame, a game camera that skipped a frame, a rolled-back previous frame, changed dimensions, a backend or mode switch (`BackendChanged`), or a cut or projection change. Passes read `resetsHistory` from `ViewContext`. Scene view uses the full pipeline; a gap in the global frame counter does not reset a live Scene view. Reset frames use zero jitter. Game cameras recycle history after a frame gap greater than one.
+| Texture | Content | Read by |
+|---|---|---|
+| `TemporalHistoryColor` | unsharpened linear HDR at display size | the next resolve, `TemporalColorSource` for screen-space tracing |
+| `TemporalOutputBuffer` | the display image; the same texture when sharpness is zero, otherwise a sharpened copy | post processing |
+| `ReactiveMask` | R8, written by translucent stages; the first one clears it even when it draws nothing | the backend, when its planner asks for it |
 
-`OutputPlan` chooses a direct camera target or a display-linear intermediate before post-processing. `PostCombine.hlsl` is the only grading, exposure, bloom, vignette and grain implementation. When no linear consumer exists, that draw also encodes and writes the imported camera target. Hardware-sRGB UI then blends on that target. HDR UI, a debug view, Editor overlays and a requested linear capture keep `DisplayColorBuffer`. A later draw encodes it. Encoded targets are never published as linear buffers. Debug view runs after post processing and before the Editor overlays, only when a debug view is active, and writes a linear quantity into its own target (§5); it is not a second encoder. One table indexed by `EDebugView` (`DebugViewPassUtilityData`) gives each view its `EDebugViewKernel` and the graph keys of its optional input; the kernel is also the bind set. The first registered key is read, and a view whose input is absent (or a probe atlas view with no probe) uses the Missing kernel. `DebugViewPass` and the `PipelineKernels.debugView` kernels compile only under UNITY_EDITOR or UNITY_ENABLE_CHECKS, as does the call; `EDebugView` and the debug settings stay in every build.
+FSR and SGSR sharpen with the same FidelityFX RCAS filter and strength curve. `TemporalColorSource` finds a hit in the previous frame's jittered space and subtracts the previous jitter to sample the unjittered history.
 
-`ImportBackbuffer` brings the camera target into the graph. An imported resource is not created or released by the pool. Player cameras that target a display resolve sRGB from `Display.requiresSrgbBlitToBackbuffer` when no render-texture format is known. HDR reads the active swapchain format, gamut and paper white. Linear Rec.2020, PQ Rec.2020 and linear Rec.709 scRGB are separate encodings. HLG is not available through Unity's color-gamut API. While HDR output is active the pipeline owns automatic tonemapping and restores it on exit.
+### Resets and resources
 
-Screen-space overlay UI records for a Game camera with no target texture, with `CreateUIOverlayRendererList` and `DrawRendererList`; it is not `DrawUIOverlay`. On the linear-intermediate path it draws into `DisplayColorBuffer` before encoding. On the direct path it draws into the hardware-sRGB target. Scene view does not draw that list. Screen-space camera and world-space canvases use the T2 renderer list.
+`CameraFrameState.ResolveHistoryReset` is the only writer of `EHistoryReset`, and passes read `resetsHistory` from `ViewContext`. A reset frame has zero jitter. A gap in the global frame counter resets a Game camera and never a Scene view, which repaints sparsely.
 
-`ReactiveMask` is an R8 attachment allocated for temporal backends that declare `requiresReactiveMask` when translucent objects write reactive weights. The first translucent color pass clears it even when it draws nothing. Later passes load it. Non-temporal cameras omit the attachment.
+A shader import invalidates the resource revision. The next frame builds the kernel table and the temporal planner together and publishes both or neither, so a capability never describes other kernels than the ones that run. The inspectors use the same capability rules through their own preview planner.
+
+### Output
+
+`OutputPlan` decides once per camera whether post processing writes the camera target directly:
+
+| Path | When | Post processing writes | After it |
+|---|---|---|---|
+| direct | nothing below needs a linear image | the camera target, encoded | overlay UI blends on the target, whose sRGB hardware decodes and encodes |
+| linear intermediate | a debug view, wireframe, gizmos, a linear capture, or overlay UI on a target without hardware sRGB | a display-linear buffer | debug view, Editor overlays, overlay UI and capture, then one encoding draw |
+
+- `PostCombine.hlsl` is the only implementation of exposure, bloom, grading, vignette and grain on both paths.
+- Overlay UI records for a Game camera without a target texture. Screen-space camera and world-space canvases are T2 content (§12).
+- A debug view replaces the linear image; it is not a second encoder. `DebugViewPassUtilityData` holds one table from `EDebugView` to its kernel and input keys, and a view without its input shows the Missing kernel. The pass and its kernels exist only in Editor and checked builds; `EDebugView` and the debug settings exist in every build.
+- `ImportBackbuffer` brings the camera target into the graph; the pool never creates or releases it. HDR reads the active swapchain's format, gamut and paper white. Linear Rec.2020, PQ Rec.2020 and linear Rec.709 (scRGB) are separate encodings; HLG has no Unity gamut and is rejected. While HDR output is active the pipeline owns Unity's automatic tonemapping switch and restores it on exit.
 
 ### Contracts
 
