@@ -496,6 +496,7 @@ void FinalizeReflectionResolve(uint2 pixel, float roughness,
     float occlusion = saturate(max(weightedOcclusion * inverseWeight, weightedConfidence * inverseWeight)) * fade;
     float3 meanRadiance = karisWeightSum > 1e-6 ? karisRadianceSum / karisWeightSum : 0;
     StoreScreenSpaceReflection(UAV_Resolved, UAV_ResolvedConfidence, pixel, meanRadiance * confidence, float2(confidence, occlusion));
+    // Below the half-float maximum of the R16_SFloat target (SSRPass).
     UAV_HitDistance[pixel] = distanceWeight > 0 ? min(distanceSum / distanceWeight, 60000.0) : 0;
 }
 
@@ -694,6 +695,7 @@ void AccumulateReflectionRecord(ReflectionSample record, uint2 tracePixel, SSRSu
     {
         return;
     }
+    // A miss keeps its weight with zero confidence, so the resolved confidence falls with the share of rays that missed.
     float sampleConfidence = (flags == SSRRayHit || flags == SSRRayMirror) ? confidence : 0;
     float sampleOcclusion = flags == SSRRayMiss ? 0 : confidence;
     float3 sampleRgb = UnpackReflectionRgb(record.packedRgb);
@@ -823,6 +825,8 @@ void ResolvedNeighborhood(uint2 pixel, float3 currentCompressed, float2 currentC
     {
         float3 centerCompressed = currentConfOcc.x > 1e-4 ? currentCompressed : compSum.rgb / hitCount;
         compressedMoments = ResolveNeighborhoodMoments(compSum, compSumSq, hitCount, float4(centerCompressed, currentConfOcc.x), clampScale);
+        // The clip box never exceeds the brightest neighbor: near the compression pole (Yc = 1) mean + dev on a mixed-chroma
+        // edge decompresses to a spike no neighbor has.
         compressedMoments.maximum.x = min(compressedMoments.maximum.x, maxNeighborY * rcp(1.0 + maxNeighborY));
         compressedMean = compressedMoments.mean.rgb;
         float4 compDev4 = sqrt(max(compSumSq / hitCount - compressedMoments.mean * compressedMoments.mean, 0));
