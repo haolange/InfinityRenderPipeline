@@ -157,6 +157,59 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        // The object moves and turns static before the frame's update: no dynamic update reads that move any more.
+        [Test]
+        public void TurningStatic_TakesThePoseOfTheSameFrame()
+        {
+            GameObject go = null;
+            Material material = null;
+            MeshAsset asset = null;
+            var pool = new ResourcePool();
+            var sceneWorld = new SceneWorld(pool, MeshTestUtility.LoadMeshDrawShader(), InfinityMeshPasses.all, InfinityMeshPasses.Shadow);
+            MeshComponent component = null;
+            try
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                go.SetActive(false);
+                Mesh mesh = go.GetComponent<MeshFilter>().sharedMesh;
+                material = MeshTestUtility.CreateRoutedMaterial(0, 0, "TurningStatic");
+                asset = ScriptableObject.CreateInstance<MeshAsset>();
+                asset.hideFlags = HideFlags.DontSave;
+                asset.InitializeSingleLevel(mesh, default);
+                component = go.AddComponent<MeshComponent>();
+                component.MeshAsset = asset;
+                component.SetMaterials(new[] { material });
+                component.Mobility = EMeshMobility.Dynamic;
+                go.SetActive(true);
+                SceneWorldTestUtility.UpdateOwn(sceneWorld, component);
+                MeshWorld world = sceneWorld.meshes;
+                world.UpdateDynamicPoses();
+                Assert.IsTrue(world.IsDynamic(component.entityId));
+
+                go.transform.position = new Vector3(5, 0, 0);
+                component.Mobility = EMeshMobility.Static;
+                SceneWorldTestUtility.UpdateOwn(sceneWorld, component);
+                world.UpdateDynamicPoses();
+                Assert.IsFalse(world.IsDynamic(component.entityId));
+                AssertWorldBox(world, component.entityId, mesh, go.transform, 0.0f);
+            }
+            finally
+            {
+                try
+                {
+                    if (go != null) UnityEngine.Object.DestroyImmediate(go);
+                    SceneWorldTestUtility.UpdateOwn(sceneWorld, component);
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(material);
+                    UnityEngine.Object.DestroyImmediate(asset);
+                    try { SceneWorldTestUtility.Dispose(sceneWorld); }
+                    finally { pool.Dispose(); }
+                }
+            }
+        }
+
         private static void AssertWorldBox(MeshWorld world, MeshEntityId entity, Mesh mesh, Transform transform, float margin)
         {
             Assert.IsTrue(world.TryGetPose(entity, out Unity.Mathematics.float4x4 _, out InfinityTech.Core.Geometry.BoundingBox bounds));

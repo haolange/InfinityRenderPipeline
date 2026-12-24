@@ -118,12 +118,11 @@ namespace InfinityTech.Rendering.MeshPipeline
             get;
             private set;
         }
+        /// <summary>
+        /// Advances only together with a transform-dirty slot: <see cref="MeshTransformVersionCache.Prepare"/> throws on a new
+        /// revision without one. A change of mobility alone moves nothing and does not advance it.
+        /// </summary>
         public ulong transformRevision
-        {
-            get;
-            private set;
-        }
-        internal ulong staticPoseRevision
         {
             get;
             private set;
@@ -314,7 +313,6 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_EntityDirty.Mark(index);
             if (m_EntityToDynamic[index] < 0)
             {
-                staticPoseRevision++;
                 staticGridRevision++;
             }
             else
@@ -442,8 +440,6 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_DynamicToEntity.Add(entity);
             m_DynamicBounds.Add(bounds);
             WriteDerivedBounds(entity, bounds);
-            staticPoseRevision++;
-            transformRevision++;
             TouchBothGrids();
         }
 
@@ -479,8 +475,6 @@ namespace InfinityTech.Rendering.MeshPipeline
                 m_EntityToDynamic[moved] = slot;
             }
             m_EntityToDynamic[entity] = -1;
-            staticPoseRevision++;
-            transformRevision++;
             TouchBothGrids();
         }
 

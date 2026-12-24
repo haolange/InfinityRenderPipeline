@@ -111,6 +111,35 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void MobilityChange_OfAnUnmovedEntity_PublishesNoVersion()
+        {
+            var id = Create(3); var first = PrepareReference(); ulong revision = m_World.transformRevision;
+            var bounds = new MeshEntityBounds(MeshTestUtility.Bound(float3.zero), 0.0f);
+            var owner = new UnityEngine.GameObject("MeshMotionHistoryTests.Mobility") { hideFlags = UnityEngine.HideFlags.DontSave };
+            try
+            {
+                owner.transform.position = new UnityEngine.Vector3(3, 0, 0);
+                foreach (var dynamicTransform in new[] { owner.transform, null })
+                {
+                    using (var update = m_World.BeginUpdate())
+                    {
+                        update.SetEntityMobility(id, dynamicTransform, bounds);
+                        update.Commit();
+                    }
+                    Assert.AreEqual(dynamicTransform != null, m_World.IsDynamic(id));
+                    m_World.UpdateDynamicPoses();
+                    Assert.AreEqual(revision, m_World.transformRevision, "Neither the pose nor the world box changed.");
+                    Assert.DoesNotThrow(() => m_World.UpdateResidency());
+                    Assert.AreSame(first, m_World.transformVersions.current);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(owner);
+            }
+        }
+
+        [Test]
         public void ResidencyRejectsOpenTransaction_WithoutPublishingVersion()
         {
             using (var update = m_World.BeginUpdate())

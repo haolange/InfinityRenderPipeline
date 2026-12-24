@@ -207,7 +207,7 @@ Readers do not subscribe to changes; they compare revisions:
 |---|---|---|
 | `staticGridRevision` | a static entity is created, removed or re-posed; its `Visible` flag or a mask changes; it gains its first or loses its last element set | cell grid, `ShadowCasterBounds` |
 | `dynamicGridRevision` | the same facts of a dynamic entity, and a change of its `MeshEntityBounds` | cell grid, `ShadowCasterBounds` |
-| `transformRevision` | any pose or world box is written; an entity is created, removed or changes mobility | transform versions (§6), ray tracing |
+| `transformRevision` | any pose or world box changes; an entity is created or removed. Never without a transform-dirty slot, so a change of mobility alone does not advance it | transform versions (§6), ray tracing |
 | `structuralRevision` | an entity is created or removed; its flags, masks or element set change; a material's state changes | ray tracing |
 
 - A change of mobility advances both grid revisions. Dynamic motion never advances the static one, so the static cells and the static half of every caster query survive it.
