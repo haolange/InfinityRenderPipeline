@@ -4,7 +4,7 @@ This document describes the implementation in this package. Its **Contracts** su
 
 ## 1. System
 
-The supported graphics APIs are Direct3D 12, Vulkan, and Metal.
+The target graphics APIs are Direct3D 12, Vulkan, and Metal. FeatureStatus states which of them have run.
 
 InfinityRP is a Scriptable Render Pipeline in two layers. `InfinityRenderPipelineBase` (`Runtime/Pipeline/InfinityRenderPipelineBase.cs`, with HDR output ownership in `HDROutputState.cs`) derives from `RenderPipeline` and owns the render context and the frame: global graphics state, `Render`, camera preparation and culling, graph execution, submission, frame transactions and disposal. `InfinityRenderPipeline` (`Runtime/Pipeline/InfinityRenderPipeline.cs`) derives from the base, owns its passes (one instance of each pass class, built at construction) and overrides `RecordCamera`, the base's only hook. A derived pipeline hands the base constructor its `PipelineCapabilities` (`Runtime/Pipeline/Context/`): the features it records, the producers every camera must produce, whether its graph may use the async compute queue, and its mesh pass table with the entry whose members cast shadows. `InfinityRenderPipeline` records every feature with async compute, requires Depth, GBuffer, DeferredShading and Display, and registers the nine passes of `InfinityMeshPasses` (`Runtime/Pipeline/PipelineIDs.cs`); `TestRenderPipeline` (`Tests/Editor/`) records depth and presents it with its own depth and shadow table, a second reader of the base API that is compiled and never instantiated. A camera frame collects Unity culling results, builds an Infinity light context, records a render graph, executes that graph, and submits the scriptable render context.
 

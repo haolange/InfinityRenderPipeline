@@ -379,14 +379,17 @@ class StaticCheckTests(unittest.TestCase):
                           'Runtime/Pipeline/HDROutputState.cs:3'],
                          sorted(o[2].split(': ')[0] for o in out))
 
-    def test_agents_over_limit_fails_and_at_limit_passes(self):
-        self.write('AGENTS.md', 'a' * static_check.AGENTS_LIMIT)
-        out = []
-        static_check.check_agents_size(str(self.repo), out)
-        self.assertEqual([], out)
-        self.write('AGENTS.md', 'a' * (static_check.AGENTS_LIMIT + 1))
-        static_check.check_agents_size(str(self.repo), out)
-        self.assertEqual(['agentsize'], [o[1] for o in out])
+    def test_document_over_its_size_limit_fails_and_at_limit_passes(self):
+        for name, limit in static_check.DOC_SIZE_LIMITS.items():
+            with self.subTest(name):
+                self.write(name, 'a' * limit)
+                out = []
+                static_check.check_doc_size(str(self.repo), out)
+                self.assertEqual([], out)
+                self.write(name, 'a' * (limit + 1))
+                static_check.check_doc_size(str(self.repo), out)
+                self.assertEqual([f'{name} is {limit + 1} bytes; the limit is {limit}'], [o[2] for o in out])
+                self.write(name, '')
 
     def test_sentence_in_both_documents_fails(self):
         shared = 'History lives only in the history cache, and every reader imports the accepted version of it.'

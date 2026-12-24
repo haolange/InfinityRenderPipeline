@@ -38,7 +38,7 @@ Checks
   keywordguard     no include guard has the name of a shader keyword
   fprefix          no type name borrows another engine's F prefix
   generationname   no type, file or living-document line carries a generation version (V2, V3)
-  agentsize        AGENTS.md stays at or below 15 KiB, the shortest living document
+  docsize          AGENTS.md and FeatureStatus stay within DOC_SIZE_LIMITS: the rules stay short, the status stays a table
   docfacts         no sentence of 80 or more characters appears in both AGENTS.md and ARCHITECTURE.md
   docsymbols       every identifier and file path in an inline code span of a living document (AGENTS, ARCHITECTURE, README,
                    Manual, Style) exists in the package, or DOC_EXTERNAL_SYMBOLS names why it cannot
@@ -1317,14 +1317,18 @@ def check_keyword_guards(repo, out):
             out.append(('ERROR', 'keywordguard', f'{os.path.relpath(path, repo)}: include guard {match.group(1)} is also a shader keyword'))
 
 
-AGENTS_LIMIT = 15 * 1024
+DOC_SIZE_LIMITS = {
+    'AGENTS.md': 15 * 1024,
+    'Docs~/Project/Status/FeatureStatus.md': 10 * 1024,
+}
 
 
-def check_agents_size(repo, out):
-    agents = os.path.join(repo, 'AGENTS.md')
-    size = len(read(agents).replace('\r\n', '\n').encode('utf-8')) if os.path.exists(agents) else 0
-    if size > AGENTS_LIMIT:
-        out.append(('ERROR', 'agentsize', f'AGENTS.md is {size} bytes; the limit is {AGENTS_LIMIT}'))
+def check_doc_size(repo, out):
+    for name, limit in DOC_SIZE_LIMITS.items():
+        document = os.path.join(repo, name)
+        size = len(read(document).replace('\r\n', '\n').encode('utf-8')) if os.path.exists(document) else 0
+        if size > limit:
+            out.append(('ERROR', 'docsize', f'{name} is {size} bytes; the limit is {limit}'))
 
 
 def doc_sentences(text):
@@ -1832,7 +1836,7 @@ def main():
                      ('meshbindings', check_mesh_bindings), ('meshsubmit', check_mesh_submit),
                      ('meshpasses', check_mesh_passes), ('meshmechanism', check_mesh_mechanism), ('meshvisibility', check_mesh_visibility), ('findproperty', check_find_property), ('lodither', check_lod_dither), ('stencilmask', check_stencil_mask),
                      ('fprefix', check_fprefix), ('generationname', check_generationname),
-                     ('agentsize', check_agents_size), ('docfacts', check_doc_facts), ('docsymbols', check_doc_symbols), ('accessmodifier', check_access_modifiers),
+                     ('docsize', check_doc_size), ('docfacts', check_doc_facts), ('docsymbols', check_doc_symbols), ('accessmodifier', check_access_modifiers),
                      ('legacyresidue', check_legacy_residue), ('unusedtypes', check_unused_types), ('assemblies', check_assemblies),
                      ('diagnostics', check_diagnostics), ('layering', check_layering), ('staticid', check_static_ids),
                      ('hotpathlookup', check_hot_path_lookups), ('physicalalloc', check_physical_alloc), ('rgapi', check_rg_api),

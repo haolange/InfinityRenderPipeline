@@ -89,7 +89,7 @@ Deliver the requested scope in the same interaction: decide, change, verify and 
 
 Verification: a check must be able to fail for a meaningful error; cover a mechanism with representative cases. The implementer owns its checks; an independent verifier reviews a batch and returns it on failure, which locks dependent batches. Without an Editor, `Tools/StaticCheck/` plus independent review is the static gate, consumer closure is a repository-wide search including `Editor/Cli`, docs and tests, and runtime and image results stay `TODO(UNVERIFIED)`.
 
-A format capability uses one usage mask on every graphics API. No scripting define or `graphicsDeviceType` selects it. An OS this machine cannot run is `TODO(UNVERIFIED)` in FeatureStatus, cited from that API's format contract; one OS does not prove another.
+A format capability uses one usage mask on every graphics API. No scripting define or `graphicsDeviceType` selects it. An OS this machine cannot run stays open in FeatureStatus, cited from that API's format contract; one OS does not prove another.
 
 Living documents: update `AGENTS.md` and `ARCHITECTURE.md` after changes (truth in, obsolete out, no log, single source per fact; `AGENTS.md` shortest; no `DESIGN.md`).
 

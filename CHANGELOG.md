@@ -5,6 +5,7 @@
 Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/Project/Status/FeatureStatus.md). Historical upgrade records are archived under Docs~/Record/History.
 
 ### Changed
+- Feature status is one table of current state per feature and API instead of a measurement diary. The dated sections moved unchanged to `Docs~/Record/History/FeatureStatus-log-2026-12-23.md`; a new result replaces its cell, and `static_check docsize` (formerly `agentsize`) bounds the page.
 - Every C# type and member states its access modifier, as `Docs~/Project/Style/Type.md` requires. The modifiers are the ones C# already applied, so no accessibility, serialized field or behavior changes; `static_check accessmodifier` rejects a new omission. `ShaderCompositionCompiler.Version` is 5 because its sources changed; the generated ShaderLab is the same, and Unity reimports every composition once.
 - Living documents quote only names the package contains: `static_check docsymbols` checks the identifiers and paths of AGENTS, ARCHITECTURE, README, the Manual and Style. The four CLI start commands with a `requestPath` name the request type in their description.
 - A local light's receiver view-depth shadow fade uses that light's shadow distance (`LightRecord.misc.w`, `LightShadowDistance`); with no per-light distance it is the asset's, as before.
@@ -33,7 +34,7 @@ Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/
 - Temporal display and shared history use packed `B10G11R11_UFloatPack32` HDR. Native keeps fractional sample count in a separate `R16_SFloat` history. SSR and SSGI preserve premultiplied radiance and confidence in their recursive histories using two `RG16F` slices, and the shared color pyramid retains fractional coverage across mips.
 - Shader imports publish the runtime kernel table and temporal planner together. FSR reports the stage and missing binding when an active stage lacks a required texture. The Reactive Mask variant and optional RCAS retain their configured behavior.
 - The Temporal Inspectors report effective backend, mode and quality. Render capture records packed HDR and can read back a bounded region for consecutive-frame comparison.
-- Direct3D 12, Vulkan, and Metal are the supported graphics APIs. The Surface Stencil debug view uses Unity Core RP's stencil plane decoding.
+- Direct3D 12, Vulkan, and Metal are the target graphics APIs. The Surface Stencil debug view uses Unity Core RP's stencil plane decoding.
 - Deferred emission checks the pixel's stencil before adding to Scene Color. A forward pixel keeps the emission it already received in its forward draw even if the separate emissive pass is still enabled on the material.
 - Deferred shading is a full-screen raster pass (`Blend One SrcAlpha`, stencil Equal bit 1). Geometry writes indirect diffuse only. `RasterEmissivePass` adds emission afterwards for deferred materials. The sideband's R channel is the forward diffuse share, read only by skin scattering. Scene Color stays load/store because the atmosphere still reads and writes it in place. The plain account is [Raster deferred shading](Docs~/Project/Status/RasterDeferred.md).
 - There is no custom depth target. Indirect irradiance in the geometry draw is baked only; the asset has no APV / SSGI / ray-traced irradiance mode.

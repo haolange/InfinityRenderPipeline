@@ -1,6 +1,6 @@
 # Raster deferred shading
 
-This page explains the opaque color path as it stands on 2026-12-06. The rules live in [ARCHITECTURE.md](../../../ARCHITECTURE.md) §8 and §16. The pass and fail counts live in [Feature status](FeatureStatus.md). If a number here and a number there disagree, Feature status is the record.
+This page explains the opaque color path as it stands on 2026-12-06. The rules live in [ARCHITECTURE.md](../../../ARCHITECTURE.md) §8 and §16. The pass and fail counts live in the [measurement log](../../Record/History/FeatureStatus-log-2026-12-23.md). If a number here and a number there disagree, the log is the record.
 
 Authoring steps are in [Materials](../../Manual/materials.md), [Decals](../../Manual/decals.md) and [Baked lighting](../../Manual/baked-gi.md).
 
@@ -86,13 +86,13 @@ These are absent. They are not a hidden mode.
 
 ## What was checked
 
-Unity 6000.6.0f1, Apple M3 Max, Metal. The counts are in [Feature status](FeatureStatus.md).
+Unity 6000.6.0f1, Apple M3 Max, Metal. The counts are in the [measurement log](../../Record/History/FeatureStatus-log-2026-12-23.md).
 
 Passed: static checks, C# compile, the deferred and lit and decal shaders, the deferred GPU tests, the route and decal tests, the Scene_Spazon Game view, and the frame tree. The frame tree shows `RasterDeferredShading` as a three-vertex draw immediately after screen-space indirect diffuse. `ComputeDeferredShading` and `InfinityLit-Instanced` are absent.
 
-The full EditMode suite is not green. After the decal-test fix, the remaining failures are `ShaderStrippingTests`, and they stop because `ShaderUtil.ShaderHasError` logs `attempt to write a readonly database`. The project Library is on exFAT (`/Volumes/DataDisk`). No assertion inside those tests failed. The same suite will fail the same way until the project is on a filesystem Unity's database can write. That is not a product change to paper over.
+The full EditMode suite passes with the project Library on APFS: 1,029 of 1,030, with the async-compute case skipped. On an exFAT volume `ShaderStrippingTests` stop because `ShaderUtil.ShaderHasError` logs `attempt to write a readonly database`; no assertion inside them fails. That is not a product change to paper over.
 
-GPU time against `46139510` was not measured.
+Whole-frame GPU time on Scene_Spazon is 14.05 ms, against 14.06 ms for compute deferred at `46139510`.
 
 D3D12 and Vulkan were not run. This machine does not have them.
 
