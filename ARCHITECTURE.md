@@ -180,78 +180,72 @@ Clear depth and sampled depth are different values. `ClearRenderTarget` and `Att
 
 ## 7. Mesh drawing pipeline
 
-`MeshComponent` content is not submitted through a renderer list. Layers, from stable to per request:
+`MeshComponent` content is not submitted through a renderer list. The pipeline owns its scene tables, culling and draws, in five layers from stable to per request. Authoring is in the Manual ([Mesh content](Docs~/Manual/mesh.md)).
 
-1. **World**: slot tables for entities (`MeshEntity`), deduplicated element sets (`MeshElementSet` and sorted sub-elements backed by `ElementSpanAllocator`), sections (`MeshSection`) and materials (`MeshMaterial`), plus separately cached static/dynamic spatial cell grids (`MeshEntityGrid`), all owned by `MeshWorld`.
-2. **Pass**: one `MeshPassCache` per entry of the pipeline's pass table, addressed by `MeshPassId`: maps deduplicated set elements (`elementToCommand`) to cached commands and tracks per-set pass bounds (`PassElementSetInfo`) only for sets referenced by at least one pass-eligible entity.
-3. **View**: what a list culls against, the counterpart of Unity's `CullingResults` (R11). `CullMeshViews` records a batch of up to 32 views that share a `MeshLODProjection` (`MeshViewBatch`) from two-argument `MeshViewDesc` values. `CullMeshViewOccluded` refines one of those handles against a Hi-Z occluder, and `CullMeshViewRemainder` derives a remainder view from a history view and a current view without re-culling. A single CPU culling authority (`MeshCellCullingJob` over `MeshEntityGrid`) evaluates eligibility, shared LOD selection and frustum planes per batch into pooled `viewMask` and `lodSelection` arrays. GPU views with an occluder upload the batch via `UploadMeshView` and refine visibility against Hi-Z on the compute queue (`ComputeMeshView`: `MeshViewOcclusion` / `MeshViewOcclusionHistory`).
-4. **Draw list**: one view and one pass, `CreateMeshDrawList(view, pass)`. A list filters its view's visibility and never re-evaluates frustum or LOD: State-key lists run a lock-free chunked pipeline (`MeshStateCountJob` -> `MeshStateCPUAllocateJob` / `MeshStateGPUAllocateJob` -> `MeshStateCPUWriteJob` on CPU, or GPU `WriteDrawList` / `WriteDrawListRemainder` with CPU-precomputed occupied draws and `_CommandSlotInfo`), visiting only each entity's drawn LOD level(s). Translucent color passes sort back to front via `MeshTranslucentGatherJob`.
-5. **Graph**: the builder's `MeshGraphExtension` declares each nonempty list's producer and (when needed by GPU lists) the view batch upload (`UploadMeshView`) and optional occlusion refinement (`ComputeMeshView`), submitting draws from each raster consumer; `MeshViewRegistry` owns the graph's views, batches, lists and retained transform versions.
+| Layer | Holds | Lives | Folder under `Runtime/Mesh` |
+|---|---|---|---|
+| World | entities, shared element sets, sections, materials, poses, cell grids and their GPU columns | with the pipeline | `World`; the grid in `View` |
+| Pass | per entry of the pipeline's pass table, the cached draw command of every set element that pass draws | with the world | `Pass` |
+| View | what a list culls against, the counterpart of `CullingResults` (R11): each entity's visibility and level of detail | one graph | `View`, `Graph` |
+| Draw list | one view and one pass: the occupied draws and their instances. The two backends belong to the world | one graph | `DrawList`, `Backend` |
+| Graph | the builder's extension: declares the producer of each nonempty list, prepares only lists that have a consumer, and releases views and lists with the graph | with the builder | `Graph` |
 
 ```text
-MeshEntity (slot = transform slot) -> elementSetIndex -> MeshElementSet (MeshLODChain + sorted sub-elements in m_SetElements)
-                                                              └─ elementToCommand[setElem] -> MeshDrawCommand (section, material, stateKey)
-MeshEntityGrid (static & dynamic 16m cells, <=128 entities/cell)
-  └─ MeshCellCullingJob (up to 32 views/batch) -> viewMask[entity] + lodSelection[entity]
-State-key DrawList:
-  MeshStateCountJob (active LOD only) -> MeshStateCPUAllocateJob / MeshStateGPUAllocateJob (occupied MeshDrawCall[] + compact args + _CommandSlotInfo)
-    -> CPU: MeshStateCPUWriteJob (instanceToEntity[] + tight instanceFade[] at fadeBase)
-    -> GPU: WriteDrawList / WriteDrawListRemainder -> DrawMeshInstancedIndirect (occupied draws only)
-Translucent Color DrawList:
-  MeshTranslucentGatherJob -> MeshDrawInstance sort & merge -> DrawMeshInstancedProcedural
+entity -> element set -> set element -(pass cache)-> command: section, material, state key
+cell grid -> culling job -> visibility and level per entity -> list build -> occupied draws -> procedural (CPU) or indirect (GPU)
 ```
 
-Index spaces are entity, element set, set element, command, draw and instance; arrays are named `<from>To<to>`. Ids store an index and a generation (`MeshEntityId`, `MeshElementSetId`, `MeshSectionId`, `MeshMaterialId`). Live generations are odd, dead ones even. A killed slot returns to its free list only when the transaction commits, so an id handed out by a rolled-back transaction never matches a later slot.
-
-| Type | File | Responsibility |
-|---|---|---|
-| `MeshWorld` | `Runtime/Mesh/World/MeshWorld*.cs` | Tables, deduplicated element sets, revisions, dirty pages, pose writes, dynamic poses, `MeshEntityGrid`, pass caches, backend selection, residency |
-| `MeshWorldUpdate`, `ElementSpanAllocator` | `World/MeshWorldUpdate.cs`, `ElementSpanAllocator.cs` | Declarative structural transaction lease (`SetEntityElementSet`, `SetMaterialState`), undo logs, and first-fit span allocator for shared set elements |
-| `SlotTable<T>` | `World/SlotTable.cs` | Fixed-index storage with generations and commit-time reclaim |
-| `MeshWorldGPU` | `World/MeshWorldGPU.cs` | Entity columns (`EntityBoundsCenter`, `EntityBoundsExtent`, `EntityRenderingLayers`, `EntityElementSet`) and deduplicated `ElementSetLevelRanges` uploaded in dirty 64-slot pages or on range revision change |
-| `MeshTransformVersionCache` | `World/MeshTransformVersionCache.cs` | Immutable per-entity transform versions and their GPU production |
-| `MeshPassDesc`, `MeshPassId` | `Pass/` | One entry of a pass table (`lightMode`, `token`, queue range, sort key, `requireEntityFlags`, `requirePreviousTransforms`) and its index |
-| `MeshPassCache` | `Pass/MeshPassCache.cs` | Set table (`PassElementSetInfo`) and `elementToCommand`. Membership is the entity record plus that table. Two-phase command reuse and shader bindings |
-| `MeshCullingContext`, `MeshLODSelection`, `MeshCulling`, `MeshEntityGrid`, `MeshCellCullingJob` | `View/` | GPU culling record, LOD selection/packing, frustum classifier, cached static/dynamic spatial grid, and single CPU multi-view culling authority |
-| `MeshDrawListBuild` | `DrawList/MeshDrawListBuild.cs` | Chunked State-key count/allocate/scatter jobs, translucent gather/sort/merge jobs, and `SortKeyPacking` |
-| `MeshDrawCPUBackend`, `MeshDrawGPUBackend` | `Backend/` | World-owned backends: view batch upload, Hi-Z occlusion dispatch, list payloads, tight `InstanceFadeBase` storage, and indirect/procedural draw submission |
-| `MeshGraphExtension`, `MeshViewRegistry`, `MeshViewDesc` | `Graph/` | Per-builder graph extension, view batching, draw-list lifecycle, and `MeshOccluder` declarations. Neither a view nor a draw list is an `ERGResourceType` |
+Index spaces are entity, element set, set element, command, draw and instance; arrays are named `<from>To<to>`. An entity's index is also its transform slot on the CPU and the GPU.
 
 ### World
 
-`MeshWorld.BeginUpdate` opens one transaction and snapshots revisions and dirty pages. Each table logs the slot state before its first change. Callers describe an entity's immutable LOD chain and elements atomically via `MeshWorldUpdate.SetEntityElementSet`, which hashes and deduplicates matching `(MeshLODChain, canonical elements)` across entities into shared `MeshElementSet` records ref-counted per set (`m_SpanAllocator` frees zero-ref spans after commit). `Commit` first validates inputs and asks every pass cache to `Prepare` bindings for active dirty sets; a failure leaves the transaction open and `Dispose` rolls back cleanly. After `Prepare`, the transaction closes, reclaims killed entities, runs `PublishCommit` across pass caches, retires zero-ref sets/sections/materials, and applies pending mobility changes. `Rollback` replays logs in reverse, restores lookups, revisions and dirty pages.
+Structure and poses change on different paths. Structure (which entities exist, their flags, masks, element sets and material state) changes in one `MeshWorldUpdate` transaction. Every pass cache prepares before anything is published; a failure up to then leaves the transaction open and `Dispose` rolls it back. Publication itself cannot be rolled back. An entity takes its initial pose at creation; later poses are written outside transactions and have no undo. One case crosses over: registering a dynamic entity, or changing its `MeshEntityBounds`, recomputes its world box when the transaction publishes.
 
-Poses do not take part in transactions, with one exception: registering a dynamic entity, or changing its `MeshEntityBounds`, rewrites its world box at its last read transform when the commit publishes, marking its dirty pages and advancing `transformRevision`. `WriteEntityPose` writes one entity pose and advances `transformRevision`; a static entity also advances `staticPoseRevision` and `staticGridRevision`, a dynamic entity `dynamicGridRevision`. `UpdateDynamicPoses` reads every dynamic entity's `Transform` in an `IJobParallelForTransform`, writes changed poses by entity index and marks dirty pages in a second job, then completes that job because the caller reads the changed-page words. A changed dynamic pose advances `transformRevision` and `dynamicGridRevision`. `structuralRevision` covers entity flags and masks, set assignments and material routing. The cell grids do not read it. `staticGridRevision` advances for a static entity when it is created or deleted, when `Visible` or its layer, scene or rendering-layer mask changes, when its element-set presence changes between none and some, or when its pose is written. `dynamicGridRevision` advances for the same facts on a dynamic entity, for a changed dynamic pose, and for a `MeshEntityBounds` change (local box or world margin) of an entity that is already dynamic. Registering or unregistering a dynamic entity advances both grid revisions. Material state, a set-to-set swap, priority and flags other than `Visible` do not. `InvokeProxyUpdate` schedules the rebuild after `UpdateDynamicPoses` and does not wait. The build reads the entity tables and the culling jobs read the cell lists, so `BeginUpdate`, `WriteEntityPose` and `UpdateDynamicPoses` call `MeshEntityGrid.Complete` before they write; a build that no view consumed is completed there. `ShadowCasterBounds` completes that build once, then queries the grid one half at a time: a slot holds a static and a dynamic result, the static one is queried again when `staticGridRevision` changes, the dynamic one when `dynamicGridRevision` changes, and both when the shadow pass revision changes. Dynamic motion therefore never repeats the static walk. `InfinityRayTracingEnvironment.SyncGeometry` still reads `structuralRevision` and `transformRevision`. `MeshPassCache` maintains its own `revision`; a non-member edit or unrelated pass change leaves unaffected pass revisions unchanged.
+Readers do not subscribe to changes; they compare revisions:
+
+| Revision | Advances when | Readers |
+|---|---|---|
+| `staticGridRevision` | a static entity is created, removed or re-posed; its `Visible` flag or a mask changes; it gains its first or loses its last element set | cell grid, `ShadowCasterBounds` |
+| `dynamicGridRevision` | the same facts of a dynamic entity, and a change of its `MeshEntityBounds` | cell grid, `ShadowCasterBounds` |
+| `transformRevision` | any pose or world box is written; an entity is created, removed or changes mobility | transform versions (§6), ray tracing |
+| `structuralRevision` | an entity is created or removed; its flags, masks or element set change; a material's state changes | ray tracing |
+
+- A change of mobility advances both grid revisions. Dynamic motion never advances the static one, so the static cells and the static half of every caster query survive it.
+- The grid build and the culling jobs read the entity tables on workers. Whoever writes those tables calls `MeshEntityGrid.Complete` first. Culling depends on the build as a job; during recording only `ShadowCasterBounds` waits for it on the main thread.
 
 ### Pass
 
-Membership of an entity in a pass requires `(entity.desc.flags & desc.requireEntityFlags) == desc.requireEntityFlags`, a live element set, and `PassElementSetInfo.hasAny` for that set. The cache stores no per-entity set. `Prepare` and `Apply` read the transaction's first undo record as the old entity and the entity published at prepare time as the new one; a created entity has no old record. `MeshPassCache` resolves commands (`(section, material)`) and populates `elementToCommand` only for element sets with `eligibleEntityCount > 0` in that pass, releasing all replaced sets' old commands before acquiring new ones so freed command slots reuse immediately. State keys pack a per-cache shader-state rank (saturated to 15 bits so bit 63 stays clear), material slot and section slot. After a shader import, `MeshPassShaderUtility.NotifyShadersChanged` advances an epoch and each cache re-resolves pass indices before its next draw list.
+The pass table is pipeline data (R1): `PipelineCapabilities.meshPasses` reaches the world at construction, and a `MeshPassId` is an index into it. The mesh code never names a pass; the desktop table is `InfinityMeshPasses`. Lighting learns which entry holds the casters from `PipelineCapabilities.shadowCasterPass`.
 
-The pass table is pipeline data (R1): `PipelineCapabilities.meshPasses` reaches `MeshWorld` through `RenderContext` and `SceneWorld`, validated once (unique LightModes, queues within `[0, 5000]`) before allocation. `PipelineCapabilities.shadowCasterPass` identifies the shadow caster pass for `LightContext.Build`, `ShadowAllocator.Allocate` and `ShadowCasterBounds.Collect`. Desktop passes (`InfinityMeshPasses`) are Depth, GBuffer, Forward, Motion, Shadow, TranslucentDepth, TranslucentT0, T1, T2 and Emissive.
+An entity is in a pass when it has the flags the pass requires and its element set has an element that pass draws. That is evaluated from the entity and the set, and no per-entity result is stored, so spawning an entity whose set the pass already draws changes no command and uploads no pass table.
 
 ### Frame
 
-1. **Proxy update**: `SceneWorld.Update` runs one `MeshWorldUpdate` for queued component changes, followed by explicit static poses, `UpdateDynamicPoses`, and `ScheduleGridBuild`. Shader imports or shader swaps re-sync affected components and pass bindings.
-2. **Residency (`MeshWorld.UpdateResidency`)**: uploads dirty entity columns, the next immutable `MeshTransformVersion`, updated `ElementSetLevelRanges` (only when sets changed; entity spawns reusing an existing set skip pass/set table uploads), and stale `elementToCommand` tables.
-3. **`MeshWorld.BeginCamera`**: resets per-camera stats (`lodEvaluations`, `planeTests`, `lightPlaneTests`, `listDrawStats`).
-4. **Record (`RecordCamera`)**: prepares mesh motion, culls main views (`MeshOcclusionPass` via `CullMeshViews`), and inside each raster pass declares `CreateMeshDrawList(view, pass)`. Shadow passes batch cascade splits and local light faces via `CullMeshViews`. Creating a list freezes its pass cache `revision`, acquires buffer/list capacity from the pass's deduplicated worst-case bounds (`maxInstanceCount`, `maxFadingInstanceCount`; 0 fade bytes when `maxFadingInstanceCount == 0`), and declares graph dependencies.
-5. **Compile (`MeshViewRegistry.PrepareLive`)**: drops lists without a live consumer, schedules one `MeshCellCullingJob` chain per live `MeshViewBatch` read by any CPU or GPU list, and schedules each live list's CPU build jobs (`MeshStateCountJob` -> `MeshStateCPUAllocateJob` or `MeshStateGPUAllocateJob`, plus `MeshStateCPUWriteJob` on CPU or `MeshTranslucentGatherJob` for `TranslucentColor`) depending on its batch culling job. The culling job is `IJobParallelForDefer` over the static and dynamic cell lists and depends on the grid build; the scheduling thread does not read the cell count. Each count job clears its own chunk row. The chunk count is the worker count, at least one, and at most the 4 MB counter cap and the entity count. Both CPU Direct and GPU Indirect share the same CPU culling and State-key draw-slot computation.
-6. **Execute**:
-   - **CPU Direct**: `UploadMeshData` completes the list's `MeshStateCPUWriteJob` (or translucent sort/merge) and uploads compacted `instanceToEntity` and (when `fadeCount > 0`) tight `instanceFade`; the raster consumer sets `InstanceOffset` and `InstanceFadeBase` and submits one `DrawMeshInstancedProcedural` per non-empty `MeshDrawCall`.
-   - **GPU Indirect**: `UploadMeshView` uploads the batch's `viewMask` and `lodSelection` buffers once per batch; if a GPU view has an occluder, `ComputeMeshView` dispatches `MeshViewOcclusion` / `MeshViewOcclusionHistory` to test surviving entities against Hi-Z into a per-view mask. `ComputeMeshDrawList` uploads the CPU-allocated occupied `MeshDrawCall` indirect args and `commandSlotInfo`, then dispatches `WriteDrawList` (or `WriteDrawListRemainder`, one thread per entity) under the `MESH_FADING` local keyword iff `maxFadingInstanceCount > 0`, appending visible instances via `InterlockedAdd` along entity -> element set (`_EntityElementSet`) -> level ranges (`_ElementSetLevelRanges`) -> `elementToCommand`. The raster consumer issues one `DrawMeshInstancedIndirect` per occupied `MeshDrawCall` — emitting zero empty indirect draws on non-occluded views.
-7. **`MeshViewRegistry.ReleaseAll`**: completes in-flight jobs, returns pooled CPU scratch/arrays, retires GPU/CPU buffer payloads behind the submit fence, and `FlushRetired` returns retired allocations to `ResourcePool`.
+| Step | What it settles |
+|---|---|
+| Proxy update, once per `Render` | One transaction for all queued component edits, then static poses, then dynamic poses, then the grid build, which is scheduled and not awaited |
+| `UpdateResidency` | GPU columns and the next transform version. Recorded work keeps the version it was recorded with |
+| Record | Passes cull views and create lists. A new list rents its buffers from the pass's worst case and freezes the pass cache's revision; a cache that changes before execution makes the list throw |
+| Compile | A list without a live consumer is released and produces nothing. Each batch that a live list reads is culled once, then each list is built from it, all on workers |
+| Execute | Producers complete the jobs, upload and dispatch. Raster consumers only submit draws |
+| Release | Buffers return to `ResourcePool` behind the submission's fence |
+
+Adjacent views of one `CullMeshViews` call that share a level-of-detail projection form a batch of up to 32. An occluded view refines a batch result against a Hi-Z pyramid; a remainder view is derived from two occluded views and culls nothing. The camera's use of them is in §4.
 
 ### LOD
 
-An entity carries a `MeshLODChain` of 1 to 8 levels in `LODGroup` semantics: level *i* draws while screen size >= `screenSize[i]`, bounds strictly decrease, and below the last positive bound nothing draws. `MeshLODSelection.Select` and `Pack` write one uint word per entity: `0` when culled, or `1 | level << 8 | fade << 16`, with `65535` for stable and the cross-fade band quantized to `[0, 65534)`. Opaque passes with `ditherLODTransitions` draw the outgoing level `+f` and incoming level `-f` inside `fadeWidth`; `LODDitheringTransition` keeps complementary pixels. Fading draws store per-instance factors tightly after `totalStable` in `instanceFade`, read by `SetupInfinityInstance` as `InstanceFade[unity_InstanceID - InstanceFadeBase]` under `INFINITY_LOD_DITHER`. Ray tracing uses LOD 0.
+The levels follow `LODGroup` semantics, described in the Manual. Two encodings are shared between C# and HLSL and change on both sides together:
+
+- The visibility word of an entity is `0` when culled, otherwise `1 | level << 8 | fade << 16`: a cross-fade scaled by `65534`, or `65535` for none. `MeshLODSelection` writes it; the CPU list builds and `Compute_MeshDrawPipeline.compute` read it, and the shader repeats both constants.
+- A dithering pass draws the outgoing level with factor `+f` and the incoming one with `-f`, so `LODDitheringTransition` keeps complementary pixels. Fading instances follow the stable ones, with their factors packed from `InstanceFadeBase`; `Shaders/Library/GPUScene.hlsl` reads them for passes compiled with `INFINITY_LOD_DITHER`.
 
 ### Content
 
-`MeshComponent` draws a `MeshAsset`: `meshes[i]` is LOD *i*, `lODInfos[i].screenSize` its lower bound, `lODInfos[i].materialSlot[s]` the submesh slot, and `fadeWidth` the cross-fade band width. Assigning an asset copies default materials once into the component. Components share cached geometry tables per `MeshAsset`; structural or geometry edits update entities through `SceneWorld.Update` via `SetEntityElementSet`. A drawn material that displaces vertices (the `_WIND` feature, `MaterialRouteUtility.ReadMeshDisplacement`) puts the entity in the motion pass whatever its motion setting and widens its bounds (§8 Wind).
+`MeshComponent` draws a `MeshAsset`; edits reach the world only through the proxy update. A drawn material that displaces vertices puts its entity in the motion pass whatever the component's motion setting and widens its bounds (§8 Wind).
 
 ### Backends and shaders
 
-`EMeshDrawBackendPolicy` is `Auto`, `CPUDirect`, or `GPUIndirect`. A diagnostics/probe override wins, then Rendering Debugger, then the pipeline asset. `MeshWorld.SelectBackend` selects `GPUIndirect` for non-`TranslucentColor` passes when compute and instancing are supported, and forces `CPUDirect` for `TranslucentColor` (which needs exact distance order). Composed surfaces with a mesh-instancing profile (Surface, LayeredSurface, Hair) and Shader Graph Lit declare `InfinityMeshInstancing = True` with `#pragma instancing_options procedural:SetupInfinityInstance renderinglayer`. `ERenderingLayer : byte` (`Everything = 0x0F`) filters light channels and shadow casters through culling and the sideband.
+The base resolves the requested policy once per camera: a diagnostics override wins, then the Rendering Debugger, then the pipeline asset. `MeshWorld.SelectBackend` turns it into a backend per pass and device. Translucent color always records on the CPU, because the GPU's atomic append keeps no order. The choice changes cost, not the image (P6). A shader takes part by declaring `InfinityMeshInstancing = True` (§8).
 
 ```csharp
 Span<MeshViewDesc> views = stackalloc MeshViewDesc[1];
