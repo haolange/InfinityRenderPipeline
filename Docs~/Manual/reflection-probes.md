@@ -1,7 +1,7 @@
 # Reflection probes
 
-Unity's **Reflection Probe** component (Baked, Custom or Realtime) works unchanged. InfinityRP adds the probes to its
-clustered light list and blends them per pixel in Deferred and Forward shading:
+Unity's **Reflection Probe** component (Baked, Custom or Realtime) works unchanged. InfinityRP keeps the probes in a
+cluster list of their own and blends them per pixel in deferred, forward and translucent shading:
 
 - **Priority**: probes are sorted by **Importance** (higher first), then by volume (smaller first). A pixel takes
   probes front to back until their weights reach 1; the remainder comes from the atmosphere sky.
