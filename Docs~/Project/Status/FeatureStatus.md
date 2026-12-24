@@ -108,7 +108,7 @@ No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRec
 
 ## Open across features
 
-- Everything since the last full runs, in particular 2026-12-23: Editor compile and domain reload after the access modifiers (`b25664e`), a full EditMode run, `unity command global` against the changed CLI descriptions and `infinity_reload_status`. The mobility fix of 2026-12-24 and its tests, `MeshMotionHistoryTests.MobilityChange_OfAnUnmovedEntity_PublishesNoVersion` and `MeshComponentRegistrationTests.TurningStatic_TakesThePoseOfTheSameFrame`, have not been compiled.
+- Everything since the last full runs, in particular 2026-12-23: Editor compile and domain reload after the access modifiers (`b25664e`), a full EditMode run, `unity command global` against the changed CLI descriptions and `infinity_reload_status`. The mobility and transform-version fixes of 2026-12-24 and their tests, `MeshMotionHistoryTests.MobilityChange_OfAnUnmovedEntity_PublishesNoVersion`, `MeshMotionHistoryTests.FailedVersionAllocation_KeepsThePendingVersion` and `MeshComponentRegistrationTests.TurningStatic_TakesThePoseOfTheSameFrame`, have not been compiled.
 - DXC, FXC and Vulkan shader compile checks. The last DXC run is 2026-12-06.
 - `test_static_check.py` on Windows: five path-separator and symlink failures on 2026-12-06, not run there since.
 - Windows: single-event payloads in the Frame Debugger export, and a capture of the Editor window.

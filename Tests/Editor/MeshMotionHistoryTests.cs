@@ -139,6 +139,26 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        // The second residency update folds the pending version into a larger one; the disposed pool makes its allocation fail.
+        [Test]
+        public void FailedVersionAllocation_KeepsThePendingVersion()
+        {
+            Create(1); m_World.UpdateResidency();
+            var pending = m_World.transformVersions.current; ulong revision = pending.revision; int changeCount = pending.changeCount;
+            UnityEngine.GraphicsBuffer matrices = pending.matricesHandle.buffer, generations = pending.generationsHandle.buffer;
+            while (m_World.entityHighWater <= matrices.count) Create(2);
+            m_Pool.Dispose();
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                Assert.Throws<System.ObjectDisposedException>(() => m_World.UpdateResidency(), "A retry must allocate again, not skip the version.");
+                Assert.AreSame(pending, m_World.transformVersions.current);
+                Assert.AreEqual(revision, pending.revision);
+                Assert.AreEqual(changeCount, pending.changeCount);
+                Assert.AreSame(matrices, pending.matricesHandle.buffer);
+                Assert.AreSame(generations, pending.generationsHandle.buffer);
+            }
+        }
+
         [Test]
         public void ResidencyRejectsOpenTransaction_WithoutPublishingVersion()
         {
