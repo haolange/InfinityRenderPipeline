@@ -224,6 +224,7 @@ Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/
   with a separable Gaussian blur and light-bleeding reduction (`Compute_ShadowMoment.compute`, `ShadowMoments.hlsl`).
 
 ### Removed
+- The raw verification evidence under `Docs~/Record/Evidence` (421 captures, results, logs and archives, 198 MB). The reports stay, and the folder's README names the commit that holds the files.
 - `InfinityLit.shader`, `InfinitySkin.shader`, `InfinityUnlit.shader`, `TerrainLit*.shader` and `TerrainLitInclude.hlsl`; `BSDF.hlsl`, `ShadingModel.hlsl`, `SurfaceLighting.hlsl`, `ImageBasedLighting.hlsl`, `IndirectComposition.hlsl`, `Lightmap.hlsl`, `GeometryColor.hlsl`, `GBufferOutput.hlsl`, `ForwardOutput.hlsl`, `NativeMotion.hlsl` and the InfinityLit/InfinitySkin material includes; the unused `BCCompress.hlsl` and `ETCCompress.hlsl`.
 - The offline look-up table baker (`DrawSystemLUT.shader`, `M_SystemLUT.mat`, the `System_LUT` and `Prefilter` textures) and the orphaned `M_DefaultLit.mat` and `M_ShadowScatter.mat`.
 - `InfinityLitGUI`, `InfinitySkinGUI` and the Apply Surface Route State menu; `_PixelDepthOffset`, `_ZTest` and `_ZWrite`, which never took effect.
