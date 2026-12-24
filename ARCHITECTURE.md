@@ -269,77 +269,104 @@ cmdEncoder.SubmitMeshDrawList(passData.meshDrawListHandle);
 
 ## 8. Materials and the opaque color path
 
-### Infinity Shader
+### Surface shaders
 
-A surface shader is a composition. `.infinityshaderlib` files (`Shaders/Composition/`) declare geometry, surface and shading components, features, passes and pass sets; a `.infinityshader` (`Shaders/Surface/`) picks one geometry, one surface and one shading component, its features, pass sets, instancing profile, tags, inspector, parameters and presets. The language is specified in [Docs~/Manual/shader-authoring.md](Docs~/Manual/shader-authoring.md). The engine-free compiler (`Editor/ShaderComposition/Core/`, `ShaderCompositionCompiler`) parses, resolves, validates, lays out one `UnityPerMaterial` block packed to 16 bytes and identical in every pass, specializes stage inputs and keywords per pass and writes ShaderLab and a `MaterialSchema`. `InfinityShaderImporter` (a `ScriptedImporter`) compiles in memory with `ShaderUtil.CreateShaderAsset`, adds the shader as the main object under the identifier `MainAsset` (local file ID `-6465566751694194690`, the one Shader Graph's main shader has), and adds the schema (`InfinityMaterialSchemaAsset`) and the generated text as sub-assets. Each library and dependency shader is a source dependency; Unity tracks the `#include` files. A failed composition logs file:line:column diagnostics and imports an explicit `Hidden/InfinityPipeline/CompositionError/<name>` shader. `ShaderCompositionCompiler.Version` is the importer version: a compiler change bumps it so every composition reimports. Each composition has a reviewed snapshot under `Tests/Editor/ShaderComposition/Snapshots~/` whose header records the compiler source hash, the version and every input's hash (`compositionsnapshot`); Tools/ShaderComposition~ runs the same compiler and its tests without Unity.
+A surface shader is a composition: an `.infinityshader` picks one geometry, one surface and, when it is lit, one shading component, with features, passes and parameters, from the libraries in `Shaders/Composition/`. An engine-free compiler (`Editor/ShaderComposition/Core/`) writes its ShaderLab and the schema the inspector reads. The language, the functions each component defines and the snapshots are in the Manual ([Shader authoring](Docs~/Manual/shader-authoring.md)).
 
-The HLSL library is layered, and dependencies point down:
+| Shader | Shading model | Routes and stages | `MeshComponent` draws it |
+|---|---|---|---|
+| `InfinityPipeline/Surface` | Surface | Deferred, Forward, T0–T2 | yes |
+| `InfinityPipeline/LayeredSurface` | Surface | Deferred, Forward | yes |
+| `InfinityPipeline/Hair` | Fiber | Forward | yes |
+| `InfinityPipeline/Unlit` | none | `SRPDefaultUnlit` and T2, no routing | no |
+| `InfinityPipeline/TerrainLit`, with its base, add and basemap shaders | Surface | Deferred | no, Unity draws terrain |
+| Shader Graph Lit | Surface | Deferred, Forward, T0–T2 | yes |
 
-| Layer | Files | Role |
+`InfinityPipeline/Decal` and `InfinityPipeline/RasterReflection` (§9) are hand-written ShaderLab.
+
+- The importer adds the shader under the identifier `MainAsset`. The local file ID that follows from it is what every material of a composed shader stores, so the identifier never changes.
+- A keyword the material owns is `shader_feature_local`, one Unity sets on the material is `multi_compile_local`, and a pipeline capability is a global `multi_compile` on the pass.
+- Material maps share samplers (`sampler(_BaseMap)`, one per layer of LayeredSurface), to stay within the 16 of a stage.
+
+`Shaders/Library` is layered, and includes point down:
+
+| Layer | Files | Knows |
 |---|---|---|
-| Foundation | `BSDF/*` (Fresnel, Microfacet, Diffuse, Sheen, Fiber, ThinFilm, Transmission), `Lighting/LightSample`, `LightVisibility`, `BakedLighting`, `EnvironmentQuery`, `ScreenSpaceLighting`, `Shading/ShadingLookup`, `DiffusionProfile`, `LightingResult` | Lobes without `saturate`, emitter samples, shadows and baked visibility, baked sources (lightmap, APV, LPPV, probes), sky and probes, screen-space signals and their composition, look-up tables |
-| Material | `Material/SurfaceData`, `SurfaceBlend`, `DecalLook` | `SurfaceData` with feature fields compiled only where their keyword is on; the blends decals, layers and terrain share; the decal look every decal path encodes |
-| Shading model | `Shading/SurfaceShading`, `FiberShading` | One per program (`INFINITY_SHADING_MODEL`); fixed names `PrepareShading`, `EvaluateDirectLight`, `GeometryDiffuseColor`, `EvaluateEnvironmentDiffuse`, `EvaluateEnvironmentSpecular`, `ExportSurfaceProxy`, `SubsurfaceProfile`; Surface adds `SurfaceFromProxy` and `SurfaceInterfaceTransmittance` |
-| Integration | `Lighting/LightIntegration` | The direct-light loop: enumeration, window, cookies, visibility asked only for nonzero model results; it names no material |
-| Pass | `Pass/GBufferShading`, `ForwardShading`, `TranslucentShading`, `SurfaceDecals`, and the entries `Pass/*Pass.hlsl` | One shading core per pass family, shared by compositions and Shader Graph |
-| Geometry and surface components | `Geometry/MeshGeometry`, `TerrainGeometry`, `WindDeformation`; `Material/StandardSurface`, `LayeredSurface`, `HairSurface`, `UnlitSurface`, `TerrainSurface`, `TerrainBaseSurface` | Requirement-driven attributes and varyings, and the wind deformation of mesh vertices; the surface a material evaluates |
+| Pass | `Pass/` | The shading cores (`*Shading.hlsl`, `SurfaceDecals.hlsl`), shared by compositions and Shader Graph, and the composed pass entries (`*Pass.hlsl`), which Shader Graph does not use |
+| Integration | `Lighting/LightIntegration` | The direct-light loop; it names no material |
+| Shading model | `Shading/SurfaceShading`, `FiberShading` | How a surface reflects one light and the environment. One per program, called through fixed names |
+| Components | `Geometry/`, the `*Surface` files of `Material/` | Vertex inputs and wind; the surface a material evaluates |
+| Material | `Material/SurfaceData`, `SurfaceBlend`, `DecalLook` | What a surface is, and the one way layers, terrain and decals mix |
+| Foundation | `BSDF/`, the rest of `Lighting/` and `Shading/` | Lobes, light samples, visibility, baked light and sky, screen-space signals, look-up tables |
 
-A component declares no material parameter: the compiler declares every parameter and texture of the composition. Engine-provided bindings (the terrain constant buffer, heightmap, layer and holes textures) are declared by the component that consumes them. Material textures share samplers by group (`sampler_BaseMap`; one per LayeredSurface layer) to stay within 16 per stage. A feature that gates a stage input must be a vertex-and-fragment feature; the compiler rejects a fragment-only keyword that changes the varyings.
+`ShadingLookupPass` registers three products for every camera before the first lit pass: the DFG table, the diffusion profile buffer and the pre-integrated skin table. `ShadingLookupTables` owns them as a frame transaction and rebuilds the last two when the asset's profiles change.
 
-Keyword classes: a structural feature is `shader_feature_local`, owned by the material (`_NORMALMAP`, `_COATING`); a keyword the engine sets on the material is `multi_compile_local` (terrain holes `_ALPHATEST_ON`); a pipeline capability is a global `multi_compile`. A feature keyword enters only the pass kinds it declares.
+### Routing
 
-| Shader | File | Content |
+A material's route and stage are two serialized properties, `_SurfaceRoute` (0 Deferred, 1 Forward) and `_TranslucentStage` (0 opaque, 1 T0, 2 T1, 3 T2). What its shader allows is in subshader tags, so C# needs no list of shaders:
+
+| Tag | Comes from | Used for |
 |---|---|---|
-| `InfinityPipeline/Surface` | `Surface.infinityshader` | Metallic-roughness GGX over Lambert with base, normal, mask (R metallic, G occlusion, A roughness), occlusion and emission maps, alpha clip, cull mode, the vertex feature `_WIND`, and the features `_ANISOTROPY`, `_COATING`, `_SHEEN`, `_SUBSURFACE_SCREENSPACE` or `_SUBSURFACE_PREINTEGRATED`, `_TRANSMISSION`, `_MULTILOBE`, `_IRIDESCENCE`; presets Standard, Skin, Skin Pre-integrated, Cloth, Silk, Brushed Metal, Coated, Foliage, Glass |
-| `InfinityPipeline/LayeredSurface` | `LayeredSurface.infinityshader` | Two to four Surface layers blended by vertex color or a mask, optional height blend and coating |
-| `InfinityPipeline/Hair` | `Hair.infinityshader` | The Fiber model, forward only |
-| `InfinityPipeline/Unlit` | `Unlit.infinityshader` | Emission only: `SRPDefaultUnlit` and translucent T2 |
-| `InfinityPipeline/TerrainLit` and its base, add and basemap-generation shaders | `TerrainLit*.infinityshader` | Unity terrain splats on the deferred route |
+| `InfinityRoutes` | the shading component | the routes a material may take; a shader without it cannot be routed |
+| `InfinityForwardKeywords` | features marked `forward` | an enabled one forces Forward |
+| `InfinitySubsurfaceKeyword` | the shading component | screen-space scattering: stencil bit 2, opaque only |
+| `InfinityVertexDisplacement`, `_KEYWORD:_BoundProperty` | features with a `displacement` | motion vectors every frame, and the culling margin (Wind below) |
+| `InfinityTextureKeywords`, `_Texture:_KEYWORD` | features marked `auto`; written by hand in Decal | `MaterialKeywordUtility` turns the keyword on while the map is assigned |
+| `InfinityMeshInstancing` | `meshinstancing` | whether a `MeshComponent` may draw the shader |
 
-`InfinityPipeline/Decal` and `InfinityPipeline/RasterReflection` remain hand-written ShaderLab. Surface, LayeredSurface and Hair declare `InfinityMeshInstancing = True` with `instancing_options procedural:SetupInfinityInstance renderinglayer` and serve both renderer lists and `MeshComponent`; Unlit and terrain do not.
+The compiler writes them; a Shader Graph Lit target writes the first and the last. `MaterialRouteUtility.RouteEnablesPass` maps route and stage to passes for both consumers: the pass enables on the material, which renderer lists read, and the pass caches of the mesh pipeline.
 
-**Shading.** The Surface model shades every lit pass. `PrepareShading` reads the split-sum terms from the shading look-up table and multiplies every GGX lobe by its multiple-scattering compensation `1 + F0 (1 / (scale + bias) - 1)`, for direct light and image lighting alike. A coat or sheen attenuates the layers below by its directional albedo. Transmission is thin-sheet diffuse transmission of back-face irradiance. Pre-integrated skin replaces the cosine of point, spot and directional lights with the profile's slice of the pre-integrated table at the surface curvature. Material occlusion scales indirect diffuse only, in both routes; specular occlusion uses screen occlusion. The proxy GBuffer B stores (`ExportSurfaceProxy`) takes a coat's roughness by coverage and the base normal; hair stores a view-facing normal.
-
-**Shading look-up tables.** `ShadingLookupTables` (`Runtime/Pipeline/Context/`, a frame transaction like `AtmosphereSharedCache`) owns three products that `ShadingLookupPass` records with `Compute_ShadingLookup.compute` before the first lit pass: the DFG table (`R16G16B16A16_UNorm`, 128², u = N·V, v = perceptual roughness: GGX scale and bias with the models' visibility, Charlie sheen albedo), produced once; the diffusion profile buffer, uploaded from the asset's profiles whenever they change; and the pre-integrated skin table (one 128² slice per profile, the Penner ring integral of the profile's Burley distribution), produced with the buffer. Pending products commit when the queue accepts the frame; every camera registers the three handles (`InfinityShaderIDs.ShadingLookup`, `PreIntegratedSkin`, `DiffusionProfiles`) for the passes that read them.
-
-**Routing.** Every routed shader carries its routes in subshader tags that the compiler or the Shader Graph target writes: `InfinityRoutes` (`Deferred Forward` or `Forward`), `InfinityForwardKeywords` (features that need forward shading), `InfinitySubsurfaceKeyword`, `InfinityTextureKeywords` (`_Texture:_KEYWORD` pairs) and `InfinityVertexDisplacement` (`_KEYWORD:_BoundProperty` pairs of features that move vertices, from a feature's `displacement`). `MaterialRouteUtility` reads the tags once per shader into a cache that `ShaderImportNotifier` clears on import. `_SurfaceRoute` is Deferred (0) or Forward (1). `_TranslucentStage` is None (0), T0 (1), T1 (2) or T2 (3). `Read` rejects fractional, non-finite and out-of-range values, a route the shader does not offer, a deferred route with a forward keyword enabled, a screen-space subsurface material on a translucent stage and a routed shader without tags. `ApplyPassState` is the operation that writes the route a forward keyword forces, renderer pass enables after a route, stage or feature change, and the GBuffer stencil reference `_StencilRefGBuffer`: Deferred 2, Forward 0, Forward with screen-space subsurface 4. It also sets the material override tag `AlwaysRenderMotionVectors` while a displacement feature is enabled, and otherwise removes the override so the shader's own tag stands. The cached mesh route of a material holds its displacement bound (the largest bound property of its enabled displacement features). `routingChanged` is raised for a change, for the first successful read of a material (a failed read caches nothing, so a component that refused the material waits for it), and when `ApplyPassState` or `NotifyRoutingChanged` finds a cached material no longer reads: the cache is dropped and the failure raised, so components read it again and refuse it instead of keeping the last valid route. A material's feature state is its local keywords; presets are not stored, and the inspector shows the preset the keywords match. `MaterialKeywordUtility.ApplyTextureKeywords` sets texture keywords from assigned maps; the inspector, the upgraders and `Tools/AssetUpgrade~` call it. `ShaderGUI.ValidateMaterial` does not write serialized state.
+`ApplyPassState` writes the state derived from the two properties, the routing tags and the emission color: the route a keyword forces, pass enables, the GBuffer stencil reference `_StencilRefGBuffer`, the render queue, `RenderType` and `AlwaysRenderMotionVectors`. It validates all of it before the first write. `routingChanged` tells mesh components to read a material again. A material that no longer reads loses its cached route and is refused; the last valid route is not kept.
 
 ### Opaque color path
 
 What a later pass can compute again from the GBuffer, depth, lights and probes is not stored. What it cannot, the geometry draw writes once. Deferred and forward share one geometry draw and one representation.
 
-| Target | Format | Writer | Content |
+| Target | Format | Written by | Content |
 |---|---|---|---|
-| GBuffer A | `R8G8B8A8_SRGB` | `RasterGBuffer`, direct decals | albedo, roughness |
-| GBuffer B | `R8G8B8A8_UNorm` | `RasterGBuffer`; a GBuffer-target decal blends metallic and a clip-replace writes the whole sample | octahedral normal 8+8, metallic, specular level |
-| Scene Color (`LightingBuffer`) | `B10G11R11_UFloatPack32` | `RasterGBuffer`, then deferred shading, emission, forward shading and screen-space scattering | indirect diffuse, then direct and environment, then emission, then a forward pixel's complete shading |
-| Sideband | `R8G8B8A8_UNorm`, allocated only for a reader | `RasterGBuffer`; R rewritten by forward shading | R forward diffuse share (0 on a deferred pixel), G and B baked visibility of mixed lights 1 and 2, A light channels (high nibble) and subsurface profile 1..15 (low nibble, 0 = none) |
-| Depth-stencil | `D24S8` or `D32FS8` | depth prepass, terrain included; stencil by `RasterGBuffer` and `RasterMotion` | stencil bit 0 object motion, bit 1 deferred, bit 2 subsurface |
+| GBuffer A | `R8G8B8A8_SRGB` | `RasterGBuffer`, direct decals (§9) | albedo, roughness |
+| GBuffer B | `R8G8B8A8_UNorm` | `RasterGBuffer`, direct decals (§9) | octahedral normal 8+8, metallic, specular level |
+| Scene Color (`LightingBuffer`) | `B10G11R11_UFloatPack32` | the passes below, in order | lit color |
+| Sideband | `R8G8B8A8_UNorm`, allocated only for a reader | `RasterGBuffer`; R by `RasterForward` | R diffuse share of a forward pixel, 0 on a deferred one; G and B baked visibility of the two mixed directional lights; A light channels (high nibble) and subsurface profile 1..15 (low nibble, 0 = none) |
+| Depth-stencil | `D24S8` or `D32FS8` | depth prepass, terrain included; stencil below | depth, pass admission |
 | Motion | `R16G16_SFloat` | `RasterMotion` | velocity; no previous depth |
 
-The Scene Color capability check requires Render and LoadStore on every graphics API. `SystemInfo` Sample for `B10G11R11_UFloatPack32` is not an authority: Metal reports it false and samples the format, and Direct3D 12 feature level 12.0 requires shader sampling of `DXGI_FORMAT_R11G11B10_FLOAT` where this Editor also reports Sample false. Vulkan is `TODO(UNVERIFIED)`. The depth-stencil attachment requires Render on its combined format and StencilSampling on the R8_UInt view that Core RP exposes.
+| Stencil bit | Written by | Tested by |
+|---|---|---|
+| 0 object motion | the object motion draw | camera motion, `NotEqual` |
+| 1 deferred | `RasterGBuffer`, `WriteMask 6`: `Ref 2` | deferred shading and emission |
+| 2 subsurface | the same draw: `Ref 4`; plain Forward writes `Ref 0` | screen-space scattering |
+| 3–7 | user passes; the depth prepass clears all eight bits | user passes |
 
-Surface Stencil uses Core RP's `GetStencilValue` on the plane bound as `RenderTextureSubElement.Stencil`. Direct3D 12 reads the green component under Unity's shared Direct3D HLSL define. Vulkan and Metal read red. The Direct3D 12 mapping is documented by [Unity's stencil plane API](https://docs.unity3d.com/6000.6/Documentation/ScriptReference/Rendering.RenderTextureSubElement.Stencil.html). Platform test results are in FeatureStatus.
+The stencil admits passes and holds no lighting, visibility or channel state. `Stencil.hlsl` and `StencilBits` hold the same constants. Every pipeline stencil block states both masks inside `0x07`, because Unity's default is 255 (`stencilmask`).
 
-The four geometry color targets are 128 bits per pixel (`EffectivePipelineConfiguration`: `GBufferAFormat`, `GBufferBFormat`, `SceneColorFormat`, `SidebandFormat`, `MotionFormat`, `MaxDiffusionProfiles = 15`). The stencil admits passes and holds no lighting, visibility or channel state. `STENCIL_PIPELINE_MASK` is `0x07`: bit 0 object motion, bit 1 deferred, bit 2 subsurface. Bits 3–7 (`STENCIL_USER_MASK` `0xF8`) belong to user passes; every pipeline `ReadMask` and `WriteMask` stays inside `0x07`, and an omitted mask is rejected because Unity's default is 255 (`stencilmask` reads hand-written shaders and composition snapshots). The GBuffer pass writes bits 1 and 2 under `WriteMask 6` (Deferred `Ref 2`, Forward `Ref 0`, screen-space subsurface `Ref 4`), the object motion draw bit 0, camera motion tests `NotEqual` bit 0, deferred shading `Equal` bit 1 through the stencil plane, screen-space scattering `Equal` bit 2. The same constants are `StencilBits` in C#.
+Scene Color is built in this order:
 
-`ViewContext.sideband` is the single authority for the sideband: it exists when the asset enables rendering layers, a mixed light with baked visibility records, or subsurface scattering records. The sideband is cleared to zero; uncovered pixels have no light channels or diffusion profile. Without the attachment no shader reads or writes it and readers use the defaults of `Sideband.hlsl` (visibility 1, all channels, profile 0, share 0). R is the forward diffuse share of Scene Color, 8-bit linear. Geometry writes 0. Deferred shading does not read or write R. Forward shading writes the share of its whole color under `ColorMask R 1`. Screen-space scattering is the last reader.
+| Pass | Pixels | Scene Color becomes |
+|---|---|---|
+| `RasterGBuffer` | every lit opaque surface, on the prepass depth | indirect diffuse: `GeometryDiffuseColor` · `EnvironmentIrradiance` · material occlusion |
+| `RasterDeferredShading` | bit 1 | `rgb + color · a`: direct light, environment specular and SSGI are added; `a` keeps the indirect diffuse that occlusion and SSGI leave |
+| `RasterEmissive` | bit 1, where the material enables the pass | emission added |
+| `RasterForward` | forward materials, `ZTest Equal` | replaced by the complete shading, emission included; the diffuse share goes to sideband R |
+| `RasterSubsurfaceScattering` | bit 2 | the diffuse share blurred (§11) |
 
-Every surface-shading pass reads the frame through `SurfaceLightingInputs` (`Runtime/Pipeline/Pass/Lighting/`) with its consumer policy: Deferred reads the screen-space signals, light loop, shadows, analytic shadow, raster reflection, probes, sky and the DFG table; Forward also reads the sky SH, the pre-integrated table, the profile buffer and the renderer's baked lighting; Translucent reads no opaque screen-space signal and no contact shadow. The pass sets every keyword its family declares, on or off: `INFINITY_AO`, `INFINITY_SSGI`, `INFINITY_SSR`, `INFINITY_CONTACT_SUN`, `INFINITY_CONTACT_MASK`, `INFINITY_RASTER_REFLECTION` (opaque) and `INFINITY_ANALYTIC_SHADOW` (all).
-
-- **Geometry** (`GBufferShading.hlsl`, `ShadeGBuffer`): Scene Color = `GeometryDiffuseColor` · `EnvironmentIrradiance` · material occlusion. Emission is not stored here. `EnvironmentIrradiance` (`EnvironmentQuery.hlsl`) is the source `FetchBakedLighting` found (lightmap, APV, light-probe proxy volume or probes) evaluated at the normal, else the dynamic sky SH; a dynamic GI source replaces that one function. G and B take the renderer's shadowmask at `_MixedLightChannels`; A takes `unity_RenderingLayer` (or the entity layer) and the profile. Sideband R is 0.
-- **Deferred** (`RasterDeferredShading`, full-screen triangle, `Blend One SrcAlpha`, stencil `Equal` bit 1): rebuilds the Surface model from the proxy (`SurfaceFromProxy`) and does not read Scene Color in the shader. The blend destination is the geometry indirect term I. `rgb` is direct light (`EvaluateDirectLighting`) plus environment specular (`EvaluateEnvironmentSpecular`: raster reflection over probes and sky, Lagarde roughness-aware specular occlusion, then replaced by SSR by the larger of its confidence and directional occlusion, times the compensated split-sum albedo) plus diffuse color times premultiplied SSGI. `a` is occlusion times one minus the SSGI confidence; with no SSGI, `a` is the occlusion, so the blend keeps I · ao, the same result as `ComposeIndirectDiffuse` in forward. Occlusion is GTAO or RTAO times analytic indirect occlusion. Pixels without bit 1 are not drawn. The pass does not write the sideband.
-- **Emission** (`RasterEmissivePass`, `ZTest Equal`, `Blend One One`): material routing enables the pass for deferred opaque composed surfaces with any `_EmissionColor` channel above zero, and for every deferred opaque Shader Graph Lit material. The pass adds emission where stencil bit 1 equals `StencilBits.Deferred`, even when a material's pass-enable state is stale. Its write mask is zero and its read mask stays within `0x07`, leaving user bits 3–7 untouched.
-- **Forward** (`RasterForward`, `ZTest Equal`, blending off, `ForwardShading.hlsl` `ShadeForward`): every forward material writes the complete shading, emission included, from its own per-object baked data, and the share to sideband R under `ColorMask R 1`.
-- **Screen-space scattering** (§11) blends `t·blur(C·R) + C·(1 − t·R)`.
-
-`RecordDeferredLightingCapture` transfers `DeferredLighting` between deferred shading and `RasterEmissivePass`. Its image excludes deferred emission.
+- Deferred shading rebuilds the Surface model from the GBuffer (`SurfaceFromProxy`) and reaches the stored indirect term only as its blend destination. The blend gives what `ComposeIndirectDiffuse` gives in forward; the two change together.
+- `EnvironmentIrradiance` is the surface's baked source, else the sky. A dynamic GI source replaces that one function.
+- Material occlusion scales indirect diffuse only, in both routes. It is not stored, so specular occlusion comes from the screen signal.
+- The `DeferredLighting` capture sits between deferred shading and emission, so its image has no deferred emission.
+- `SurfaceLightingInputs` declares and binds the lighting inputs of the deferred, forward and translucent passes. `GBufferPass` binds its own: what `RasterGBuffer` needs for the baked and sky irradiance. A translucent surface reads no signal of the opaque depth: ambient occlusion, SSGI, SSR, contact shadows or raster reflection.
+- `ViewContext.sideband` alone decides whether the sideband exists: with rendering layers, a recorded mixed light, or recorded subsurface scattering. Without it readers take the defaults of `Sideband.hlsl`: full visibility, all channels, no profile, no diffuse share.
 
 Not stored by design: a separate baked diffuse or 4-channel shadowmask target, surface route or flag bits, per-pixel subsurface thickness, material occlusion, indirect diffuse or specular targets, an SSR/SSGI composite target.
 
-**Native terrain.** Unity Terrain uses the deferred route. `TerrainLit` and `TerrainLitBase` draw `RasterDepthPass` (with holes) in the native depth renderer list, then their GBuffer pass tests `ZTest Equal` without writing depth; the additive splat pass tests the same depth and adds its weighted base color. A TerrainLayer mask is R metallic, G occlusion, B height, A smoothness; without a mask the layer's metallic and smoothness sliders apply. `_MASKMAP`, `_NORMALMAP` and `_TERRAIN_BLEND_HEIGHT` follow the layers (`InfinityTerrainLitGUI`). Basemap generation renders `_MainTex` (albedo, smoothness) and `_MetallicTex` (metallic, occlusion), which `TerrainLitBase` reads. `MaterialRouteUtility` derives pass enables for routed materials, while the mesh pass table serves `MeshComponent` draws. Neither owns native Terrain submission.
+**Native terrain.** Unity submits terrain through the camera's renderer lists, outside the mesh pass table. It takes the deferred route only and draws its depth, holes included, in the prepass, so its GBuffer pass tests `ZTest Equal` like any other surface.
 
-**Wind.** `WindModule` (scene world) reads the registered `InfinityAdditionalWindZoneData` of Unity WindZones once per frame: one directional zone (the strongest, then the smallest entity id) and up to four spherical zones (by strength, then entity id), the same for every camera so shared shadows do not depend on the camera. Its frame transaction keeps the last submitted frame's wind as the previous wind. `InfinityRenderPipelineBase` calls its update at every render call (the first of a frame builds it, keyed by the frame number) and uploads `WindUniform` (368 B: this frame's and the previous frame's zones and time, wrapped every 4096 s and reduced to one period per oscillation before `sin`) once per render call before the cameras (`RenderContext.windUniform`). `Geometry/WindDeformation.hlsl` bends a `_WIND` surface in `MeshGeometry.GeometryVertex`: the trunk leans away from the wind with the square of the height above the object's pivot and keeps the vertex's distance to it, vertex color R swings branches along the wind with a phase offset by G, and B flutters leaves along the normal with the turbulence plus the wind strength (a directional zone's turbulence blows without main strength); gusts are pulses of each zone's frequency that travel along the wind with the zone's gust wavelength. The displacement is clamped to `_WindMaxDisplacement`, computed precise from the same inputs in every pass, and repeated for the previous position with the previous wind and transform; the previous position stays homogeneous, so an entity without an accepted previous transform keeps the motion reject marker. The Mesh geometry requires the normal and vertex color under `_WIND`. `MaterialRouteUtility` reads the bound of an enabled displacement feature (negative or non-finite raises) and a `MeshComponent` publishes it as the world margin of its `MeshEntityBounds`: every world box grows the transformed mesh bounds by it (`MeshEntityBounds.ToWorld`), the component's at creation and at every static pose and the mesh world's for dynamic entities, so it holds at any scale; a changed bound updates the entity in place (dynamic through its mobility record, static through its next pose).
+### Wind
+
+`WindModule` builds one wind per frame for all cameras, so shadows shared between cameras do not depend on one of them. The previous wind is the one the last submitted frame used, kept by the frame transaction: motion vectors see the deformation that was drawn. `WindUniform` carries both and is uploaded once per render call, before the cameras.
+
+- Every pass that rasterizes a `_WIND` mesh in the world, all but `Meta`, bends it with the same function and the same inputs, evaluated `precise`: the passes that test the prepass depth with `ZTest Equal` depend on it. The passes that write motion (the motion pass and T0–T2) evaluate it a second time, with the previous wind and transform.
+- The displacement bound joins the shader and culling. The shader clamps to the material's bound property, and a `MeshComponent` takes the largest bound of its materials, as of the last routing notification, as the world margin of its `MeshEntityBounds`, which widens every world box at any scale. The bound must be finite and not negative; reading it raises otherwise. A `MeshRenderer` keeps its mesh bounds.
 
 ### Contracts
 
