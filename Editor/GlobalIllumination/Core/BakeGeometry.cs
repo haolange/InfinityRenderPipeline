@@ -29,7 +29,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         // Keeps the side where sign * (p[axis] - bound) >= 0.
-        static int ClipPlane(Span<Vector3> input, int count, Span<Vector3> output, int axis, float bound, float sign)
+        private static int ClipPlane(Span<Vector3> input, int count, Span<Vector3> output, int axis, float bound, float sign)
         {
             int written = 0;
             for (int i = 0; i < count; ++i)
@@ -48,6 +48,6 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return written;
         }
 
-        static float Component(Vector3 value, int axis) => axis == 0 ? value.X : axis == 1 ? value.Y : value.Z;
+        private static float Component(Vector3 value, int axis) => axis == 0 ? value.X : axis == 1 ? value.Y : value.Z;
     }
 }

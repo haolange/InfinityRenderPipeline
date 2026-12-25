@@ -17,32 +17,32 @@ namespace InfinityTech.Rendering.SceneModules
     internal sealed partial class GlobalIlluminationModule
     {
         // Per (directory source, owner): the material revision of its latest change and the material that now draws it.
-        readonly Dictionary<(int source, uint owner), (int revision, Material material)> m_ChangedOwners = new Dictionary<(int, uint), (int, Material)>();
-        int m_MaterialRevision;
+        private readonly Dictionary<(int source, uint owner), (int revision, Material material)> m_ChangedOwners = new Dictionary<(int, uint), (int, Material)>();
+        private int m_MaterialRevision;
         // This module's cursor into MaterialChanges, and the materials read at it.
-        int m_MaterialChangeCursor;
-        readonly HashSet<Material> m_ChangedMaterials = new HashSet<Material>();
+        private int m_MaterialChangeCursor;
+        private readonly HashSet<Material> m_ChangedMaterials = new HashSet<Material>();
         // Per directory page, committed and staged: the material revision its surfels are captured at and where its capture
         // stopped (the next surfel).
-        int[] m_CaptureRevisions = Array.Empty<int>(), m_StagedCaptureRevisions = Array.Empty<int>();
-        int[] m_CaptureCursors = Array.Empty<int>(), m_StagedCaptureCursors = Array.Empty<int>();
-        NativeList<uint4> m_CapturePoints;
+        private int[] m_CaptureRevisions = Array.Empty<int>(), m_StagedCaptureRevisions = Array.Empty<int>();
+        private int[] m_CaptureCursors = Array.Empty<int>(), m_StagedCaptureCursors = Array.Empty<int>();
+        private NativeList<uint4> m_CapturePoints;
         // One draw per (material, run of points): the capture pass draws them in this order.
-        readonly List<(Material material, int first, int count)> m_CaptureDraws = new List<(Material, int, int)>(16);
-        struct CapturePoint
+        private readonly List<(Material material, int first, int count)> m_CaptureDraws = new List<(Material, int, int)>(16);
+        private struct CapturePoint
         {
             public uint surfel, page;
             public float u, v, footprint;
             public uint vertexColor;
         }
 
-        readonly Dictionary<Material, List<CapturePoint>> m_CaptureByMaterial = new Dictionary<Material, List<CapturePoint>>();
-        readonly Stack<List<CapturePoint>> m_FreeCaptureLists = new Stack<List<CapturePoint>>();
+        private readonly Dictionary<Material, List<CapturePoint>> m_CaptureByMaterial = new Dictionary<Material, List<CapturePoint>>();
+        private readonly Stack<List<CapturePoint>> m_FreeCaptureLists = new Stack<List<CapturePoint>>();
 
         public NativeArray<uint4> capturePoints => m_CapturePoints.AsArray();
         public IReadOnlyList<(Material material, int first, int count)> captureDraws => m_CaptureDraws;
 
-        void ResizeCapture(int pageCount)
+        private void ResizeCapture(int pageCount)
         {
             m_CaptureRevisions = new int[pageCount];
             m_StagedCaptureRevisions = new int[pageCount];
@@ -56,7 +56,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A directory whose pages moved (synthesized pages added or removed; cooked pages keep their index).
-        void RemapCapture(ReadOnlySpan<int> previousOf)
+        private void RemapCapture(ReadOnlySpan<int> previousOf)
         {
             m_CaptureRevisions = Remap(m_CaptureRevisions, previousOf);
             m_CaptureCursors = Remap(m_CaptureCursors, previousOf);
@@ -66,7 +66,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // The owners each changed material draws, in every source of the directory (MaterialChanges, read from this module's
         // own cursor).
-        void CollectChangedMaterials()
+        private void CollectChangedMaterials()
         {
             if (MaterialChanges.revision == m_MaterialChangeCursor)
             {
@@ -89,7 +89,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        void BeginCaptureFrame()
+        private void BeginCaptureFrame()
         {
             Array.Copy(m_CaptureRevisions, m_StagedCaptureRevisions, m_CaptureRevisions.Length);
             Array.Copy(m_CaptureCursors, m_StagedCaptureCursors, m_CaptureCursors.Length);
@@ -97,7 +97,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_CaptureDraws.Clear();
         }
 
-        void EnterCapture(int page)
+        private void EnterCapture(int page)
         {
             // The upload wrote the cooked values: every owner changed since the bake captures again.
             m_StagedCaptureRevisions[page] = 0;
@@ -106,7 +106,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // The capture points of the transport-resident pages behind their changed owners, within the budget. A page whose
         // capture took points is relit with priority.
-        void ScheduleCapture()
+        private void ScheduleCapture()
         {
             if (m_ChangedOwners.Count == 0 || settings.captureSurfelsPerFrame <= 0)
             {
@@ -181,7 +181,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_CaptureByMaterial.Clear();
         }
 
-        void CommitCapture()
+        private void CommitCapture()
         {
             (m_CaptureRevisions, m_StagedCaptureRevisions) = (m_StagedCaptureRevisions, m_CaptureRevisions);
             (m_CaptureCursors, m_StagedCaptureCursors) = (m_StagedCaptureCursors, m_CaptureCursors);

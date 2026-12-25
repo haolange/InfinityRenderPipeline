@@ -79,7 +79,7 @@ namespace InfinityTech.Rendering.Editor
     // when the authoring API changes, which keeps baseline and candidate numbers comparable.
     internal static class RuntimeProbeCommands
     {
-        static RuntimeProbeSession s_Session;
+        private static RuntimeProbeSession s_Session;
 
         [CliCommand("infinity_runtime_probe_start", "Spawn a bounded MeshComponent stress set in Play mode and record frame time, GC allocation, memory and pipeline-state windows; never saves assets.")]
         public static object Start(string requestPath)
@@ -114,32 +114,32 @@ namespace InfinityTech.Rendering.Editor
     // pipeline's counters, so the probe does not inflate the frames it measures.
     internal sealed class RuntimeProbeSession
     {
-        const string ReloadHolder = "infinity_runtime_probe";
+        private const string ReloadHolder = "infinity_runtime_probe";
         internal readonly RuntimeProbeEvidence evidence;
-        readonly RuntimeProbeRequest m_Request;
-        readonly Camera m_Camera;
-        readonly Vector3 m_CameraPosition;
-        readonly Quaternion m_CameraRotation;
-        readonly List<UnityEngine.Object> m_Owned = new List<UnityEngine.Object>();
-        readonly List<Transform> m_Moving = new List<Transform>();
-        readonly List<Vector3> m_BasePositions = new List<Vector3>();
-        readonly bool m_PreviousRunInBackground;
-        readonly bool m_PreviousMeasurement;
-        readonly MeshPipeline.EMeshDrawBackendPolicy? m_PreviousBackend;
-        readonly bool m_PreviousProfiler;
-        readonly bool m_PreviousProfilerEnabled;
-        readonly int m_PreviousProfilerMaxMem;
-        readonly SceneShadowOverrideScope m_ShadowScope;
-        readonly FrameTimingCollector m_FrameTimings = new FrameTimingCollector();
-        readonly double[] m_FrameMs, m_ProxyMs, m_TransformMs, m_ApplyMs, m_FrameAllocations, m_ProxyAllocations, m_SubmitAllocations;
-        readonly double[] m_Scratch;
-        int m_Frame, m_WindowSamples, m_WindowIndex, m_WorkerFramesRemaining, m_WorkerStartFrame;
-        double m_WindowsStarted;
-        bool m_Sampling, m_HasPending, m_WorkerTail;
+        private readonly RuntimeProbeRequest m_Request;
+        private readonly Camera m_Camera;
+        private readonly Vector3 m_CameraPosition;
+        private readonly Quaternion m_CameraRotation;
+        private readonly List<UnityEngine.Object> m_Owned = new List<UnityEngine.Object>();
+        private readonly List<Transform> m_Moving = new List<Transform>();
+        private readonly List<Vector3> m_BasePositions = new List<Vector3>();
+        private readonly bool m_PreviousRunInBackground;
+        private readonly bool m_PreviousMeasurement;
+        private readonly MeshPipeline.EMeshDrawBackendPolicy? m_PreviousBackend;
+        private readonly bool m_PreviousProfiler;
+        private readonly bool m_PreviousProfilerEnabled;
+        private readonly int m_PreviousProfilerMaxMem;
+        private readonly SceneShadowOverrideScope m_ShadowScope;
+        private readonly FrameTimingCollector m_FrameTimings = new FrameTimingCollector();
+        private readonly double[] m_FrameMs, m_ProxyMs, m_TransformMs, m_ApplyMs, m_FrameAllocations, m_ProxyAllocations, m_SubmitAllocations;
+        private readonly double[] m_Scratch;
+        private int m_Frame, m_WindowSamples, m_WindowIndex, m_WorkerFramesRemaining, m_WorkerStartFrame;
+        private double m_WindowsStarted;
+        private bool m_Sampling, m_HasPending, m_WorkerTail;
         // Proxy sections of frame N are final at frame N's render callback, but the complete Render scope of frame N is final
         // only at frame N+1's callback. Hold frame N's proxy values until then so each sample describes one frame.
-        double m_PendingProxyMs, m_PendingTransformMs, m_PendingApplyMs, m_PendingProxyAllocations;
-        long m_PendingSequence;
+        private double m_PendingProxyMs, m_PendingTransformMs, m_PendingApplyMs, m_PendingProxyAllocations;
+        private long m_PendingSequence;
 
         internal bool Finished { get; private set; }
         internal int SampledFrames { get; private set; }
@@ -211,15 +211,15 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        void OnPlayModeChanged(PlayModeStateChange change)
+        private void OnPlayModeChanged(PlayModeStateChange change)
         {
             if (change == PlayModeStateChange.ExitingPlayMode) Stop("Cancelled", new InvalidOperationException("Play mode ended before the probe finished."));
         }
 
-        void OnBeforeReload() => Stop("Cancelled", new InvalidOperationException("A forced assembly reload started before the probe finished."));
+        private void OnBeforeReload() => Stop("Cancelled", new InvalidOperationException("A forced assembly reload started before the probe finished."));
 
         // Runs inside the pipeline frame after the proxy update. It only copies counters and never throws into Render.
-        void OnBeginContextRendering(ScriptableRenderContext context, List<Camera> cameras)
+        private void OnBeginContextRendering(ScriptableRenderContext context, List<Camera> cameras)
         {
             if (Finished || !m_Sampling || !cameras.Contains(m_Camera)) return;
             double ticksToMs = 1000.0 / Stopwatch.Frequency;
@@ -247,7 +247,7 @@ namespace InfinityTech.Rendering.Editor
             m_HasPending = true;
         }
 
-        void OnUpdate()
+        private void OnUpdate()
         {
             if (Finished) return;
             PumpPlayerLoop();
@@ -291,7 +291,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static void PumpPlayerLoop()
+        private static void PumpPlayerLoop()
         {
             // A backgrounded Editor does not render the Game view, which leaves every window at zero samples.
             EditorApplication.QueuePlayerLoopUpdate();
@@ -302,7 +302,7 @@ namespace InfinityTech.Rendering.Editor
                 if (views[i] is EditorWindow window) window.Repaint();
         }
 
-        void Move()
+        private void Move()
         {
             float phase = Time.realtimeSinceStartup;
             for (int i = 0; i < m_Moving.Count; ++i)
@@ -319,7 +319,7 @@ namespace InfinityTech.Rendering.Editor
                 m_CameraRotation);
         }
 
-        void CloseWindow()
+        private void CloseWindow()
         {
             var pipeline = RenderPipelineManager.currentPipeline as InfinityRenderPipelineBase
                 ?? throw new InvalidOperationException("Infinity is not the active pipeline.");
@@ -375,7 +375,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        RuntimeProbeStat Stat(double[] values)
+        private RuntimeProbeStat Stat(double[] values)
         {
             int n = m_WindowSamples;
             if (n == 0) return new RuntimeProbeStat();

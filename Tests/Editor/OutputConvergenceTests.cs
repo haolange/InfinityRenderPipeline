@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class OutputConvergenceTests
     {
-        const string Root = "Packages/com.infinity.render-pipeline/";
+        private const string Root = "Packages/com.infinity.render-pipeline/";
 
         [TestCase(EOutputEncodePolicy.HardwareSRGB, false)]
         [TestCase(EOutputEncodePolicy.ShaderLinearToSRGB, true)]
@@ -177,14 +177,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static RenderTexture Target(int width, int height, GraphicsFormat format)
+        private static RenderTexture Target(int width, int height, GraphicsFormat format)
         {
             var target = new RenderTexture(new RenderTextureDescriptor(width, height) { graphicsFormat = format, depthBufferBits = 0 });
             Assert.IsTrue(target.Create());
             return target;
         }
 
-        static void Draw(Material material, string passName, RenderTexture target, EOutputEncodePolicy policy)
+        private static void Draw(Material material, string passName, RenderTexture target, EOutputEncodePolicy policy)
         {
             material.SetVector("_MainTex_InfinityView",Vector4.zero);
             material.SetVector("SRV_SceneColorTexture_InfinityView",Vector4.zero);
@@ -200,7 +200,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Graphics.ExecuteCommandBuffer(commands);
         }
 
-        static float[] Read(RenderTexture target)
+        private static float[] Read(RenderTexture target)
         {
             var request = AsyncGPUReadback.Request(target); request.WaitForCompletion();
             Assert.IsFalse(request.hasError);

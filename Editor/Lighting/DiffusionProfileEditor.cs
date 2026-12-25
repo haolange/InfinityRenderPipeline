@@ -9,15 +9,15 @@ namespace InfinityTech.Rendering.Editor
     [CustomEditor(typeof(DiffusionProfile))]
     public sealed class DiffusionProfileEditor : UnityEditor.Editor
     {
-        const string FoldoutKey = "InfinityRP.Diffusion.Foldout.Scatter";
+        private const string FoldoutKey = "InfinityRP.Diffusion.Foldout.Scatter";
 
-        SerializedProperty m_ScatterColor;
-        SerializedProperty m_ScatterDistance;
-        SerializedProperty m_SurfaceAlbedo;
-        SerializedProperty m_MaxRadius;
-        SerializedProperty m_Thickness;
+        private SerializedProperty m_ScatterColor;
+        private SerializedProperty m_ScatterDistance;
+        private SerializedProperty m_SurfaceAlbedo;
+        private SerializedProperty m_MaxRadius;
+        private SerializedProperty m_Thickness;
 
-        void OnEnable()
+        private void OnEnable()
         {
             m_ScatterColor = serializedObject.FindProperty("scatterColor");
             m_ScatterDistance = serializedObject.FindProperty("scatterDistance");

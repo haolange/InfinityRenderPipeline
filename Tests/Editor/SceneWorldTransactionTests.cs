@@ -14,8 +14,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // transaction across the modules.
     public class SceneWorldTransactionTests
     {
-        ComputeShader m_MeshShader;
-        ResourcePool m_Pool;
+        private ComputeShader m_MeshShader;
+        private ResourcePool m_Pool;
 
         [SetUp]
         public void CreatePool()
@@ -31,7 +31,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             m_Pool = null;
         }
 
-        static GameObject CreateLight(string name, out ulong lightId)
+        private static GameObject CreateLight(string name, out ulong lightId)
         {
             var go = new GameObject(name) { hideFlags = HideFlags.DontSave };
             Light light = go.AddComponent<Light>();

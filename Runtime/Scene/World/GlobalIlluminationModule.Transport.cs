@@ -21,42 +21,42 @@ namespace InfinityTech.Rendering.SceneModules
     internal sealed partial class GlobalIlluminationModule
     {
         // Resident pages whose runtime slots the sweep visits per frame, and the least age (frames) of a surfel it frees.
-        const int SweepPagesPerFrame = 4;
-        const int MinRuntimeSurfelAge = 240;
+        private const int SweepPagesPerFrame = 4;
+        private const int MinRuntimeSurfelAge = 240;
 
-        readonly BrickTransportTable m_Transport = new BrickTransportTable();
+        private readonly BrickTransportTable m_Transport = new BrickTransportTable();
         // The runtime transport producer runs (a transport budget or synthesized pages, with hardware ray tracing).
-        readonly bool m_RuntimeTransport;
-        readonly HashSet<PageCoord> m_CookedCoords = new HashSet<PageCoord>();
-        readonly HashSet<PageCoord> m_SynthesizedCoords = new HashSet<PageCoord>();
-        readonly HashSet<PageCoord> m_SynthesisScratch = new HashSet<PageCoord>();
+        private readonly bool m_RuntimeTransport;
+        private readonly HashSet<PageCoord> m_CookedCoords = new HashSet<PageCoord>();
+        private readonly HashSet<PageCoord> m_SynthesizedCoords = new HashSet<PageCoord>();
+        private readonly HashSet<PageCoord> m_SynthesisScratch = new HashSet<PageCoord>();
         // The shared layout of a synthesized page (PageSynthesis).
-        uint[] m_SynthesizedIndex = Array.Empty<uint>();
-        PayloadBrick[] m_SynthesizedBricks = Array.Empty<PayloadBrick>();
+        private uint[] m_SynthesizedIndex = Array.Empty<uint>();
+        private PayloadBrick[] m_SynthesizedBricks = Array.Empty<PayloadBrick>();
         // Per directory page: its runtime slots may hold surfels (traced into since it entered transport).
-        bool[] m_RuntimeSurfelsTouched = Array.Empty<bool>();
+        private bool[] m_RuntimeSurfelsTouched = Array.Empty<bool>();
         // The changed boxes of transport geometry since bricks were last restaled (mesh entities that affect indirect lighting,
         // native static shadow casters; moved, changed or with another material), merged like the occluder boxes; and those
         // of cooked geometry whose material changed, which only synthesized pages read from the instance (a cooked page reads
         // its cooked surfels, which the material capture evaluates again).
-        readonly List<(NVector3 min, NVector3 max)> m_ChangedTransport = new List<(NVector3, NVector3)>(MaxChangedOccluders);
-        readonly List<(NVector3 min, NVector3 max)> m_ChangedCookedMaterials = new List<(NVector3, NVector3)>(MaxChangedOccluders);
-        readonly List<(NVector3 min, NVector3 max)> m_DynamicTransportBoxes = new List<(NVector3, NVector3)>(64);
-        int m_SeenStaticGridRevision = -1;
+        private readonly List<(NVector3 min, NVector3 max)> m_ChangedTransport = new List<(NVector3, NVector3)>(MaxChangedOccluders);
+        private readonly List<(NVector3 min, NVector3 max)> m_ChangedCookedMaterials = new List<(NVector3, NVector3)>(MaxChangedOccluders);
+        private readonly List<(NVector3 min, NVector3 max)> m_DynamicTransportBoxes = new List<(NVector3, NVector3)>(64);
+        private int m_SeenStaticGridRevision = -1;
         // This frame's shading pages in transport priority (nearest viewer first) and their keys.
-        int[] m_TransportPages = Array.Empty<int>();
-        float[] m_TransportKeys = Array.Empty<float>();
-        int m_TransportPageCount;
-        readonly HashSet<int> m_TracedPages = new HashSet<int>();
-        int m_SweepCursor;
+        private int[] m_TransportPages = Array.Empty<int>();
+        private float[] m_TransportKeys = Array.Empty<float>();
+        private int m_TransportPageCount;
+        private readonly HashSet<int> m_TracedPages = new HashSet<int>();
+        private int m_SweepCursor;
 
-        NativeList<uint4> m_TransportWork;
+        private NativeList<uint4> m_TransportWork;
         // Per traced probe (entry * 125 + probe): a cooked brick's statics words (its relocation stays), zero for a synthesized one.
-        NativeList<uint> m_TransportStatics;
-        NativeList<uint4> m_SweepWork;
-        NativeList<uint> m_CellRangeUploads;
-        NativeList<GlobalIlluminationUploadRange> m_CellRangeRanges, m_RuntimeSlotRanges;
-        NativeArray<uint2> m_RuntimeSlotZeros;
+        private NativeList<uint> m_TransportStatics;
+        private NativeList<uint4> m_SweepWork;
+        private NativeList<uint> m_CellRangeUploads;
+        private NativeList<GlobalIlluminationUploadRange> m_CellRangeRanges, m_RuntimeSlotRanges;
+        private NativeArray<uint2> m_RuntimeSlotZeros;
 
         public bool runtimeTransport => m_RuntimeTransport;
         // One entry per traced brick: brick slot, reach (float bits), flags (bit 0: synthesized, its statics are traced too).
@@ -70,7 +70,7 @@ namespace InfinityTech.Rendering.SceneModules
         public NativeArray<GlobalIlluminationUploadRange> runtimeSlotRanges => m_RuntimeSlotRanges.AsArray();
         public NativeArray<uint2> runtimeSlotZeros => m_RuntimeSlotZeros;
 
-        void CreateTransportFrame()
+        private void CreateTransportFrame()
         {
             m_TransportWork = new NativeList<uint4>(64, Allocator.Persistent);
             m_TransportStatics = new NativeList<uint>(64 * BrickLayout.ProbesPerBrick, Allocator.Persistent);
@@ -81,7 +81,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_RuntimeSlotZeros = new NativeArray<uint2>(Math.Max(1, profile.runtimeSurfelsPerPage), Allocator.Persistent);
         }
 
-        void DisposeTransportFrame()
+        private void DisposeTransportFrame()
         {
             m_TransportWork.Dispose();
             m_TransportStatics.Dispose();
@@ -92,7 +92,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_RuntimeSlotZeros.Dispose();
         }
 
-        void ClearTransportFrame()
+        private void ClearTransportFrame()
         {
             m_TransportWork.Clear();
             m_TransportStatics.Clear();
@@ -105,7 +105,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A new directory (RebuildDirectory): its cooked coordinates and no synthesized page yet.
-        void ResizeTransport(int pageCount)
+        private void ResizeTransport(int pageCount)
         {
             m_Transport.Resize(pageCount);
             m_RuntimeSurfelsTouched = new bool[pageCount];
@@ -126,7 +126,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // The capacity a directory needs, with the synthesized pages counted at their most: a transport capacity's worth, so
         // pages synthesized as the viewers move never change it.
-        GlobalIlluminationCapacity ResolveCapacity()
+        private GlobalIlluminationCapacity ResolveCapacity()
         {
             var pages = new ReadOnlySpan<ResidencyPage>(m_Directory.pages, 0, m_Directory.cookedPageCount);
             if (!settings.synthesizePages)
@@ -146,7 +146,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // The pages to synthesize around the viewers; a changed set replaces the directory, keeping what the pages that stay
         // hold (their residency, runs, schedules and brick states).
-        void UpdateSynthesizedPages()
+        private void UpdateSynthesizedPages()
         {
             // Without a viewer the residency keeps what it holds; so do the synthesized pages.
             if (m_InterestCount == 0)
@@ -195,7 +195,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_SynthesizedCoords.UnionWith(m_SynthesisScratch);
         }
 
-        static T[] Remap<T>(T[] values, ReadOnlySpan<int> previousOf)
+        private static T[] Remap<T>(T[] values, ReadOnlySpan<int> previousOf)
         {
             var remapped = new T[previousOf.Length];
             for (int page = 0; page < previousOf.Length; ++page)
@@ -210,13 +210,13 @@ namespace InfinityTech.Rendering.SceneModules
 
         // ---- Transport geometry changes ------------------------------------------------------------------------------
 
-        void AddChangedTransport(NVector3 min, NVector3 max)
+        private void AddChangedTransport(NVector3 min, NVector3 max)
         {
             m_ChangedTransport.Add((min, max));
         }
 
         // The transport instances whose material constants changed this frame wait for the next frame that restales bricks.
-        void CollectMaterialEdits(List<(BoundingBox box, bool cookedGeometry)> edits)
+        private void CollectMaterialEdits(List<(BoundingBox box, bool cookedGeometry)> edits)
         {
             if (!m_RuntimeTransport)
             {
@@ -232,7 +232,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // Every Valid brick of a staged shading page within the reach of a changed transport box becomes Stale; an edited static
         // mesh entity restales every brick.
-        void RestaleTransportedBricks(MeshWorld meshes)
+        private void RestaleTransportedBricks(MeshWorld meshes)
         {
             if (!m_RuntimeTransport)
             {
@@ -271,7 +271,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A cooked page that starts shading: the bake did not see the moving transport geometry standing within its reach.
-        void RestaleBricksNearDynamicTransport(int page)
+        private void RestaleBricksNearDynamicTransport(int page)
         {
             m_DynamicTransportBoxes.Clear();
             foreach ((BoundingBox box, bool _) in m_DynamicOccluders.Values)
@@ -282,7 +282,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // Every brick of the page whose box grown by the reach overlaps a box becomes Stale (the page's bricks read once).
-        void RestaleBricksNear(int page, List<(NVector3 min, NVector3 max)> boxes)
+        private void RestaleBricksNear(int page, List<(NVector3 min, NVector3 max)> boxes)
         {
             if (boxes.Count == 0)
             {
@@ -310,7 +310,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A page's bricks in brick order: its payload entries, or the synthesized layout.
-        ReadOnlySpan<PayloadBrick> PageBricks(int page)
+        private ReadOnlySpan<PayloadBrick> PageBricks(int page)
         {
             if (m_Directory.IsSynthesized(page))
             {
@@ -322,14 +322,14 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // How far a page's probes trace: the reach its bricks were cooked with, or the synthesized pages' setting.
-        float TransportReach(int page) => m_Directory.IsSynthesized(page)
+        private float TransportReach(int page) => m_Directory.IsSynthesized(page)
             ? settings.synthesizedTransportDistance
             : m_Directory.sources[m_Directory.origins[page].source].transportDistance;
 
         // ---- Frame -----------------------------------------------------------------------------------------------------
 
         // A shading page joins the transport producer's list with its distance to the nearest viewer.
-        void AddTransportPage(int page)
+        private void AddTransportPage(int page)
         {
             NVector3 center = PageAddress.OriginOf(m_Directory.pages[page].coord) + new NVector3(0.5f * PageAddress.PageSize);
             float nearest = float.MaxValue;
@@ -343,7 +343,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // The traced bricks of this frame within the transport budget (BrickTransportTable's order over the pages, nearest
         // first): their gathers and the runs of the pages whose runtime slots they may fill are due again.
-        void ScheduleTransport()
+        private void ScheduleTransport()
         {
             // Like the Ray visibility producer, transport traces only a ray tracing scene built this frame (it has instances).
             if (!m_RuntimeTransport || settings.transportProbesPerFrame <= 0 || !m_RaySceneBuilt)
@@ -379,7 +379,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_Counters.transportBricksTraced = m_TransportWork.Length;
         }
 
-        void AddTransportStatics(int page, int brick, bool synthesized)
+        private void AddTransportStatics(int page, int brick, bool synthesized)
         {
             if (synthesized)
             {
@@ -400,7 +400,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // The page's runtime slots may receive surfels this frame: its runs' values for them are no longer current, and its
         // relight is due.
-        void TouchRuntimeSurfels(int page)
+        private void TouchRuntimeSurfels(int page)
         {
             m_RuntimeSurfelsTouched[page] = true;
             m_RelightSchedule.MarkDirty(page);
@@ -416,7 +416,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A page that enters transport starts with empty runtime slots: disabled records and cleared slot keys.
-        void UploadRuntimeSlots(int page, in PageAllocation allocation)
+        private void UploadRuntimeSlots(int page, in PageAllocation allocation)
         {
             int runtimeFirst = (int)RuntimeSurfelFirst(page);
             int count = m_Directory.runtimeSurfels;
@@ -434,7 +434,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A page's surfel cell ranges (SurfelGrid) for the transport's cooked-surfel lookup: none in a synthesized page.
-        void UploadCellRanges(int page, in PageAllocation allocation, int indexCells)
+        private void UploadCellRanges(int page, in PageAllocation allocation, int indexCells)
         {
             m_CellRangeRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_CellRangeUploads.Length, destinationStart = allocation.slot * indexCells, count = indexCells });
             if (m_Directory.IsSynthesized(page))
@@ -454,11 +454,11 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // The page's cooked surfel count: its runtime slots follow.
-        uint RuntimeSurfelFirst(int page) => m_Directory.IsSynthesized(page) ? 0u : m_Directory.payloadPages[page].surfelCount;
+        private uint RuntimeSurfelFirst(int page) => m_Directory.IsSynthesized(page) ? 0u : m_Directory.payloadPages[page].surfelCount;
 
         // A few transport-resident pages per frame in turn: their runtime slots unused for longer than a few gather cycles are
         // freed (a gather that reads a runtime surfel marks it used).
-        void ScheduleSweep(int shadingBricks)
+        private void ScheduleSweep(int shadingBricks)
         {
             if (!m_RuntimeTransport || m_Directory.runtimeSurfels == 0 || m_Directory.pageCount == 0)
             {

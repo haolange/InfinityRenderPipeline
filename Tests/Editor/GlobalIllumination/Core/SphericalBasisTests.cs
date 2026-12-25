@@ -6,7 +6,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 {
     public class SphericalBasisTests
     {
-        static ProbeCoefficients Project(Func<Vector3, float> radiance, int count)
+        private static ProbeCoefficients Project(Func<Vector3, float> radiance, int count)
         {
             var accumulator = new SphericalAccumulator();
             for (int i = 0; i < count; ++i)

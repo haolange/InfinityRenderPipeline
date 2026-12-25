@@ -17,7 +17,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // fence of the frame that removed it.
     public class RayTracingInstanceTableTests
     {
-        static Mesh Triangle() => new Mesh { vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
+        private static Mesh Triangle() => new Mesh { vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
 
         [Test]
         public void SlotsAreInstanceIDs_AndReturnOnlyAfterTheReuseFence()

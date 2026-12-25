@@ -19,32 +19,32 @@ namespace InfinityTech.Rendering.SceneModules
     // on: the cameras of the frame it left still filter its committed cube.
     internal sealed partial class GlobalIlluminationModule
     {
-        const int ReflectionSlots = GlobalIlluminationCapacity.MaxResidentReflections;
-        const int ReflectionFaces = 6;
+        private const int ReflectionSlots = GlobalIlluminationCapacity.MaxResidentReflections;
+        private const int ReflectionFaces = 6;
 
         // Per slot, committed and staged: the directory capture it holds (-1: none), the content id of that holding (a new
         // one whenever the slot owes a fresh pass) and its cube.
-        int[] m_SlotCaptures = NewReflectionSlots(), m_StagedSlotCaptures = NewReflectionSlots();
-        ulong[] m_SlotContents = new ulong[ReflectionSlots], m_StagedSlotContents = new ulong[ReflectionSlots];
-        TextureHandle[] m_SlotTexturesHandle = new TextureHandle[ReflectionSlots], m_StagedSlotTexturesHandle = new TextureHandle[ReflectionSlots];
+        private int[] m_SlotCaptures = NewReflectionSlots(), m_StagedSlotCaptures = NewReflectionSlots();
+        private ulong[] m_SlotContents = new ulong[ReflectionSlots], m_StagedSlotContents = new ulong[ReflectionSlots];
+        private TextureHandle[] m_SlotTexturesHandle = new TextureHandle[ReflectionSlots], m_StagedSlotTexturesHandle = new TextureHandle[ReflectionSlots];
         // Per directory capture: its staged slot (-1: none).
-        int[] m_CaptureSlots = Array.Empty<int>();
-        ulong m_NextReflectionContent;
-        readonly PageWorkSchedule m_ReflectionSchedule = CreateReflectionSchedule();
-        readonly int[] m_ReflectionScheduleSlots = new int[ReflectionSlots];
-        readonly int[] m_ReflectionScheduleUnits = new int[ReflectionSlots];
-        readonly uint[] m_ReflectionFaceMasks = new uint[ReflectionSlots];
+        private int[] m_CaptureSlots = Array.Empty<int>();
+        private ulong m_NextReflectionContent;
+        private readonly PageWorkSchedule m_ReflectionSchedule = CreateReflectionSchedule();
+        private readonly int[] m_ReflectionScheduleSlots = new int[ReflectionSlots];
+        private readonly int[] m_ReflectionScheduleUnits = new int[ReflectionSlots];
+        private readonly uint[] m_ReflectionFaceMasks = new uint[ReflectionSlots];
         // Captures of published pages without a slot this frame: (squared distance to the nearest viewer, capture).
-        readonly List<(float distance, int capture)> m_ReflectionCandidates = new List<(float, int)>(64);
+        private readonly List<(float distance, int capture)> m_ReflectionCandidates = new List<(float, int)>(64);
         // A comparer object, not a Comparison: List.Sort(Comparison) wraps the delegate in a new comparer at every call.
-        static readonly IComparer<(float distance, int capture)> s_NearestFirst = Comparer<(float distance, int capture)>.Create((left, right) => left.distance.CompareTo(right.distance));
-        readonly List<ReflectionCubeSource> m_ReflectionCubes = new List<ReflectionCubeSource>(ReflectionSlots);
+        private static readonly IComparer<(float distance, int capture)> s_NearestFirst = Comparer<(float distance, int capture)>.Create((left, right) => left.distance.CompareTo(right.distance));
+        private readonly List<ReflectionCubeSource> m_ReflectionCubes = new List<ReflectionCubeSource>(ReflectionSlots);
 
-        NativeList<ReflectionBinding> m_ReflectionBindingUploads;
-        NativeList<GlobalIlluminationUploadRange> m_ReflectionBindingRanges;
+        private NativeList<ReflectionBinding> m_ReflectionBindingUploads;
+        private NativeList<GlobalIlluminationUploadRange> m_ReflectionBindingRanges;
         // One entry per relit slot: first binding, the capture's page slot, the faces relit this frame and the face resolution.
-        NativeList<uint4> m_ReflectionWork;
-        readonly List<int> m_ReflectionWorkSlots = new List<int>(ReflectionSlots);
+        private NativeList<uint4> m_ReflectionWork;
+        private readonly List<int> m_ReflectionWorkSlots = new List<int>(ReflectionSlots);
 
         /// <summary>The published relit captures, as of the last committed frame (ReflectionContext admits them per camera).</summary>
         public List<ReflectionCubeSource> reflectionCubes => m_ReflectionCubes;
@@ -55,28 +55,28 @@ namespace InfinityTech.Rendering.SceneModules
         /// <summary>The cube the reflection work entry relights.</summary>
         public TextureHandle ReadReflectionTarget(int entry) => m_StagedSlotTexturesHandle[m_ReflectionWorkSlots[entry]];
 
-        static int[] NewReflectionSlots()
+        private static int[] NewReflectionSlots()
         {
             var slots = new int[ReflectionSlots];
             Array.Fill(slots, -1);
             return slots;
         }
 
-        static PageWorkSchedule CreateReflectionSchedule()
+        private static PageWorkSchedule CreateReflectionSchedule()
         {
             var schedule = new PageWorkSchedule();
             schedule.Resize(ReflectionSlots);
             return schedule;
         }
 
-        void CreateReflectionFrame()
+        private void CreateReflectionFrame()
         {
             m_ReflectionBindingUploads = new NativeList<ReflectionBinding>(4096, Allocator.Persistent);
             m_ReflectionBindingRanges = new NativeList<GlobalIlluminationUploadRange>(4, Allocator.Persistent);
             m_ReflectionWork = new NativeList<uint4>(ReflectionSlots, Allocator.Persistent);
         }
 
-        void DisposeReflectionFrame()
+        private void DisposeReflectionFrame()
         {
             m_ReflectionBindingUploads.Dispose();
             m_ReflectionBindingRanges.Dispose();
@@ -84,7 +84,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A new directory: no capture holds a slot, nothing is published.
-        void ResizeReflections(int captureCount)
+        private void ResizeReflections(int captureCount)
         {
             m_CaptureSlots = new int[captureCount];
             Array.Fill(m_SlotCaptures, -1);
@@ -96,7 +96,7 @@ namespace InfinityTech.Rendering.SceneModules
         // After the page loop: slots of captures whose page is no longer published are released, free slots go to the nearest
         // captures of published pages, a slot that took a capture (or lost its cube) uploads the capture's bindings and owes a
         // pass, and the face budget is shared among the held slots.
-        void BuildReflections(bool reseed)
+        private void BuildReflections(bool reseed)
         {
             Array.Copy(m_SlotCaptures, m_StagedSlotCaptures, ReflectionSlots);
             Array.Copy(m_SlotContents, m_StagedSlotContents, ReflectionSlots);
@@ -191,7 +191,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        void UploadReflectionBindings(int capture, int destination, int count)
+        private void UploadReflectionBindings(int capture, int destination, int count)
         {
             GlobalIlluminationDirectory.ReflectionOrigin origin = m_Directory.reflections[capture];
             var reader = new PayloadReader(m_Directory.sources[origin.source].payload.AsReadOnlySpan());
@@ -204,14 +204,14 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        ReflectionCaptureRecord ReadCaptureRecord(int capture)
+        private ReflectionCaptureRecord ReadCaptureRecord(int capture)
         {
             GlobalIlluminationDirectory.ReflectionOrigin origin = m_Directory.reflections[capture];
             var reader = new PayloadReader(m_Directory.sources[origin.source].payload.AsReadOnlySpan());
             return reader.Read<ReflectionCaptureRecord>(EPayloadSection.ReflectionCaptures)[origin.capture];
         }
 
-        float NearestViewerDistance(in ReflectionCaptureRecord record)
+        private float NearestViewerDistance(in ReflectionCaptureRecord record)
         {
             var center = new NVector3(record.centerX, record.centerY, record.centerZ);
             float nearest = float.MaxValue;
@@ -223,7 +223,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // The committed slots that completed a pass since they took their capture, as the atlas's produced cubes.
-        void CommitReflections()
+        private void CommitReflections()
         {
             (m_SlotCaptures, m_StagedSlotCaptures) = (m_StagedSlotCaptures, m_SlotCaptures);
             (m_SlotContents, m_StagedSlotContents) = (m_StagedSlotContents, m_SlotContents);

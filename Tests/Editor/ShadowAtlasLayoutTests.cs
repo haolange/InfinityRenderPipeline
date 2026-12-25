@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class ShadowAtlasLayoutTests
     {
-        static bool RectsOverlap(Vector4 a, Vector4 b)
+        private static bool RectsOverlap(Vector4 a, Vector4 b)
         {
             return a.x < b.x + b.z && a.x + a.z > b.x && a.y < b.y + b.w && a.y + a.w > b.y;
         }

@@ -7,7 +7,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class PipelineConfigurationResolverTests
     {
-        static InfinityRenderPipelineAsset CreateAsset(EDepthStencilFormat depthStencil = EDepthStencilFormat.D32FS8, bool renderingLayers = true, int profileCount = 0)
+        private static InfinityRenderPipelineAsset CreateAsset(EDepthStencilFormat depthStencil = EDepthStencilFormat.D32FS8, bool renderingLayers = true, int profileCount = 0)
         {
             var asset = ScriptableObject.CreateInstance<InfinityRenderPipelineAsset>();
             using (var serialized = new SerializedObject(asset))
@@ -25,7 +25,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return asset;
         }
 
-        static void DestroyAsset(InfinityRenderPipelineAsset asset)
+        private static void DestroyAsset(InfinityRenderPipelineAsset asset)
         {
             DiffusionProfile[] profiles = asset.ReadDiffusionProfiles();
             if (profiles != null)
@@ -41,7 +41,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Object.DestroyImmediate(asset);
         }
 
-        static DeviceCapabilitySnapshot Capabilities(bool d24s8 = true, bool d32fs8 = true, bool rgba8Srgb = true, bool rgba8LoadStore = true, bool r11g11b10LoadStore = true, bool rg16f = true)
+        private static DeviceCapabilitySnapshot Capabilities(bool d24s8 = true, bool d32fs8 = true, bool rgba8Srgb = true, bool rgba8LoadStore = true, bool r11g11b10LoadStore = true, bool rg16f = true)
         {
             return new DeviceCapabilitySnapshot(d24s8, d32fs8, rgba8Srgb, rgba8LoadStore, r11g11b10LoadStore, rg16f, supportsAsyncCompute: true, supportsRayTracing: true);
         }

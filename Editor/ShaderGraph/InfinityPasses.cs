@@ -7,7 +7,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
     // passes (Shaders/Composition/Passes.infinityshaderlib) and Decal.shader; the fragment code in
     // Editor/ShaderGraph/Includes adapts the graph's outputs to the composed passes' shading (Shaders/Library/Pass/*Shading.hlsl),
     // with SHADERPASS (InfinitySGCore.hlsl) selecting the stage.
-    static class InfinityPasses
+    internal static class InfinityPasses
     {
         // LightMode tags (InfinityPassIDs).
         public const string kRasterShadowPass = "RasterShadowPass";
@@ -30,22 +30,22 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         // Shader Graph's assembly cannot reference Infinity's runtime assembly. The stencil check matches this to StencilBits.Deferred.
         internal const int k_DeferredStencilBit = 2;
 
-        const string kCore = InfinityTarget.kIncludePath + "InfinitySGCore.hlsl";
-        const string kGraphFunctions = InfinityTarget.kIncludePath + "InfinitySGGraphFunctions.hlsl";
-        const string kShading = InfinityTarget.kIncludePath + "InfinitySGShading.hlsl";
-        const string kTranslucent = InfinityTarget.kIncludePath + "InfinitySGTranslucent.hlsl";
-        const string kVaryings = InfinityTarget.kIncludePath + "InfinitySGVaryings.hlsl";
-        const string kDepthOnly = InfinityTarget.kIncludePath + "InfinitySGDepthOnlyPass.hlsl";
-        const string kGBuffer = InfinityTarget.kIncludePath + "InfinitySGGBufferPass.hlsl";
-        const string kEmissive = InfinityTarget.kIncludePath + "InfinitySGEmissivePass.hlsl";
-        const string kForward = InfinityTarget.kIncludePath + "InfinitySGForwardPass.hlsl";
-        const string kMotion = InfinityTarget.kIncludePath + "InfinitySGMotionPass.hlsl";
-        const string kTranslucentPass = InfinityTarget.kIncludePath + "InfinitySGTranslucentPass.hlsl";
-        const string kUnlitPass = InfinityTarget.kIncludePath + "InfinitySGUnlitPass.hlsl";
-        const string kMetaPass = InfinityTarget.kIncludePath + "InfinitySGMetaPass.hlsl";
-        const string kDecalPass = InfinityTarget.kIncludePath + "InfinitySGDecalPass.hlsl";
-        const string kDirectDecalPass = InfinityTarget.kIncludePath + "InfinitySGDirectDecalPass.hlsl";
-        const string kDirectDecalNormalPass = InfinityTarget.kIncludePath + "InfinitySGDirectDecalNormalPass.hlsl";
+        private const string kCore = InfinityTarget.kIncludePath + "InfinitySGCore.hlsl";
+        private const string kGraphFunctions = InfinityTarget.kIncludePath + "InfinitySGGraphFunctions.hlsl";
+        private const string kShading = InfinityTarget.kIncludePath + "InfinitySGShading.hlsl";
+        private const string kTranslucent = InfinityTarget.kIncludePath + "InfinitySGTranslucent.hlsl";
+        private const string kVaryings = InfinityTarget.kIncludePath + "InfinitySGVaryings.hlsl";
+        private const string kDepthOnly = InfinityTarget.kIncludePath + "InfinitySGDepthOnlyPass.hlsl";
+        private const string kGBuffer = InfinityTarget.kIncludePath + "InfinitySGGBufferPass.hlsl";
+        private const string kEmissive = InfinityTarget.kIncludePath + "InfinitySGEmissivePass.hlsl";
+        private const string kForward = InfinityTarget.kIncludePath + "InfinitySGForwardPass.hlsl";
+        private const string kMotion = InfinityTarget.kIncludePath + "InfinitySGMotionPass.hlsl";
+        private const string kTranslucentPass = InfinityTarget.kIncludePath + "InfinitySGTranslucentPass.hlsl";
+        private const string kUnlitPass = InfinityTarget.kIncludePath + "InfinitySGUnlitPass.hlsl";
+        private const string kMetaPass = InfinityTarget.kIncludePath + "InfinitySGMetaPass.hlsl";
+        private const string kDecalPass = InfinityTarget.kIncludePath + "InfinitySGDecalPass.hlsl";
+        private const string kDirectDecalPass = InfinityTarget.kIncludePath + "InfinitySGDirectDecalPass.hlsl";
+        private const string kDirectDecalNormalPass = InfinityTarget.kIncludePath + "InfinitySGDirectDecalNormalPass.hlsl";
 
         // --------------------------------------------------------------------------------------------------------
         // Structs
@@ -92,18 +92,18 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         };
 
         // Motion, lightmap UVs and translucency are reconstructed from the world position in the fragment stage.
-        static readonly FieldCollection PositionFields = new FieldCollection
+        private static readonly FieldCollection PositionFields = new FieldCollection
         {
             StructFields.Varyings.positionWS,
         };
 
-        static readonly FieldCollection ShadowFields = new FieldCollection
+        private static readonly FieldCollection ShadowFields = new FieldCollection
         {
             StructFields.Attributes.normalOS,
             StructFields.Varyings.positionWS,
         };
 
-        static readonly FieldCollection SurfaceFields = new FieldCollection
+        private static readonly FieldCollection SurfaceFields = new FieldCollection
         {
             StructFields.Attributes.normalOS,
             StructFields.Attributes.tangentOS,
@@ -114,7 +114,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             StructFields.Varyings.texCoord1,
         };
 
-        static readonly FieldCollection MetaFields = new FieldCollection
+        private static readonly FieldCollection MetaFields = new FieldCollection
         {
             StructFields.Attributes.uv1,
             StructFields.Attributes.uv2,
@@ -180,7 +180,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         // Pragmas and keywords (raw multi_compile lines, as the composed passes declare them)
 
         // The mesh pipeline draws Lit graphs as procedural instances (Shaders/Library/GPUScene.hlsl).
-        static readonly PragmaCollection Instanced = new PragmaCollection
+        private static readonly PragmaCollection Instanced = new PragmaCollection
         {
             { Pragma.Target(ShaderModel.Target45) },
             { Pragma.MultiCompileInstancing },
@@ -189,20 +189,20 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             { Pragma.Fragment("frag") },
         };
 
-        static readonly PragmaCollection InstancedDithered = new PragmaCollection
+        private static readonly PragmaCollection InstancedDithered = new PragmaCollection
         {
             { Instanced },
             { new PragmaDescriptor { value = "multi_compile _ INFINITY_LOD_DITHER" } },
         };
 
-        static readonly PragmaCollection NotInstanced = new PragmaCollection
+        private static readonly PragmaCollection NotInstanced = new PragmaCollection
         {
             { Pragma.Target(ShaderModel.Target45) },
             { Pragma.Vertex("vert") },
             { Pragma.Fragment("frag") },
         };
 
-        static readonly PragmaCollection BakedLightingKeywords = new PragmaCollection
+        private static readonly PragmaCollection BakedLightingKeywords = new PragmaCollection
         {
             { new PragmaDescriptor { value = "multi_compile _ LIGHTMAP_ON" } },
             { new PragmaDescriptor { value = "multi_compile _ DIRLIGHTMAP_COMBINED" } },
@@ -210,27 +210,27 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             { new PragmaDescriptor { value = "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2 GLOBAL_ILLUMINATION_L1" } },
         };
 
-        static readonly string[] LightingKeywords =
+        private static readonly string[] LightingKeywords =
         {
             "multi_compile _ INFINITY_ANALYTIC_SHADOW", "multi_compile _ INFINITY_CASCADE_SHADOW_MOMENTS", "multi_compile _ INFINITY_LOCAL_SHADOW_MAP",
             "multi_compile _ INFINITY_LOCAL_SHADOW_MOMENTS", "multi_compile _ INFINITY_CASCADE_MOMENTS_RG", "multi_compile _ INFINITY_LOCAL_MOMENTS_RG",
             "multi_compile _ INFINITY_LIGHT_COOKIES", "multi_compile _ INFINITY_REFLECTION_PROBES",
         };
 
-        static readonly string[] ScreenSpaceKeywords =
+        private static readonly string[] ScreenSpaceKeywords =
         {
             "multi_compile _ INFINITY_AO", "multi_compile _ INFINITY_SSGI", "multi_compile _ INFINITY_SSR",
             "multi_compile _ INFINITY_CONTACT_SUN", "multi_compile _ INFINITY_CONTACT_MASK", "multi_compile _ INFINITY_RASTER_REFLECTION",
         };
 
-        static string[] Concat(params string[][] groups)
+        private static string[] Concat(params string[][] groups)
         {
             var lines = new System.Collections.Generic.List<string>();
             foreach (string[] group in groups) lines.AddRange(group);
             return lines.ToArray();
         }
 
-        static PragmaCollection With(PragmaCollection pragmas, params string[] lines)
+        private static PragmaCollection With(PragmaCollection pragmas, params string[] lines)
         {
             var result = new PragmaCollection { pragmas };
             foreach (string line in lines) result.Add(new PragmaDescriptor { value = line });
@@ -251,7 +251,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         };
 
         // An additive translucent stage keeps the whole scene behind it (TranslucentShading.hlsl).
-        static readonly KeywordDescriptor TranslucentAdditive = new KeywordDescriptor
+        private static readonly KeywordDescriptor TranslucentAdditive = new KeywordDescriptor
         {
             displayName = "Additive Translucency",
             referenceName = "INFINITY_TRANSLUCENT_ADDITIVE",
@@ -261,7 +261,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             stages = KeywordShaderStage.Fragment,
         };
 
-        static DefineCollection Defines(InfinityTarget target)
+        private static DefineCollection Defines(InfinityTarget target)
         {
             var defines = new DefineCollection();
             if (target.alphaClip) defines.Add(AlphaTestOn, 1);
@@ -272,7 +272,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         // --------------------------------------------------------------------------------------------------------
         // Render states
 
-        static Cull FaceCull(InfinityTarget target)
+        private static Cull FaceCull(InfinityTarget target)
         {
             switch (target.renderFace)
             {
@@ -282,7 +282,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             }
         }
 
-        static RenderStateCollection DepthOnlyStates(InfinityTarget target) => new RenderStateCollection
+        private static RenderStateCollection DepthOnlyStates(InfinityTarget target) => new RenderStateCollection
         {
             { RenderState.ZTest(ZTest.LEqual) },
             { RenderState.ZWrite(ZWrite.On) },
@@ -291,7 +291,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         };
 
         // A deferred pixel writes stencil bit 1 (_StencilRefGBuffer 2), a forward pixel clears bits 1 and 2 (0).
-        static RenderStateCollection GBufferStates(InfinityTarget target) => new RenderStateCollection
+        private static RenderStateCollection GBufferStates(InfinityTarget target) => new RenderStateCollection
         {
             { RenderState.ZTest(ZTest.Equal) },
             { RenderState.ZWrite(ZWrite.Off) },
@@ -299,7 +299,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             { RenderState.Stencil(new StencilDescriptor { Ref = "[_StencilRefGBuffer]", ReadMask = "6", WriteMask = "6", Comp = "Always", Pass = "Replace" }) },
         };
 
-        static RenderStateCollection EmissiveStates(InfinityTarget target)
+        private static RenderStateCollection EmissiveStates(InfinityTarget target)
         {
             RenderStateCollection states = EqualDepthStates(target);
             states.Add(RenderState.Blend("Blend One One"));
@@ -315,7 +315,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             return states;
         }
 
-        static RenderStateCollection EqualDepthStates(InfinityTarget target) => new RenderStateCollection
+        private static RenderStateCollection EqualDepthStates(InfinityTarget target) => new RenderStateCollection
         {
             { RenderState.ZTest(ZTest.Equal) },
             { RenderState.ZWrite(ZWrite.Off) },
@@ -323,14 +323,14 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         };
 
         // Forward shading overwrites Scene Color and, with a sideband, only its diffuse share in R.
-        static RenderStateCollection ForwardStates(InfinityTarget target)
+        private static RenderStateCollection ForwardStates(InfinityTarget target)
         {
             RenderStateCollection states = EqualDepthStates(target);
             states.Add(RenderState.ColorMask("ColorMask R 1"));
             return states;
         }
 
-        static RenderStateCollection MotionStates(InfinityTarget target)
+        private static RenderStateCollection MotionStates(InfinityTarget target)
         {
             RenderStateCollection states = EqualDepthStates(target);
             states.Add(RenderState.Stencil(new StencilDescriptor { Ref = "1", ReadMask = "1", WriteMask = "1", Comp = "Always", Pass = "Replace" }));
@@ -340,7 +340,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         // Translucent stages blend color in target 0 and overwrite reactive and motion. Lit stages write color premultiplied
         // by coverage (ShadeTranslucent), so Alpha and Premultiply both blend One OneMinusSrcAlpha and Additive adds it;
         // the unlit stage writes straight color and alpha.
-        static RenderStateCollection TranslucentStates(InfinityTarget target, bool premultipliedOutput)
+        private static RenderStateCollection TranslucentStates(InfinityTarget target, bool premultipliedOutput)
         {
             string color;
             switch (target.blendMode)
@@ -360,12 +360,12 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             };
         }
 
-        static readonly RenderStateCollection MetaStates = new RenderStateCollection
+        private static readonly RenderStateCollection MetaStates = new RenderStateCollection
         {
             { RenderState.Cull(Cull.Off) },
         };
 
-        static readonly RenderStateCollection DecalStates = new RenderStateCollection
+        private static readonly RenderStateCollection DecalStates = new RenderStateCollection
         {
             { RenderState.ZTest(ZTest.Always) },
             { RenderState.ZWrite(ZWrite.Off) },
@@ -378,7 +378,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         // --------------------------------------------------------------------------------------------------------
         // Includes
 
-        static IncludeCollection Includes(string pregraph, string pass)
+        private static IncludeCollection Includes(string pregraph, string pass)
         {
             var includes = new IncludeCollection
             {
@@ -394,7 +394,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
 
         // Custom interpolators: copied into SurfaceDescriptionInputs, and from the vertex description in BuildVaryings
         // (InfinitySGVaryings.hlsl calls CustomInterpolatorPassThroughFunc).
-        static readonly CustomInterpSubGen.Collection CustomInterpolators = new CustomInterpSubGen.Collection
+        private static readonly CustomInterpSubGen.Collection CustomInterpolators = new CustomInterpSubGen.Collection
         {
             CustomInterpSubGen.Descriptor.MakeBlock(CustomInterpSubGen.Splice.k_spliceCopyToSDI, "output", "input"),
             CustomInterpSubGen.Descriptor.MakeFunc(CustomInterpSubGen.Splice.k_splicePreSurface, "CustomInterpolatorPassThroughFunc", "Varyings", "VertexDescription", "CUSTOMINTERPOLATOR_VARYPASSTHROUGH_FUNC", "FEATURES_GRAPH_VERTEX"),
@@ -403,7 +403,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         // --------------------------------------------------------------------------------------------------------
         // Passes
 
-        static PassDescriptor Pass(string lightMode, string referenceName, BlockFieldDescriptor[] pixelBlocks, FieldCollection requiredFields,
+        private static PassDescriptor Pass(string lightMode, string referenceName, BlockFieldDescriptor[] pixelBlocks, FieldCollection requiredFields,
             RenderStateCollection renderStates, PragmaCollection pragmas, DefineCollection defines, IncludeCollection includes, bool useInPreview)
         {
             return new PassDescriptor
@@ -484,7 +484,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         public static PassDescriptor RasterDBufferPass(InfinityTarget target) =>
             Pass(kRasterDBufferPass, "SHADERPASS_DBUFFER", DecalBlocks, PositionFields, DecalStates, NotInstanced, new DefineCollection(), Includes(null, kDecalPass), false);
 
-        static readonly RenderStateCollection DirectDecalStates = new RenderStateCollection
+        private static readonly RenderStateCollection DirectDecalStates = new RenderStateCollection
         {
             { RenderState.ZTest(ZTest.Always) },
             { RenderState.ZWrite(ZWrite.Off) },
@@ -495,7 +495,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             { RenderState.ColorMask("ColorMask B 1") },
         };
 
-        static readonly RenderStateCollection DirectDecalNormalStates = new RenderStateCollection
+        private static readonly RenderStateCollection DirectDecalNormalStates = new RenderStateCollection
         {
             { RenderState.ZTest(ZTest.Always) },
             { RenderState.ZWrite(ZWrite.Off) },

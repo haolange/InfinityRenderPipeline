@@ -6,10 +6,10 @@ namespace InfinityTech.Rendering.RenderGraph
     // CPU stages of graph compile and execute. Names do not mention a pipeline or a mesh.
     internal static class RGCpuMarkers
     {
-        static readonly List<string> s_Names = new List<string>();
-        static readonly List<ProfilerMarker> s_Markers = new List<ProfilerMarker>();
+        private static readonly List<string> s_Names = new List<string>();
+        private static readonly List<ProfilerMarker> s_Markers = new List<ProfilerMarker>();
 
-        static ProfilerMarker Define(string name)
+        private static ProfilerMarker Define(string name)
         {
             ProfilerMarker marker = new ProfilerMarker(name);
             s_Names.Add(name);

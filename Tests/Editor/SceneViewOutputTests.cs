@@ -118,10 +118,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(scale < 1, dimensions.downscaled);
         }
 
-        static readonly TemporalSettings s_HalfScaleUpscaling =
+        private static readonly TemporalSettings s_HalfScaleUpscaling =
             new TemporalSettings(ETemporalBackend.FSR, ETemporalReconstructionMode.Upscaling, ETemporalQuality.Performance, 0.35f);
 
-        static CameraDimensionDescriptor PlanDimensions(CameraType cameraType, ETemporalCameraOverride cameraOverride, Rect viewport)
+        private static CameraDimensionDescriptor PlanDimensions(CameraType cameraType, ETemporalCameraOverride cameraOverride, Rect viewport)
         {
             var planner = new TemporalReconstructionSystem(TemporalDeviceCapabilities.AllCrossPlatformSupported);
             CameraRenderPolicy policy = CameraRenderPolicy.For(cameraType);

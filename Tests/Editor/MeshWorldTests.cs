@@ -12,16 +12,16 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
 {
     public class MeshWorldTests
     {
-        static readonly MeshMaterialState s_Unrouted = MeshTestUtility.Unrouted;
+        private static readonly MeshMaterialState s_Unrouted = MeshTestUtility.Unrouted;
 
-        struct ElementRecord
+        private struct ElementRecord
         {
             public int sectionIndex;
             public int materialIndex;
             public byte level;
         }
 
-        sealed class WorldSnapshot
+        private sealed class WorldSnapshot
         {
             public int entityCount, elementSetCount, setElementCount, sectionCount, materialCount;
             public int structuralRevision;
@@ -35,7 +35,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             public readonly List<MeshMaterial> materials = new List<MeshMaterial>();
         }
 
-        static WorldSnapshot Capture(MeshWorld world, MeshEntityId entity)
+        private static WorldSnapshot Capture(MeshWorld world, MeshEntityId entity)
         {
             var snapshot = new WorldSnapshot
             {
@@ -69,7 +69,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             return snapshot;
         }
 
-        static void AssertEqual(WorldSnapshot expected, WorldSnapshot actual)
+        private static void AssertEqual(WorldSnapshot expected, WorldSnapshot actual)
         {
             Assert.AreEqual(expected.entityCount, actual.entityCount, "entityCount");
             Assert.AreEqual(expected.elementSetCount, actual.elementSetCount, "elementSetCount");

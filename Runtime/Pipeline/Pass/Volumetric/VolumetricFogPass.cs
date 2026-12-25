@@ -49,8 +49,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class VolumetricFogPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal VolumetricFogPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -58,7 +58,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct VolumetricFogPassData
+        private struct VolumetricFogPassData
         {
             public RGConstantsHandle parametersHandle;
             public int3 froxelResolution;
@@ -78,7 +78,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle aerialPerspectiveLUTHandle;
         }
 
-        static TextureDescriptor CreateVolumetricFogDescriptor(int width, int height, int depthSlices, string name, GraphicsFormat format)
+        private static TextureDescriptor CreateVolumetricFogDescriptor(int width, int height, int depthSlices, string name, GraphicsFormat format)
         {
             TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, format, ETextureSizingDomain.Internal, 8);
             descriptor.dimension = TextureDimension.Tex3D;

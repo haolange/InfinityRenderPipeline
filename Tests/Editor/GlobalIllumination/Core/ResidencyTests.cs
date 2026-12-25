@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // A row of pages along x: page i reads its neighbours i-1 and i+1 when they exist.
-        static PageResidency Row(int pageCount, int shading, int transport, out ResidencyPage[] pages)
+        private static PageResidency Row(int pageCount, int shading, int transport, out ResidencyPage[] pages)
         {
             pages = new ResidencyPage[pageCount];
             var dependencies = new System.Collections.Generic.List<int>();
@@ -39,7 +39,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             return residency;
         }
 
-        static void Frame(PageResidency residency, Vector3 point, bool markReady = true)
+        private static void Frame(PageResidency residency, Vector3 point, bool markReady = true)
         {
             residency.Stage(new[] { point });
             residency.Commit();

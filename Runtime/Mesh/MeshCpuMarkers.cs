@@ -6,10 +6,10 @@ namespace InfinityTech.Rendering.MeshPipeline
     // CPU stages of mesh residency and draw-list recording. GPU pass samplers stay on MeshDrawProfiling.
     internal static class MeshCpuMarkers
     {
-        static readonly List<string> s_Names = new List<string>();
-        static readonly List<ProfilerMarker> s_Markers = new List<ProfilerMarker>();
+        private static readonly List<string> s_Names = new List<string>();
+        private static readonly List<ProfilerMarker> s_Markers = new List<ProfilerMarker>();
 
-        static ProfilerMarker Define(string name)
+        private static ProfilerMarker Define(string name)
         {
             ProfilerMarker marker = new ProfilerMarker(name);
             s_Names.Add(name);

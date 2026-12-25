@@ -4,7 +4,7 @@ using InfinityTech.Rendering.GlobalIllumination.Editor;
 namespace InfinityTech.Rendering.GlobalIllumination.Tests
 {
     // Scenes built in code for the baker tests. Walls sit off the 1 m probe lattice so no probe lies on a surface.
-    static class BakeTestScenes
+    internal static class BakeTestScenes
     {
         // An axis-aligned room whose six walls face inward, each wall its own owner (firstOwner .. firstOwner + 5).
         public static void AddRoom(BakeScene scene, Vector3 min, Vector3 max, Vector3 albedo, Vector3 emission, uint firstOwner)

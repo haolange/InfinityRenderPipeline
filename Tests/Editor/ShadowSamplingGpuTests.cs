@@ -108,7 +108,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void Run(bool blocker, bool local, bool tile)
+        private static void Run(bool blocker, bool local, bool tile)
         {
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback)
                 Assert.Ignore("Compute and async readback required.");

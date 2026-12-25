@@ -10,9 +10,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
     {
         // ---- PageSynthesis ----
 
-        static readonly HashSet<PageCoord> s_NoPages = new HashSet<PageCoord>();
+        private static readonly HashSet<PageCoord> s_NoPages = new HashSet<PageCoord>();
 
-        static Vector3 CenterOf(int x, int y, int z) => new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) * PageAddress.PageSize;
+        private static Vector3 CenterOf(int x, int y, int z) => new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) * PageAddress.PageSize;
 
         [Test]
         public void Synthesis_Collect_TakesTheRadiusOneCubeAroundTheViewerPage()
@@ -180,7 +180,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 
         // ---- BrickTransportTable ----
 
-        static BrickTransportTable Table(int pageCount)
+        private static BrickTransportTable Table(int pageCount)
         {
             var table = new BrickTransportTable();
             table.Resize(pageCount);
@@ -188,7 +188,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // One committed frame that enters a page.
-        static void EnterPage(BrickTransportTable table, int page, int brickCount, bool produced, int frame)
+        private static void EnterPage(BrickTransportTable table, int page, int brickCount, bool produced, int frame)
         {
             table.Begin();
             table.Enter(page, brickCount, produced, frame);
@@ -196,7 +196,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // One frame that only schedules; commit false abandons it the way a failed frame does.
-        static List<(int page, int brick)> Schedule(BrickTransportTable table, int[] pages, int budget, int frame, bool commit = true)
+        private static List<(int page, int brick)> Schedule(BrickTransportTable table, int[] pages, int budget, int frame, bool commit = true)
         {
             table.Begin();
             var output = new List<(int page, int brick)>();
@@ -513,7 +513,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 
         // ---- PageResidency.ReplaceDirectory ----
 
-        static ResidencyPage[] Directory(params int[] xs)
+        private static ResidencyPage[] Directory(params int[] xs)
         {
             var pages = new ResidencyPage[xs.Length];
             for (int i = 0; i < xs.Length; ++i)
@@ -523,7 +523,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             return pages;
         }
 
-        static void ResidencyFrame(PageResidency residency, Vector3 point)
+        private static void ResidencyFrame(PageResidency residency, Vector3 point)
         {
             residency.Stage(new[] { point });
             residency.Commit();
@@ -636,7 +636,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         // ---- PageWorkSchedule.Remap and LastCompleted ----
 
         // One committed frame over the given pages (each with the same unit count); entering pages owe a full pass.
-        static List<(int page, int unit)> WorkFrame(PageWorkSchedule schedule, int[] pages, int units, int budget, int frame, int[] entering = null, bool commit = true)
+        private static List<(int page, int unit)> WorkFrame(PageWorkSchedule schedule, int[] pages, int units, int budget, int frame, int[] entering = null, bool commit = true)
         {
             schedule.Begin();
             foreach (int page in entering ?? Array.Empty<int>())

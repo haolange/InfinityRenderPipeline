@@ -17,7 +17,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     //   GlobalIlluminationDynamicOccluder: spot-lit room, a moving Mesh Component between the light and the floor.
     public static class CreateGlobalIlluminationValidationScene
     {
-        const float k_WallThickness = 0.2f;
+        private const float k_WallThickness = 0.2f;
 
         [MenuItem("Window/Infinity/Create Global Illumination Fixtures", false, 59)]
         public static void Create() => CreateInDirectory("Assets/Scenes/Validation");
@@ -35,7 +35,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             CreateDynamicOccluder(sceneDirectory);
         }
 
-        static void CreateFurnace(string sceneDirectory)
+        private static void CreateFurnace(string sceneDirectory)
         {
             var fixture = new ValidationFixture("GlobalIlluminationFurnace", sceneDirectory);
             Material grey = fixture.Lit("Grey", new Color(0.5f, 0.5f, 0.5f), 1.0f);
@@ -52,7 +52,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             fixture.Save();
         }
 
-        static void CreateThinWall(string sceneDirectory)
+        private static void CreateThinWall(string sceneDirectory)
         {
             var fixture = new ValidationFixture("GlobalIlluminationThinWall", sceneDirectory);
             Material grey = fixture.Lit("Grey", new Color(0.6f, 0.6f, 0.6f), 1.0f);
@@ -75,7 +75,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             fixture.Save();
         }
 
-        static void CreateMovingLight(string sceneDirectory)
+        private static void CreateMovingLight(string sceneDirectory)
         {
             var fixture = new ValidationFixture("GlobalIlluminationMovingLight", sceneDirectory);
             Material white = fixture.Lit("White", new Color(0.7f, 0.7f, 0.7f), 1.0f);
@@ -104,7 +104,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             fixture.Save();
         }
 
-        static void CreateSky(string sceneDirectory)
+        private static void CreateSky(string sceneDirectory)
         {
             var fixture = new ValidationFixture("GlobalIlluminationSky", sceneDirectory);
             Material floor = fixture.Lit("Floor", new Color(0.55f, 0.55f, 0.55f), 1.0f);
@@ -136,7 +136,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             fixture.Save();
         }
 
-        static void CreateDynamicOccluder(string sceneDirectory)
+        private static void CreateDynamicOccluder(string sceneDirectory)
         {
             var fixture = new ValidationFixture("GlobalIlluminationDynamicOccluder", sceneDirectory);
             Material grey = fixture.Lit("Grey", new Color(0.65f, 0.65f, 0.65f), 1.0f);
@@ -179,7 +179,7 @@ namespace InfinityTech.Rendering.Editor.Validation
         }
 
         // A closed room: floor, ceiling and four walls around an interior of the given size, bottom face at center.y.
-        static void Room(ValidationFixture fixture, string name, Vector3 center, Vector3 interior, Material material)
+        private static void Room(ValidationFixture fixture, string name, Vector3 center, Vector3 interior, Material material)
         {
             float t = k_WallThickness;
             float halfT = t * 0.5f;
@@ -193,14 +193,14 @@ namespace InfinityTech.Rendering.Editor.Validation
         }
 
         // A static GI caster: the bake reads MeshRenderers that are static shadow casters.
-        static GameObject StaticBox(ValidationFixture fixture, string name, Vector3 position, Vector3 scale, Material material)
+        private static GameObject StaticBox(ValidationFixture fixture, string name, Vector3 position, Vector3 scale, Material material)
         {
             GameObject box = fixture.Primitive(PrimitiveType.Cube, name, position, scale, material, true);
             box.GetComponent<Renderer>().staticShadowCaster = true;
             return box;
         }
 
-        static void Volume(Vector3 center, Vector3 size)
+        private static void Volume(Vector3 center, Vector3 size)
         {
             var go = new GameObject("Global Illumination Volume");
             go.transform.position = center;
@@ -210,7 +210,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        static void Notes(params string[] lines)
+        private static void Notes(params string[] lines)
         {
             var root = new GameObject("Validation Notes");
             for (int i = 0; i < lines.Length; i++)

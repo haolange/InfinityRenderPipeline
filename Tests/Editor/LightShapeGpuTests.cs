@@ -6,10 +6,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class LightShapeGpuTests
     {
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/LightShapeContract.compute";
-        static readonly string[] Names = { "punctual", "sphere", "line", "tube", "rect", "disk" };
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/LightShapeContract.compute";
+        private static readonly string[] Names = { "punctual", "sphere", "line", "tube", "rect", "disk" };
 
-        static Vector4[] RunKernel(string kernelName, int count, float distance = 0.0f)
+        private static Vector4[] RunKernel(string kernelName, int count, float distance = 0.0f)
         {
             if (!SystemInfo.supportsComputeShaders) Assert.Ignore("Compute shaders are required.");
             var shader = Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath));

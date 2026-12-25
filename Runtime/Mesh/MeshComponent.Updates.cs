@@ -211,7 +211,7 @@ namespace InfinityTech.Component
 
         public static void NotifyMaterialRoutingChanged(Material material) => MaterialRouteUtility.NotifyRoutingChanged(material);
 
-        static void InvalidateMaterialRouting(Material material)
+        private static void InvalidateMaterialRouting(Material material)
         {
             foreach (var component in s_Registry.components)
                 for (int i = 0; i < component.Materials.Length; ++i)

@@ -53,7 +53,7 @@ namespace InfinityTech.Rendering.Pipeline
             public uint generation;
         }
 
-        struct MeshVertices
+        private struct MeshVertices
         {
             public Mesh mesh;
             public ulong meshId;
@@ -68,7 +68,7 @@ namespace InfinityTech.Rendering.Pipeline
             public bool copyPending;
         }
 
-        struct SectionIndices
+        private struct SectionIndices
         {
             public SectionKey key;
             public Mesh mesh;
@@ -83,35 +83,35 @@ namespace InfinityTech.Rendering.Pipeline
             public bool copyPending;
         }
 
-        const int PositionStride = 12;
-        const int IndexStride = 4;
-        const int MinimumPositionCapacity = 4096;
-        const int MinimumIndexCapacity = 16384;
+        private const int PositionStride = 12;
+        private const int IndexStride = 4;
+        private const int MinimumPositionCapacity = 4096;
+        private const int MinimumIndexCapacity = 16384;
 
-        readonly ResourcePool m_ResourcePool;
-        readonly List<MeshVertices> m_Vertices = new List<MeshVertices>(64);
-        readonly List<int> m_FreeVertices = new List<int>(16);
-        readonly Dictionary<ulong, int> m_VerticesByMesh = new Dictionary<ulong, int>(64);
-        readonly List<SectionIndices> m_Sections = new List<SectionIndices>(128);
-        readonly List<int> m_FreeSections = new List<int>(16);
-        readonly Dictionary<SectionKey, int> m_SectionByKey = new Dictionary<SectionKey, int>(128);
-        ElementSpanAllocator m_PositionAllocator;
-        ElementSpanAllocator m_IndexAllocator;
+        private readonly ResourcePool m_ResourcePool;
+        private readonly List<MeshVertices> m_Vertices = new List<MeshVertices>(64);
+        private readonly List<int> m_FreeVertices = new List<int>(16);
+        private readonly Dictionary<ulong, int> m_VerticesByMesh = new Dictionary<ulong, int>(64);
+        private readonly List<SectionIndices> m_Sections = new List<SectionIndices>(128);
+        private readonly List<int> m_FreeSections = new List<int>(16);
+        private readonly Dictionary<SectionKey, int> m_SectionByKey = new Dictionary<SectionKey, int>(128);
+        private ElementSpanAllocator m_PositionAllocator;
+        private ElementSpanAllocator m_IndexAllocator;
         // Ranges (first, count) of released entries, returned at the reuse fence of the frame that released them.
-        readonly List<int2> m_RetiredPositionRanges = new List<int2>(16);
-        readonly List<int2> m_RetiredIndexRanges = new List<int2>(16);
-        BufferHandle m_PositionBufferHandle;
-        BufferHandle m_IndexBufferHandle;
-        readonly List<BufferHandle> m_RetiredBufferHandles = new List<BufferHandle>(2);
+        private readonly List<int2> m_RetiredPositionRanges = new List<int2>(16);
+        private readonly List<int2> m_RetiredIndexRanges = new List<int2>(16);
+        private BufferHandle m_PositionBufferHandle;
+        private BufferHandle m_IndexBufferHandle;
+        private readonly List<BufferHandle> m_RetiredBufferHandles = new List<BufferHandle>(2);
         // Live entries (mesh position ranges and sections) whose copy is not done.
-        int m_PendingCount;
+        private int m_PendingCount;
         // This frame's copies and the mesh buffers they read, released at CompleteFrame, after the frame was submitted.
-        readonly List<Copy> m_RecordedCopies = new List<Copy>(64);
-        bool m_CopiesQueued;
+        private readonly List<Copy> m_RecordedCopies = new List<Copy>(64);
+        private bool m_CopiesQueued;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        readonly HashSet<SectionKey> m_ReportedSections = new HashSet<SectionKey>();
+        private readonly HashSet<SectionKey> m_ReportedSections = new HashSet<SectionKey>();
 #endif
-        bool m_Disposed;
+        private bool m_Disposed;
 
         internal RayTracingGeometryTable(ResourcePool resourcePool)
         {
@@ -190,7 +190,7 @@ namespace InfinityTech.Rendering.Pipeline
             return section;
         }
 
-        static string UnsupportedReason(Mesh mesh, in SubMeshDescriptor descriptor)
+        private static string UnsupportedReason(Mesh mesh, in SubMeshDescriptor descriptor)
         {
             if (descriptor.topology != MeshTopology.Triangles)
             {
@@ -202,7 +202,7 @@ namespace InfinityTech.Rendering.Pipeline
             return supported ? null : "its positions are neither Float32 x3 nor Float16 x4";
         }
 
-        int AcquireVertices(Mesh mesh, ulong meshId)
+        private int AcquireVertices(Mesh mesh, ulong meshId)
         {
             if (m_VerticesByMesh.TryGetValue(meshId, out int existing))
             {
@@ -348,7 +348,7 @@ namespace InfinityTech.Rendering.Pipeline
             return m_IndexBufferHandle;
         }
 
-        bool GrowPool(ref BufferHandle bufferHandle, int required, int stride, int minimum, string name)
+        private bool GrowPool(ref BufferHandle bufferHandle, int required, int stride, int minimum, string name)
         {
             if (m_ResourcePool == null)
             {
@@ -459,7 +459,7 @@ namespace InfinityTech.Rendering.Pipeline
             ReleaseRecordedCopies();
         }
 
-        void ReleaseRecordedCopies()
+        private void ReleaseRecordedCopies()
         {
             for (int i = 0; i < m_RecordedCopies.Count; ++i)
             {

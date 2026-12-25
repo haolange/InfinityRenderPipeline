@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
     public class BakeGeometryTests
     {
         // A floor of 1 m tiles on the integer grid at y = 2, over the whole first page.
-        static BakeScene TiledFloor()
+        private static BakeScene TiledFloor()
         {
             var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(32.0f) };
             var surface = new BakeSurface { albedo = new Vector3(0.5f), owner = 1, doubleSided = true };

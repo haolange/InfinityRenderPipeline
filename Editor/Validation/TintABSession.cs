@@ -18,9 +18,9 @@ namespace InfinityTech.Rendering.Editor.Validation
     // Explicit Play-only diagnostic. This never saves assets or renders an extra camera frame.
     public static class TintABSession
     {
-        const string k_Menu = "Window/Infinity/Tint A-B/Start or Next Phase";
-        const int k_WarmupFrames = 120;
-        static Session s_Session;
+        private const string k_Menu = "Window/Infinity/Tint A-B/Start or Next Phase";
+        private const int k_WarmupFrames = 120;
+        private static Session s_Session;
 
         [MenuItem(k_Menu, false, 70)]
         public static void StartOrNext()
@@ -69,7 +69,7 @@ namespace InfinityTech.Rendering.Editor.Validation
         [MenuItem("Window/Infinity/Tint A-B/End and Restore", false, 71)]
         public static void EndAndRestore() => Stop("explicit end", false);
 
-        static void Stop(string reason, bool failed)
+        private static void Stop(string reason, bool failed)
         {
             Session session = s_Session;
             s_Session = null;
@@ -87,39 +87,39 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
         }
 
-        static void Abort(Exception error)
+        private static void Abort(Exception error)
         {
             Stop(error.ToString(), true);
             Debug.LogError("Tint A/B diagnostic stopped: " + error);
         }
 
-        sealed class Session
+        private sealed class Session
         {
-            readonly bool m_ObserveOnly;
+            private readonly bool m_ObserveOnly;
             public Session(bool observeOnly = false)
             {
                 m_ObserveOnly = observeOnly;
             }
 
-            readonly List<UnityEngine.Object> m_Clones = new List<UnityEngine.Object>();
-            readonly Dictionary<string, string> m_FileHashes = new Dictionary<string, string>();
-            readonly Dictionary<UnityEngine.Object, bool> m_Dirty = new Dictionary<UnityEngine.Object, bool>();
-            readonly Dictionary<UnityEngine.Object, string> m_Serialized = new Dictionary<UnityEngine.Object, string>();
-            readonly Dictionary<Scene, bool> m_SceneDirty = new Dictionary<Scene, bool>();
-            readonly Dictionary<Type, string> m_EffectiveNonTint = new Dictionary<Type, string>();
-            readonly StringBuilder m_Log = new StringBuilder();
-            readonly Rect[] m_ROIs = { new Rect(0.13f, 0.64f, 0.08f, 0.20f), new Rect(0.60f, 0.36f, 0.12f, 0.10f) };
-            Camera m_Camera;
-            VolumeProfile m_Source;
-            VolumeProfile m_Clone;
-            ColorGrading m_CloneGrading;
-            GameObject m_Object;
-            UnityEngine.Rendering.Volume m_Volume;
-            string m_Run;
-            float m_OriginalTint;
-            int m_Width, m_Height, m_Phase, m_Frames, m_LastFrame = -1, m_LastCameraEnd = -1;
-            bool m_Ready, m_Ended, m_Hooked;
-            double m_PhaseStarted;
+            private readonly List<UnityEngine.Object> m_Clones = new List<UnityEngine.Object>();
+            private readonly Dictionary<string, string> m_FileHashes = new Dictionary<string, string>();
+            private readonly Dictionary<UnityEngine.Object, bool> m_Dirty = new Dictionary<UnityEngine.Object, bool>();
+            private readonly Dictionary<UnityEngine.Object, string> m_Serialized = new Dictionary<UnityEngine.Object, string>();
+            private readonly Dictionary<Scene, bool> m_SceneDirty = new Dictionary<Scene, bool>();
+            private readonly Dictionary<Type, string> m_EffectiveNonTint = new Dictionary<Type, string>();
+            private readonly StringBuilder m_Log = new StringBuilder();
+            private readonly Rect[] m_ROIs = { new Rect(0.13f, 0.64f, 0.08f, 0.20f), new Rect(0.60f, 0.36f, 0.12f, 0.10f) };
+            private Camera m_Camera;
+            private VolumeProfile m_Source;
+            private VolumeProfile m_Clone;
+            private ColorGrading m_CloneGrading;
+            private GameObject m_Object;
+            private UnityEngine.Rendering.Volume m_Volume;
+            private string m_Run;
+            private float m_OriginalTint;
+            private int m_Width, m_Height, m_Phase, m_Frames, m_LastFrame = -1, m_LastCameraEnd = -1;
+            private bool m_Ready, m_Ended, m_Hooked;
+            private double m_PhaseStarted;
 
             public void Start()
             {
@@ -289,9 +289,9 @@ namespace InfinityTech.Rendering.Editor.Validation
                 BeginPhase(m_Phase + 1);
             }
 
-            string PhaseName => m_ObserveOnly ? "Source-neutral" : m_Phase == 0 ? "A-original" : m_Phase == 1 ? "B-Tint-zero" : "A-restored";
+            private string PhaseName => m_ObserveOnly ? "Source-neutral" : m_Phase == 0 ? "A-original" : m_Phase == 1 ? "B-Tint-zero" : "A-restored";
 
-            void BeginPhase(int phase)
+            private void BeginPhase(int phase)
             {
                 m_Phase = phase;
                 if (!m_ObserveOnly)
@@ -308,7 +308,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 Debug.Log($"Tint A/B {PhaseName}: waiting for {k_WarmupFrames} normal MainCamera frames. {m_Run}");
             }
 
-            void Hook()
+            private void Hook()
             {
                 m_Hooked = true;
                 RenderPipelineManager.endCameraRendering += CameraEnded;
@@ -319,7 +319,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 Application.logMessageReceived += OnLog;
             }
 
-            void CameraEnded(ScriptableRenderContext context, Camera camera)
+            private void CameraEnded(ScriptableRenderContext context, Camera camera)
             {
                 if (camera != m_Camera || m_Ready || m_Ended)
                 {
@@ -337,7 +337,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 }
             }
 
-            void ContextEnded(ScriptableRenderContext context, List<Camera> cameras)
+            private void ContextEnded(ScriptableRenderContext context, List<Camera> cameras)
             {
                 if (m_Ended || m_Ready || m_LastCameraEnd != Time.frameCount || m_LastFrame == Time.frameCount || !cameras.Contains(m_Camera))
                 {
@@ -377,7 +377,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 }
             }
 
-            VolumeStack ActualStack(bool requireSuccessfulExecution = false)
+            private VolumeStack ActualStack(bool requireSuccessfulExecution = false)
             {
                 var pipeline = RenderPipelineManager.currentPipeline as InfinityRenderPipelineBase;
                 if (pipeline == null)
@@ -400,7 +400,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 return stack;
             }
 
-            void ValidateCamera()
+            private void ValidateCamera()
             {
                 if (!EditorApplication.isPlaying || EditorApplication.isPaused || m_Camera == null || !m_Camera.isActiveAndEnabled)
                     throw new InvalidOperationException("Play/MainCamera continuity ended.");
@@ -408,7 +408,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                     throw new InvalidOperationException("MainCamera resolution or render target changed; fixed ROI is invalid.");
             }
 
-            void Tick()
+            private void Tick()
             {
                 try
                 {
@@ -422,19 +422,19 @@ namespace InfinityTech.Rendering.Editor.Validation
                 }
             }
 
-            void PlayChanged(PlayModeStateChange state)
+            private void PlayChanged(PlayModeStateChange state)
             {
                 if (state == PlayModeStateChange.ExitingPlayMode || state == PlayModeStateChange.EnteredEditMode)
                     Stop("Play mode exit", true);
             }
-            void BeforeReload() => Stop("assembly reload", true);
-            void OnLog(string condition, string trace, LogType type)
+            private void BeforeReload() => Stop("assembly reload", true);
+            private void OnLog(string condition, string trace, LogType type)
             {
                 if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
                     Stop("error during diagnostic: " + condition + "\n" + trace, true);
             }
 
-            void RecordSource(UnityEngine.Object source)
+            private void RecordSource(UnityEngine.Object source)
             {
                 if (source == null || m_Dirty.ContainsKey(source))
                 {
@@ -444,7 +444,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 m_Serialized.Add(source, CanonicalJson(source));
                 RecordFile(AssetDatabase.GetAssetPath(source));
             }
-            void RecordFile(string path)
+            private void RecordFile(string path)
             {
                 if (string.IsNullOrEmpty(path))
                 {
@@ -456,13 +456,13 @@ namespace InfinityTech.Rendering.Editor.Validation
                     m_FileHashes.Add(absolute, Hash(absolute));
                 }
             }
-            static string Hash(string path)
+            private static string Hash(string path)
             {
                 using (SHA256 sha = SHA256.Create())
                 using (var stream = File.OpenRead(path)) return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
             }
 
-            void VerifyClones()
+            private void VerifyClones()
             {
                 if (m_ObserveOnly)
                 {
@@ -487,7 +487,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 }
             }
 
-            void VerifySources()
+            private void VerifySources()
             {
                 foreach (var pair in m_FileHashes)
                 {
@@ -520,7 +520,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 }
             }
 
-            void WriteSourceState(string phase)
+            private void WriteSourceState(string phase)
             {
                 var text = new StringBuilder();
                 foreach (var pair in m_FileHashes)
@@ -538,7 +538,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 File.WriteAllText(Path.Combine(m_Run, phase + "-source-integrity.txt"), text.ToString());
             }
 
-            string ROIText()
+            private string ROIText()
             {
                 var text = new StringBuilder();
                 for (int i = 0; i < m_ROIs.Length; ++i)
@@ -549,7 +549,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 return text.ToString();
             }
 
-            static string CanonicalJson(UnityEngine.Object value)
+            private static string CanonicalJson(UnityEngine.Object value)
             {
                 if (value == null)
                 {
@@ -557,7 +557,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 }
                 return Regex.Replace(EditorJsonUtility.ToJson(value), "\"m_ObjectHideFlags\":\\d+", "\"m_ObjectHideFlags\":0");
             }
-            static string SerializeWithoutTint(VolumeComponent component)
+            private static string SerializeWithoutTint(VolumeComponent component)
             {
                 string json = CanonicalJson(component);
                 // Ignore only Tint's numeric value; its active/override state is still compared.

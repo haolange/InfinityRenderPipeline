@@ -38,7 +38,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static LightSourceShape ShapeOf(LightType lightType) => lightType switch
+        private static LightSourceShape ShapeOf(LightType lightType) => lightType switch
         {
             LightType.Directional => LightSourceShape.DefaultDirectional(),
             LightType.Point => LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional),

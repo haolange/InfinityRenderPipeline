@@ -12,9 +12,9 @@ namespace InfinityTech.Rendering.MaterialPipeline
     /// </summary>
     public static class MaterialChanges
     {
-        static readonly Dictionary<Material, int> s_Revisions = new Dictionary<Material, int>();
-        static readonly List<Material> s_Destroyed = new List<Material>();
-        static int s_Revision;
+        private static readonly Dictionary<Material, int> s_Revisions = new Dictionary<Material, int>();
+        private static readonly List<Material> s_Destroyed = new List<Material>();
+        private static int s_Revision;
 
         /// <summary>The revision of the latest change.</summary>
         public static int revision => s_Revision;

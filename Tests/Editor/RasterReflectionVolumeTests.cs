@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // property-block record ProbeModule gives each volume. No cube is filtered and nothing is drawn.
     public class RasterReflectionVolumeTests
     {
-        static Cubemap CreateCube() => new Cubemap(16, TextureFormat.RGBAHalf, false) { hideFlags = HideFlags.HideAndDontSave };
+        private static Cubemap CreateCube() => new Cubemap(16, TextureFormat.RGBAHalf, false) { hideFlags = HideFlags.HideAndDontSave };
 
         [Test]
         public void RecordPack_PlacesInfluenceProjectionAndCaptureInBoxSpace()

@@ -20,13 +20,13 @@ namespace InfinityTech.Rendering.SceneModules
     internal sealed partial class GlobalIlluminationModule
     {
         // Changed boxes beyond this many restale runs as their union: the test stays bounded however much moves at once.
-        const int MaxChangedOccluders = 32;
+        private const int MaxChangedOccluders = 32;
         // The ShadowMap producer's views per frame (one point light's six faces, a spot light's one, or one per page of a
         // directional light) and how far toward a directional light its view reaches for occluders.
         public const int MaxShadowViews = 6;
-        const float DirectionalOccluderReach = 1000.0f;
+        private const float DirectionalOccluderReach = 1000.0f;
 
-        struct NativeOccluderSeen
+        private struct NativeOccluderSeen
         {
             public uint generation;
             public int contentVersion, recordVersion, poseVersion;
@@ -37,26 +37,26 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // Moving mesh entities that affect indirect lighting (transport geometry), and whether each also occludes (casts shadows).
-        readonly Dictionary<ulong, (BoundingBox box, bool occluder)> m_DynamicOccluders = new Dictionary<ulong, (BoundingBox, bool)>(256);
-        readonly HashSet<ulong> m_SeenDynamicOccluders = new HashSet<ulong>();
-        readonly List<ulong> m_LeftDynamicOccluders = new List<ulong>(16);
-        readonly List<NativeOccluderSeen> m_NativeOccluders = new List<NativeOccluderSeen>(128);
-        readonly List<(NVector3 min, NVector3 max)> m_ChangedOccluders = new List<(NVector3, NVector3)>(MaxChangedOccluders);
-        int m_SeenDynamicGridRevision = -1, m_SeenStructuralRevision = -1, m_SeenNativeRevision = -1;
+        private readonly Dictionary<ulong, (BoundingBox box, bool occluder)> m_DynamicOccluders = new Dictionary<ulong, (BoundingBox, bool)>(256);
+        private readonly HashSet<ulong> m_SeenDynamicOccluders = new HashSet<ulong>();
+        private readonly List<ulong> m_LeftDynamicOccluders = new List<ulong>(16);
+        private readonly List<NativeOccluderSeen> m_NativeOccluders = new List<NativeOccluderSeen>(128);
+        private readonly List<(NVector3 min, NVector3 max)> m_ChangedOccluders = new List<(NVector3, NVector3)>(MaxChangedOccluders);
+        private int m_SeenDynamicGridRevision = -1, m_SeenStructuralRevision = -1, m_SeenNativeRevision = -1;
 
-        NativeArray<GlobalIlluminationShadowView> m_ShadowViews;
-        readonly Matrix4x4[] m_ShadowCullingMatrices = new Matrix4x4[MaxShadowViews];
-        readonly Vector4[] m_ShadowCasterLights = new Vector4[MaxShadowViews];
-        int m_ShadowViewCount;
+        private NativeArray<GlobalIlluminationShadowView> m_ShadowViews;
+        private readonly Matrix4x4[] m_ShadowCullingMatrices = new Matrix4x4[MaxShadowViews];
+        private readonly Vector4[] m_ShadowCasterLights = new Vector4[MaxShadowViews];
+        private int m_ShadowViewCount;
         // The face resolution of this frame's views: the setting, lowered so the views' row (MaxShadowViews faces side by
         // side) fits the device's texture size.
-        int m_ShadowResolution;
+        private int m_ShadowResolution;
         // The world light the ShadowMap producer refreshes this frame (-1: none) and the next one it considers.
-        int m_ShadowLight = -1, m_ShadowLightCursor;
+        private int m_ShadowLight = -1, m_ShadowLightCursor;
         // Per directory page: its view of a directional shadow light this frame, -1 when it has none.
-        int[] m_ShadowPageViews = Array.Empty<int>();
-        NativeList<uint4> m_ShadowWork;
-        int m_MaxShadowSegment;
+        private int[] m_ShadowPageViews = Array.Empty<int>();
+        private NativeList<uint4> m_ShadowWork;
+        private int m_MaxShadowSegment;
 
         public NativeArray<GlobalIlluminationShadowView> shadowViews => m_ShadowViews.GetSubArray(0, m_ShadowViewCount);
         public int shadowLight => m_ShadowLight;
@@ -69,7 +69,7 @@ namespace InfinityTech.Rendering.SceneModules
         // ---- Occluder changes ------------------------------------------------------------------------------------------
 
         // The boxes (old and new poses) of every occluder that appeared, left, moved or changed since the last frame.
-        void CollectOccluderChanges(MeshWorld meshes, NativeRendererTable natives)
+        private void CollectOccluderChanges(MeshWorld meshes, NativeRendererTable natives)
         {
             m_ChangedOccluders.Clear();
             if (meshes.dynamicGridRevision != m_SeenDynamicGridRevision || meshes.structuralRevision != m_SeenStructuralRevision)
@@ -87,7 +87,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // Too many boxes to test each become their union.
-        static void MergeBoxes(List<(NVector3 min, NVector3 max)> boxes)
+        private static void MergeBoxes(List<(NVector3 min, NVector3 max)> boxes)
         {
             if (boxes.Count <= MaxChangedOccluders)
             {
@@ -103,7 +103,7 @@ namespace InfinityTech.Rendering.SceneModules
             boxes.Add((min, max));
         }
 
-        void CollectDynamicOccluders(MeshWorld meshes)
+        private void CollectDynamicOccluders(MeshWorld meshes)
         {
             NativeArray<MeshEntity> entities = meshes.entities;
             NativeArray<uint> generations = meshes.entityGenerations;
@@ -149,7 +149,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        void CollectNativeOccluders(NativeRendererTable natives)
+        private void CollectNativeOccluders(NativeRendererTable natives)
         {
             for (int slot = 0; slot < natives.slotCount; ++slot)
             {
@@ -187,17 +187,17 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        void AddChanged(in BoundingBox box, bool occluder, bool transport)
+        private void AddChanged(in BoundingBox box, bool occluder, bool transport)
         {
             AddChanged(ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents), occluder, transport);
         }
 
-        void AddChanged(in Bounds box, bool transport)
+        private void AddChanged(in Bounds box, bool transport)
         {
             AddChanged(new NVector3(box.min.x, box.min.y, box.min.z), new NVector3(box.max.x, box.max.y, box.max.z), true, transport);
         }
 
-        void AddChanged(NVector3 min, NVector3 max, bool occluder, bool transport)
+        private void AddChanged(NVector3 min, NVector3 max, bool occluder, bool transport)
         {
             if (occluder)
             {
@@ -209,10 +209,10 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        static NVector3 ToNumerics(float3 value) => new NVector3(value.x, value.y, value.z);
+        private static NVector3 ToNumerics(float3 value) => new NVector3(value.x, value.y, value.z);
 
         // Every run of a resident page whose light a changed occluder may shadow there is no longer current.
-        void RestaleOccludedRuns(LightModule lights)
+        private void RestaleOccludedRuns(LightModule lights)
         {
             if (m_ChangedOccluders.Count == 0)
             {
@@ -252,7 +252,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // Whether an occluder only the runtime producers see (a moving mesh entity, a native renderer that is not a static
         // shadow caster) may shadow the light at the page: cooked values there miss it.
-        bool RuntimeOccludersAffect(int page, in LightRecord light)
+        private bool RuntimeOccludersAffect(int page, in LightRecord light)
         {
             NVector3 pageMin = PageAddress.OriginOf(m_Directory.pages[page].coord);
             NVector3 pageMax = pageMin + new NVector3(PageAddress.PageSize);
@@ -277,7 +277,7 @@ namespace InfinityTech.Rendering.SceneModules
         // VisibilityDirty for one light: a directional light by its direction and angular radius, a local one by a sphere
         // around its position that holds the whole emitter (disc or sphere radius, half a tube's length, half a rect's or a
         // box spot's diagonal).
-        static bool Affects(in LightRecord light, NVector3 pageMin, NVector3 pageMax, NVector3 min, NVector3 max)
+        private static bool Affects(in LightRecord light, NVector3 pageMin, NVector3 pageMax, NVector3 min, NVector3 max)
         {
             if (light.IsDirectional)
             {
@@ -293,13 +293,13 @@ namespace InfinityTech.Rendering.SceneModules
 
         // ---- ShadowMap producer --------------------------------------------------------------------------------------
 
-        void CreateShadowFrame()
+        private void CreateShadowFrame()
         {
             m_ShadowViews = new NativeArray<GlobalIlluminationShadowView>(MaxShadowViews, Allocator.Persistent);
             m_ShadowWork = new NativeList<uint4>(64, Allocator.Persistent);
         }
 
-        void DisposeShadowFrame()
+        private void DisposeShadowFrame()
         {
             if (m_ShadowViews.IsCreated)
             {
@@ -311,7 +311,7 @@ namespace InfinityTech.Rendering.SceneModules
         // Picks the light the ShadowMap producer refreshes this frame, the next after the last one in world order that has a
         // stale or unproduced run on a resident page, and builds its views (a local light's whole frustum; a directional
         // light's views are added per page as its segments are taken).
-        void BeginShadowFrame(LightModule lights)
+        private void BeginShadowFrame(LightModule lights)
         {
             m_ShadowWork.Clear();
             m_ShadowViewCount = 0;
@@ -381,7 +381,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A directional light's view of one page: an orthographic box around the page that reaches toward the light.
-        int ResolveDirectionalView(int page, in LightRecord light)
+        private int ResolveDirectionalView(int page, in LightRecord light)
         {
             if (m_ShadowPageViews[page] >= 0 || m_ShadowViewCount >= MaxShadowViews)
             {
@@ -399,7 +399,7 @@ namespace InfinityTech.Rendering.SceneModules
             return m_ShadowPageViews[page];
         }
 
-        int AddShadowView(in Matrix4x4 view, in Matrix4x4 projection, bool orthographic, Vector4 casterLight)
+        private int AddShadowView(in Matrix4x4 view, in Matrix4x4 projection, bool orthographic, Vector4 casterLight)
         {
             int index = m_ShadowViewCount++;
             int resolution = m_ShadowResolution;
@@ -418,7 +418,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // A segment of a stale or unproduced run of this frame's shadow light: its surfels resolve against the light's views
         // (a local light's face by direction, a directional light's view of the run's page).
-        bool TryShadowSegment(int slot, int page, in VisibilityRun record, int worldIndex, LightModule lights, int count)
+        private bool TryShadowSegment(int slot, int page, in VisibilityRun record, int worldIndex, LightModule lights, int count)
         {
             if (worldIndex != m_ShadowLight)
             {

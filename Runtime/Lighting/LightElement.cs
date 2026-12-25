@@ -72,7 +72,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
     public static class LightRecordPack
     {
-        const int ShapeFlags = LightRecordFlags.Directional | LightRecordFlags.SpotCone | LightRecordFlags.SpotPyramid | LightRecordFlags.SpotBox | LightRecordFlags.Planar;
+        private const int ShapeFlags = LightRecordFlags.Directional | LightRecordFlags.SpotCone | LightRecordFlags.SpotPyramid | LightRecordFlags.SpotBox | LightRecordFlags.Planar;
 
         /// <summary>
         /// The visibility content version of a world light (LightVisibilityHash): the shape and pose of its world record (a
@@ -103,7 +103,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return hash.value;
         }
 
-        static void Add(ref GlobalIllumination.LightVisibilityHash hash, Vector4 value, float step)
+        private static void Add(ref GlobalIllumination.LightVisibilityHash hash, Vector4 value, float step)
         {
             hash.AddQuantized(value.x, step);
             hash.AddQuantized(value.y, step);

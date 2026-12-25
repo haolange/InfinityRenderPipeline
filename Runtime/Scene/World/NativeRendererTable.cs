@@ -47,16 +47,16 @@ namespace InfinityTech.Rendering.SceneModules
     /// </summary>
     internal sealed class NativeRendererTable : IDisposable
     {
-        readonly List<NativeRenderer> m_Entries = new List<NativeRenderer>(128);
-        readonly Dictionary<ulong, int> m_SlotByRenderer = new Dictionary<ulong, int>(128);
-        readonly Stack<int> m_FreeSlots = new Stack<int>();
-        readonly HashSet<int> m_Seen = new HashSet<int>();
-        readonly List<GameObject> m_Roots = new List<GameObject>(64);
-        readonly List<MeshRenderer> m_Renderers = new List<MeshRenderer>(128);
-        readonly List<Material> m_Materials = new List<Material>(8);
-        GameObject m_PersistentSceneAnchor;
-        int m_SyncedSceneRootCount = -1;
-        bool m_StructureDirty = true;
+        private readonly List<NativeRenderer> m_Entries = new List<NativeRenderer>(128);
+        private readonly Dictionary<ulong, int> m_SlotByRenderer = new Dictionary<ulong, int>(128);
+        private readonly Stack<int> m_FreeSlots = new Stack<int>();
+        private readonly HashSet<int> m_Seen = new HashSet<int>();
+        private readonly List<GameObject> m_Roots = new List<GameObject>(64);
+        private readonly List<MeshRenderer> m_Renderers = new List<MeshRenderer>(128);
+        private readonly List<Material> m_Materials = new List<Material>(8);
+        private GameObject m_PersistentSceneAnchor;
+        private int m_SyncedSceneRootCount = -1;
+        private bool m_StructureDirty = true;
 
         /// <summary>Advances when any entry changed at the last Sync.</summary>
         public int revision { get; private set; }
@@ -74,10 +74,10 @@ namespace InfinityTech.Rendering.SceneModules
 #endif
         }
 
-        void OnSceneLoaded(Scene scene, LoadSceneMode mode) => m_StructureDirty = true;
-        void OnSceneUnloaded(Scene scene) => m_StructureDirty = true;
+        private void OnSceneLoaded(Scene scene, LoadSceneMode mode) => m_StructureDirty = true;
+        private void OnSceneUnloaded(Scene scene) => m_StructureDirty = true;
 #if UNITY_EDITOR
-        void OnObjectChangesPublished(ref ObjectChangeEventStream stream) => m_StructureDirty = true;
+        private void OnObjectChangesPublished(ref ObjectChangeEventStream stream) => m_StructureDirty = true;
 #endif
 
         public void Sync()
@@ -136,7 +136,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        bool ScanScene(Scene scene)
+        private bool ScanScene(Scene scene)
         {
             if (!scene.IsValid() || !scene.isLoaded)
             {
@@ -172,7 +172,7 @@ namespace InfinityTech.Rendering.SceneModules
             return changed;
         }
 
-        int Add(ulong id, MeshRenderer renderer, MeshFilter filter)
+        private int Add(ulong id, MeshRenderer renderer, MeshFilter filter)
         {
             int slot;
             if (m_FreeSlots.Count > 0)
@@ -202,7 +202,7 @@ namespace InfinityTech.Rendering.SceneModules
             return slot;
         }
 
-        void Remove(int slot)
+        private void Remove(int slot)
         {
             NativeRenderer entry = m_Entries[slot];
             m_SlotByRenderer.Remove(entry.id);
@@ -218,7 +218,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // Reads the renderer's facts once and advances the versions of what changed.
-        bool Refresh(int slot, MeshRenderer renderer, MeshFilter filter)
+        private bool Refresh(int slot, MeshRenderer renderer, MeshFilter filter)
         {
             NativeRenderer entry = m_Entries[slot];
             Mesh mesh = filter.sharedMesh;
@@ -272,7 +272,7 @@ namespace InfinityTech.Rendering.SceneModules
             return changed;
         }
 
-        static bool SameMaterials(Material[] current, List<Material> next)
+        private static bool SameMaterials(Material[] current, List<Material> next)
         {
             if (current == null || current.Length != next.Count)
             {
@@ -288,7 +288,7 @@ namespace InfinityTech.Rendering.SceneModules
             return true;
         }
 
-        static int CountLoadedSceneRoots()
+        private static int CountLoadedSceneRoots()
         {
             int total = 0;
             for (int i = 0; i < SceneManager.sceneCount; ++i)

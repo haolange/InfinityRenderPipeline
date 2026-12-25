@@ -16,11 +16,11 @@ namespace InfinityTech.Rendering.Pipeline.Editor
     /// Saved faces retain the atmosphere layout; the lightmapper consumes the scene-owned material.
     /// </summary>
     [InitializeOnLoad]
-    static class InfinityBakingSky
+    internal static class InfinityBakingSky
     {
-        const string Folder = "Assets/InfinityBakingSky";
-        const string ShaderName = "Hidden/InfinityPipeline/BakingSky";
-        static readonly int s_BakingSkyID = Shader.PropertyToID("_BakingSky");
+        private const string Folder = "Assets/InfinityBakingSky";
+        private const string ShaderName = "Hidden/InfinityPipeline/BakingSky";
+        private static readonly int s_BakingSkyID = Shader.PropertyToID("_BakingSky");
 
         static InfinityBakingSky()
         {
@@ -78,10 +78,10 @@ namespace InfinityTech.Rendering.Pipeline.Editor
         }
 
         [MenuItem("Window/Infinity/Lighting/Use Atmosphere As Baking Sky", true)]
-        static bool UseAtmosphereAsBakingSkyValidate() => GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset;
+        private static bool UseAtmosphereAsBakingSkyValidate() => GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset;
 
         // Keeps a scene that already uses an Infinity baking sky in sync with the current atmosphere.
-        static void OnBakeStarted()
+        private static void OnBakeStarted()
         {
             Material skybox = RenderSettings.skybox;
             if (skybox == null || skybox.shader == null || skybox.shader.name != ShaderName)
@@ -111,10 +111,10 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             }
         }
 
-        static string SceneKey(Scene scene) => string.IsNullOrEmpty(scene.path) ? null : AssetDatabase.AssetPathToGUID(scene.path);
+        private static string SceneKey(Scene scene) => string.IsNullOrEmpty(scene.path) ? null : AssetDatabase.AssetPathToGUID(scene.path);
 
         // Reads the 6 faces of the atmosphere cubemap back into the scene's Texture2DArray asset (created on first use).
-        static bool TryUpdateFaces(Scene scene, out Texture2DArray faces, out string error)
+        private static bool TryUpdateFaces(Scene scene, out Texture2DArray faces, out string error)
         {
             faces = null;
             error = null;

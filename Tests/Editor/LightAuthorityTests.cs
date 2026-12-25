@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     {
         // Every public setter and SetShape, each with a value that differs from the previous native value and that a
         // native Light stores exactly (inside its own clamped ranges).
-        static (string name, System.Action edit)[] Edits(InfinityAdditionalLightData lightData, Texture cookie)
+        private static (string name, System.Action edit)[] Edits(InfinityAdditionalLightData lightData, Texture cookie)
         {
             LightSourceShape cone = LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone);
             cone.sourceRadius = 0.1f;
@@ -48,7 +48,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             };
         }
 
-        static void AssertMirrored(Light light, InfinityAdditionalLightData lightData, string edit)
+        private static void AssertMirrored(Light light, InfinityAdditionalLightData lightData, string edit)
         {
             Assert.AreEqual(LightShapeUtility.NativeType(lightData.shape), light.type, edit + ": type");
             Assert.IsFalse(LightShapeUtility.ApplyToUnityLight(light, lightData.shape), edit + ": shape radius, area size and sun angle");

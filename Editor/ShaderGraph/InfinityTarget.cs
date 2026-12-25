@@ -11,13 +11,13 @@ using UnityEditor.ShaderGraph.Serialization;
 namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
     // Values match MaterialRouteUtility (_SurfaceRoute, _TranslucentStage) and InfinityPipeline/Surface.
-    enum InfinitySurfaceRoute
+    internal enum InfinitySurfaceRoute
     {
         Deferred = 0,
         Forward = 1,
     }
 
-    enum InfinityTranslucentStage
+    internal enum InfinityTranslucentStage
     {
         None = 0,
         T0 = 1,
@@ -25,7 +25,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         T2 = 3,
     }
 
-    enum InfinityBlendMode
+    internal enum InfinityBlendMode
     {
         Alpha,
         Premultiply,
@@ -33,7 +33,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
     }
 
     // Values match UnityEngine.Rendering.CullMode.
-    enum InfinityRenderFace
+    internal enum InfinityRenderFace
     {
         Front = 2,
         Back = 1,
@@ -46,9 +46,9 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
     /// It references Infinity only by strings, which Tools/StaticCheck/static_check.py verifies: the pipeline asset
     /// type name, package include and template paths, LightMode tags and material GUI class names.
     /// </summary>
-    sealed class InfinityTarget : Target
+    internal sealed class InfinityTarget : Target
     {
-        static readonly GUID kSourceCodeGuid = new GUID("1a15634840a54fe1b327af47162afd61"); // InfinityTarget.cs
+        private static readonly GUID kSourceCodeGuid = new GUID("1a15634840a54fe1b327af47162afd61"); // InfinityTarget.cs
 
         public const string kPipelineAssetType = "InfinityTech.Rendering.Pipeline.InfinityRenderPipelineAsset";
         public const string kPipelineTag = "InfinityRenderPipeline";
@@ -61,31 +61,31 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         public static readonly string[] kSharedTemplateDirectories =
             GenerationUtils.GetDefaultSharedTemplateDirectories().Union(new[] { kPackagePath + "/Editor/ShaderGraph/Templates" }).ToArray();
 
-        List<SubTarget> m_SubTargets;
-        List<string> m_SubTargetNames;
-        PopupField<string> m_SubTargetField;
-        TextField m_CustomGUIField;
+        private List<SubTarget> m_SubTargets;
+        private List<string> m_SubTargetNames;
+        private PopupField<string> m_SubTargetField;
+        private TextField m_CustomGUIField;
 
         [SerializeField]
-        JsonData<SubTarget> m_ActiveSubTarget;
+        private JsonData<SubTarget> m_ActiveSubTarget;
 
         [SerializeField]
-        InfinitySurfaceRoute m_SurfaceRoute = InfinitySurfaceRoute.Deferred;
+        private InfinitySurfaceRoute m_SurfaceRoute = InfinitySurfaceRoute.Deferred;
 
         [SerializeField]
-        InfinityTranslucentStage m_TranslucentStage = InfinityTranslucentStage.None;
+        private InfinityTranslucentStage m_TranslucentStage = InfinityTranslucentStage.None;
 
         [SerializeField]
-        InfinityBlendMode m_BlendMode = InfinityBlendMode.Alpha;
+        private InfinityBlendMode m_BlendMode = InfinityBlendMode.Alpha;
 
         [SerializeField]
-        InfinityRenderFace m_RenderFace = InfinityRenderFace.Front;
+        private InfinityRenderFace m_RenderFace = InfinityRenderFace.Front;
 
         [SerializeField]
-        bool m_AlphaClip;
+        private bool m_AlphaClip;
 
         [SerializeField]
-        string m_CustomEditorGUI;
+        private string m_CustomEditorGUI;
 
         public InfinityTarget()
         {
@@ -101,7 +101,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             set => m_ActiveSubTarget = value;
         }
 
-        int activeSubTargetIndex => m_SubTargets.IndexOf(m_ActiveSubTarget);
+        private int activeSubTargetIndex => m_SubTargets.IndexOf(m_ActiveSubTarget);
 
         public InfinitySurfaceRoute surfaceRoute { get => m_SurfaceRoute; set => m_SurfaceRoute = value; }
         public InfinityTranslucentStage translucentStage { get => m_TranslucentStage; set => m_TranslucentStage = value; }
@@ -284,9 +284,9 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         }
     }
 
-    abstract class InfinitySubTarget : SubTarget<InfinityTarget>
+    internal abstract class InfinitySubTarget : SubTarget<InfinityTarget>
     {
-        static readonly GUID kSourceCodeGuid = new GUID("4fe78fab7d48413eb4f9f29ec9ad7f87"); // InfinityPasses.cs
+        private static readonly GUID kSourceCodeGuid = new GUID("4fe78fab7d48413eb4f9f29ec9ad7f87"); // InfinityPasses.cs
 
         public override void Setup(ref TargetSetupContext context)
         {

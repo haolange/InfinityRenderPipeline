@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.RenderGraph
     internal readonly struct RGCommandCore
     {
         internal readonly CommandBuffer commands;
-        readonly RGResourceFactory resources;
+        private readonly RGResourceFactory resources;
 
         internal RGCommandCore(CommandBuffer commands, RGResourceFactory resources)
         {
@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         #region Graph resources
-        RenderTargetIdentifier Identify(in RGTextureHandle textureHandle)
+        private RenderTargetIdentifier Identify(in RGTextureHandle textureHandle)
         {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             resources.RequireDeclaredBinding(textureHandle.handle);
@@ -52,7 +52,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         // A texture outside the graph has no logical view to publish, so it cannot feed a texture-view property.
-        static void RejectViewProperty(int nameID)
+        private static void RejectViewProperty(int nameID)
         {
             if (TextureViewBindings.TryGetViewID(nameID, out _))
             {

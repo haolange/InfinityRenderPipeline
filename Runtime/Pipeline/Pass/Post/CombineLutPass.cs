@@ -115,7 +115,7 @@ namespace InfinityTech.Rendering.Pipeline
             return descriptor;
         }
 
-        static void ApplyFilmTonemap(ref CombineLutParameterDescriptor descriptor, FilmTonemap film)
+        private static void ApplyFilmTonemap(ref CombineLutParameterDescriptor descriptor, FilmTonemap film)
         {
             descriptor.FilmEnabled = film.IsActive() ? 1.0f : 0.0f;
             descriptor.FilmSlope = film.slope.value;
@@ -125,7 +125,7 @@ namespace InfinityTech.Rendering.Pipeline
             descriptor.FilmWhiteClip = film.whiteClip.value;
         }
 
-        static void ApplyColorGrading(ref CombineLutParameterDescriptor descriptor, ColorGrading grading)
+        private static void ApplyColorGrading(ref CombineLutParameterDescriptor descriptor, ColorGrading grading)
         {
             descriptor.WhiteTemp = grading.Temp.value;
             descriptor.WhiteTint = grading.Tint.value;
@@ -159,8 +159,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class CombineLutPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal CombineLutPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -168,7 +168,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct CombineLutPassData
+        private struct CombineLutPassData
         {
             public ComputeShader combineLUTShader;
             public ComputeKernel combineLutKernel;

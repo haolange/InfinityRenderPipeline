@@ -173,7 +173,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { UnityEngine.Object.DestroyImmediate(material); }
         }
 
-        static Material DecalMaterial(int target)
+        private static Material DecalMaterial(int target)
         {
             Shader shader = Shader.Find("InfinityPipeline/Decal");
             Assert.NotNull(shader);
@@ -316,7 +316,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static Material ClusteredMaterial(Color baseColor, float roughness, float specularLevel)
+        private static Material ClusteredMaterial(Color baseColor, float roughness, float specularLevel)
         {
             Material material = DecalMaterial(0);
             material.SetColor("_BaseColor", baseColor);

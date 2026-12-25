@@ -48,25 +48,25 @@ namespace InfinityTech.Rendering.LightPipeline
 
     internal class LightContext : IDisposable
     {
-        struct LocalCandidate
+        private struct LocalCandidate
         {
             public LightRecord record;
             public float depth;
             public int4 tileRect;
         }
 
-        int m_RecordCapacity;
-        int m_RectCapacity;
-        int m_LocalMatrixCapacity;
-        int m_RecordStride;
+        private int m_RecordCapacity;
+        private int m_RectCapacity;
+        private int m_LocalMatrixCapacity;
+        private int m_RecordStride;
         // Mixed lighting
 
         // The sideband stores the baked visibility of two mixed directional lights (G and B).
         internal const int MixedLightSlotCount = 2;
         // x, y: Unity shadowmask channel of slot 0 and 1, -1 when the slot is empty.
-        Vector4 m_MixedLightChannels;
-        int m_MixedLightCount;
-        int m_DroppedMixedLightCount;
+        private Vector4 m_MixedLightChannels;
+        private int m_MixedLightCount;
+        private int m_DroppedMixedLightCount;
 
         internal bool HasMixedLights => m_MixedLightCount > 0;
         internal Vector4 MixedLightChannels => m_MixedLightChannels;
@@ -86,7 +86,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return mixed && baking.occlusionMaskChannel >= 0 && baking.occlusionMaskChannel < 4 ? baking.occlusionMaskChannel : -1;
         }
 
-        void AssignMixedLightSlot(ref LightRecord record, int channel)
+        private void AssignMixedLightSlot(ref LightRecord record, int channel)
         {
             if (m_MixedLightCount >= MixedLightSlotCount)
             {
@@ -99,46 +99,46 @@ namespace InfinityTech.Rendering.LightPipeline
             m_MixedLightCount++;
         }
 
-        int m_DirectionalCount;
-        int m_LocalCount;
+        private int m_DirectionalCount;
+        private int m_LocalCount;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        int m_UnsupportedShapeCount;
-        int m_DistanceCulledCount;
-        int m_LightsWithoutDataCount;
+        private int m_UnsupportedShapeCount;
+        private int m_DistanceCulledCount;
+        private int m_LightsWithoutDataCount;
 #endif
-        int m_OffscreenCount;
-        int m_SunRecordIndex;
-        int m_ContactLightCount;
-        int2 m_ScreenSize;
-        Vector4 m_ZBinParams;
-        GraphicsBuffer m_LightRecordBuffer;
-        GraphicsBuffer m_TileRectBuffer;
-        GraphicsBuffer m_ZBinBuffer;
-        GraphicsBuffer m_EmptyTileMaskBuffer;
-        GraphicsBuffer m_LocalShadowMatrixBuffer;
-        GraphicsBuffer m_LocalShadowRectBuffer;
-        GraphicsBuffer m_CookieBuffer;
-        int m_CookieCapacity;
-        readonly List<LightCookieGPU> m_Cookies = new List<LightCookieGPU>();
+        private int m_OffscreenCount;
+        private int m_SunRecordIndex;
+        private int m_ContactLightCount;
+        private int2 m_ScreenSize;
+        private Vector4 m_ZBinParams;
+        private GraphicsBuffer m_LightRecordBuffer;
+        private GraphicsBuffer m_TileRectBuffer;
+        private GraphicsBuffer m_ZBinBuffer;
+        private GraphicsBuffer m_EmptyTileMaskBuffer;
+        private GraphicsBuffer m_LocalShadowMatrixBuffer;
+        private GraphicsBuffer m_LocalShadowRectBuffer;
+        private GraphicsBuffer m_CookieBuffer;
+        private int m_CookieCapacity;
+        private readonly List<LightCookieGPU> m_Cookies = new List<LightCookieGPU>();
         // InfinityAdditionalLightData of each visible light this frame, read once from the light table by visible index; null
         // for a native Light without one, which InfinityRP does not render.
-        InfinityAdditionalLightData[] m_AdditionalData = System.Array.Empty<InfinityAdditionalLightData>();
+        private InfinityAdditionalLightData[] m_AdditionalData = System.Array.Empty<InfinityAdditionalLightData>();
         // The world light set index of each visible light this frame, -1 when it is not in the set.
-        int[] m_WorldIndices = System.Array.Empty<int>();
+        private int[] m_WorldIndices = System.Array.Empty<int>();
 
         // The light of a packed record's visible light (never null: only lights with additional data are packed).
         internal InfinityAdditionalLightData AdditionalData(int visibleLightIndex) => m_AdditionalData[visibleLightIndex];
-        LightCookieGPU[] m_CookieUpload = new LightCookieGPU[1];
-        static readonly int CookieStride = Marshal.SizeOf<LightCookieGPU>();
-        NativeList<LightRecord> m_Records;
-        NativeList<int4> m_TileRects;
-        NativeArray<uint> m_ZBins;
-        readonly List<LocalCandidate> m_LocalCandidates = new List<LocalCandidate>();
-        readonly ShadowAllocator m_ShadowAllocator;
-        readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
-        static readonly uint[] s_EmptyMask = new uint[1];
-        static readonly int LocalShadowSliceStride = Marshal.SizeOf<LocalShadowSliceGPU>();
-        static readonly Comparison<LocalCandidate> s_ByDepth = (a, b) =>
+        private LightCookieGPU[] m_CookieUpload = new LightCookieGPU[1];
+        private static readonly int CookieStride = Marshal.SizeOf<LightCookieGPU>();
+        private NativeList<LightRecord> m_Records;
+        private NativeList<int4> m_TileRects;
+        private NativeArray<uint> m_ZBins;
+        private readonly List<LocalCandidate> m_LocalCandidates = new List<LocalCandidate>();
+        private readonly ShadowAllocator m_ShadowAllocator;
+        private readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
+        private static readonly uint[] s_EmptyMask = new uint[1];
+        private static readonly int LocalShadowSliceStride = Marshal.SizeOf<LocalShadowSliceGPU>();
+        private static readonly Comparison<LocalCandidate> s_ByDepth = (a, b) =>
         {
             int cmp = a.depth.CompareTo(b.depth);
             return cmp != 0 ? cmp : a.record.visibleLightIndex.CompareTo(b.record.visibleLightIndex);
@@ -154,7 +154,7 @@ namespace InfinityTech.Rendering.LightPipeline
             m_RetiredBuffers.Clear();
         }
 
-        void ReplaceBuffer(ref GraphicsBuffer buffer, int count, int stride)
+        private void ReplaceBuffer(ref GraphicsBuffer buffer, int count, int stride)
         {
             var replacement = new GraphicsBuffer(GraphicsBuffer.Target.Structured, count, stride);
             if (buffer != null)
@@ -462,7 +462,7 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        static bool TryResolveCookie(LightCookieAtlas atlas, in LightRecord record, InfinityAdditionalLightData data, int frame, out LightCookieGPU cookie)
+        private static bool TryResolveCookie(LightCookieAtlas atlas, in LightRecord record, InfinityAdditionalLightData data, int frame, out LightCookieGPU cookie)
         {
             cookie = default;
             bool directional = record.IsDirectional;
@@ -503,7 +503,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return cookie.cookieRect.z > 0 || cookie.iesRect.z > 0;
         }
 
-        static bool Acquire(LightCookieAtlas atlas, Texture texture, ECookieLayout layout, int frame, out Vector4 rect, out int maxMip)
+        private static bool Acquire(LightCookieAtlas atlas, Texture texture, ECookieLayout layout, int frame, out Vector4 rect, out int maxMip)
         {
             UnityEngine.Experimental.Rendering.GraphicsFormat format = texture.graphicsFormat;
             ECookieChannels channels = UnityEngine.Experimental.Rendering.GraphicsFormatUtility.IsAlphaOnlyFormat(format) ? ECookieChannels.Alpha

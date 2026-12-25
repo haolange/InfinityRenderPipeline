@@ -46,7 +46,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        static Vector3 VirtualOffset(IRayCaster caster, Vector3 position, float spacing)
+        private static Vector3 VirtualOffset(IRayCaster caster, Vector3 position, float spacing)
         {
             float length = MathF.Sqrt(3.0f) * spacing;
             int backFaces = 0;
@@ -78,7 +78,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return farthestDirection * MathF.Min(MathF.Max(farthest - 0.1f * spacing, 0.0f), spacing);
         }
 
-        static bool Validity(IRayCaster caster, Vector3 position, float spacing, int rayCount)
+        private static bool Validity(IRayCaster caster, Vector3 position, float spacing, int rayCount)
         {
             int backFaces = 0;
             float length = 2.0f * MathF.Sqrt(3.0f) * spacing;
@@ -94,7 +94,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
         // The mean and mean square of the normalized hit distance per texel: a receiver's Chebyshev test reads the spread, so a
         // texel whose rays split between a near occluder and a far surface does not pass as clear at the mean.
-        static void Depth(IRayCaster caster, Vector3 position, float spacing, int raysPerTexel, ushort[] depth, int probe)
+        private static void Depth(IRayCaster caster, Vector3 position, float spacing, int raysPerTexel, ushort[] depth, int probe)
         {
             float maxDistance = 2.0f * MathF.Sqrt(3.0f) * spacing;
             for (int y = 0; y < DepthTexels; ++y)
@@ -119,7 +119,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return (ushort)(first | (second << 8));
         }
 
-        static ulong ClassifyCells(IRayCaster caster, BakeBrick brick)
+        private static ulong ClassifyCells(IRayCaster caster, BakeBrick brick)
         {
             ulong boundary = 0;
             Span<int> corners = stackalloc int[8];

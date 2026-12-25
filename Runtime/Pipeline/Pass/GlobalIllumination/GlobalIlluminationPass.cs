@@ -101,25 +101,25 @@ namespace InfinityTech.Rendering.Pipeline
     /// </summary>
     internal sealed class GlobalIlluminationPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly InfinityRayTracingEnvironment m_RayTracing;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly InfinityRayTracingEnvironment m_RayTracing;
         // What the module reads when the asset has ray tracing off.
-        readonly List<(BoundingBox box, bool cookedGeometry)> m_NoMaterialEdits = new List<(BoundingBox, bool)>(0);
-        readonly AtmosphereSharedCache m_Atmosphere;
-        readonly MeshPassId m_OccluderPass;
+        private readonly List<(BoundingBox box, bool cookedGeometry)> m_NoMaterialEdits = new List<(BoundingBox, bool)>(0);
+        private readonly AtmosphereSharedCache m_Atmosphere;
+        private readonly MeshPassId m_OccluderPass;
         // The ShadowMap producer's per-frame scratch: the mesh views of its light views and the native occluders it draws.
-        readonly MeshViewDesc[] m_ShadowViewDescs = new MeshViewDesc[GlobalIlluminationModule.MaxShadowViews];
-        readonly RGMeshViewHandle[] m_ShadowViewsHandle = new RGMeshViewHandle[GlobalIlluminationModule.MaxShadowViews];
-        readonly Plane[] m_ShadowPlanes = new Plane[6];
-        readonly List<(Renderer renderer, Material material, int submesh, int pass)> m_NativeDraws = new List<(Renderer, Material, int, int)>(64);
-        readonly List<Material> m_SharedMaterials = new List<Material>(8);
+        private readonly MeshViewDesc[] m_ShadowViewDescs = new MeshViewDesc[GlobalIlluminationModule.MaxShadowViews];
+        private readonly RGMeshViewHandle[] m_ShadowViewsHandle = new RGMeshViewHandle[GlobalIlluminationModule.MaxShadowViews];
+        private readonly Plane[] m_ShadowPlanes = new Plane[6];
+        private readonly List<(Renderer renderer, Material material, int submesh, int pass)> m_NativeDraws = new List<(Renderer, Material, int, int)>(64);
+        private readonly List<Material> m_SharedMaterials = new List<Material>(8);
         // One property block per capture draw (its first point), kept across frames up to the most draws one frame took.
-        readonly List<MaterialPropertyBlock> m_CaptureProperties = new List<MaterialPropertyBlock>(8);
+        private readonly List<MaterialPropertyBlock> m_CaptureProperties = new List<MaterialPropertyBlock>(8);
         // The relit reflection cubes of this frame's work entries.
-        readonly RGTextureHandle[] m_ReflectionTargetsHandle = new RGTextureHandle[GlobalIlluminationCapacity.MaxResidentReflections];
+        private readonly RGTextureHandle[] m_ReflectionTargetsHandle = new RGTextureHandle[GlobalIlluminationCapacity.MaxResidentReflections];
         // Selects level 0 of every occluder whatever its size or place, as the bake and the Ray producer see it (one occluder set).
-        static readonly MeshLODProjection s_ShadowLod = new MeshLODProjection { origin = float3.zero, scale = 1e6f, bias = 1.0f, orthographic = true };
+        private static readonly MeshLODProjection s_ShadowLod = new MeshLODProjection { origin = float3.zero, scale = 1e6f, bias = 1.0f, orthographic = true };
 
         /// <param name="occluderPass">The mesh pass of global illumination's occluders (the ShadowMap producer draws it).</param>
         /// <param name="enabled">The asset's light probe system is Global Illumination: the solver's kernels are then required.</param>
@@ -148,7 +148,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        static void ThrowIfMissing(in ComputeKernel kernel)
+        private static void ThrowIfMissing(in ComputeKernel kernel)
         {
             if (!kernel.isValid)
             {
@@ -156,7 +156,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        struct GlobalIlluminationUploadPassData
+        private struct GlobalIlluminationUploadPassData
         {
             public GlobalIlluminationModule module;
             public GraphicsBuffer pages, dependencies, runs, lights, surfels, index, bricks, sources, seams;
@@ -166,7 +166,7 @@ namespace InfinityTech.Rendering.Pipeline
             public GraphicsBuffer cellRanges, surfelRuntime, transportWork, transportStatics, sweepWork;
         }
 
-        struct GlobalIlluminationComputePassData
+        private struct GlobalIlluminationComputePassData
         {
             public RGConstantsHandle uniformHandle;
             public ComputeKernel kernel;
@@ -184,7 +184,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGBufferHandle surfelRuntimeHandle;
         }
 
-        struct GlobalIlluminationVisibilityPassData
+        private struct GlobalIlluminationVisibilityPassData
         {
             public IRayTracingShader shader;
             public IRayTracingAccelStruct accel;
@@ -195,7 +195,7 @@ namespace InfinityTech.Rendering.Pipeline
             public int width, height, frameIndex;
         }
 
-        struct GlobalIlluminationShadowPassData
+        private struct GlobalIlluminationShadowPassData
         {
             public int viewCount, resolution;
             public Matrix4x4[] shadowMatrices;
@@ -207,7 +207,7 @@ namespace InfinityTech.Rendering.Pipeline
             public int[] nativeSubmeshes, nativePasses;
         }
 
-        struct GlobalIlluminationCapturePassData
+        private struct GlobalIlluminationCapturePassData
         {
             public int drawCount;
             public Vector4 target;
@@ -217,7 +217,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGBufferHandle pointsHandle, surfelsHandle;
         }
 
-        struct GlobalIlluminationReflectionPassData
+        private struct GlobalIlluminationReflectionPassData
         {
             public ComputeKernel kernel;
             public int count, groups;
@@ -227,7 +227,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle[] targetsHandle;
         }
 
-        struct GlobalIlluminationShadowResolvePassData
+        private struct GlobalIlluminationShadowResolvePassData
         {
             public ComputeKernel kernel;
             public int width, height;
@@ -651,7 +651,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        struct GlobalIlluminationTransportPassData
+        private struct GlobalIlluminationTransportPassData
         {
             public IRayTracingShader shader;
             public IRayTracingAccelStruct accel;
@@ -665,7 +665,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle pageTableHandle, probeStaticHandle, probeDepthHandle, surfelAlbedoHandle, surfelEmissiveHandle, surfelIncomingHandle, visibilityCacheHandle;
         }
 
-        void RecordTransport(in FrameScopeContext context, GlobalIlluminationModule module, InfinityRayTracingEnvironment environment, in GlobalIlluminationUniform uniform,
+        private void RecordTransport(in FrameScopeContext context, GlobalIlluminationModule module, InfinityRayTracingEnvironment environment, in GlobalIlluminationUniform uniform,
             RGBufferHandle workHandle, RGBufferHandle staticsHandle, RGBufferHandle pagesHandle, RGBufferHandle bricksHandle, RGBufferHandle dependenciesHandle,
             RGBufferHandle cellRangesHandle, RGBufferHandle runsHandle, RGTextureHandle pageTableHandle, ref RGBufferHandle sourcesHandle, ref RGBufferHandle surfelsHandle,
             ref RGBufferHandle surfelRuntimeHandle, ref RGTextureHandle probeStaticHandle, ref RGTextureHandle probeDepthHandle, ref RGTextureHandle surfelAlbedoHandle,
@@ -734,14 +734,14 @@ namespace InfinityTech.Rendering.Pipeline
             });
         }
 
-        struct GlobalIlluminationSweepPassData
+        private struct GlobalIlluminationSweepPassData
         {
             public ComputeKernel kernel;
             public int count, groups;
             public RGBufferHandle workHandle, pagesHandle, surfelsHandle, surfelRuntimeHandle;
         }
 
-        void RecordSweep(GlobalIlluminationModule module, RGBufferHandle workHandle, RGBufferHandle pagesHandle, RGBufferHandle surfelsHandle,
+        private void RecordSweep(GlobalIlluminationModule module, RGBufferHandle workHandle, RGBufferHandle pagesHandle, RGBufferHandle surfelsHandle,
             RGBufferHandle surfelRuntimeHandle, PipelineKernels kernels)
         {
             RGComputePassHandle<GlobalIlluminationSweepPassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationSweepPassData>(ProfilingSampler.Get(CustomSamplerId.SweepGlobalIlluminationSurfels));
@@ -767,7 +767,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // One dispatch per work entry (a held slot with faces to relight): the entry's cube is its only output.
-        void RecordReflections(GlobalIlluminationModule module, Vector4 skyScale, Vector4 skyRotation, RGBufferHandle workHandle, RGBufferHandle bindingsHandle,
+        private void RecordReflections(GlobalIlluminationModule module, Vector4 skyScale, Vector4 skyRotation, RGBufferHandle workHandle, RGBufferHandle bindingsHandle,
             RGBufferHandle pagesHandle, RGBufferHandle dependenciesHandle, RGBufferHandle skyHandle, RGTextureHandle surfelIncomingHandle,
             RGTextureHandle surfelAlbedoHandle, RGTextureHandle surfelEmissiveHandle, PipelineKernels kernels)
         {
@@ -818,7 +818,7 @@ namespace InfinityTech.Rendering.Pipeline
         // The shadow light's views drawn into one transient depth atlas (one tile per view): the occluder mesh pass of the
         // mesh world and the native renderers that occlude, through their ShadowCaster pass, both with the shadow passes'
         // caster projection. The resolve then reads the atlas into the visibility cache, its last reader.
-        RGTextureHandle RecordShadowVisibility(in FrameScopeContext context, GlobalIlluminationModule module, RGBufferHandle workHandle, RGBufferHandle viewsHandle,
+        private RGTextureHandle RecordShadowVisibility(in FrameScopeContext context, GlobalIlluminationModule module, RGBufferHandle workHandle, RGBufferHandle viewsHandle,
             RGBufferHandle pagesHandle, RGBufferHandle surfelsHandle, RGBufferHandle lightsHandle, RGTextureHandle visibilityCacheHandle, PipelineKernels kernels)
         {
             LightModule lights = context.sceneWorld.lights;
@@ -942,7 +942,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // One point per surfel into the albedo and emission state targets, one draw per material (its SurfelCapture pass).
-        void RecordCapture(GlobalIlluminationModule module, RGBufferHandle pointsHandle, RGBufferHandle surfelsHandle,
+        private void RecordCapture(GlobalIlluminationModule module, RGBufferHandle pointsHandle, RGBufferHandle surfelsHandle,
             ref RGTextureHandle surfelAlbedoHandle, ref RGTextureHandle surfelEmissiveHandle)
         {
             IReadOnlyList<(Material material, int first, int count)> draws = module.captureDraws;
@@ -993,7 +993,7 @@ namespace InfinityTech.Rendering.Pipeline
             });
         }
 
-        void RecordSeams(int seamCount, in GlobalIlluminationUniform uniform, RGBufferHandle workSeamsHandle, RGBufferHandle seamsHandle, RGBufferHandle seamValuesHandle,
+        private void RecordSeams(int seamCount, in GlobalIlluminationUniform uniform, RGBufferHandle workSeamsHandle, RGBufferHandle seamsHandle, RGBufferHandle seamValuesHandle,
             RGBufferHandle pagesHandle, RGBufferHandle bricksHandle, RGTextureHandle pageTableHandle,
             ref RGTextureHandle probeRedHandle, ref RGTextureHandle probeGreenHandle, ref RGTextureHandle probeBlueHandle, PipelineKernels kernels)
         {
@@ -1053,23 +1053,23 @@ namespace InfinityTech.Rendering.Pipeline
 
         // A list kernel (64 threads per group) over count elements, in rows of 1024 groups: one axis holds at most 65535
         // groups, and a reseed of a large profile is longer than that. The kernels index by ListIndex (row * 65536 + x).
-        const int ListGroupsPerRow = 1024;
+        private const int ListGroupsPerRow = 1024;
 
-        static void DispatchList(in RGComputeEncoder commands, in ComputeKernel kernel, int count) => DispatchGroups(commands, kernel, kernel.GroupsX(count));
+        private static void DispatchList(in RGComputeEncoder commands, in ComputeKernel kernel, int count) => DispatchGroups(commands, kernel, kernel.GroupsX(count));
 
         // One group per work entry, in rows of 1024 groups: the kernel's entry is GroupListIndex (row * 1024 + x).
-        static void DispatchGroups(in RGComputeEncoder commands, in ComputeKernel kernel, int groups)
+        private static void DispatchGroups(in RGComputeEncoder commands, in ComputeKernel kernel, int groups)
         {
             commands.DispatchCompute(kernel.shader, kernel.index, Math.Min(groups, ListGroupsPerRow), (groups + ListGroupsPerRow - 1) / ListGroupsPerRow, 1);
         }
 
-        static void BindTexture(in RGComputeEncoder commands, ComputeShader shader, int kernel, EGlobalIlluminationTexture texture, RGTextureHandle textureHandle, bool write)
+        private static void BindTexture(in RGComputeEncoder commands, ComputeShader shader, int kernel, EGlobalIlluminationTexture texture, RGTextureHandle textureHandle, bool write)
         {
             int id = write ? GlobalIlluminationPassUtilityData.UAV_TextureIDs[(int)texture] : GlobalIlluminationPassUtilityData.SRV_TextureIDs[(int)texture];
             commands.SetComputeTextureParam(shader, kernel, id, textureHandle);
         }
 
-        static void SetIfAny<T>(in RGTransferEncoder commands, GraphicsBuffer buffer, NativeArray<T> data) where T : struct
+        private static void SetIfAny<T>(in RGTransferEncoder commands, GraphicsBuffer buffer, NativeArray<T> data) where T : struct
         {
             if (data.Length > 0)
             {
@@ -1077,7 +1077,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        static void SetRanges<T>(in RGTransferEncoder commands, GraphicsBuffer buffer, NativeArray<T> data, NativeArray<GlobalIlluminationUploadRange> ranges) where T : struct
+        private static void SetRanges<T>(in RGTransferEncoder commands, GraphicsBuffer buffer, NativeArray<T> data, NativeArray<GlobalIlluminationUploadRange> ranges) where T : struct
         {
             for (int i = 0; i < ranges.Length; ++i)
             {
@@ -1089,6 +1089,6 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        static int UnsafeStride<T>() where T : struct => Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf<T>();
+        private static int UnsafeStride<T>() where T : struct => Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf<T>();
     }
 }

@@ -6,7 +6,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class FrameSubmissionTests
     {
-        sealed class Submission : IFrameSubmission
+        private sealed class Submission : IFrameSubmission
         {
             public Exception queueError, submitError, postSubmitError;
             public bool NativeSubmitted { get; private set; }

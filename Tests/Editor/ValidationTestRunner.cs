@@ -10,18 +10,18 @@ namespace InfinityTech.Rendering.Tests
 {
     internal sealed class ValidationTestRunner : ICallbacks
     {
-        const string PendingReloadKey = "InfinityRP.ValidationTestRunner.PendingReload";
-        static ValidationTestRunner s_Current;
-        TestRunnerApi m_Api;
-        string m_Directory;
-        string m_RunGuid;
-        bool m_Closed;
-        readonly Dictionary<string, LeafEvidence> m_Leaves = new Dictionary<string, LeafEvidence>(StringComparer.Ordinal);
-        string m_ActiveLeaf;
-        readonly RunEvidence m_Evidence = new RunEvidence();
-        bool IsCurrent => !m_Closed && ReferenceEquals(s_Current, this);
+        private const string PendingReloadKey = "InfinityRP.ValidationTestRunner.PendingReload";
+        private static ValidationTestRunner s_Current;
+        private TestRunnerApi m_Api;
+        private string m_Directory;
+        private string m_RunGuid;
+        private bool m_Closed;
+        private readonly Dictionary<string, LeafEvidence> m_Leaves = new Dictionary<string, LeafEvidence>(StringComparer.Ordinal);
+        private string m_ActiveLeaf;
+        private readonly RunEvidence m_Evidence = new RunEvidence();
+        private bool IsCurrent => !m_Closed && ReferenceEquals(s_Current, this);
 
-        [Serializable] sealed class RunEvidence
+        [Serializable] private sealed class RunEvidence
         {
             public string status, unity, startedUtc, finishedUtc, runGuid, result, error;
             public string filter, category, currentTest, lastTest, lastResult, persistenceError, resumedUtc;
@@ -33,19 +33,19 @@ namespace InfinityTech.Rendering.Tests
             public double seconds;
         }
 
-        [Serializable] sealed class ReloadIdentity
+        [Serializable] private sealed class ReloadIdentity
         {
             public string directory, runGuid;
             public int pid;
         }
 
-        [Serializable] sealed class LeafEvidence
+        [Serializable] private sealed class LeafEvidence
         {
             public string uniqueName, fullName, result, xml;
             public bool started, finished, checkpointed;
         }
 
-        [Serializable] sealed class LeafCheckpoint
+        [Serializable] private sealed class LeafCheckpoint
         {
             public string runGuid, activeLeaf;
             public int pid;
@@ -53,7 +53,7 @@ namespace InfinityTech.Rendering.Tests
         }
 
         [InitializeOnLoadMethod]
-        static void ResumeAfterReload()
+        private static void ResumeAfterReload()
         {
             string pending = SessionState.GetString(PendingReloadKey, null);
             if (string.IsNullOrEmpty(pending) || s_Current != null) return;
@@ -113,7 +113,7 @@ namespace InfinityTech.Rendering.Tests
         }
 
         [MenuItem("Window/Infinity/Tests/Run EditMode With XML")]
-        static void Run() => RunValidation(null, null);
+        private static void Run() => RunValidation(null, null);
 
         public static string RunValidation(string outputDirectory, string testFilter, string category = null, bool allAssemblies = false)
         {
@@ -285,7 +285,7 @@ namespace InfinityTech.Rendering.Tests
             }
             finally { Cleanup(); }
         }
-        void SaveResult(ITestResultAdaptor result, string name)
+        private void SaveResult(ITestResultAdaptor result, string name)
         {
             string path = Path.Combine(m_Directory, name);
             TestRunnerApi.SaveResultToFile(result, path);
@@ -298,26 +298,26 @@ namespace InfinityTech.Rendering.Tests
                 || root.GetAttribute("total") != total.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 throw new IOException("Test XML identity/count mismatch: " + path);
         }
-        static IEnumerable<ITestAdaptor> Leaves(ITestAdaptor test)
+        private static IEnumerable<ITestAdaptor> Leaves(ITestAdaptor test)
         {
             if (!test.IsSuite) yield return test;
             else foreach (ITestAdaptor child in test.Children)
                 foreach (ITestAdaptor leaf in Leaves(child)) yield return leaf;
         }
-        static IEnumerable<ITestResultAdaptor> ResultLeaves(ITestResultAdaptor result)
+        private static IEnumerable<ITestResultAdaptor> ResultLeaves(ITestResultAdaptor result)
         {
             if (!result.Test.IsSuite) yield return result;
             else foreach (ITestResultAdaptor child in result.Children)
                 foreach (ITestResultAdaptor leaf in ResultLeaves(child)) yield return leaf;
         }
-        LeafEvidence RequireLeaf(ITestAdaptor test)
+        private LeafEvidence RequireLeaf(ITestAdaptor test)
         {
             if (string.IsNullOrEmpty(test.UniqueName) || !m_Leaves.TryGetValue(test.UniqueName, out LeafEvidence leaf)
                 || leaf.fullName != test.FullName)
                 throw new InvalidOperationException("Callback does not belong to the discovered test set: " + test.FullName);
             return leaf;
         }
-        void ValidateFinalIdentity(ITestResultAdaptor result)
+        private void ValidateFinalIdentity(ITestResultAdaptor result)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var xmlLeaves = new Dictionary<string, ITestResultAdaptor>(StringComparer.Ordinal);
@@ -369,7 +369,7 @@ namespace InfinityTech.Rendering.Tests
             }
             if (xmlLeaves.Count != 0) throw new InvalidOperationException("XML omits final test results.");
         }
-        static string ResultXml(ITestResultAdaptor result)
+        private static string ResultXml(ITestResultAdaptor result)
         {
             using (var text = new StringWriter(System.Globalization.CultureInfo.InvariantCulture))
             {
@@ -378,14 +378,14 @@ namespace InfinityTech.Rendering.Tests
                 return text.ToString();
             }
         }
-        static XmlElement ReadLeafXml(LeafEvidence leaf)
+        private static XmlElement ReadLeafXml(LeafEvidence leaf)
         {
             var document = new XmlDocument();
             document.LoadXml(leaf.xml);
             if (document.DocumentElement?.Name != "test-case") throw new InvalidOperationException("Callback XML is not a test case.");
             return document.DocumentElement;
         }
-        void SaveCallbackResults()
+        private void SaveCallbackResults()
         {
             var document = new XmlDocument();
             XmlElement root = document.CreateElement("test-run");
@@ -443,14 +443,14 @@ namespace InfinityTech.Rendering.Tests
             if (identities.Count != m_Leaves.Count) throw new IOException("Persisted callback XML omits discovered tests.");
             m_Evidence.callbacksComplete = true;
         }
-        void SaveCheckpoint()
+        private void SaveCheckpoint()
         {
             // Write the full identity set only at discovery/reload, not for every progress event.
             var checkpoint = new LeafCheckpoint { runGuid = m_RunGuid, pid = m_Evidence.pid, activeLeaf = m_ActiveLeaf };
             checkpoint.leaves.AddRange(m_Leaves.Values);
             File.WriteAllText(Path.Combine(m_Directory, "reload-checkpoint.json"), JsonUtility.ToJson(checkpoint));
         }
-        void LoadCheckpoint()
+        private void LoadCheckpoint()
         {
             var checkpoint = JsonUtility.FromJson<LeafCheckpoint>(File.ReadAllText(Path.Combine(m_Directory, "reload-checkpoint.json")));
             if (checkpoint == null || checkpoint.runGuid != m_RunGuid || checkpoint.pid != m_Evidence.pid)
@@ -469,7 +469,7 @@ namespace InfinityTech.Rendering.Tests
             if (m_ActiveLeaf != null && (!m_Leaves.TryGetValue(m_ActiveLeaf, out LeafEvidence active) || !active.started || active.finished))
                 throw new InvalidOperationException("Reload checkpoint active test is invalid.");
         }
-        void FailCallback(Exception exception)
+        private void FailCallback(Exception exception)
         {
             m_Closed = true;
             m_Evidence.status = "CallbackIdentityFailed";
@@ -478,14 +478,14 @@ namespace InfinityTech.Rendering.Tests
             finally { CancelAndCleanup(); }
             Debug.LogException(exception);
         }
-        void CancelAndCleanup()
+        private void CancelAndCleanup()
         {
             m_Closed = true;
             try { if (!string.IsNullOrEmpty(m_RunGuid)) TestRunnerApi.CancelTestRun(m_RunGuid); }
             catch (Exception exception) { Debug.LogException(exception); }
             finally { Cleanup(); }
         }
-        void OnReload()
+        private void OnReload()
         {
             if (!IsCurrent) return;
             m_Closed = true;
@@ -508,7 +508,7 @@ namespace InfinityTech.Rendering.Tests
             }
             Cleanup(false);
         }
-        void OnQuit()
+        private void OnQuit()
         {
             if (!IsCurrent) return;
             m_Closed = true;
@@ -519,7 +519,7 @@ namespace InfinityTech.Rendering.Tests
                 CancelAndCleanup();
             }
         }
-        void Save()
+        private void Save()
         {
             try
             {
@@ -535,7 +535,7 @@ namespace InfinityTech.Rendering.Tests
                 throw;
             }
         }
-        void Cleanup(bool clearPendingReload = true)
+        private void Cleanup(bool clearPendingReload = true)
         {
             m_Closed = true;
             AssemblyReloadEvents.beforeAssemblyReload -= OnReload;

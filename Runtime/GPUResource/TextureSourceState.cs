@@ -11,12 +11,12 @@ namespace InfinityTech.Rendering.GPUResource
     /// </summary>
     internal readonly struct TextureSourceState : IEquatable<TextureSourceState>
     {
-        readonly Hash128 m_ImageHash;
-        readonly GraphicsFormat m_Format;
-        readonly int m_Width;
-        readonly int m_Height;
-        readonly int m_MipCount;
-        readonly int m_Variant;
+        private readonly Hash128 m_ImageHash;
+        private readonly GraphicsFormat m_Format;
+        private readonly int m_Width;
+        private readonly int m_Height;
+        private readonly int m_MipCount;
+        private readonly int m_Variant;
 
         public TextureSourceState(Texture texture) : this(texture, texture != null ? texture.width : 0, texture != null ? texture.height : 0, 0)
         {

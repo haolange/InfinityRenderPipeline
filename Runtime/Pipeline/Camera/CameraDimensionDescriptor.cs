@@ -38,7 +38,7 @@ namespace InfinityTech.Rendering.Pipeline
             this.outputViewport = outputViewport;
         }
 
-        CameraDimensionDescriptor(in CameraDimensionDescriptor source, int2 internalCapacity, int2 displayCapacity)
+        private CameraDimensionDescriptor(in CameraDimensionDescriptor source, int2 internalCapacity, int2 displayCapacity)
         {
             displaySize = source.displaySize;
             internalSize = source.internalSize;

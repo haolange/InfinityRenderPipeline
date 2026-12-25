@@ -12,11 +12,11 @@ namespace InfinityTech.Rendering.Editor
 {
     internal static class RenderingValidationCommands
     {
-        const string CaptureHolder = "infinity_capture";
-        const string VisualHolder = "infinity_visual_fixture";
-        const string MotionHolder = "infinity_camera_motion";
-        static EditorWindow s_GameCaptureView;
-        static RenderCaptureSession s_CaptureSession;
+        private const string CaptureHolder = "infinity_capture";
+        private const string VisualHolder = "infinity_visual_fixture";
+        private const string MotionHolder = "infinity_camera_motion";
+        private static EditorWindow s_GameCaptureView;
+        private static RenderCaptureSession s_CaptureSession;
 
         [CliCommand("infinity_render_state", "Read active cameras and baked lighting state without saving assets.")]
         public static object State() => new
@@ -72,7 +72,7 @@ namespace InfinityTech.Rendering.Editor
         [CliCommand("infinity_capture_cancel", "Cancel capture and continue draining owned staging resources.")]
         public static object CaptureCancel() { RenderCaptureService.Cancel(); return CaptureStatus(); }
 
-        static System.Reflection.MethodInfo TestMethod(string name)
+        private static System.Reflection.MethodInfo TestMethod(string name)
         {
             var type = Type.GetType("InfinityTech.Rendering.Tests.ValidationTestRunner, Unity.RenderPipelines.Infinity.Tests", true);
             return type.GetMethod(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
@@ -105,7 +105,7 @@ namespace InfinityTech.Rendering.Editor
         [CliCommand("infinity_visual_fixture_advance", "Continue a fixture paused for actual window inspection.")]
         public static void VisualAdvance() => VisualLightingValidation.current?.Advance();
 
-        static void PumpVisual()
+        private static void PumpVisual()
         {
             try
             {
@@ -228,7 +228,7 @@ namespace InfinityTech.Rendering.Editor
         public static object MotionStatus() => CameraMotionValidation.current?.State;
         [CliCommand("infinity_camera_motion_cancel", "Cancel motion capture, drain and restore the selected camera.")]
         public static void MotionCancel() => CameraMotionValidation.current?.Cancel();
-        static void PumpMotion()
+        private static void PumpMotion()
         {
             try
             {
@@ -251,7 +251,7 @@ namespace InfinityTech.Rendering.Editor
         [CliCommand("infinity_frame_tree_cancel", "Cancel frame tree capture and restore Frame Debugger and pause state.")]
         public static void FrameTreeCancel() => FrameDebuggerCapture.Cancel();
 
-        static void Pump()
+        private static void Pump()
         {
             try
             {
@@ -265,7 +265,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static void PumpCapture()
+        private static void PumpCapture()
         {
             var session = s_CaptureSession;
             if (session != null && session.request.cameraType == CameraType.Game && !EditorApplication.isPlaying) session.Cancel("PlayModeEnded");
@@ -281,7 +281,7 @@ namespace InfinityTech.Rendering.Editor
             if (session != null && !session.Finished) return;
             StopCapturePump();
         }
-        static void StopCapturePump()
+        private static void StopCapturePump()
         {
             EditorApplication.update -= Pump;
             ReloadLock.Release(CaptureHolder);

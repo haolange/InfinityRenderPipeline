@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class MeshOcclusionGpuTests
     {
-        const int Count = 11, Width = 63, Height = 41;
+        private const int Count = 11, Width = 63, Height = 41;
 
         [TestCase(false)]
         [TestCase(true)]
@@ -225,7 +225,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // The clip-space box [-1, 1] x [-1, 1] x [0, 1], translated by offset on every axis.
-        static MeshCullingContext Context(in MeshLODProjection lod, float offset)
+        private static MeshCullingContext Context(in MeshLODProjection lod, float offset)
         {
             var planes = new[]
             {
@@ -236,8 +236,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return MeshCullingContext.Create(planes, 1, ulong.MaxValue, 1u, false, lod);
         }
 
-        static uint[] Drawn(List<MeshDrawnInstance> drawn) => MeshTestUtility.DrawnEntities(drawn, Count);
-        static Texture2D Furthest(bool padded, bool hole, bool clear)
+        private static uint[] Drawn(List<MeshDrawnInstance> drawn) => MeshTestUtility.DrawnEntities(drawn, Count);
+        private static Texture2D Furthest(bool padded, bool hole, bool clear)
         {
             bool reversed = SystemInfo.usesReversedZBuffer;
             int bw = (Width + 1) / 2, bh = (Height + 1) / 2;

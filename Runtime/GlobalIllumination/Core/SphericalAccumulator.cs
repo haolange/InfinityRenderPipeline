@@ -5,9 +5,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
     // Sums equal-solid-angle samples of RGB radiance into the zero and first order; Resolve averages them.
     public struct SphericalAccumulator
     {
-        Vector3 m_ZeroOrder;
-        Vector3 m_FirstOrderRed, m_FirstOrderGreen, m_FirstOrderBlue;
-        int m_Count;
+        private Vector3 m_ZeroOrder;
+        private Vector3 m_FirstOrderRed, m_FirstOrderGreen, m_FirstOrderBlue;
+        private int m_Count;
 
         public void Add(Vector3 radiance, Vector3 direction)
         {

@@ -56,15 +56,15 @@ namespace InfinityTech.Rendering.GlobalIllumination
     {
         public const int MaxRunsPerPage = 64;
 
-        readonly RangeAllocator m_Values;
-        readonly List<VisibilityRun> m_Runs = new List<VisibilityRun>();
-        readonly Stack<int> m_FreeRuns = new Stack<int>();
-        readonly List<bool> m_Alive = new List<bool>();
-        readonly List<(int run, ulong hash, uint revision, bool clean)> m_StagedProduced = new List<(int, ulong, uint, bool)>();
-        readonly List<(int run, ulong hash, uint revision, int count)> m_StagedSegments = new List<(int, ulong, uint, int)>();
-        readonly RetireQueue<(int start, int length)> m_Retired = new RetireQueue<(int, int)>();
+        private readonly RangeAllocator m_Values;
+        private readonly List<VisibilityRun> m_Runs = new List<VisibilityRun>();
+        private readonly Stack<int> m_FreeRuns = new Stack<int>();
+        private readonly List<bool> m_Alive = new List<bool>();
+        private readonly List<(int run, ulong hash, uint revision, bool clean)> m_StagedProduced = new List<(int, ulong, uint, bool)>();
+        private readonly List<(int run, ulong hash, uint revision, int count)> m_StagedSegments = new List<(int, ulong, uint, int)>();
+        private readonly RetireQueue<(int start, int length)> m_Retired = new RetireQueue<(int, int)>();
         // Runs restaled this frame: a production staged in the same frame (before the change was seen) is not clean.
-        readonly HashSet<int> m_RestaledThisFrame = new HashSet<int>();
+        private readonly HashSet<int> m_RestaledThisFrame = new HashSet<int>();
 
         public VisibilityRunTable(int valueCapacity)
         {
@@ -298,7 +298,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             m_RestaledThisFrame.Clear();
         }
 
-        static bool WritesAnotherTarget(in VisibilityRun record, ulong hash, uint revision) =>
+        private static bool WritesAnotherTarget(in VisibilityRun record, ulong hash, uint revision) =>
             record.produced && (record.producedHash != hash || record.producedRevision != revision);
 
         /// <summary>

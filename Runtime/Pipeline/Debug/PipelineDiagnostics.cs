@@ -52,7 +52,7 @@ namespace InfinityTech.Rendering.Pipeline
     // The pipeline's only entry to diagnostics. Registered observers run first; normal-frame capture runs at its fixed place.
     internal static class PipelineDiagnostics
     {
-        static readonly List<PipelineFrameObserver> s_Observers = new List<PipelineFrameObserver>(8);
+        private static readonly List<PipelineFrameObserver> s_Observers = new List<PipelineFrameObserver>(8);
 
         // The camera-motion fixture writes its phase here so capture evidence can record it.
         internal static string motionPhase;

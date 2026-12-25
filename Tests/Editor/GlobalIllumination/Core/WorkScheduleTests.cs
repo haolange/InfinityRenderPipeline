@@ -7,7 +7,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 {
     public class WorkScheduleTests
     {
-        static PageWorkSchedule Create(int pageCount)
+        private static PageWorkSchedule Create(int pageCount)
         {
             var schedule = new PageWorkSchedule();
             schedule.Resize(pageCount);
@@ -15,7 +15,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // One frame over every page of the schedule: Begin, the entering pages, dirty marks, Schedule, then Commit or discard.
-        static List<(int page, int unit)> Frame(PageWorkSchedule schedule, int pageCount, int unitsPerPage, int budget, int frame,
+        private static List<(int page, int unit)> Frame(PageWorkSchedule schedule, int pageCount, int unitsPerPage, int budget, int frame,
             int[] entering = null, int[] dirty = null, bool commit = true)
         {
             var pages = new int[pageCount];
@@ -199,14 +199,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.IsTrue(schedule.IsComplete(0));
         }
 
-        static (VisibilityRunTable table, int run) CreateRun(int surfelCount = 10)
+        private static (VisibilityRunTable table, int run) CreateRun(int surfelCount = 10)
         {
             var table = new VisibilityRunTable(100);
             int run = table.Add(0, 1ul, surfelCount, true);
             return (table, run);
         }
 
-        static bool Sweep(VisibilityRunTable table, int run, ulong hash, uint revision, int count)
+        private static bool Sweep(VisibilityRunTable table, int run, ulong hash, uint revision, int count)
         {
             bool reachesEnd = table.StageSegment(run, hash, revision, count);
             table.Commit();

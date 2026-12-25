@@ -19,12 +19,12 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     internal sealed class GlobalIlluminationMaterialEvaluator : IMaterialEvaluator
     {
-        static readonly int s_CapturePointsID = Shader.PropertyToID("SRV_GlobalIlluminationCapturePoints");
-        static readonly int s_SurfelsID = Shader.PropertyToID("SRV_GlobalIlluminationSurfels");
-        static readonly int s_CaptureFirstID = Shader.PropertyToID("GlobalIlluminationCaptureFirst");
-        static readonly int s_CaptureTargetID = Shader.PropertyToID("GlobalIlluminationCaptureTarget");
+        private static readonly int s_CapturePointsID = Shader.PropertyToID("SRV_GlobalIlluminationCapturePoints");
+        private static readonly int s_SurfelsID = Shader.PropertyToID("SRV_GlobalIlluminationSurfels");
+        private static readonly int s_CaptureFirstID = Shader.PropertyToID("GlobalIlluminationCaptureFirst");
+        private static readonly int s_CaptureTargetID = Shader.PropertyToID("GlobalIlluminationCaptureTarget");
 
-        readonly GlobalIlluminationComponent.CookedOwner[] m_Owners;
+        private readonly GlobalIlluminationComponent.CookedOwner[] m_Owners;
 
         public GlobalIlluminationMaterialEvaluator(GlobalIlluminationComponent.CookedOwner[] owners)
         {
@@ -139,9 +139,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        Material ResolveMaterial(uint owner) => owner > 0 && owner <= m_Owners.Length ? m_Owners[owner - 1].ResolveMaterial() : null;
+        private Material ResolveMaterial(uint owner) => owner > 0 && owner <= m_Owners.Length ? m_Owners[owner - 1].ResolveMaterial() : null;
 
-        static float SRGBToLinear(byte value)
+        private static float SRGBToLinear(byte value)
         {
             float c = value / 255.0f;
             return c <= 0.04045f ? c / 12.92f : Mathf.Pow((c + 0.055f) / 1.055f, 2.4f);

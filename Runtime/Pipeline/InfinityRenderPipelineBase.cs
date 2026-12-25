@@ -238,24 +238,24 @@ namespace InfinityTech.Rendering.Pipeline
 
     public abstract partial class InfinityRenderPipelineBase : RenderPipeline
     {
-        SupportedRenderingFeatures m_PreviousSupportedFeatures;
-        string m_PreviousGlobalRenderPipeline;
-        const string RtaoAssetDisabled = "Ray tracing is disabled on the RP Asset.";
-        const string RtaoFrameSettings = "Disabled by Frame Settings.";
-        const string RtaoVolumeInactive = "RTAO Volume is inactive.";
-        const string RtaoNotReady = "UnifiedRayTracing is not ready.";
-        const string RtaoNoInstances = "URT accel has no mesh instances.";
-        bool m_PreviousLightsUseLinearIntensity;
-        bool m_PreviousLightsUseColorTemperature;
-        bool m_PreviousUseScriptableRenderPipelineBatching;
+        private SupportedRenderingFeatures m_PreviousSupportedFeatures;
+        private string m_PreviousGlobalRenderPipeline;
+        private const string RtaoAssetDisabled = "Ray tracing is disabled on the RP Asset.";
+        private const string RtaoFrameSettings = "Disabled by Frame Settings.";
+        private const string RtaoVolumeInactive = "RTAO Volume is inactive.";
+        private const string RtaoNotReady = "UnifiedRayTracing is not ready.";
+        private const string RtaoNoInstances = "URT accel has no mesh instances.";
+        private bool m_PreviousLightsUseLinearIntensity;
+        private bool m_PreviousLightsUseColorTemperature;
+        private bool m_PreviousUseScriptableRenderPipelineBatching;
 #if UNITY_EDITOR
-        static InfinityRenderPipelineBase s_LightmapperStateOwner;
-        InfinityRenderPipelineBase m_PreviousLightmapperStateOwner;
-        bool m_LightmapperStateReleased;
-        UnityEngine.Experimental.GlobalIllumination.Lightmapping.RequestLightsDelegate m_PreviousLightmapperDelegate;
+        private static InfinityRenderPipelineBase s_LightmapperStateOwner;
+        private InfinityRenderPipelineBase m_PreviousLightmapperStateOwner;
+        private bool m_LightmapperStateReleased;
+        private UnityEngine.Experimental.GlobalIllumination.Lightmapping.RequestLightsDelegate m_PreviousLightmapperDelegate;
 #endif
 
-        static InfinityRenderPipelineBase s_GlobalStateOwner;
+        private static InfinityRenderPipelineBase s_GlobalStateOwner;
 
         // The active pipeline's atmosphere cubemap from the last submitted frame (Editor baking-sky tool).
         internal static bool TryGetAtmosphereCubemap(out RenderTexture cubemap)
@@ -264,21 +264,21 @@ namespace InfinityTech.Rendering.Pipeline
             InfinityRenderPipelineBase owner = s_GlobalStateOwner;
             return owner != null && owner.renderContext != null && owner.renderContext.atmosphereCache.TryGetCubemap(out cubemap);
         }
-        InfinityRenderPipelineBase m_PreviousGlobalStateOwner;
-        SupportedRenderingFeatures m_InstalledSupportedFeatures;
-        Material m_PreviousBlitMaterial;
-        int m_PreviousAntiAliasing;
-        bool m_InstalledBatching;
-        Material m_InstalledBlitMaterial;
-        VolumeProfile m_InstalledQualityProfile;
-        bool m_OwnsVolumeManager;
-        bool m_ResourcesDisposed;
+        private InfinityRenderPipelineBase m_PreviousGlobalStateOwner;
+        private SupportedRenderingFeatures m_InstalledSupportedFeatures;
+        private Material m_PreviousBlitMaterial;
+        private int m_PreviousAntiAliasing;
+        private bool m_InstalledBatching;
+        private Material m_InstalledBlitMaterial;
+        private VolumeProfile m_InstalledQualityProfile;
+        private bool m_OwnsVolumeManager;
+        private bool m_ResourcesDisposed;
 
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
         // What the derived pipeline records and requires; fixed for the pipeline's lifetime.
-        readonly PipelineCapabilities m_Capabilities;
-        readonly List<AnalyticShadowLight> m_AnalyticLights = new List<AnalyticShadowLight>(64);
-        InfinityRenderPipelineGlobalSettings m_GlobalSettings;
+        private readonly PipelineCapabilities m_Capabilities;
+        private readonly List<AnalyticShadowLight> m_AnalyticLights = new List<AnalyticShadowLight>(64);
+        private InfinityRenderPipelineGlobalSettings m_GlobalSettings;
         internal InfinityRenderPipelineResources resources;
         internal InfinityRenderPipelineRuntimeShaders shaders => resources.shaders;
         public sealed override RenderPipelineGlobalSettings defaultSettings => m_GlobalSettings;
@@ -332,9 +332,9 @@ namespace InfinityTech.Rendering.Pipeline
         // Unity turns GL.wireframe on around a Wireframe-mode Scene view render, which would rasterize every full-screen
         // and shading draw as lines. The frame is recorded and submitted with it off, so every draw sees the state of a
         // shaded view; the Scene view wire passes rasterize their own lines (RGRasterEncoder.SetWireframe).
-        readonly struct EngineWireframeSuspension : IDisposable
+        private readonly struct EngineWireframeSuspension : IDisposable
         {
-            readonly bool m_EngineWireframe;
+            private readonly bool m_EngineWireframe;
 
             internal EngineWireframeSuspension(bool engineWireframe)
             {
@@ -462,7 +462,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Queues the frame, completes every frame transaction by the outcome and retires what the reuse fence covers.
         // A failure after submission is kept as the frame's first exception.
-        bool SubmitFrame(in FrameContext frameContext, CommandBuffer cmdBuffer, ref Exception firstCameraException, out bool submitted)
+        private bool SubmitFrame(in FrameContext frameContext, CommandBuffer cmdBuffer, ref Exception firstCameraException, out bool submitted)
         {
             RGBuilder graph = renderContext.graph;
             ResourcePool resourcePool = renderContext.resourcePool;
@@ -500,9 +500,9 @@ namespace InfinityTech.Rendering.Pipeline
         // once before the first camera. A failure is a graph failure like a camera's: every frame transaction is told, the
         // cameras still render from the state published before it, and a queue submission failure aborts the frame.
         // The viewers of the current Render call (FrameScopeContext.interestPoints), reused per call.
-        readonly List<ViewInterestPoint> m_InterestPoints = new List<ViewInterestPoint>(4);
+        private readonly List<ViewInterestPoint> m_InterestPoints = new List<ViewInterestPoint>(4);
 
-        void RenderFrameScope(in FrameContext frameContext, List<Camera> cameras, CommandBuffer cmdBuffer, ref Exception firstCameraException)
+        private void RenderFrameScope(in FrameContext frameContext, List<Camera> cameras, CommandBuffer cmdBuffer, ref Exception firstCameraException)
         {
             RGBuilder graph = renderContext.graph;
             m_InterestPoints.Clear();
@@ -553,7 +553,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // One camera: PrepareCamera decides, CullCamera culls, the derived RecordCamera records the graph, Execute runs it.
         // A failure rolls this camera back and keeps the frame going; a queue submission failure aborts the frame.
-        void RenderCamera(in FrameContext frameContext, Camera camera, List<Camera> cameras, CommandBuffer cmdBuffer, ref Exception firstCameraException)
+        private void RenderCamera(in FrameContext frameContext, Camera camera, List<Camera> cameras, CommandBuffer cmdBuffer, ref Exception firstCameraException)
         {
             ScriptableRenderContext scriptableRenderContext = frameContext.scriptableRenderContext;
             RGBuilder graph = renderContext.graph;
@@ -618,7 +618,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // Marks the camera's cross-frame state as prepared this render. previousSeenFrame is its last render before this one.
-        CameraFrameState BeginCameraState(int frame, Camera camera, out bool newlyCreated, out int previousSeenFrame)
+        private CameraFrameState BeginCameraState(int frame, Camera camera, out bool newlyCreated, out int previousSeenFrame)
         {
             CameraFrameState state = renderContext.cameras.GetOrCreate(camera, out newlyCreated);
             previousSeenFrame = state.lastSeenFrame;
@@ -631,7 +631,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // Every decision of this camera's frame that does not need culling.
-        CameraSetup PrepareCamera(in FrameContext frameContext, Camera camera, List<Camera> cameras, InfinityAdditionalCameraData cameraData,
+        private CameraSetup PrepareCamera(in FrameContext frameContext, Camera camera, List<Camera> cameras, InfinityAdditionalCameraData cameraData,
             CameraFrameState state, bool newlyCreated, int previousSeenFrame)
         {
             CameraRenderPolicy policy = CameraRenderPolicy.For(camera.cameraType);
@@ -719,7 +719,7 @@ namespace InfinityTech.Rendering.Pipeline
             return setup;
         }
 
-        OutputTransformDecision ResolveOutputDecision(Camera camera, CameraFrameState state)
+        private OutputTransformDecision ResolveOutputDecision(Camera camera, CameraFrameState state)
         {
             UpdateHdrTonemapping();
             OutputTransformDecision decision = OutputTransformUtility.ResolveFromHardware(m_Settings.outputMode, m_Settings.hdrEncoding, camera,
@@ -737,7 +737,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // Unity camera setup, culling and everything that reads the culling results before recording.
-        SceneCullingResults CullCamera(in FrameContext frameContext, in CameraSetup setup, CommandBuffer cmdBuffer)
+        private SceneCullingResults CullCamera(in FrameContext frameContext, in CameraSetup setup, CommandBuffer cmdBuffer)
         {
             ScriptableRenderContext scriptableRenderContext = frameContext.scriptableRenderContext;
             SceneWorld sceneWorld = renderContext.sceneWorld;
@@ -911,7 +911,7 @@ namespace InfinityTech.Rendering.Pipeline
         // The derived pipeline's frame-scope passes, recorded into the render context's graph before the first camera.
         private protected abstract void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer);
 
-        void BeginMeshCamera(Camera camera, EMeshDrawBackendPolicy assetPolicy)
+        private void BeginMeshCamera(Camera camera, EMeshDrawBackendPolicy assetPolicy)
         {
             MeshWorld world = renderContext.sceneWorld.meshes;
             EMeshDrawBackendPolicy requestedBackend = assetPolicy;
@@ -961,7 +961,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void FlushFrameRetirement(ResourceReuseFence reuseFence)
+        private void FlushFrameRetirement(ResourceReuseFence reuseFence)
         {
             renderContext.graph.FlushRetiredResources(reuseFence);
             renderContext.rayTracing?.FlushRetired(reuseFence);
@@ -981,7 +981,7 @@ namespace InfinityTech.Rendering.Pipeline
             renderContext.sceneWorld.meshes.FlushRetired(reuseFence);
         }
 
-        void CaptureGraphicsState()
+        private void CaptureGraphicsState()
         {
             m_PreviousGlobalStateOwner = s_GlobalStateOwner;
 #if UNITY_EDITOR
@@ -998,14 +998,14 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
 #if UNITY_EDITOR
-        void InstallLightmapperState()
+        private void InstallLightmapperState()
         {
             UnityEngine.Experimental.GlobalIllumination.Lightmapping.SetDelegate(InfinityLightmapperDelegate.Delegate);
             m_LightmapperStateReleased = false;
             s_LightmapperStateOwner = this;
         }
 
-        void RestoreLightmapperState()
+        private void RestoreLightmapperState()
         {
             m_LightmapperStateReleased = true;
             if (s_LightmapperStateOwner != this) return;
@@ -1023,7 +1023,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 #endif
 
-        void RestoreGraphicsState()
+        private void RestoreGraphicsState()
         {
 #if UNITY_EDITOR
             RestoreLightmapperState();
@@ -1047,7 +1047,7 @@ namespace InfinityTech.Rendering.Pipeline
                 GraphicsUtility.s_BlitMaterial = m_PreviousBlitMaterial;
         }
 
-        static void ResolveVolumeSelection(Camera camera, List<Camera> cameras, InfinityAdditionalCameraData cameraData, out Transform volumeTrigger, out LayerMask volumeLayerMask)
+        private static void ResolveVolumeSelection(Camera camera, List<Camera> cameras, InfinityAdditionalCameraData cameraData, out Transform volumeTrigger, out LayerMask volumeLayerMask)
         {
             if (camera.cameraType == CameraType.Preview)
             {
@@ -1070,7 +1070,7 @@ namespace InfinityTech.Rendering.Pipeline
             volumeLayerMask = resolved != null ? resolved.volumeLayerMask : (LayerMask)~0;
         }
 
-        static Camera FindUniqueActiveGameCamera(List<Camera> cameras)
+        private static Camera FindUniqueActiveGameCamera(List<Camera> cameras)
         {
             Camera found = null;
             for (int i = 0; i < cameras.Count; ++i)
@@ -1093,7 +1093,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void SetGraphicsSetting()
+        private void SetGraphicsSetting()
         {
             // Resolve dependencies and allocate the feature declaration before any global write.
             m_InstalledBatching = m_Settings.enableSRPBatch;
@@ -1141,7 +1141,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void InvokeProxyUpdate()
+        private void InvokeProxyUpdate()
         {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             using (new PipelineFrameMeasurement.Scope(true, 0))
@@ -1208,7 +1208,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (failures.Count > 0) throw new AggregateException("InfinityRP resource disposal failed.", failures);
         }
 
-        static bool VolumeComponentActive(VolumeComponent component)
+        private static bool VolumeComponentActive(VolumeComponent component)
         {
             return GraphicsUtility.VolumeComponentActive(component);
         }
@@ -1217,7 +1217,7 @@ namespace InfinityTech.Rendering.Pipeline
         // profiles and RTAO readiness. RTAO is ready when the pipeline records it and the asset, frame settings, volume and
         // UnifiedRayTracing environment allow it and the acceleration structure has instances; otherwise the reason is kept
         // for the Rendering Debugger, and ambient occlusion falls to GTAO.
-        FeatureSupportContext ResolveFeatureSupport(CameraRenderPolicy policy, in ResolvedFrameSettings frameSettings, in VolumeSnapshot volumes)
+        private FeatureSupportContext ResolveFeatureSupport(CameraRenderPolicy policy, in ResolvedFrameSettings frameSettings, in VolumeSnapshot volumes)
         {
             string rtaoReason = null;
             InfinityRayTracingEnvironment rayEnv = renderContext.rayTracing;

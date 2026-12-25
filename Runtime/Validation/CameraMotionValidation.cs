@@ -21,7 +21,7 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class CameraMotionValidation
     {
         internal static CameraMotionSession current;
-        static bool s_ArgumentsRead;
+        private static bool s_ArgumentsRead;
         internal static void Start(CameraMotionRequest request)
         {
             if (request == null || (request.cameraType == CameraType.Game && !Application.isPlaying) ||
@@ -51,15 +51,15 @@ namespace InfinityTech.Rendering.Pipeline
             PipelineDiagnostics.motionPhase = current?.CurrentPhase;
         }
 
-        static readonly Observer s_Observer = new Observer();
+        private static readonly Observer s_Observer = new Observer();
 
 #if UNITY_EDITOR
         [UnityEditor.InitializeOnLoadMethod]
 #endif
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Register() => PipelineDiagnostics.Register(s_Observer);
+        private static void Register() => PipelineDiagnostics.Register(s_Observer);
 
-        sealed class Observer : PipelineFrameObserver
+        private sealed class Observer : PipelineFrameObserver
         {
             internal override void BeginFrame(List<Camera> cameras) => Tick();
         }
@@ -73,30 +73,30 @@ namespace InfinityTech.Rendering.Pipeline
             public bool restored;
             public List<string> captures = new List<string>();
         }
-        static readonly string[] s_Phases = { "Still", "MotionSequence", "Disocclusion", "Resize", "CameraSwitch", "Return", "Sparse" };
-        readonly CameraMotionRequest m_Request;
-        readonly Camera m_Original;
-        readonly Vector3 m_Position;
-        readonly Quaternion m_Rotation;
-        readonly Rect m_Rect;
-        readonly bool m_Enabled;
-        readonly Evidence m_Evidence;
-        Camera m_Clone;
-        RenderCaptureSession m_Capture;
-        bool m_Stopping;
-        double m_LastRepaint;
-        Vector2Int m_PreviousSize;
-        int m_LastPoseStep = -1;
-        float m_Angle;
+        private static readonly string[] s_Phases = { "Still", "MotionSequence", "Disocclusion", "Resize", "CameraSwitch", "Return", "Sparse" };
+        private readonly CameraMotionRequest m_Request;
+        private readonly Camera m_Original;
+        private readonly Vector3 m_Position;
+        private readonly Quaternion m_Rotation;
+        private readonly Rect m_Rect;
+        private readonly bool m_Enabled;
+        private readonly Evidence m_Evidence;
+        private Camera m_Clone;
+        private RenderCaptureSession m_Capture;
+        private bool m_Stopping;
+        private double m_LastRepaint;
+        private Vector2Int m_PreviousSize;
+        private int m_LastPoseStep = -1;
+        private float m_Angle;
 #if UNITY_EDITOR
-        readonly SceneView m_View;
-        SceneView m_CloneView;
-        readonly Vector3 m_Pivot;
-        readonly Quaternion m_ViewRotation;
-        readonly float m_ViewSize;
-        readonly bool m_Orthographic;
-        readonly Rect m_ViewRect;
-        readonly SceneViewDockSnapshot m_DockSnapshot;
+        private readonly SceneView m_View;
+        private SceneView m_CloneView;
+        private readonly Vector3 m_Pivot;
+        private readonly Quaternion m_ViewRotation;
+        private readonly float m_ViewSize;
+        private readonly bool m_Orthographic;
+        private readonly Rect m_ViewRect;
+        private readonly SceneViewDockSnapshot m_DockSnapshot;
 #endif
         public bool Finished
         {
@@ -138,7 +138,7 @@ namespace InfinityTech.Rendering.Pipeline
             Directory.CreateDirectory(request.outputDirectory);
             Save();
         }
-        Camera ActiveCamera => m_Clone != null && m_Evidence.phase == 4 ? m_Clone : m_Original;
+        private Camera ActiveCamera => m_Clone != null && m_Evidence.phase == 4 ? m_Clone : m_Original;
         internal void Tick()
         {
             if (Finished)
@@ -224,7 +224,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void SetPose(float angle, Vector3 offset)
+        private void SetPose(float angle, Vector3 offset)
         {
 #if UNITY_EDITOR
             if (m_View != null)
@@ -235,7 +235,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
             m_Original.transform.SetPositionAndRotation(m_Position + offset, m_Rotation * Quaternion.Euler(0, angle, 0));
         }
-        void SetupPhase()
+        private void SetupPhase()
         {
             int phase = m_Evidence.phase;
             m_PreviousSize = new Vector2Int(ActiveCamera.pixelWidth, ActiveCamera.pixelHeight);
@@ -303,7 +303,7 @@ namespace InfinityTech.Rendering.Pipeline
                 SetPose(0, Vector3.zero);
             }
         }
-        void Repaint(bool force)
+        private void Repaint(bool force)
         {
 #if UNITY_EDITOR
             SceneView view = m_Evidence.phase == 4 ? m_CloneView : m_View;
@@ -320,7 +320,7 @@ namespace InfinityTech.Rendering.Pipeline
             view.Repaint();
 #endif
         }
-        void BeginCapture()
+        private void BeginCapture()
         {
             Camera camera = ActiveCamera;
             if (camera == null)
@@ -354,7 +354,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Capture?.Cancel(reason);
             Save();
         }
-        void Restore()
+        private void Restore()
         {
 #if UNITY_EDITOR
             if (m_View != null)
@@ -392,6 +392,6 @@ namespace InfinityTech.Rendering.Pipeline
             Finished = true;
             Save();
         }
-        void Save() => File.WriteAllText(Path.Combine(m_Evidence.directory, "camera-motion.json"), JsonUtility.ToJson(m_Evidence, true));
+        private void Save() => File.WriteAllText(Path.Combine(m_Evidence.directory, "camera-motion.json"), JsonUtility.ToJson(m_Evidence, true));
     }
 }

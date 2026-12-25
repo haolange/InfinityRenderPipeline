@@ -56,7 +56,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         public static PageCoord Unpack(uint packed) => new PageCoord(SignExtend10(packed & 1023u), SignExtend10((packed >> 10) & 1023u), SignExtend10((packed >> 20) & 1023u));
 
-        static int SignExtend10(uint value) => (int)(value << 22) >> 22;
+        private static int SignExtend10(uint value) => (int)(value << 22) >> 22;
 
         public static bool IsRepresentable(PageCoord coord)
             => coord.x >= CoordinateMin && coord.x <= CoordinateMax && coord.y >= CoordinateMin && coord.y <= CoordinateMax

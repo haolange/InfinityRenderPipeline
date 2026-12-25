@@ -14,36 +14,36 @@ namespace InfinityTech.Rendering.Editor
     // A bounded normal SceneView capture while Game frames advance native object poses.
     internal sealed class SparseViewMotionValidation
     {
-        const string ReloadHolder = "infinity_sparse_native";
-        [Serializable] sealed class Sample
+        private const string ReloadHolder = "infinity_sparse_native";
+        [Serializable] private sealed class Sample
         {
             public int frame, gameFrames;
             public Vector3 position, previousPosition;
             public bool hasPrevious;
         }
-        [Serializable] sealed class Evidence
+        [Serializable] private sealed class Evidence
         {
             public string status = "Running", error;
             public bool restored;
             public List<Sample> views = new List<Sample>();
         }
-        static SparseViewMotionValidation s_Current;
-        static Evidence s_Last;
-        readonly string m_Directory;
-        readonly Evidence m_Evidence = new Evidence();
-        readonly Scene m_Scene;
-        readonly SceneView m_View;
-        readonly GameObject m_Object;
-        readonly Material m_Material;
-        readonly Mesh m_SkinnedMesh;
-        readonly Transform m_Bone;
-        readonly bool m_RotateView;
-        int m_LastViewStep = -1;
-        RenderCaptureSession m_Capture;
-        double m_NextRepaint, m_Started;
-        int m_GameFrames;
-        Vector3 m_Previous;
-        bool m_HasPrevious, m_Stopping;
+        private static SparseViewMotionValidation s_Current;
+        private static Evidence s_Last;
+        private readonly string m_Directory;
+        private readonly Evidence m_Evidence = new Evidence();
+        private readonly Scene m_Scene;
+        private readonly SceneView m_View;
+        private readonly GameObject m_Object;
+        private readonly Material m_Material;
+        private readonly Mesh m_SkinnedMesh;
+        private readonly Transform m_Bone;
+        private readonly bool m_RotateView;
+        private int m_LastViewStep = -1;
+        private RenderCaptureSession m_Capture;
+        private double m_NextRepaint, m_Started;
+        private int m_GameFrames;
+        private Vector3 m_Previous;
+        private bool m_HasPrevious, m_Stopping;
 
         [CliCommand("infinity_sparse_native_start", "Capture a temporary SceneView while Game frames move a native receiver; normal rendering only, bounded and restored.")]
         public static object Start(string outputDirectory, bool orthographic = false, bool rotateView = false, bool skinned = false, int translucentStage = 0, bool scaled = false)
@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.Editor
         {
             s_Current?.Stop("Cancelled"); return Status();
         }
-        SparseViewMotionValidation(string directory, bool orthographic, bool rotateView, bool skinned, int translucentStage, bool scaled)
+        private SparseViewMotionValidation(string directory, bool orthographic, bool rotateView, bool skinned, int translucentStage, bool scaled)
         {
             if (translucentStage < 0 || translucentStage > 3) throw new ArgumentOutOfRangeException(nameof(translucentStage));
             if (!Path.IsPathRooted(directory) || Directory.Exists(directory)) throw new ArgumentException("A new absolute directory is required.");
@@ -115,7 +115,7 @@ namespace InfinityTech.Rendering.Editor
             }
             catch (Exception error) { Stop(error.ToString()); Cleanup(); throw; }
         }
-        void BeginCamera(ScriptableRenderContext context, Camera camera)
+        private void BeginCamera(ScriptableRenderContext context, Camera camera)
         {
             if (m_Stopping || camera != m_View.camera) return;
             Vector3 position = m_Bone != null ? m_Object.transform.TransformPoint(m_Bone.localPosition) : m_Object.transform.position;
@@ -123,7 +123,7 @@ namespace InfinityTech.Rendering.Editor
                 position = position, previousPosition = m_Previous, hasPrevious = m_HasPrevious });
             m_Previous = position; m_HasPrevious = true; Save();
         }
-        void EndCamera(ScriptableRenderContext context, Camera camera)
+        private void EndCamera(ScriptableRenderContext context, Camera camera)
         {
             if (m_Stopping || camera.cameraType != CameraType.Game) return;
             ++m_GameFrames;
@@ -132,7 +132,7 @@ namespace InfinityTech.Rendering.Editor
             if (m_Bone != null) m_Bone.localPosition = new Vector3(displacement, 0, 0);
             else m_Object.transform.position = new Vector3(1024 + displacement, 0, 0);
         }
-        void Pump()
+        private void Pump()
         {
             try
             {
@@ -161,13 +161,13 @@ namespace InfinityTech.Rendering.Editor
             }
             catch (Exception error) { Stop(error.ToString()); }
         }
-        void Stop(string error)
+        private void Stop(string error)
         {
             if (m_Stopping) return;
             m_Stopping = true; m_Evidence.error = error;
             if (m_Capture != null && !m_Capture.Finished) m_Capture.Cancel(error ?? "Completed");
         }
-        void Cleanup()
+        private void Cleanup()
         {
             RenderPipelineManager.beginCameraRendering -= BeginCamera;
             RenderPipelineManager.endCameraRendering -= EndCamera;
@@ -180,6 +180,6 @@ namespace InfinityTech.Rendering.Editor
             ReloadLock.Release(ReloadHolder);
             s_Current = null;
         }
-        void Save() => File.WriteAllText(Path.Combine(m_Directory, "views.json"), JsonUtility.ToJson(m_Evidence, true));
+        private void Save() => File.WriteAllText(Path.Combine(m_Directory, "views.json"), JsonUtility.ToJson(m_Evidence, true));
     }
 }

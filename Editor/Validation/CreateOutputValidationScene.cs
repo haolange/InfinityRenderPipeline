@@ -13,10 +13,10 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class CreateOutputValidationScene
     {
-        const string SceneDirectory = "Assets/Scenes/Validation";
-        const string ScenePath = SceneDirectory + "/Validation_Output.unity";
-        const string MaterialDirectory = SceneDirectory + "/OutputMaterials";
-        const string VolumeProfilePath = SceneDirectory + "/Validation_Output_Volume.asset";
+        private const string SceneDirectory = "Assets/Scenes/Validation";
+        private const string ScenePath = SceneDirectory + "/Validation_Output.unity";
+        private const string MaterialDirectory = SceneDirectory + "/OutputMaterials";
+        private const string VolumeProfilePath = SceneDirectory + "/Validation_Output_Volume.asset";
 
         [MenuItem("Window/Infinity/Create Output Fixture", false, 59)]
         public static void Create()
@@ -88,7 +88,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] Output fixture written: {ScenePath}");
         }
 
-        static Material CreateEmissiveCard(string assetPath, Shader litShader, Color emission)
+        private static Material CreateEmissiveCard(string assetPath, Shader litShader, Color emission)
         {
             Material existing = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
             if (existing != null)
@@ -106,7 +106,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             return material;
         }
 
-        static void OverrideAll(VolumeComponent component)
+        private static void OverrideAll(VolumeComponent component)
         {
             component.active = true;
             var parameters = component.parameters;

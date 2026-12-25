@@ -19,7 +19,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         public int atlasBrickCount => atlasBricksX * atlasBricksY * atlasBricksZ;
 
-        GlobalIlluminationCapacity(int shadingPages, int transportPages, int surfels, int seams, int atlasBricksX, int atlasBricksY, int atlasBricksZ)
+        private GlobalIlluminationCapacity(int shadingPages, int transportPages, int surfels, int seams, int atlasBricksX, int atlasBricksY, int atlasBricksZ)
         {
             this.shadingPages = shadingPages;
             this.transportPages = transportPages;
@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return new GlobalIlluminationCapacity(shadingPages, transportPages, surfels, seams, profile.atlasBricksX, profile.atlasBricksY, bricksZ);
         }
 
-        static int SumLargest(int[] values, int count)
+        private static int SumLargest(int[] values, int count)
         {
             Array.Sort(values);
             long sum = 0;
@@ -74,7 +74,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return (int)Math.Min(sum, int.MaxValue);
         }
 
-        static int RoundUp(int value, int granule) => (value + granule - 1) / granule * granule;
+        private static int RoundUp(int value, int granule) => (value + granule - 1) / granule * granule;
 
         public bool Equals(GlobalIlluminationCapacity other) => shadingPages == other.shadingPages && transportPages == other.transportPages
             && surfels == other.surfels && seams == other.seams && atlasBricksX == other.atlasBricksX && atlasBricksY == other.atlasBricksY

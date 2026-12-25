@@ -10,9 +10,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // change that happened and whose slot is freed and reused with another generation.
     public class NativeRendererTableTests
     {
-        static Mesh Triangle(string name) => new Mesh { name = name, vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
+        private static Mesh Triangle(string name) => new Mesh { name = name, vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
 
-        static GameObject CreateNative(string name, Mesh mesh, out MeshRenderer renderer)
+        private static GameObject CreateNative(string name, Mesh mesh, out MeshRenderer renderer)
         {
             var go = new GameObject(name);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -20,7 +20,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return go;
         }
 
-        static int SlotOf(NativeRendererTable table, MeshRenderer renderer)
+        private static int SlotOf(NativeRendererTable table, MeshRenderer renderer)
         {
             for (int slot = 0; slot < table.slotCount; ++slot)
             {

@@ -14,10 +14,10 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class ForwardPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly GlobalIlluminationModule m_GlobalIllumination;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly MeshPassId m_ForwardMeshPass;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly GlobalIlluminationModule m_GlobalIllumination;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly MeshPassId m_ForwardMeshPass;
 
         internal ForwardPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId forwardMeshPass, GlobalIlluminationModule globalIllumination)
         {
@@ -27,7 +27,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_ForwardMeshPass = forwardMeshPass;
         }
 
-        struct ForwardPassData
+        private struct ForwardPassData
         {
             public bool hasSideband;
             public RGMeshDrawListHandle meshDrawListHandle;

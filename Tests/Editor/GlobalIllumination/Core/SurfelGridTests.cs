@@ -6,12 +6,12 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 {
     public class SurfelGridTests
     {
-        const float Spacing = 0.5f;
-        const float CellSize = 2.0f;
-        const int Resolution = 16;
+        private const float Spacing = 0.5f;
+        private const float CellSize = 2.0f;
+        private const int Resolution = 16;
 
         // Builds cell ranges for surfels already sorted by index cell.
-        static uint[] Ranges(List<SurfelPoint> surfels)
+        private static uint[] Ranges(List<SurfelPoint> surfels)
         {
             surfels.Sort((a, b) => Cell(a.position).CompareTo(Cell(b.position)));
             var ranges = new uint[Resolution * Resolution * Resolution];
@@ -25,7 +25,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             return ranges;
         }
 
-        static int Cell(Vector3 p)
+        private static int Cell(Vector3 p)
         {
             var c = BrickLayout.IndexCell(p, CellSize, Resolution);
             return BrickLayout.IndexOf(c.x, c.y, c.z, Resolution);

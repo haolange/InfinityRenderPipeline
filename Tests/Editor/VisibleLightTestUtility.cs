@@ -5,7 +5,7 @@ using InfinityTech.Rendering.LightPipeline;
 
 namespace InfinityTech.Rendering.Pipeline.Tests
 {
-    static class VisibleLightTestUtility
+    internal static class VisibleLightTestUtility
     {
         // Builds the snapshot culling would capture for the light.
         public static VisibleLight FromLight(Light light)

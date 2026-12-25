@@ -48,31 +48,31 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// </summary>
     public sealed class PageResidency
     {
-        enum EAllocation : byte { Slot, Surfels, Bricks, Seams }
+        private enum EAllocation : byte { Slot, Surfels, Bricks, Seams }
 
-        readonly int m_ShadingCapacity, m_TransportCapacity;
-        readonly RangeAllocator m_Surfels, m_Bricks, m_Seams;
-        readonly Stack<int> m_FreeSlots = new Stack<int>();
-        readonly uint[] m_SlotGenerations;
+        private readonly int m_ShadingCapacity, m_TransportCapacity;
+        private readonly RangeAllocator m_Surfels, m_Bricks, m_Seams;
+        private readonly Stack<int> m_FreeSlots = new Stack<int>();
+        private readonly uint[] m_SlotGenerations;
 
-        ResidencyPage[] m_Pages = Array.Empty<ResidencyPage>();
-        int[] m_Dependencies = Array.Empty<int>();
-        int m_PageCount;
+        private ResidencyPage[] m_Pages = Array.Empty<ResidencyPage>();
+        private int[] m_Dependencies = Array.Empty<int>();
+        private int m_PageCount;
 
-        EPageResidency[] m_Committed = Array.Empty<EPageResidency>();
-        EPageResidency[] m_Staged = Array.Empty<EPageResidency>();
-        PageAllocation[] m_CommittedAllocations = Array.Empty<PageAllocation>();
-        PageAllocation[] m_StagedAllocations = Array.Empty<PageAllocation>();
-        bool[] m_Ready = Array.Empty<bool>();
-        float[] m_Scores = Array.Empty<float>();
-        int[] m_Order = Array.Empty<int>();
+        private EPageResidency[] m_Committed = Array.Empty<EPageResidency>();
+        private EPageResidency[] m_Staged = Array.Empty<EPageResidency>();
+        private PageAllocation[] m_CommittedAllocations = Array.Empty<PageAllocation>();
+        private PageAllocation[] m_StagedAllocations = Array.Empty<PageAllocation>();
+        private bool[] m_Ready = Array.Empty<bool>();
+        private float[] m_Scores = Array.Empty<float>();
+        private int[] m_Order = Array.Empty<int>();
 
-        readonly List<(EAllocation kind, int start, int length)> m_StagedNew = new List<(EAllocation, int, int)>();
-        readonly List<(EAllocation kind, int start, int length)> m_StagedRetired = new List<(EAllocation, int, int)>();
-        readonly List<(EAllocation kind, int start, int length)> m_DirectoryRetired = new List<(EAllocation, int, int)>();
-        readonly RetireQueue<(EAllocation kind, int start, int length)> m_Retired = new RetireQueue<(EAllocation, int, int)>();
-        readonly List<int> m_Entered = new List<int>();
-        bool m_Staging;
+        private readonly List<(EAllocation kind, int start, int length)> m_StagedNew = new List<(EAllocation, int, int)>();
+        private readonly List<(EAllocation kind, int start, int length)> m_StagedRetired = new List<(EAllocation, int, int)>();
+        private readonly List<(EAllocation kind, int start, int length)> m_DirectoryRetired = new List<(EAllocation, int, int)>();
+        private readonly RetireQueue<(EAllocation kind, int start, int length)> m_Retired = new RetireQueue<(EAllocation, int, int)>();
+        private readonly List<int> m_Entered = new List<int>();
+        private bool m_Staging;
 
         /// <summary>Shading candidates held back this stage because a page they read is not yet ready.</summary>
         public int pagesWaitingDependencies { get; private set; }
@@ -374,7 +374,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         }
 
         // Distance from the nearest interest point to the page box; resident pages get half a page of hysteresis.
-        float Score(int page, ReadOnlySpan<Vector3> interestPoints)
+        private float Score(int page, ReadOnlySpan<Vector3> interestPoints)
         {
             Vector3 min = PageAddress.OriginOf(m_Pages[page].coord);
             Vector3 max = min + new Vector3(PageAddress.PageSize);
@@ -387,7 +387,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return m_Committed[page] != EPageResidency.None ? best - 0.5f * PageAddress.PageSize : best;
         }
 
-        bool HasMissingDependency(int page)
+        private bool HasMissingDependency(int page)
         {
             for (int i = 0; i < m_Pages[page].dependencyCount; ++i)
             {
@@ -399,7 +399,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return false;
         }
 
-        bool DependenciesReady(int page)
+        private bool DependenciesReady(int page)
         {
             if (m_Committed[page] == EPageResidency.None || !m_Ready[page])
             {
@@ -417,7 +417,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         }
 
         // Reserves transport for the page and every page it reads, or nothing when they do not all fit.
-        bool ReserveTransport(int page, ref int transportCount, ref int surfelSum)
+        private bool ReserveTransport(int page, ref int transportCount, ref int surfelSum)
         {
             int count = transportCount, surfels = surfelSum;
             bool Fits(int candidate, ref int countRef, ref int surfelRef)
@@ -452,7 +452,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return true;
         }
 
-        void MarkTransport(int page)
+        private void MarkTransport(int page)
         {
             if (m_Staged[page] == EPageResidency.None)
             {
@@ -460,7 +460,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             }
         }
 
-        bool AllocateTransport(int page)
+        private bool AllocateTransport(int page)
         {
             if (m_FreeSlots.Count == 0 || !m_Surfels.TryAllocate(m_Pages[page].surfelCount, out int surfelBase))
             {
@@ -475,7 +475,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return true;
         }
 
-        bool AllocateShading(int page)
+        private bool AllocateShading(int page)
         {
             if (!m_Bricks.TryAllocate(m_Pages[page].brickCount, out int brickBase))
             {
@@ -493,7 +493,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return true;
         }
 
-        void RetireInto(List<(EAllocation, int, int)> batch, EPageResidency from, in PageAllocation allocation, int page, EPageResidency to)
+        private void RetireInto(List<(EAllocation, int, int)> batch, EPageResidency from, in PageAllocation allocation, int page, EPageResidency to)
         {
             if (from == EPageResidency.Shading)
             {
@@ -509,7 +509,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             }
         }
 
-        void Release(EAllocation kind, int start, int length)
+        private void Release(EAllocation kind, int start, int length)
         {
             switch (kind)
             {

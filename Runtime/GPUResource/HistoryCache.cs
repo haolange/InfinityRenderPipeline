@@ -21,7 +21,7 @@ namespace InfinityTech.Rendering.GPUResource
     // lifetime, so history never allocates or destroys a resource itself.
     internal class HistoryCache : IFrameTransaction
     {
-        class TextureSlot
+        private class TextureSlot
         {
             public TextureHandle committedHandle;
             public TextureHandle pendingHandle;
@@ -29,7 +29,7 @@ namespace InfinityTech.Rendering.GPUResource
             public bool producedThisFrame;
         }
 
-        class BufferSlot
+        private class BufferSlot
         {
             public BufferHandle committedHandle;
             public BufferHandle pendingHandle;
@@ -37,13 +37,13 @@ namespace InfinityTech.Rendering.GPUResource
             public bool producedThisFrame;
         }
 
-        readonly ResourcePool m_Pool;
-        TextureCapacityContext m_TextureCapacity;
+        private readonly ResourcePool m_Pool;
+        private TextureCapacityContext m_TextureCapacity;
         public void SetTextureCapacity(TextureCapacityContext capacity) => m_TextureCapacity = capacity;
-        readonly Dictionary<int, TextureSlot> m_Textures = new Dictionary<int, TextureSlot>();
-        readonly Dictionary<int, BufferSlot> m_Buffers = new Dictionary<int, BufferSlot>();
-        readonly List<TextureHandle> m_RetiredTextures = new List<TextureHandle>();
-        readonly List<BufferHandle> m_RetiredBuffers = new List<BufferHandle>();
+        private readonly Dictionary<int, TextureSlot> m_Textures = new Dictionary<int, TextureSlot>();
+        private readonly Dictionary<int, BufferSlot> m_Buffers = new Dictionary<int, BufferSlot>();
+        private readonly List<TextureHandle> m_RetiredTextures = new List<TextureHandle>();
+        private readonly List<BufferHandle> m_RetiredBuffers = new List<BufferHandle>();
 
         internal bool RetiredResourcesAreAlive
         {
@@ -341,7 +341,7 @@ namespace InfinityTech.Rendering.GPUResource
             m_Buffers.Clear();
         }
 
-        TextureSlot GetOrCreateTextureSlot(in int id)
+        private TextureSlot GetOrCreateTextureSlot(in int id)
         {
             if (!m_Textures.TryGetValue(id, out TextureSlot slot))
             {
@@ -352,7 +352,7 @@ namespace InfinityTech.Rendering.GPUResource
             return slot;
         }
 
-        BufferSlot GetOrCreateBufferSlot(in int id)
+        private BufferSlot GetOrCreateBufferSlot(in int id)
         {
             if (!m_Buffers.TryGetValue(id, out BufferSlot slot))
             {
@@ -363,7 +363,7 @@ namespace InfinityTech.Rendering.GPUResource
             return slot;
         }
 
-        void Retire(in TextureHandle textureHandle)
+        private void Retire(in TextureHandle textureHandle)
         {
             if (textureHandle.texture != null)
             {
@@ -371,7 +371,7 @@ namespace InfinityTech.Rendering.GPUResource
             }
         }
 
-        void Retire(in BufferHandle bufferHandle)
+        private void Retire(in BufferHandle bufferHandle)
         {
             if (bufferHandle.buffer != null)
             {

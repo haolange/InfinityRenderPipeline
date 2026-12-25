@@ -13,17 +13,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // lobe at band 1 (exact for the L0 + L1 part; the L2 part adds at most the projection error of a step).
     public class AtmosphereSkySHGpuTests
     {
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/Volumetric/Compute_AtmosphericLUT.compute";
-        const int Size = 32;
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/Volumetric/Compute_AtmosphericLUT.compute";
+        private const int Size = 32;
 
-        static void RequireGpu()
+        private static void RequireGpu()
         {
             if (!SystemInfo.supportsComputeShaders || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("Compute shaders are required.");
         }
 
         // The cube array the projection reads, filled per face texel by direction.
-        static RenderTexture MakeSky(System.Func<Vector3, Color> radiance)
+        private static RenderTexture MakeSky(System.Func<Vector3, Color> radiance)
         {
             var sky = new RenderTexture(new RenderTextureDescriptor(Size, Size, GraphicsFormat.R32G32B32A32_SFloat, 0)
             {
@@ -52,7 +52,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // CubemapFaceDirection in Common.hlsl: Unity face order +X, -X, +Y, -Y, +Z, -Z.
-        static Vector3 FaceDirection(int face, Vector2 uv)
+        private static Vector3 FaceDirection(int face, Vector2 uv)
         {
             float s = uv.x * 2 - 1, t = uv.y * 2 - 1;
             Vector3 d = face switch
@@ -67,7 +67,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return d.normalized;
         }
 
-        static Vector4[] Project(RenderTexture sky)
+        private static Vector4[] Project(RenderTexture sky)
         {
             var sourceShader = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath);
             Assert.IsNotNull(sourceShader, ShaderPath);
@@ -104,7 +104,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // InitSH2Table in SphericalHarmonic.hlsl: the real SH basis to band 2.
-        static float Evaluate(Vector4[] coefficients, Vector3 n, int channel)
+        private static float Evaluate(Vector4[] coefficients, Vector3 n, int channel)
         {
             float[] y =
             {
@@ -117,7 +117,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return Mathf.Max(sum, 0);
         }
 
-        static Vector3[] Normals()
+        private static Vector3[] Normals()
         {
             var normals = new System.Collections.Generic.List<Vector3>();
             for (int x = -1; x <= 1; ++x)

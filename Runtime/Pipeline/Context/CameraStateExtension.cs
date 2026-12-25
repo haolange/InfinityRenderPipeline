@@ -19,7 +19,7 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal static class CameraExtensionRegistry
     {
-        static int s_NextSlot;
+        private static int s_NextSlot;
 
         internal static int AllocateSlot()
         {
@@ -37,7 +37,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal readonly int slotIndex;
 
-        CameraExtensionKey(int slotIndex)
+        private CameraExtensionKey(int slotIndex)
         {
             this.slotIndex = slotIndex;
         }

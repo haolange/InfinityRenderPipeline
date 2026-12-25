@@ -12,10 +12,10 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class CreateVolumeValidationScene
     {
-        const string SceneDirectory = "Assets/Scenes/Validation";
-        const string ScenePath = SceneDirectory + "/Validation_Volume.unity";
-        const string GlobalProfilePath = SceneDirectory + "/Validation_Volume_Global.asset";
-        const string LocalProfilePath = SceneDirectory + "/Validation_Volume_Local.asset";
+        private const string SceneDirectory = "Assets/Scenes/Validation";
+        private const string ScenePath = SceneDirectory + "/Validation_Volume.unity";
+        private const string GlobalProfilePath = SceneDirectory + "/Validation_Volume_Global.asset";
+        private const string LocalProfilePath = SceneDirectory + "/Validation_Volume_Local.asset";
 
         [MenuItem("Window/Infinity/Create Volume Fixture", false, 50)]
         public static void Create()
@@ -101,7 +101,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] Volume fixture written: {ScenePath}");
         }
 
-        static VolumeProfile CreateOrReplaceProfile(string assetPath, Vector4 colorSaturation, bool addVolumetricFog)
+        private static VolumeProfile CreateOrReplaceProfile(string assetPath, Vector4 colorSaturation, bool addVolumetricFog)
         {
             VolumeProfile existing = AssetDatabase.LoadAssetAtPath<VolumeProfile>(assetPath);
             if (existing != null)

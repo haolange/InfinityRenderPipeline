@@ -13,10 +13,10 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     internal sealed class MeshDrawCPUBackend : IDisposable
     {
-        static readonly GlobalKeyword s_LodDither = GlobalKeyword.Create("INFINITY_LOD_DITHER");
-        readonly ResourcePool m_Pool;
-        readonly MaterialPropertyBlock m_Properties = new MaterialPropertyBlock();
-        readonly List<BufferHandle> m_Retired = new List<BufferHandle>(16);
+        private static readonly GlobalKeyword s_LodDither = GlobalKeyword.Create("INFINITY_LOD_DITHER");
+        private readonly ResourcePool m_Pool;
+        private readonly MaterialPropertyBlock m_Properties = new MaterialPropertyBlock();
+        private readonly List<BufferHandle> m_Retired = new List<BufferHandle>(16);
 
         internal MeshDrawCPUBackend(ResourcePool pool) => m_Pool = pool;
 
@@ -71,7 +71,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        static long BufferBytes(in BufferHandle handle) => handle.buffer != null ? (long)handle.buffer.count * handle.buffer.stride : 0L;
+        private static long BufferBytes(in BufferHandle handle) => handle.buffer != null ? (long)handle.buffer.count * handle.buffer.stride : 0L;
 
         internal void SubmitMeshDrawList(CommandBuffer commands, MeshPassCache cache, in MeshDrawListBuild build, in BufferHandle instancesHandle, in BufferHandle fadesHandle,
             in MeshWorldGPUTables tables, in MeshMotionBinding motion, int viewIndex = 0, MeshWorldStats stats = null)

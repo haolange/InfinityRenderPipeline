@@ -13,14 +13,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // the terminator farther for longer shape distances, no texel exceeds one).
     public class ShadingLookupGpuTests
     {
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/Lighting/Compute_ShadingLookup.compute";
-        const int LookupSize = ShadingLookupTables.LookupSize;
-        const int SkinSize = ShadingLookupTables.PreIntegratedSkinSize;
-        const int LookupSampleCount = 1024;
-        const int SkinSampleCount = 512;
-        const float CurvatureRange = 2.0f;
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/Lighting/Compute_ShadingLookup.compute";
+        private const int LookupSize = ShadingLookupTables.LookupSize;
+        private const int SkinSize = ShadingLookupTables.PreIntegratedSkinSize;
+        private const int LookupSampleCount = 1024;
+        private const int SkinSampleCount = 512;
+        private const float CurvatureRange = 2.0f;
 
-        static void RequireGpu()
+        private static void RequireGpu()
         {
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
             {
@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static ComputeShader LoadShader()
+        private static ComputeShader LoadShader()
         {
             var shader = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath);
             Assert.IsNotNull(shader, ShaderPath);
@@ -36,7 +36,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // The table as stored: R16G16B16A16_UNorm, decoded to [0, 1].
-        static Vector4[] ReadUNorm16(RenderTexture target, int size, int slice)
+        private static Vector4[] ReadUNorm16(RenderTexture target, int size, int slice)
         {
             var request = AsyncGPUReadback.Request(target, 0, 0, size, 0, size, slice, 1, ShadingLookupTables.LookupFormat);
             request.WaitForCompletion();
@@ -50,7 +50,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return texels;
         }
 
-        static Vector4[] DispatchLookup()
+        private static Vector4[] DispatchLookup()
         {
             ComputeShader shader = LoadShader();
             var target = new RenderTexture(new RenderTextureDescriptor(LookupSize, LookupSize, ShadingLookupTables.LookupFormat, 0) { enableRandomWrite = true });
@@ -69,7 +69,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static Vector4[][] DispatchSkin(DiffusionProfileRecord[] records)
+        private static Vector4[][] DispatchSkin(DiffusionProfileRecord[] records)
         {
             ComputeShader shader = LoadShader();
             var target = new RenderTexture(new RenderTextureDescriptor(SkinSize, SkinSize, ShadingLookupTables.LookupFormat, 0)
@@ -101,7 +101,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // MonteCarlo.hlsl RadicalInverse_VdC.
-        static float RadicalInverse(uint bits)
+        private static float RadicalInverse(uint bits)
         {
             bits = (bits << 16) | (bits >> 16);
             bits = ((bits & 0x55555555u) << 1) | ((bits & 0xAAAAAAAAu) >> 1);
@@ -112,24 +112,24 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // Microfacet.hlsl Vis_SmithJointApprox.
-        static double SmithJointApprox(double NoL, double NoV, double alpha)
+        private static double SmithJointApprox(double NoL, double NoV, double alpha)
         {
             double lambdaL = NoV * (NoL * (1 - alpha) + alpha);
             double lambdaV = NoL * (NoV * (1 - alpha) + alpha);
             return 0.5 / System.Math.Max(lambdaV + lambdaL, 1e-6);
         }
 
-        static double CharlieDistribution(double NoH, double alpha)
+        private static double CharlieDistribution(double NoH, double alpha)
         {
             double invAlpha = 1.0 / System.Math.Max(alpha, 1e-4);
             double sin2h = System.Math.Max(1 - NoH * NoH, 0.0078125);
             return (2 + invAlpha) * System.Math.Pow(sin2h, invAlpha * 0.5) / (2 * System.Math.PI);
         }
 
-        static double Saturate(double value) => System.Math.Min(1.0, System.Math.Max(0.0, value));
+        private static double Saturate(double value) => System.Math.Min(1.0, System.Math.Max(0.0, value));
 
         // The estimator ShadingLookupDFG evaluates at a texel, in double precision.
-        static Vector3 LookupEstimator(int x, int y)
+        private static Vector3 LookupEstimator(int x, int y)
         {
             double NoV = System.Math.Max(x / (double)(LookupSize - 1), 1e-3);
             double perceptualRoughness = y / (double)(LookupSize - 1);
@@ -168,7 +168,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         // An independent reference: the GGX lobe integrated over a midpoint grid of the hemisphere (cos theta, phi), with
         // the same visibility, split into the Schlick scale and bias terms.
-        static Vector2 BruteForceSplitSum(double NoV, double perceptualRoughness)
+        private static Vector2 BruteForceSplitSum(double NoV, double perceptualRoughness)
         {
             const int thetaSteps = 512;
             const int phiSteps = 512;
@@ -200,7 +200,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // Compute_ShadingLookup PreIntegratedRingResponse, in double precision.
-        static double RingResponse(double NoL, double relativeDistance)
+        private static double RingResponse(double NoL, double relativeDistance)
         {
             if (relativeDistance < 1e-4)
             {

@@ -23,7 +23,7 @@ namespace InfinityTech.Component
     [AddComponentMenu("InfinityRenderer/Mesh Component")]
     public partial class MeshComponent : EntityComponent
     {
-        struct MaterialSnapshot
+        private struct MaterialSnapshot
         {
             public ulong id;
             public MeshMaterialState state;
@@ -50,7 +50,7 @@ namespace InfinityTech.Component
         [SerializeField] private EMotionType motionVector = EMotionType.Object;
 
         /// <summary>What this component published to one world. Arrays are replaced, never edited in place.</summary>
-        struct SyncState
+        private struct SyncState
         {
             public int worldId;
             public MeshEntityId entity;
@@ -67,20 +67,20 @@ namespace InfinityTech.Component
         }
 
         // Main-thread reusable descriptor buffer during Commit transactions (AGENTS R17).
-        static MeshElementDesc[] s_ElementScratch = new MeshElementDesc[64];
+        private static MeshElementDesc[] s_ElementScratch = new MeshElementDesc[64];
 
         // m_State matches the committed world; m_Next is staged while the frame transaction is open.
-        SyncState m_State;
-        SyncState m_Next;
-        bool m_Staged;
-        BoundingBox m_BoundBox;
-        bool m_DirtyEnqueued;
-        uint m_RegistrationEpoch;
-        ulong m_RegistryId;
+        private SyncState m_State;
+        private SyncState m_Next;
+        private bool m_Staged;
+        private BoundingBox m_BoundBox;
+        private bool m_DirtyEnqueued;
+        private uint m_RegistrationEpoch;
+        private ulong m_RegistryId;
 
         internal MeshEntityId entityId => m_State.entity;
 
-        ulong SceneCullingMask
+        private ulong SceneCullingMask
         {
             get
             {
@@ -129,14 +129,14 @@ namespace InfinityTech.Component
             s_PendingSyncs.Add(this);
         }
 
-        void ResetSyncState()
+        private void ResetSyncState()
         {
             m_State = default;
             m_Next = default;
             m_Staged = false;
         }
 
-        bool IsPublishedIn(MeshWorld world, in SyncState state) => state.worldId == world.worldId && world.IsAlive(state.entity);
+        private bool IsPublishedIn(MeshWorld world, in SyncState state) => state.worldId == world.worldId && world.IsAlive(state.entity);
 
         /// <summary>
         /// Stages this component's current state in the frame's transaction. The render context publishes the staged
@@ -238,7 +238,7 @@ namespace InfinityTech.Component
             Stage(next);
         }
 
-        void Stage(in SyncState next)
+        private void Stage(in SyncState next)
         {
             m_Next = next;
             m_Staged = true;
@@ -261,7 +261,7 @@ namespace InfinityTech.Component
             m_Staged = false;
         }
 
-        SyncState Create(MeshWorld world, in MeshWorldUpdate update, in MeshEntityDesc desc, in MeshEntityBounds bounds)
+        private SyncState Create(MeshWorld world, in MeshWorldUpdate update, in MeshEntityDesc desc, in MeshEntityBounds bounds)
         {
             GeometryState geometry = m_Geometry;
             float4x4 localToWorld = transform.localToWorldMatrix;
@@ -292,7 +292,7 @@ namespace InfinityTech.Component
             return state;
         }
 
-        void SetEntityElementSet(in MeshWorldUpdate update, MeshEntityId entity, GeometryState geometry, MaterialSnapshot[] snapshots)
+        private void SetEntityElementSet(in MeshWorldUpdate update, MeshEntityId entity, GeometryState geometry, MaterialSnapshot[] snapshots)
         {
             int elementCount = geometry.elementLod.Length;
             if (s_ElementScratch.Length < elementCount)
@@ -315,7 +315,7 @@ namespace InfinityTech.Component
             update.SetEntityElementSet(entity, asset.BuildLodChain(), new ReadOnlySpan<MeshElementDesc>(s_ElementScratch, 0, elementCount));
         }
 
-        static bool SameCounts(int[] a, int[] b)
+        private static bool SameCounts(int[] a, int[] b)
         {
             if (ReferenceEquals(a, b))
             {
@@ -334,7 +334,7 @@ namespace InfinityTech.Component
         }
 
         /// <summary>The component's material at <paramref name="slot"/>; a missing slot or a null material is no material.</summary>
-        MaterialSnapshot ReadMaterial(int slot)
+        private MaterialSnapshot ReadMaterial(int slot)
         {
             Material material = slot >= 0 && slot < materials.Length ? materials[slot] : null;
             if (material == null)
@@ -351,7 +351,7 @@ namespace InfinityTech.Component
         /// slot selects must route through Infinity surface routing, read entity data through the mesh instancing interface
         /// and declare each pass its route enables.
         /// </summary>
-        bool TryValidate(MeshWorld world, out string error)
+        private bool TryValidate(MeshWorld world, out string error)
         {
             error = null;
             try
@@ -417,7 +417,7 @@ namespace InfinityTech.Component
         }
 
         // The largest vertex displacement among the materials the asset draws with (MaterialRouteUtility), 0 without one.
-        float VertexDisplacement(GeometryState geometry)
+        private float VertexDisplacement(GeometryState geometry)
         {
             float displacement = 0.0f;
             foreach (int slot in geometry.drawnSlots)
@@ -433,7 +433,7 @@ namespace InfinityTech.Component
 
         // A material that displaces vertices puts the entity in the motion pass whatever its motion setting: its vertices
         // move without a transform change.
-        MeshEntityDesc BuildDesc(bool vertexDisplacement)
+        private MeshEntityDesc BuildDesc(bool vertexDisplacement)
         {
             EMeshEntityFlags flags = EMeshEntityFlags.None;
             if (visible)
@@ -468,12 +468,12 @@ namespace InfinityTech.Component
         }
 
 #if UNITY_EDITOR
-        void OnDrawGizmosSelected()
+        private void OnDrawGizmosSelected()
         {
             Geometry.DrawBound(m_BoundBox, Color.blue);
         }
 
-        void OnValidate()
+        private void OnValidate()
         {
             if (!isActiveAndEnabled || !gameObject.scene.IsValid())
             {

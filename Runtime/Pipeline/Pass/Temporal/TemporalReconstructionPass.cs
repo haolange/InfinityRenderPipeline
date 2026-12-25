@@ -141,9 +141,9 @@ namespace InfinityTech.Rendering.Pipeline
     /// </summary>
     internal sealed class TemporalReconstructionPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly ITemporalExecutionBackend[] m_Backends;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly ITemporalExecutionBackend[] m_Backends;
 
         internal TemporalReconstructionPass(
             RGBuilder graph,
@@ -167,7 +167,7 @@ namespace InfinityTech.Rendering.Pipeline
             RegisterBackend(new SgsrTemporalBackend());
         }
 
-        void RegisterBackend(ITemporalExecutionBackend backend)
+        private void RegisterBackend(ITemporalExecutionBackend backend)
         {
             m_Backends[(int)backend.Backend] = backend;
         }

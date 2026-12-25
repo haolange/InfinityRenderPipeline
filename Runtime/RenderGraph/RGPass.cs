@@ -335,7 +335,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
     }
 
-    static class RGPassGuard
+    internal static class RGPassGuard
     {
         internal const string ReadTexture = "RGPass.ReadTexture";
         internal const string WriteTexture = "RGPass.WriteTexture";
@@ -358,7 +358,7 @@ namespace InfinityTech.Rendering.RenderGraph
     }
 
     // One declaration implementation for every pass kind; the typed handles forward to it.
-    static class RGPassDeclaration
+    internal static class RGPassDeclaration
     {
         public static RGTextureHandle ReadTexture(IRGPass pass, RGResourceFactory factory, in RGTextureHandle inputHandle)
         {
@@ -390,7 +390,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return bufferHandle;
         }
 
-        static void NoteSampled(IRGPass pass, in RGResourceHandle handle)
+        private static void NoteSampled(IRGPass pass, in RGResourceHandle handle)
         {
             for (int i = 0; i < pass.sampledResources.Count; ++i)
             {
@@ -463,8 +463,8 @@ namespace InfinityTech.Rendering.RenderGraph
 
     public struct RGTransferPassHandle<TData> : IPassHandle where TData : struct
     {
-        readonly RGPass<TData> m_Pass;
-        readonly RGResourceFactory m_Resources;
+        private readonly RGPass<TData> m_Pass;
+        private readonly RGResourceFactory m_Resources;
 
         internal RGTransferPassHandle(RGPass<TData> pass, RGResourceFactory resources)
         {
@@ -482,8 +482,8 @@ namespace InfinityTech.Rendering.RenderGraph
 
     public struct RGComputePassHandle<TData> : IPassHandle where TData : struct
     {
-        readonly RGPass<TData> m_Pass;
-        readonly RGResourceFactory m_Resources;
+        private readonly RGPass<TData> m_Pass;
+        private readonly RGResourceFactory m_Resources;
 
         internal RGComputePassHandle(RGPass<TData> pass, RGResourceFactory resources)
         {
@@ -504,8 +504,8 @@ namespace InfinityTech.Rendering.RenderGraph
 
     public struct RGRayTracingPassHandle<TData> : IPassHandle where TData : struct
     {
-        readonly RGPass<TData> m_Pass;
-        readonly RGResourceFactory m_Resources;
+        private readonly RGPass<TData> m_Pass;
+        private readonly RGResourceFactory m_Resources;
 
         internal RGRayTracingPassHandle(RGPass<TData> pass, RGResourceFactory resources)
         {
@@ -524,10 +524,10 @@ namespace InfinityTech.Rendering.RenderGraph
 
     public struct RGRasterPassHandle<TData> : IPassHandle where TData : struct
     {
-        readonly RGPass<TData> m_Pass;
-        readonly RGResourceFactory m_Resources;
-        readonly RGRendererListContext m_RendererLists;
-        readonly IRGGraphExtension m_Extension;
+        private readonly RGPass<TData> m_Pass;
+        private readonly RGResourceFactory m_Resources;
+        private readonly RGRendererListContext m_RendererLists;
+        private readonly IRGGraphExtension m_Extension;
 
         internal RGRasterPassHandle(RGPass<TData> pass, RGResourceFactory resources, RGRendererListContext rendererLists, IRGGraphExtension extension)
         {

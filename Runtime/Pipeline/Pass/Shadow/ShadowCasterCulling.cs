@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal sealed class ShadowCasterCulling
     {
-        struct ShadowCasterSplitRecord
+        private struct ShadowCasterSplitRecord
         {
             public int lightIndex;
             public int splitIndex;
@@ -17,7 +17,7 @@ namespace InfinityTech.Rendering.Pipeline
             public BatchCullingProjectionType projectionType;
         }
 
-        struct ShadowCasterSplitOrder : IComparer<ShadowCasterSplitRecord>
+        private struct ShadowCasterSplitOrder : IComparer<ShadowCasterSplitRecord>
         {
             public int Compare(ShadowCasterSplitRecord a, ShadowCasterSplitRecord b)
             {

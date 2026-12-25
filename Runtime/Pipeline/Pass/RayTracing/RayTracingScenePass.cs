@@ -40,11 +40,11 @@ namespace InfinityTech.Rendering.Pipeline
     /// </summary>
     internal sealed class RayTracingScenePass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly InfinityRayTracingEnvironment m_RayTracing;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly InfinityRayTracingEnvironment m_RayTracing;
         // The copy pass's per-dispatch parameters, written before each dispatch (the command buffer copies them).
-        readonly int[] m_CopyParameters = new int[4];
+        private readonly int[] m_CopyParameters = new int[4];
 
         /// <param name="rayTracing">The environment; null when the asset has ray tracing off, and the geometry kernels are then
         /// not required.</param>
@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        static void ThrowIfMissing(in ComputeKernel kernel)
+        private static void ThrowIfMissing(in ComputeKernel kernel)
         {
             if (!kernel.isValid)
             {
@@ -71,7 +71,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        struct RayTracingInstanceUploadPassData
+        private struct RayTracingInstanceUploadPassData
         {
             public GraphicsBuffer recordBuffer;
             // Not created when the table is clean.
@@ -82,7 +82,7 @@ namespace InfinityTech.Rendering.Pipeline
             public int transformCount;
         }
 
-        struct RayTracingGeometryCopyPassData
+        private struct RayTracingGeometryCopyPassData
         {
             public List<RayTracingGeometryTable.Copy> copies;
             public ComputeKernel copyPositionsFloat32;
@@ -94,7 +94,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGBufferHandle indicesHandle;
         }
 
-        struct RayTracingScenePassData
+        private struct RayTracingScenePassData
         {
             public IRayTracingAccelStruct accel;
             public GraphicsBuffer buildScratch;
@@ -171,7 +171,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        static void UploadInstances(in RayTracingInstanceUploadPassData data, in RGTransferEncoder commands)
+        private static void UploadInstances(in RayTracingInstanceUploadPassData data, in RGTransferEncoder commands)
         {
             if (data.records.IsCreated)
             {
@@ -185,7 +185,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // One kernel per source format; a copy longer than one dispatch's groups is dispatched in parts, each a whole copy of
         // its own range.
-        static void CopyGeometry(in RayTracingGeometryCopyPassData data, in RGComputeEncoder commands)
+        private static void CopyGeometry(in RayTracingGeometryCopyPassData data, in RGComputeEncoder commands)
         {
             for (int i = 0; i < data.copies.Count; ++i)
             {

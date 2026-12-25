@@ -6,16 +6,16 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 {
     public class VisibilityDirtyTests
     {
-        static readonly Vector3 s_PageMin = new Vector3(0, 0, 0);
-        static readonly Vector3 s_PageMax = new Vector3(32, 32, 32);
+        private static readonly Vector3 s_PageMin = new Vector3(0, 0, 0);
+        private static readonly Vector3 s_PageMax = new Vector3(32, 32, 32);
 
-        static (Vector3 min, Vector3 max) BoxAround(Vector3 center, float halfExtent)
+        private static (Vector3 min, Vector3 max) BoxAround(Vector3 center, float halfExtent)
             => (center - new Vector3(halfExtent), center + new Vector3(halfExtent));
 
-        static bool Local(Vector3 light, float radius, (Vector3 min, Vector3 max) box)
+        private static bool Local(Vector3 light, float radius, (Vector3 min, Vector3 max) box)
             => VisibilityDirty.AffectsLocal(light, radius, s_PageMin, s_PageMax, box.min, box.max);
 
-        static bool Directional(Vector3 towardLight, float angularRadius, (Vector3 min, Vector3 max) box)
+        private static bool Directional(Vector3 towardLight, float angularRadius, (Vector3 min, Vector3 max) box)
             => VisibilityDirty.AffectsDirectional(towardLight, angularRadius, s_PageMin, s_PageMax, box.min, box.max);
 
         [Test]
@@ -115,7 +115,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // Whether any segment from the page's 8 corners and center, as chosen by the segment builder, meets the occluder box.
-        static bool SegmentsHit(Vector3 pageMin, Vector3 pageMax, Vector3 occluderMin, Vector3 occluderMax, Func<Vector3, (Vector3 from, Vector3 to)> segment)
+        private static bool SegmentsHit(Vector3 pageMin, Vector3 pageMax, Vector3 occluderMin, Vector3 occluderMax, Func<Vector3, (Vector3 from, Vector3 to)> segment)
         {
             for (int sample = 0; sample < 9; ++sample)
             {
@@ -132,7 +132,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // Slab test of the segment from + t * (to - from), t in [0, 1], against the box.
-        static bool SegmentIntersectsBox(Vector3 from, Vector3 to, Vector3 boxMin, Vector3 boxMax)
+        private static bool SegmentIntersectsBox(Vector3 from, Vector3 to, Vector3 boxMin, Vector3 boxMax)
         {
             Vector3 delta = to - from;
             float tMin = 0.0f;
@@ -163,7 +163,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             return true;
         }
 
-        static float Component(Vector3 vector, int axis) => axis == 0 ? vector.X : axis == 1 ? vector.Y : vector.Z;
+        private static float Component(Vector3 vector, int axis) => axis == 0 ? vector.X : axis == 1 ? vector.Y : vector.Z;
 
         [Test]
         public void RunTable_Restale_StalesProducedRunAndTaintsSweeps()

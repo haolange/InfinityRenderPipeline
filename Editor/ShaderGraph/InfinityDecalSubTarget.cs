@@ -8,9 +8,9 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
     // box (object space -0.5..0.5, projecting along -Y). The graph sees the projected position, uv0 = object xz + 0.5 and
     // the projector's tangent frame. _DecalTarget and _DecalReplaceNormal pick the passes (DecalTargetUtility), set in
     // InfinityDecalGUI. A graph decal cannot be clustered: clustered decals take InfinityPipeline/Decal's look.
-    sealed class InfinityDecalSubTarget : InfinitySubTarget
+    internal sealed class InfinityDecalSubTarget : InfinitySubTarget
     {
-        static readonly GUID kSourceCodeGuid = new GUID("e8aaf6db0f084cab919a993eb4d01e68"); // InfinityDecalSubTarget.cs
+        private static readonly GUID kSourceCodeGuid = new GUID("e8aaf6db0f084cab919a993eb4d01e68"); // InfinityDecalSubTarget.cs
         public const string kMaterialGUI = "InfinityTech.Rendering.Editor.InfinityDecalGUI";
 
         public InfinityDecalSubTarget()

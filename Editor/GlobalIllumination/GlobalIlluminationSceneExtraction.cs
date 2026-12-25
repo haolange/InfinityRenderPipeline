@@ -132,7 +132,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return found;
         }
 
-        static void AddMesh(BakeScene scene, Mesh mesh, Matrix4x4 localToWorld, Material[] materials, UnityEngine.Component renderer, bool castsShadow,
+        private static void AddMesh(BakeScene scene, Mesh mesh, Matrix4x4 localToWorld, Material[] materials, UnityEngine.Component renderer, bool castsShadow,
             uint renderingLayers, List<GlobalIlluminationComponent.CookedOwner> owners)
         {
             bool mirrored = localToWorld.determinant < 0.0f;
@@ -186,7 +186,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
         // The material's constant surface (MaterialSurfaceConstants: diffuse reflectance, emission and whether it draws both
         // sides, the rules the ray tracing records read too); the material capture adds the maps.
-        static BakeSurface ResolveSurface(Material material, uint owner)
+        private static BakeSurface ResolveSurface(Material material, uint owner)
         {
             MaterialSurfaceConstants.Resolve(material, out Color albedo, out Color emission);
             return new BakeSurface
@@ -198,10 +198,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             };
         }
 
-        static NVector3 ToNumerics(Vector3 value) => new NVector3(value.x, value.y, value.z);
+        private static NVector3 ToNumerics(Vector3 value) => new NVector3(value.x, value.y, value.z);
 
-        static System.Numerics.Vector2 ToNumerics(Vector2 value) => new System.Numerics.Vector2(value.x, value.y);
+        private static System.Numerics.Vector2 ToNumerics(Vector2 value) => new System.Numerics.Vector2(value.x, value.y);
 
-        static uint Pack(Color32 color) => color.r | (uint)color.g << 8 | (uint)color.b << 16 | (uint)color.a << 24;
+        private static uint Pack(Color32 color) => color.r | (uint)color.g << 8 | (uint)color.b << 16 | (uint)color.a << 24;
     }
 }

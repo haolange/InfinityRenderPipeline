@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     // when the import produced one, otherwise a spot using the profile texture).
     public static class CreateCookiesValidationScene
     {
-        const string IesProfile =
+        private const string IesProfile =
             "IESNA:LM-63-2002\n[TEST] InfinityRP validation rings\n[MANUFAC] InfinityRP\nTILT=NONE\n" +
             "1 1000 1 19 1 1 2 0 0 0\n1 1 100\n" +
             "0 5 10 15 20 25 30 35 40 45 50 55 60 65 70 75 80 85 90\n0\n" +
@@ -61,7 +61,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             fixture.Save();
         }
 
-        static Texture2D CheckerTexture(ValidationFixture fixture)
+        private static Texture2D CheckerTexture(ValidationFixture fixture)
         {
             const int size = 64;
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
@@ -84,7 +84,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
-        static Cubemap CubeTexture(ValidationFixture fixture)
+        private static Cubemap CubeTexture(ValidationFixture fixture)
         {
             const int size = 32;
             var cube = new Cubemap(size, TextureFormat.RGBA32, false);
@@ -103,7 +103,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             return fixture.SaveAsset(cube, "StripesCube.cubemap");
         }
 
-        static Light PlaceIesLight(ValidationFixture fixture, Vector3 position)
+        private static Light PlaceIesLight(ValidationFixture fixture, Vector3 position)
         {
             string path = fixture.AssetPath("Rings.ies");
             File.WriteAllText(Path.GetFullPath(path), IesProfile);

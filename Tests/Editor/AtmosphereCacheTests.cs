@@ -10,9 +10,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class AtmosphereCacheTests
     {
-        ResourcePool m_Pool;
-        AtmosphereSharedCache m_Shared;
-        AtmosphereViewCache m_View;
+        private ResourcePool m_Pool;
+        private AtmosphereSharedCache m_Shared;
+        private AtmosphereViewCache m_View;
 
         [SetUp]
         public void SetUp()
@@ -283,7 +283,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsFalse(rayleighHit);
         }
 
-        static AtmosphereParameter ValidParameter()
+        private static AtmosphereParameter ValidParameter()
         {
             return new AtmosphereParameter
             {
@@ -345,7 +345,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreSame(committedHandle.buffer, afterRollbackHandle.buffer, "A rolled-back production leaves the committed result.");
         }
 
-        static TextureDescriptor MakeLut(int width, int height, string name)
+        private static TextureDescriptor MakeLut(int width, int height, string name)
         {
             return new TextureDescriptor(width, height)
             {
@@ -359,7 +359,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             };
         }
 
-        static TextureDescriptor MakeAerial(int size)
+        private static TextureDescriptor MakeAerial(int size)
         {
             return new TextureDescriptor(size, size, size)
             {
@@ -373,7 +373,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             };
         }
 
-        static TextureDescriptor MakeCubemap(int size, string name, bool useMips)
+        private static TextureDescriptor MakeCubemap(int size, string name, bool useMips)
         {
             return new TextureDescriptor(size, size, 6)
             {

@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int UAV_PostProcessTextureID = Shader.PropertyToID("UAV_PostProcessTexture");
 
         // One entry per EDebugView, indexed by its value. A view with inputs reads the first registered one.
-        static readonly DebugViewBinding[] s_Bindings = BuildBindings();
+        private static readonly DebugViewBinding[] s_Bindings = BuildBindings();
 
         internal static DebugViewBinding BindingOf(EDebugView view)
         {
@@ -45,7 +45,7 @@ namespace InfinityTech.Rendering.Pipeline
             return s_Bindings[index];
         }
 
-        static DebugViewBinding[] BuildBindings()
+        private static DebugViewBinding[] BuildBindings()
         {
             var table = new DebugViewBinding[Enum.GetValues(typeof(EDebugView)).Length];
             void Set(EDebugView view, EDebugViewKernel kernel, params RGResourceKey[] inputs) => table[(int)view] = new DebugViewBinding(kernel, inputs);
@@ -119,9 +119,9 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class DebugViewPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly GlobalIlluminationModule m_GlobalIllumination;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly GlobalIlluminationModule m_GlobalIllumination;
 
         internal DebugViewPass(RGBuilder graph, InfinityRenderPipelineResources resources, GlobalIlluminationModule globalIllumination)
         {
@@ -130,7 +130,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_GlobalIllumination = globalIllumination;
         }
 
-        struct DebugViewPassData
+        private struct DebugViewPassData
         {
             public RGConstantsHandle parametersHandle;
             public int2 resolution;

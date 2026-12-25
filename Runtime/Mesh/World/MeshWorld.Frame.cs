@@ -7,13 +7,13 @@ namespace InfinityTech.Rendering.MeshPipeline
 {
     public sealed partial class MeshWorld
     {
-        MeshWorldGPU m_Gpu;
-        ResourcePool m_ResourcePool;
-        MeshDrawCPUBackend m_CPUBackend;
-        MeshDrawGPUBackend m_GPUBackend;
+        private MeshWorldGPU m_Gpu;
+        private ResourcePool m_ResourcePool;
+        private MeshDrawCPUBackend m_CPUBackend;
+        private MeshDrawGPUBackend m_GPUBackend;
         // One cache per entry of the pass table, at the same index.
-        readonly List<MeshPassCache> m_PassCaches = new List<MeshPassCache>(16);
-        readonly MeshPassDesc[] m_Passes;
+        private readonly List<MeshPassCache> m_PassCaches = new List<MeshPassCache>(16);
+        private readonly MeshPassDesc[] m_Passes;
         // Backend the owner requests for the current camera: a diagnostics override, then the Rendering Debugger, then the asset.
         internal EMeshDrawBackendPolicy requestedBackend;
 
@@ -27,11 +27,11 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal ReadOnlySpan<MeshPassDesc> passes => m_Passes;
 
         // The highest Unity render queue.
-        const int MaxRenderQueue = 5000;
+        private const int MaxRenderQueue = 5000;
 
         // Runs before any allocation, so an invalid table leaves nothing to release. The table is the pipeline's data; the
         // world reads it and never writes it.
-        static MeshPassDesc[] ValidatePasses(MeshPassDesc[] passes)
+        private static MeshPassDesc[] ValidatePasses(MeshPassDesc[] passes)
         {
             if (passes == null || passes.Length == 0)
             {
@@ -59,7 +59,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return passes;
         }
 
-        void CreatePassCaches()
+        private void CreatePassCaches()
         {
             foreach (MeshPassDesc desc in m_Passes)
             {
@@ -70,7 +70,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         /// <summary>The cache of one pass of the table, created with the world.</summary>
         internal MeshPassCache GetPassCache(MeshPassId pass) => m_PassCaches[pass.index];
 
-        void CreatePassCache(in MeshPassDesc desc)
+        private void CreatePassCache(in MeshPassDesc desc)
         {
             ThrowIfDisposed();
             var cache = new MeshPassCache(desc);
@@ -142,7 +142,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_GPUBackend.FlushRetired(reuseFence);
         }
 
-        void DisposeFrameState()
+        private void DisposeFrameState()
         {
             foreach (MeshPassCache cache in m_PassCaches)
             {

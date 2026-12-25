@@ -36,7 +36,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static Shader LoadFixture(string lightMode, bool infinityTagged)
+        private static Shader LoadFixture(string lightMode, bool infinityTagged)
         {
             string file = (infinityTagged ? "Infinity" : "Untagged") + (lightMode.Length == 0 ? "Empty" : lightMode);
             string path = "Packages/com.infinity.render-pipeline/Tests/Editor/Fixtures/ShaderStripping/" + file + ".shader";

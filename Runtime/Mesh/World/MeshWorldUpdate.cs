@@ -27,7 +27,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
     public sealed partial class MeshWorld
     {
-        struct PendingMobility
+        private struct PendingMobility
         {
             public int entity;
             public uint generation;
@@ -35,32 +35,32 @@ namespace InfinityTech.Rendering.MeshPipeline
             public MeshEntityBounds bounds;
         }
 
-        bool m_TransactionOpen;
-        ulong m_TransactionGeneration;
-        NativeList<SlotUndo<MeshEntity>> m_EntityUndo;
-        NativeList<SlotUndo<MeshElementSet>> m_ElementSetUndo;
-        NativeList<SlotUndo<MeshSection>> m_SectionUndo;
-        NativeList<SlotUndo<MeshMaterial>> m_MaterialUndo;
-        NativeList<int> m_DirtyPassEntities;
-        NativeList<byte> m_EntityPassDirtyMark;
-        NativeList<int> m_DirtyPassSets;
-        NativeList<byte> m_SetPassDirtyMark;
-        NativeList<int> m_KilledEntities;
-        NativeList<int> m_PendingZeroRefSets;
-        NativeList<int> m_ReleasedSections;
-        NativeList<int> m_ReleasedMaterials;
-        NativeList<ulong> m_SnapshotTransformWords;
-        NativeList<ulong> m_SnapshotEntityWords;
-        readonly List<PendingMobility> m_PendingMobility = new List<PendingMobility>(16);
-        int m_SnapshotStructural;
-        ulong m_SnapshotTransform;
-        int m_SnapshotStaticGrid;
-        int m_SnapshotDynamicGrid;
-        int m_SnapshotLiveSetElementCount;
+        private bool m_TransactionOpen;
+        private ulong m_TransactionGeneration;
+        private NativeList<SlotUndo<MeshEntity>> m_EntityUndo;
+        private NativeList<SlotUndo<MeshElementSet>> m_ElementSetUndo;
+        private NativeList<SlotUndo<MeshSection>> m_SectionUndo;
+        private NativeList<SlotUndo<MeshMaterial>> m_MaterialUndo;
+        private NativeList<int> m_DirtyPassEntities;
+        private NativeList<byte> m_EntityPassDirtyMark;
+        private NativeList<int> m_DirtyPassSets;
+        private NativeList<byte> m_SetPassDirtyMark;
+        private NativeList<int> m_KilledEntities;
+        private NativeList<int> m_PendingZeroRefSets;
+        private NativeList<int> m_ReleasedSections;
+        private NativeList<int> m_ReleasedMaterials;
+        private NativeList<ulong> m_SnapshotTransformWords;
+        private NativeList<ulong> m_SnapshotEntityWords;
+        private readonly List<PendingMobility> m_PendingMobility = new List<PendingMobility>(16);
+        private int m_SnapshotStructural;
+        private ulong m_SnapshotTransform;
+        private int m_SnapshotStaticGrid;
+        private int m_SnapshotDynamicGrid;
+        private int m_SnapshotLiveSetElementCount;
 
         internal bool isUpdating => m_TransactionOpen;
 
-        void InitializeTransaction()
+        private void InitializeTransaction()
         {
             m_EntityUndo = new NativeList<SlotUndo<MeshEntity>>(64, Allocator.Persistent);
             m_ElementSetUndo = new NativeList<SlotUndo<MeshElementSet>>(32, Allocator.Persistent);
@@ -78,7 +78,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_SnapshotEntityWords = new NativeList<ulong>(4, Allocator.Persistent);
         }
 
-        void DisposeTransaction()
+        private void DisposeTransaction()
         {
             m_EntityUndo.Dispose();
             m_ElementSetUndo.Dispose();
@@ -118,7 +118,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         internal bool IsUpdateActive(ulong generation) => m_TransactionOpen && generation == m_TransactionGeneration;
 
-        void RequireTransaction(ulong generation)
+        private void RequireTransaction(ulong generation)
         {
             if (!IsUpdateActive(generation))
             {
@@ -127,31 +127,31 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         #region Undo log
-        void LogEntity(int index)
+        private void LogEntity(int index)
         {
             bool live = m_Entities.IsLive(index);
             m_EntityUndo.Add(new SlotUndo<MeshEntity> { index = index, generation = m_Entities.GenerationOf(index), wasLive = live, value = live ? m_Entities[index] : default });
         }
 
-        void LogElementSet(int index)
+        private void LogElementSet(int index)
         {
             bool live = m_ElementSets.IsLive(index);
             m_ElementSetUndo.Add(new SlotUndo<MeshElementSet> { index = index, generation = m_ElementSets.GenerationOf(index), wasLive = live, value = live ? m_ElementSets[index] : default });
         }
 
-        void LogSection(int index)
+        private void LogSection(int index)
         {
             bool live = m_Sections.IsLive(index);
             m_SectionUndo.Add(new SlotUndo<MeshSection> { index = index, generation = m_Sections.GenerationOf(index), wasLive = live, value = live ? m_Sections[index] : default });
         }
 
-        void LogMaterial(int index)
+        private void LogMaterial(int index)
         {
             bool live = m_Materials.IsLive(index);
             m_MaterialUndo.Add(new SlotUndo<MeshMaterial> { index = index, generation = m_Materials.GenerationOf(index), wasLive = live, value = live ? m_Materials[index] : default });
         }
 
-        static void Replay<T>(ref SlotTable<T> table, NativeList<SlotUndo<T>> log) where T : unmanaged
+        private static void Replay<T>(ref SlotTable<T> table, NativeList<SlotUndo<T>> log) where T : unmanaged
         {
             for (int i = log.Length - 1; i >= 0; --i)
             {
@@ -182,7 +182,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
         #endregion
 
-        void MarkEntityDirtyForPass(int entity)
+        private void MarkEntityDirtyForPass(int entity)
         {
             while (m_EntityPassDirtyMark.Length <= entity)
             {
@@ -196,7 +196,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_DirtyPassEntities.Add(entity);
         }
 
-        void MarkSetDirtyForPass(int setIndex)
+        private void MarkSetDirtyForPass(int setIndex)
         {
             while (m_SetPassDirtyMark.Length <= setIndex)
             {
@@ -210,7 +210,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_DirtyPassSets.Add(setIndex);
         }
 
-        void MarkMaterialSetsDirty(int materialIndex)
+        private void MarkMaterialSetsDirty(int materialIndex)
         {
             for (int s = 0; s < m_ElementSets.HighWater; ++s)
             {
@@ -231,7 +231,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void RequireEntity(MeshEntityId id)
+        private void RequireEntity(MeshEntityId id)
         {
             if (!IsAlive(id))
             {
@@ -239,14 +239,14 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        static ulong MixHash(ulong hash, ulong value)
+        private static ulong MixHash(ulong hash, ulong value)
         {
             hash ^= value;
             hash *= 1099511628211ul;
             return hash;
         }
 
-        static ulong ComputeSetHash(in MeshLODChain lod, NativeList<MeshElementSetElement> elements, int offset, int count)
+        private static ulong ComputeSetHash(in MeshLODChain lod, NativeList<MeshElementSetElement> elements, int offset, int count)
         {
             ulong hash = 14695981039346656037ul;
             hash = MixHash(hash, (ulong)lod.count);
@@ -267,7 +267,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return hash;
         }
 
-        bool MatchesElementSet(int setIndex, in MeshLODChain lod, NativeList<MeshElementSetElement> canonical)
+        private bool MatchesElementSet(int setIndex, in MeshLODChain lod, NativeList<MeshElementSetElement> canonical)
         {
             if (!m_ElementSets.IsLive(setIndex))
             {
@@ -288,7 +288,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return true;
         }
 
-        void RemoveSetBucket(ulong hash, int setIndex)
+        private void RemoveSetBucket(ulong hash, int setIndex)
         {
             if (!m_ElementSetBuckets.TryGetFirstValue(hash, out int candidate, out NativeParallelMultiHashMapIterator<ulong> iterator))
             {
@@ -566,7 +566,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return new MeshElementSetId((uint)setIndex, m_ElementSets.GenerationOf(setIndex));
         }
 
-        void ReleaseElementSet(int setIndex)
+        private void ReleaseElementSet(int setIndex)
         {
             LogElementSet(setIndex);
             MeshElementSet set = m_ElementSets[setIndex];
@@ -601,7 +601,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             transformRevision++;
         }
 
-        void SetMaterialState(int index, in MeshMaterialState state)
+        private void SetMaterialState(int index, in MeshMaterialState state)
         {
             MeshMaterial material = m_Materials[index];
             if (material.state.Equals(state))
@@ -615,7 +615,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             structuralRevision++;
         }
 
-        MeshSectionId AcquireSection(ulong meshId, int submesh)
+        private MeshSectionId AcquireSection(ulong meshId, int submesh)
         {
             var key = new SectionKey(meshId, submesh);
             if (m_SectionLookup.TryGetValue(key, out int index))
@@ -636,7 +636,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return new MeshSectionId((uint)index, generation);
         }
 
-        void ReleaseSection(int index)
+        private void ReleaseSection(int index)
         {
             LogSection(index);
             MeshSection section = m_Sections[index];
@@ -648,7 +648,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        MeshMaterialId AcquireMaterial(ulong materialId, in MeshMaterialState state)
+        private MeshMaterialId AcquireMaterial(ulong materialId, in MeshMaterialState state)
         {
             if (materialId == 0)
             {
@@ -673,7 +673,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return new MeshMaterialId((uint)index, generation);
         }
 
-        void ReleaseMaterial(int index)
+        private void ReleaseMaterial(int index)
         {
             if (index < 0)
             {
@@ -723,7 +723,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void BuildPassChanges(NativeList<MeshEntityChange> changes)
+        private void BuildPassChanges(NativeList<MeshEntityChange> changes)
         {
             int undoCount = m_EntityUndo.Length;
             var firstUndo = new NativeParallelHashMap<int, int>(math.max(1, undoCount), Allocator.Temp);
@@ -758,7 +758,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void PublishCommit(NativeArray<MeshEntityChange> changes)
+        private void PublishCommit(NativeArray<MeshEntityChange> changes)
         {
             foreach (int entity in m_KilledEntities)
             {
@@ -855,7 +855,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_TransactionOpen = false;
         }
 
-        void ReplayElementSets()
+        private void ReplayElementSets()
         {
             for (int i = m_ElementSetUndo.Length - 1; i >= 0; --i)
             {
@@ -888,7 +888,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_ElementSetUndo.Clear();
         }
 
-        static void ReplayKeyed(ref SlotTable<MeshSection> table, NativeList<SlotUndo<MeshSection>> log, NativeParallelHashMap<SectionKey, int> lookup)
+        private static void ReplayKeyed(ref SlotTable<MeshSection> table, NativeList<SlotUndo<MeshSection>> log, NativeParallelHashMap<SectionKey, int> lookup)
         {
             foreach (SlotUndo<MeshSection> entry in log)
             {
@@ -915,7 +915,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             touched.Dispose();
         }
 
-        static void ReplayKeyed(ref SlotTable<MeshMaterial> table, NativeList<SlotUndo<MeshMaterial>> log, NativeParallelHashMap<ulong, int> lookup)
+        private static void ReplayKeyed(ref SlotTable<MeshMaterial> table, NativeList<SlotUndo<MeshMaterial>> log, NativeParallelHashMap<ulong, int> lookup)
         {
             foreach (SlotUndo<MeshMaterial> entry in log)
             {
@@ -942,7 +942,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             touched.Dispose();
         }
 
-        void ClearTransactionState()
+        private void ClearTransactionState()
         {
             m_EntityUndo.Clear();
             m_ElementSetUndo.Clear();
@@ -965,7 +965,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_PendingMobility.Clear();
         }
 
-        void PublishStats()
+        private void PublishStats()
         {
             int commands = 0;
             foreach (MeshPassCache cache in m_PassCaches)
@@ -984,8 +984,8 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     public readonly struct MeshWorldUpdate : IDisposable
     {
-        readonly MeshWorld m_World;
-        readonly ulong m_Generation;
+        private readonly MeshWorld m_World;
+        private readonly ulong m_Generation;
 
         internal MeshWorldUpdate(MeshWorld world, ulong generation)
         {
@@ -993,7 +993,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_Generation = generation;
         }
 
-        MeshWorld world => m_World ?? throw new InvalidOperationException("Default MeshWorldUpdate.");
+        private MeshWorld world => m_World ?? throw new InvalidOperationException("Default MeshWorldUpdate.");
 
         public MeshEntityId CreateEntity(in float4x4 localToWorld, in BoundingBox bounds, in MeshEntityDesc desc, int priority = 0)
             => world.CreateEntity(m_Generation, localToWorld, bounds, desc, priority);

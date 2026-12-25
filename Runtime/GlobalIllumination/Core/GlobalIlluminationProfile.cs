@@ -41,7 +41,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         // Width of the per-surfel state textures (SurfelIncoming, SurfelAlbedo, SurfelEmissive) and of the visibility cache.
         public const int SurfelStateWidth = 4096;
 
-        GlobalIlluminationProfile(EGlobalIlluminationProfile profile, float finestSpacing, int gatherDirectionCount, float surfelSpacing,
+        private GlobalIlluminationProfile(EGlobalIlluminationProfile profile, float finestSpacing, int gatherDirectionCount, float surfelSpacing,
             int atlasBricksX, int atlasBricksY, int atlasBricksZ, int shadingPageCapacity, int transportPageCapacity, int surfelCapacity,
             int reflectionResolution, int runtimeSurfelsPerPage)
         {

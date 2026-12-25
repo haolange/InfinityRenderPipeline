@@ -22,14 +22,14 @@ namespace InfinityTech.Rendering.Editor.Validation
     {
         public delegate void ShapeEdit(ref LightSourceShape shape);
 
-        const string SceneDirectory = "Assets/Scenes/Validation";
+        private const string SceneDirectory = "Assets/Scenes/Validation";
 
-        readonly string m_Name;
-        readonly string m_SceneDirectory;
-        readonly string m_AssetDirectory;
-        readonly Scene m_Scene;
-        readonly List<UnityEngine.Object> m_OwnedAssets = new List<UnityEngine.Object>();
-        Shader m_LitShader;
+        private readonly string m_Name;
+        private readonly string m_SceneDirectory;
+        private readonly string m_AssetDirectory;
+        private readonly Scene m_Scene;
+        private readonly List<UnityEngine.Object> m_OwnedAssets = new List<UnityEngine.Object>();
+        private Shader m_LitShader;
 
         public string ScenePath => m_SceneDirectory + "/Validation_" + m_Name + ".unity";
         public string AssetDirectory => m_AssetDirectory;

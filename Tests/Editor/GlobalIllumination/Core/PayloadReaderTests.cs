@@ -6,7 +6,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 {
     public class PayloadReaderTests
     {
-        static byte[] Payload(uint magic, uint formatVersion, uint sectionOffset, uint sectionLength)
+        private static byte[] Payload(uint magic, uint formatVersion, uint sectionOffset, uint sectionLength)
         {
             int headerSize = Marshal.SizeOf<PayloadHeader>();
             var bytes = new byte[256];

@@ -7,7 +7,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 {
     public class ProbeEncodingTests
     {
-        static ProbeCoefficients Uniform(float zeroOrder, float firstOrderX) => new ProbeCoefficients
+        private static ProbeCoefficients Uniform(float zeroOrder, float firstOrderX) => new ProbeCoefficients
         {
             zeroOrder = new Vector3(zeroOrder),
             firstOrderRed = new Vector3(firstOrderX, 0.0f, 0.0f),

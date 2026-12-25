@@ -25,7 +25,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        void OnSceneGUI()
+        private void OnSceneGUI()
         {
             var volume = (GlobalIlluminationComponent)target;
             Bounds bounds = volume.ResolveBounds();

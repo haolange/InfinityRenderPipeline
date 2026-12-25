@@ -16,11 +16,11 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     public static class VisibilityBake
     {
-        const float DirectionalShadowDistance = 1e5f;
-        const int FilterPasses = 4;
+        private const float DirectionalShadowDistance = 1e5f;
+        private const int FilterPasses = 4;
 
         // R2 sequence: ray r's point in the unit square.
-        static Vector2 Sample(int index)
+        private static Vector2 Sample(int index)
         {
             float x = 0.5f + 0.7548776662f * index, y = 0.5f + 0.5698402910f * index;
             return new Vector2(x - MathF.Floor(x), y - MathF.Floor(y));
@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
         // A point on the emitter, or a direction for a directional or a collimated light, for one sample: LightSampleTarget of
         // GlobalIlluminationVisibility.urtshader.
-        static void SampleTarget(in BakeLight light, Vector3 position, Vector2 u, out Vector3 direction, out float distance)
+        private static void SampleTarget(in BakeLight light, Vector3 position, Vector2 u, out Vector3 direction, out float distance)
         {
             float radius = light.size * MathF.Sqrt(u.X), phi = 6.2831853f * u.Y;
             float x = radius * MathF.Cos(phi), y = radius * MathF.Sin(phi);
@@ -57,7 +57,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             direction = toTarget / MathF.Max(distance, 1e-5f);
         }
 
-        static bool Blocked(BakeScene scene, IRayCaster caster, in BakeLight light, Vector3 origin, Vector3 direction, float distance)
+        private static bool Blocked(BakeScene scene, IRayCaster caster, in BakeLight light, Vector3 origin, Vector3 direction, float distance)
         {
             float start = 0.0f;
             for (int attempt = 0; attempt < FilterPasses; ++attempt)

@@ -19,9 +19,9 @@ namespace InfinityTech.Rendering.GPUResource
     /// </summary>
     internal sealed class AtlasUploadQueue<TKey, TUpload> where TUpload : struct, IAtlasUpload<TKey>
     {
-        readonly List<TUpload> m_Pending = new List<TUpload>();
-        TUpload[] m_Recorded;
-        int m_RecordedCount;
+        private readonly List<TUpload> m_Pending = new List<TUpload>();
+        private TUpload[] m_Recorded;
+        private int m_RecordedCount;
 
         public List<TUpload> Pending => m_Pending;
 
@@ -77,7 +77,7 @@ namespace InfinityTech.Rendering.GPUResource
         // Recording consumes copies before queue acceptance. After a camera fails, its unproduced reservations return and
         // the queued copies whose region is no longer pending leave the queue, so the next camera of the frame copies the
         // same versions; committed contents and accepted production stay.
-        void DiscardUnproduced<TEntry>(Dictionary<TKey, TEntry> entries, List<TKey> scratch) where TEntry : struct, IAtlasEntry
+        private void DiscardUnproduced<TEntry>(Dictionary<TKey, TEntry> entries, List<TKey> scratch) where TEntry : struct, IAtlasEntry
         {
             AtlasContentTable.DiscardUnproduced(entries, scratch);
             for (int i = m_Pending.Count - 1; i >= 0; --i)

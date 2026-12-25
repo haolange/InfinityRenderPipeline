@@ -25,13 +25,13 @@ namespace InfinityTech.Rendering.Pipeline
     /// </summary>
     internal sealed class ProbeVolumeIntegration : IDisposable
     {
-        static readonly GlobalKeyword s_ProbeVolumesL1 = GlobalKeyword.Create("PROBE_VOLUMES_L1");
-        static readonly GlobalKeyword s_ProbeVolumesL2 = GlobalKeyword.Create("PROBE_VOLUMES_L2");
-        static readonly int s_EnableProbeVolumes = Shader.PropertyToID("_EnableProbeVolumes");
+        private static readonly GlobalKeyword s_ProbeVolumesL1 = GlobalKeyword.Create("PROBE_VOLUMES_L1");
+        private static readonly GlobalKeyword s_ProbeVolumesL2 = GlobalKeyword.Create("PROBE_VOLUMES_L2");
+        private static readonly int s_EnableProbeVolumes = Shader.PropertyToID("_EnableProbeVolumes");
 
-        static ProbeVolumeIntegration s_ResourceOwner;
-        readonly bool m_Enabled;
-        readonly ProbeVolumeSHBands m_Bands;
+        private static ProbeVolumeIntegration s_ResourceOwner;
+        private readonly bool m_Enabled;
+        private readonly ProbeVolumeSHBands m_Bands;
 
         public bool Enabled => m_Enabled;
 

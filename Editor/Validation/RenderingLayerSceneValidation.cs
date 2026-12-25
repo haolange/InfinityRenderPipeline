@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Editor.Validation
         }
 
         [MenuItem("Window/Infinity/Materials/Validate Loaded Scene Layers")]
-        static void ValidateLoaded()
+        private static void ValidateLoaded()
         {
             for (int i = 0; i < SceneManager.sceneCount; ++i)
             {
@@ -51,7 +51,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
         }
 
-        static void ValidateMask(uint mask, string scene, UnityEngine.Component component)
+        private static void ValidateMask(uint mask, string scene, UnityEngine.Component component)
         {
             if ((mask & ~RenderingLayerUtility.ValidMask) != 0)
                 throw new InvalidOperationException($"Light channels 0x{mask:X8} on {scene}/{component.name} use bits above the four channels. Run Window/Infinity/Lighting/Clamp Light Channels In Open Scenes, then correct the remaining masks.");

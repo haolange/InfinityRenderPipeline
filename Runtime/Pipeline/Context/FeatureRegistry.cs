@@ -43,7 +43,7 @@ namespace InfinityTech.Rendering.Pipeline
     // Debugger). A pass that records trusts the table and does not check its kernels again.
     internal static class FeatureRegistry
     {
-        static readonly FeatureDescriptor[] s_Descriptors = Build();
+        private static readonly FeatureDescriptor[] s_Descriptors = Build();
 
         // The reason of every feature outside PipelineCapabilities.features.
         internal const string NotRecordedReason = "This pipeline does not record it.";
@@ -64,7 +64,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal static FeatureDescriptor Get(EFrameFeature feature) => s_Descriptors[(int)feature];
 
-        static FeatureDescriptor[] Build()
+        private static FeatureDescriptor[] Build()
         {
             var table = new FeatureDescriptor[Enum.GetValues(typeof(EFrameFeature)).Length];
             void Add(FeatureDescriptor d) => table[(int)d.id] = d;
@@ -208,9 +208,9 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Every reason is a literal or a resource reason resolved when resources load, so a dependency's composed reason is
         // built once per distinct pair and then read from this table (AGENTS R14, R17).
-        static readonly Dictionary<string, string>[] s_DependsOnReasons = CreateDependsOnReasonTables();
+        private static readonly Dictionary<string, string>[] s_DependsOnReasons = CreateDependsOnReasonTables();
 
-        static Dictionary<string, string>[] CreateDependsOnReasonTables()
+        private static Dictionary<string, string>[] CreateDependsOnReasonTables()
         {
             var tables = new Dictionary<string, string>[Enum.GetValues(typeof(EFrameFeature)).Length];
             for (int i = 0; i < tables.Length; ++i)
@@ -220,7 +220,7 @@ namespace InfinityTech.Rendering.Pipeline
             return tables;
         }
 
-        static string DependsOnReason(EFrameFeature dependency, string dependencyReason)
+        private static string DependsOnReason(EFrameFeature dependency, string dependencyReason)
         {
             Dictionary<string, string> table = s_DependsOnReasons[(int)dependency];
             if (!table.TryGetValue(dependencyReason, out string reason))
@@ -231,7 +231,7 @@ namespace InfinityTech.Rendering.Pipeline
             return reason;
         }
 
-        static string BlueNoiseSupport(InfinityRenderPipelineRuntimeTextures textures)
+        private static string BlueNoiseSupport(InfinityRenderPipelineRuntimeTextures textures)
         {
             return textures.HasBlueNoise ? null : "RuntimeTextures is missing the blue-noise Sobol textures.";
         }
@@ -294,7 +294,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        static void RequestClosure(EFrameFeature feature, bool[] requested)
+        private static void RequestClosure(EFrameFeature feature, bool[] requested)
         {
             if (requested[(int)feature])
             {
@@ -307,7 +307,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        static string Evaluate(EFrameFeature feature, in FeatureSupportContext context, string[] reasons, bool[] evaluated)
+        private static string Evaluate(EFrameFeature feature, in FeatureSupportContext context, string[] reasons, bool[] evaluated)
         {
             int index = (int)feature;
             if (evaluated[index])

@@ -65,7 +65,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         // or more levels coarser than a neighbour is split until they do. A fine face probe then lies on its coarser
         // neighbour's half-cell lattice, which is what a seam record stores. levels holds the leaf level of every finest index
         // cell of each page.
-        static void Balance(List<BakePage> pages, Dictionary<PageCoord, int[]> levelsByPage, int resolution)
+        private static void Balance(List<BakePage> pages, Dictionary<PageCoord, int[]> levelsByPage, int resolution)
         {
             bool changed = true;
             while (changed)
@@ -121,7 +121,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         // One brick per leaf, in index order of its origin cell.
-        static void EmitBricks(BakePage page, Vector3 pageOrigin, int[] levels, in GlobalIlluminationProfile profile, float finestBrick)
+        private static void EmitBricks(BakePage page, Vector3 pageOrigin, int[] levels, in GlobalIlluminationProfile profile, float finestBrick)
         {
             int resolution = profile.indexResolution;
             for (int cellZ = 0; cellZ < resolution; ++cellZ)
@@ -157,7 +157,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
         // Writes the leaf level of every finest index cell below (cell, level): a brick above level 0 splits when a surfel
         // lies within its bounds grown by one cell.
-        static void Split(BakePage page, Vector3 pageOrigin, int level, int cellX, int cellY, int cellZ, in GlobalIlluminationProfile profile, float finestBrick,
+        private static void Split(BakePage page, Vector3 pageOrigin, int level, int cellX, int cellY, int cellZ, in GlobalIlluminationProfile profile, float finestBrick,
             int[] levels)
         {
             float size = finestBrick * (1 << level);
@@ -196,7 +196,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     }
         }
 
-        static void SortSurfelsByCell(BakePage page, Vector3 pageOrigin, float finestBrick, int resolution)
+        private static void SortSurfelsByCell(BakePage page, Vector3 pageOrigin, float finestBrick, int resolution)
         {
             int Cell(BakeSurfel surfel)
             {

@@ -142,10 +142,10 @@ namespace InfinityTech.Rendering.Editor.Validation
             return result;
         }
 
-        static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+        private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
         // Retain diagnostic statistics for invalid images, but non-finite data can never pass the comparison.
-        static float Difference(float a, float b)
+        private static float Difference(float a, float b)
         {
             if (float.IsNaN(a) || float.IsNaN(b) || float.IsInfinity(a) || float.IsInfinity(b))
             {

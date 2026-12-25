@@ -33,46 +33,46 @@ namespace InfinityTech.Rendering.SceneModules
         public readonly GlobalIlluminationProfile profile;
 
         // Sized by the directory's capacity: replaced, with the pools' resources, when a new directory needs another.
-        GlobalIlluminationCapacity m_Capacity;
-        PageResidency m_Residency;
-        VisibilityRunTable m_Runs;
+        private GlobalIlluminationCapacity m_Capacity;
+        private PageResidency m_Residency;
+        private VisibilityRunTable m_Runs;
         // The viewers residency follows: every Game or Scene view camera seen within the last InterestLifetime frames. Each
         // view is its own Render call, so one call's cameras alone would move the residency back and forth between them.
-        const int MaxInterests = 8;
-        const int InterestLifetime = 8;
-        readonly ulong[] m_InterestViews = new ulong[MaxInterests];
-        readonly int[] m_InterestFrames = new int[MaxInterests];
-        readonly NVector3[] m_InterestPositions = new NVector3[MaxInterests];
-        int m_InterestCount;
-        readonly List<(int residency, int runs, ResourceReuseFence fence)> m_RetireTickets = new List<(int, int, ResourceReuseFence)>(4);
-        readonly Stack<List<int>> m_FreeRunLists = new Stack<List<int>>();
-        readonly HashSet<ulong> m_PresentLights = new HashSet<ulong>();
+        private const int MaxInterests = 8;
+        private const int InterestLifetime = 8;
+        private readonly ulong[] m_InterestViews = new ulong[MaxInterests];
+        private readonly int[] m_InterestFrames = new int[MaxInterests];
+        private readonly NVector3[] m_InterestPositions = new NVector3[MaxInterests];
+        private int m_InterestCount;
+        private readonly List<(int residency, int runs, ResourceReuseFence fence)> m_RetireTickets = new List<(int, int, ResourceReuseFence)>(4);
+        private readonly Stack<List<int>> m_FreeRunLists = new Stack<List<int>>();
+        private readonly HashSet<ulong> m_PresentLights = new HashSet<ulong>();
         // Runs whose cooked values match the live light: the upload pass writes them and stages them produced.
-        readonly List<(int run, int source, int valueFirst)> m_PendingCookedRuns = new List<(int, int, int)>();
+        private readonly List<(int run, int source, int valueFirst)> m_PendingCookedRuns = new List<(int, int, int)>();
 
-        GlobalIlluminationDirectory m_Directory = GlobalIlluminationDirectory.Empty;
-        List<int>[] m_PageRuns = Array.Empty<List<int>>();
+        private GlobalIlluminationDirectory m_Directory = GlobalIlluminationDirectory.Empty;
+        private List<int>[] m_PageRuns = Array.Empty<List<int>>();
         // Per directory page: the frame its runs were created (it then owes a relight with them before it is ready).
-        int[] m_RunsCreatedFrames = Array.Empty<int>();
-        int m_DirectoryRevision = -1;
-        int m_DirectoryContentRevision = -1;
-        bool m_Staged;
-        bool m_ReseedPending;
-        int m_StaticCasterRevision;
+        private int[] m_RunsCreatedFrames = Array.Empty<int>();
+        private int m_DirectoryRevision = -1;
+        private int m_DirectoryContentRevision = -1;
+        private bool m_Staged;
+        private bool m_ReseedPending;
+        private int m_StaticCasterRevision;
         // The ray tracing scene was built this frame (it has instances): the Ray producer may trace.
-        bool m_RaySceneBuilt;
+        private bool m_RaySceneBuilt;
         // A committed frame uploaded the field: receivers may sample it. Cleared while the GPU content is unknown.
-        bool m_FieldPublished;
+        private bool m_FieldPublished;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        bool m_ConfigurationErrorReported;
+        private bool m_ConfigurationErrorReported;
 #endif
-        EVisibilityBackend m_VisibilityBackend = EVisibilityBackend.ShadowMap;
-        GlobalIlluminationCounters m_Counters;
-        readonly ResourcePool m_ResourcePool;
-        GlobalIlluminationPools m_Pools;
-        string m_UnsupportedFormat;
+        private EVisibilityBackend m_VisibilityBackend = EVisibilityBackend.ShadowMap;
+        private GlobalIlluminationCounters m_Counters;
+        private readonly ResourcePool m_ResourcePool;
+        private GlobalIlluminationPools m_Pools;
+        private string m_UnsupportedFormat;
         // Pending cooked runs this frame's upload wrote (the first ones of the list).
-        int m_UploadedCookedRuns;
+        private int m_UploadedCookedRuns;
 
         public GlobalIlluminationCounters counters => m_Counters;
 
@@ -253,7 +253,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // Abandons the staged frame: the residency and this frame's productions roll back and nothing of it is published.
-        void Unstage()
+        private void Unstage()
         {
             if (m_Staged)
             {
@@ -328,7 +328,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_FieldPublished = true;
         }
 
-        bool RelitWithRuns(int page) => m_Directory.pages[page].surfelCount == 0
+        private bool RelitWithRuns(int page) => m_Directory.pages[page].surfelCount == 0
             || (m_PageRuns[page] != null && m_RelightSchedule.LastCompleted(page) >= m_RunsCreatedFrames[page]);
 
         public void RollbackPending()
@@ -365,7 +365,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // The field's GPU resources, created at the first staged frame on a device with every format. A missing format
         // keeps the feature off (FetchBakedLighting goes on in its order), reported once.
-        bool EnsurePools()
+        private bool EnsurePools()
         {
             if (m_Pools != null)
             {
@@ -389,7 +389,7 @@ namespace InfinityTech.Rendering.SceneModules
             return true;
         }
 
-        void RebuildDirectory()
+        private void RebuildDirectory()
         {
             for (int page = 0; page < m_PageRuns.Length; ++page)
             {
@@ -431,7 +431,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // The page's runs follow the world light set: cooked runs when the page first becomes resident, then one run per
         // influencing light, at most MaxRunsPerPage. A dropped run asks for its values again every frame.
-        void ReconcileRuns(int page, LightModule lights)
+        private void ReconcileRuns(int page, LightModule lights)
         {
             // A page without surfels has nothing a light could reach: it has no runs.
             if (m_Directory.pages[page].surfelCount == 0)
@@ -514,7 +514,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // One run per cooked run of the page whose light is in the world light set.
-        void AddCookedRuns(int page, List<int> pageRuns, LightModule lights)
+        private void AddCookedRuns(int page, List<int> pageRuns, LightModule lights)
         {
             GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
             GlobalIlluminationDirectory.Source source = m_Directory.sources[origin.source];
@@ -537,7 +537,7 @@ namespace InfinityTech.Rendering.SceneModules
         // Queues the cooked values of the page's unproduced runs whose light still has its cooked hash: the next upload
         // writes them and stages them produced. Called when the page's runs are created, when a dropped run gains its values
         // and when the resident content is uploaded again.
-        void QueueCookedRuns(int page, LightModule lights)
+        private void QueueCookedRuns(int page, LightModule lights)
         {
             List<int> pageRuns = m_PageRuns[page];
             GlobalIlluminationDirectory.PageOrigin origin = m_Directory.origins[page];
@@ -569,7 +569,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        int FindRun(List<int> pageRuns, ulong lightKey)
+        private int FindRun(List<int> pageRuns, ulong lightKey)
         {
             for (int i = 0; i < pageRuns.Count; ++i)
             {
@@ -581,7 +581,7 @@ namespace InfinityTech.Rendering.SceneModules
             return -1;
         }
 
-        void RemoveCookedPending(int run)
+        private void RemoveCookedPending(int run)
         {
             for (int i = m_PendingCookedRuns.Count - 1; i >= 0; --i)
             {
@@ -592,7 +592,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        bool IsCookedPending(int run)
+        private bool IsCookedPending(int run)
         {
             for (int i = 0; i < m_PendingCookedRuns.Count; ++i)
             {
@@ -604,7 +604,7 @@ namespace InfinityTech.Rendering.SceneModules
             return false;
         }
 
-        void CountRuns(int page, LightModule lights, bool refreshing)
+        private void CountRuns(int page, LightModule lights, bool refreshing)
         {
             List<int> pageRuns = m_PageRuns[page];
             for (int i = 0; pageRuns != null && i < pageRuns.Count; ++i)
@@ -638,7 +638,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        void ReleasePageRuns(int page)
+        private void ReleasePageRuns(int page)
         {
             List<int> pageRuns = m_PageRuns[page];
             foreach (int run in pageRuns)
@@ -658,7 +658,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // A directional light reaches every page; a local light the pages its range sphere touches.
-        static bool Influences(in LightRecord record, NVector3 pageMin, NVector3 pageMax)
+        private static bool Influences(in LightRecord record, NVector3 pageMin, NVector3 pageMax)
         {
             if (record.IsDirectional)
             {
@@ -671,7 +671,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         // Updates the tracked viewers with this call's and forgets those not seen for InterestLifetime frames. A new viewer
         // beyond MaxInterests replaces the one seen longest ago.
-        void TrackInterests(int frame, List<ViewInterestPoint> views)
+        private void TrackInterests(int frame, List<ViewInterestPoint> views)
         {
             for (int i = m_InterestCount - 1; i >= 0; --i)
             {

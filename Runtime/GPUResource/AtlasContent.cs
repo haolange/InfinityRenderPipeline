@@ -11,14 +11,14 @@ namespace InfinityTech.Rendering.GPUResource
     /// </summary>
     internal struct AtlasContent
     {
-        bool m_Valid;
-        uint m_UpdateCount;
-        TextureSourceState m_Source;
-        bool m_Pending;
-        bool m_Produced;
-        uint m_PendingUpdateCount;
-        TextureSourceState m_PendingSource;
-        int m_PendingFrame;
+        private bool m_Valid;
+        private uint m_UpdateCount;
+        private TextureSourceState m_Source;
+        private bool m_Pending;
+        private bool m_Produced;
+        private uint m_PendingUpdateCount;
+        private TextureSourceState m_PendingSource;
+        private int m_PendingFrame;
 
         public bool Valid => m_Valid;
         public bool Pending => m_Pending;

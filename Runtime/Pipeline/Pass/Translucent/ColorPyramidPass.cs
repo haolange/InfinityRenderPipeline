@@ -21,10 +21,10 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int ColorPyramid_SrcScaleID = Shader.PropertyToID("_SrcScale");
 
         // One sampler per (batch, mips written), named by the first and last mip; 8 batches cover 16 mips.
-        const int MaxBatchCount = 8;
-        static readonly ProfilingSampler[] s_BatchSamplers = CreateBatchSamplers();
+        private const int MaxBatchCount = 8;
+        private static readonly ProfilingSampler[] s_BatchSamplers = CreateBatchSamplers();
 
-        static ProfilingSampler[] CreateBatchSamplers()
+        private static ProfilingSampler[] CreateBatchSamplers()
         {
             var samplers = new ProfilingSampler[MaxBatchCount * PyramidMipBatch.ColorPyramidMipsPerDispatch];
             for (int batch = 0; batch < MaxBatchCount; ++batch)
@@ -81,8 +81,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class ColorPyramidPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal ColorPyramidPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -90,7 +90,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct ColorPyramidPassData
+        private struct ColorPyramidPassData
         {
             public int mipCount;
             public int2 resolution;
@@ -99,7 +99,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle colorPyramidTextureHandle;
         }
 
-        static TextureDescriptor CreateColorPyramidDescriptor(int width, int height, string name)
+        private static TextureDescriptor CreateColorPyramidDescriptor(int width, int height, string name)
         {
             TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, GraphicsFormat.B10G11R11_UFloatPack32, ETextureSizingDomain.Internal);
             descriptor.useMipMap = true;

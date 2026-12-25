@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.Pipeline
             return Finish(cullingResults, camera, drawing, queues, perObjectData, enableInstancing);
         }
 
-        static RendererListParams Finish(in CullingResults cullingResults, Camera camera, DrawingSettings drawing,
+        private static RendererListParams Finish(in CullingResults cullingResults, Camera camera, DrawingSettings drawing,
             RenderQueueRange queues, PerObjectData perObjectData, bool enableInstancing)
         {
             drawing.perObjectData = perObjectData;

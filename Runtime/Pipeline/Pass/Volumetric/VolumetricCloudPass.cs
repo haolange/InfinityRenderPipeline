@@ -49,8 +49,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class VolumetricCloudPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal VolumetricCloudPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -58,7 +58,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct VolumetricCloudPassData
+        private struct VolumetricCloudPassData
         {
             public RGConstantsHandle parametersHandle;
             public int2 resolution;
@@ -75,7 +75,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle volumetricCloudTransmittanceHandle;
         }
 
-        static TextureDescriptor CreateVolumetricCloudDescriptor(int width, int height, string name, GraphicsFormat format)
+        private static TextureDescriptor CreateVolumetricCloudDescriptor(int width, int height, string name, GraphicsFormat format)
         {
             TextureDescriptor descriptor = TextureDescriptor.Create2D(name, width, height, format, ETextureSizingDomain.Internal, 2);
             descriptor.enableRandomWrite = true;

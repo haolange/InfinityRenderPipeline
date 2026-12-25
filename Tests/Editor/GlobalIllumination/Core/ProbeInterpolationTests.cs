@@ -6,9 +6,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 {
     public class ProbeInterpolationTests
     {
-        const float Spacing = 1.0f;
+        private const float Spacing = 1.0f;
 
-        static ProbeCoefficients Constant(float value) => new ProbeCoefficients
+        private static ProbeCoefficients Constant(float value) => new ProbeCoefficients
         {
             zeroOrder = new Vector3(value, value * 2.0f, value * 3.0f),
             firstOrderRed = new Vector3(value * 0.1f, 0.0f, 0.0f),
@@ -16,7 +16,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             firstOrderBlue = new Vector3(0.0f, 0.0f, value * 0.3f),
         };
 
-        static ProbeCorner Clear(ProbeCoefficients coefficients) => new ProbeCorner
+        private static ProbeCorner Clear(ProbeCoefficients coefficients) => new ProbeCorner
         {
             coefficients = coefficients,
             trilinear = 0.125f,
@@ -27,7 +27,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             facing = 1.0f,
         };
 
-        static ProbeCorner Occluded(ProbeCoefficients coefficients)
+        private static ProbeCorner Occluded(ProbeCoefficients coefficients)
         {
             ProbeCorner corner = Clear(coefficients);
             corner.depthMean = 0.05f;
@@ -36,7 +36,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             return corner;
         }
 
-        static void AssertEqual(ProbeCoefficients expected, ProbeCoefficients actual, float relativeTolerance)
+        private static void AssertEqual(ProbeCoefficients expected, ProbeCoefficients actual, float relativeTolerance)
         {
             AssertEqual(expected.zeroOrder, actual.zeroOrder, relativeTolerance);
             AssertEqual(expected.firstOrderRed, actual.firstOrderRed, relativeTolerance);
@@ -44,7 +44,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             AssertEqual(expected.firstOrderBlue, actual.firstOrderBlue, relativeTolerance);
         }
 
-        static void AssertEqual(Vector3 expected, Vector3 actual, float relativeTolerance)
+        private static void AssertEqual(Vector3 expected, Vector3 actual, float relativeTolerance)
         {
             Assert.AreEqual(expected.X, actual.X, relativeTolerance * MathF.Max(MathF.Abs(expected.X), 1e-3f));
             Assert.AreEqual(expected.Y, actual.Y, relativeTolerance * MathF.Max(MathF.Abs(expected.Y), 1e-3f));
@@ -165,7 +165,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             AssertEqual(coefficients, ProbeInterpolation.BlendBoundary(corners, Spacing), 1e-5f);
         }
 
-        static ResidencyPage Page(int surfels, int bricks, int seams) => new ResidencyPage { surfelCount = surfels, brickCount = bricks, seamCount = seams };
+        private static ResidencyPage Page(int surfels, int bricks, int seams) => new ResidencyPage { surfelCount = surfels, brickCount = bricks, seamCount = seams };
 
         [Test]
         public void Capacity_SmallPages_LowerToGranules()

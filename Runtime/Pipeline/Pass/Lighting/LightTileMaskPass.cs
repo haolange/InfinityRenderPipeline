@@ -89,8 +89,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class LightTileMaskPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal LightTileMaskPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -98,7 +98,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct LightTileMaskPassData
+        private struct LightTileMaskPassData
         {
             public RGConstantsHandle parametersHandle;
             public int wordCount;

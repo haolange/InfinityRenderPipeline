@@ -154,7 +154,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] Local lights fixture written: {ScenePath}");
         }
 
-        static void CreateCaster(string name, Vector3 position, Vector3 scale, Material material)
+        private static void CreateCaster(string name, Vector3 position, Vector3 scale, Material material)
         {
             GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
             cube.name = name;

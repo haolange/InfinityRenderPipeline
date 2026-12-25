@@ -27,14 +27,14 @@ namespace InfinityTech.Rendering.GlobalIllumination
     {
         // Per directory page: the committed states (null: no bricks), a working array of the same length that holds the staged
         // states of a page this frame touched (kept for reuse), and whether the staged page has no bricks.
-        EBrickTransport[][] m_Committed = Array.Empty<EBrickTransport[]>();
-        EBrickTransport[][] m_Working = Array.Empty<EBrickTransport[]>();
-        bool[] m_Touched = Array.Empty<bool>(), m_StagedAbsent = Array.Empty<bool>();
-        int[] m_ProducedFrames = Array.Empty<int>(), m_StagedProducedFrames = Array.Empty<int>();
-        readonly List<int> m_TouchedPages = new List<int>(64);
+        private EBrickTransport[][] m_Committed = Array.Empty<EBrickTransport[]>();
+        private EBrickTransport[][] m_Working = Array.Empty<EBrickTransport[]>();
+        private bool[] m_Touched = Array.Empty<bool>(), m_StagedAbsent = Array.Empty<bool>();
+        private int[] m_ProducedFrames = Array.Empty<int>(), m_StagedProducedFrames = Array.Empty<int>();
+        private readonly List<int> m_TouchedPages = new List<int>(64);
 
         // A page's turn at its Stale bricks.
-        struct StaleTurn
+        private struct StaleTurn
         {
             // The transaction since which the page has Stale bricks that wait; 0 when it has none.
             public int since;
@@ -42,12 +42,12 @@ namespace InfinityTech.Rendering.GlobalIllumination
             public int cursor, visited;
         }
 
-        StaleTurn[] m_Turns = Array.Empty<StaleTurn>(), m_StagedTurns = Array.Empty<StaleTurn>();
+        private StaleTurn[] m_Turns = Array.Empty<StaleTurn>(), m_StagedTurns = Array.Empty<StaleTurn>();
         // Advances with every transaction, from 1.
-        int m_Transaction = 1;
+        private int m_Transaction = 1;
         // Schedule's page order: the turn's start, then the caller's position.
-        long[] m_StaleKeys = Array.Empty<long>();
-        int[] m_StalePages = Array.Empty<int>();
+        private long[] m_StaleKeys = Array.Empty<long>();
+        private int[] m_StalePages = Array.Empty<int>();
 
         /// <summary>A new directory: no page has bricks.</summary>
         public void Resize(int pageCount)
@@ -124,7 +124,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             MarkStale(!m_Touched[page] ? m_Committed[page] : m_StagedAbsent[page] ? null : m_Working[page], brick, ref m_StagedTurns[page]);
         }
 
-        void MarkStale(EBrickTransport[] states, int brick, ref StaleTurn turn)
+        private void MarkStale(EBrickTransport[] states, int brick, ref StaleTurn turn)
         {
             if (states == null || states[brick] == EBrickTransport.Unproduced)
             {
@@ -220,7 +220,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         }
 
         // The staged states of a page: the committed ones copied into its working array on the frame's first write.
-        EBrickTransport[] StagedStates(int page)
+        private EBrickTransport[] StagedStates(int page)
         {
             if (m_Touched[page])
             {
@@ -239,7 +239,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         }
 
         // The page's working array at the length its bricks need, allocated when the page first needs one of that length.
-        EBrickTransport[] Working(int page, int length)
+        private EBrickTransport[] Working(int page, int length)
         {
             if (m_Working[page] == null || m_Working[page].Length != length)
             {
@@ -248,7 +248,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return m_Working[page];
         }
 
-        void Touch(int page)
+        private void Touch(int page)
         {
             if (!m_Touched[page])
             {

@@ -8,11 +8,11 @@ namespace InfinityTech.Component.Editor
     [CustomEditor(typeof(TerrainComponent))]
     internal class TerrainComponentEditor : UnityEditor.Editor
     {
-        [System.NonSerialized] SerializedProperty lOD0ScreenSize;
-        [System.NonSerialized] SerializedProperty lOD0Distribution;
-        [System.NonSerialized] SerializedProperty lODXDistribution;
+        [System.NonSerialized] private SerializedProperty lOD0ScreenSize;
+        [System.NonSerialized] private SerializedProperty lOD0Distribution;
+        [System.NonSerialized] private SerializedProperty lODXDistribution;
 
-        void OnEnable()
+        private void OnEnable()
         {
             lOD0ScreenSize = serializedObject.FindProperty("lod0ScreenSize");
             lOD0Distribution = serializedObject.FindProperty("lod0Distribution");

@@ -11,28 +11,28 @@ namespace InfinityTech.Rendering.Editor
 {
     internal static class FrameDebuggerCapture
     {
-        const BindingFlags Static = BindingFlags.Public | BindingFlags.Static;
-        const BindingFlags Instance = BindingFlags.Public | BindingFlags.Instance;
-        const string Namespace = "UnityEditorInternal.FrameDebuggerInternal.";
-        [Serializable] sealed class EventEvidence
+        private const BindingFlags Static = BindingFlags.Public | BindingFlags.Static;
+        private const BindingFlags Instance = BindingFlags.Public | BindingFlags.Instance;
+        private const string Namespace = "UnityEditorInternal.FrameDebuggerInternal.";
+        [Serializable] private sealed class EventEvidence
         {
             public int index, instanceCount, groupsX, groupsY, groupsZ, renderTargetWidth, renderTargetHeight, renderTargetFormat, renderTargetCount, vertexCount, drawCallCount;
             public string type, name, objectName, shader, pass, lightMode, renderTarget, computeShader, computeKernel;
             public bool dataReady, isBackbuffer;
         }
-        [Serializable] sealed class KernelDispatchEvidence
+        [Serializable] private sealed class KernelDispatchEvidence
         {
             public string kernel;
             public int dispatches;
         }
         // One mesh producer path (a view's ComputeMeshView or a list's ComputeMeshDrawList) and the dispatches under it.
-        [Serializable] sealed class MeshProducerEvidence
+        [Serializable] private sealed class MeshProducerEvidence
         {
             public string name;
             public int dispatches;
             public List<KernelDispatchEvidence> kernels;
         }
-        [Serializable] sealed class Evidence
+        [Serializable] private sealed class Evidence
         {
             public string status, error, cleanupError, persistenceError, unity, camera, cameraEntity, cameraSampler, scene;
             public int nativeCount, eventCount;
@@ -40,16 +40,16 @@ namespace InfinityTech.Rendering.Editor
             public List<MeshProducerEvidence> meshViews = new List<MeshProducerEvidence>();
             public List<MeshProducerEvidence> meshDrawLists = new List<MeshProducerEvidence>();
         }
-        static Type s_Utility, s_DataType;
-        static string s_Directory;
-        static Evidence s_Evidence;
-        static double s_Deadline;
-        static bool s_WasEnabled;
-        static int s_PreviousLimit;
-        static int s_ProfilerGuid;
-        static bool s_WasPaused;
-        static int s_EventIndex;
-        static bool s_Selected;
+        private static Type s_Utility, s_DataType;
+        private static string s_Directory;
+        private static Evidence s_Evidence;
+        private static double s_Deadline;
+        private static bool s_WasEnabled;
+        private static int s_PreviousLimit;
+        private static int s_ProfilerGuid;
+        private static bool s_WasPaused;
+        private static int s_EventIndex;
+        private static bool s_Selected;
 
         internal static void Start() => Start(null, null, null);
 
@@ -123,7 +123,7 @@ namespace InfinityTech.Rendering.Editor
             return s_Directory;
         }
 
-        static void Tick()
+        private static void Tick()
         {
             try
             {
@@ -217,9 +217,9 @@ namespace InfinityTech.Rendering.Editor
             report = s_Directory != null && File.Exists(Path.Combine(s_Directory, "frame-tree.json")) ? File.ReadAllText(Path.Combine(s_Directory, "frame-tree.json")) : null };
         internal static void Cancel() => Complete("Cancelled");
 
-        static void Abort() => Complete("InterruptedByAssemblyReload");
+        private static void Abort() => Complete("InterruptedByAssemblyReload");
 
-        static void Complete(string status, Exception error = null)
+        private static void Complete(string status, Exception error = null)
         {
             Evidence evidence = s_Evidence;
             if (evidence == null)
@@ -286,7 +286,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
         // Ready dispatches of the selected camera under one mesh producer pass name, grouped by event path and kernel.
-        static List<MeshProducerEvidence> MeshProducers(Evidence evidence, string scope) => evidence.events
+        private static List<MeshProducerEvidence> MeshProducers(Evidence evidence, string scope) => evidence.events
             .Where(e => e.dataReady && e.type == "ComputeDispatch" && HasCameraScope(e.name, evidence.cameraSampler) && e.name.Contains(scope))
             .GroupBy(e => e.name)
             .Select(group => new MeshProducerEvidence
@@ -296,21 +296,21 @@ namespace InfinityTech.Rendering.Editor
                 kernels = group.GroupBy(e => e.computeKernel)
                     .Select(kernel => new KernelDispatchEvidence { kernel = kernel.Key, dispatches = kernel.Count() }).ToList()
             }).ToList();
-        static void Repaint() => typeof(EditorApplication).GetMethod("SetSceneRepaintDirty",
+        private static void Repaint() => typeof(EditorApplication).GetMethod("SetSceneRepaintDirty",
             BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).Invoke(null, null);
-        static void Save() => File.WriteAllText(Path.Combine(s_Directory, "frame-tree.json"), JsonUtility.ToJson(s_Evidence, true));
-        static bool HasCameraScope(string path, string cameraScope) =>
+        private static void Save() => File.WriteAllText(Path.Combine(s_Directory, "frame-tree.json"), JsonUtility.ToJson(s_Evidence, true));
+        private static bool HasCameraScope(string path, string cameraScope) =>
             !string.IsNullOrEmpty(path) && (path == cameraScope || path.StartsWith(cameraScope + "/", StringComparison.Ordinal));
-        static string CameraSamplerName(Camera camera, Pipeline.CameraStateTable cameraStates)
+        private static string CameraSamplerName(Camera camera, Pipeline.CameraStateTable cameraStates)
         {
             ProfilingSampler custom = camera.GetComponent<InfinityTech.Component.InfinityAdditionalCameraData>()?.viewProfiler;
             if (custom != null)
                 return custom.name;
             return cameraStates.TryGetSampler(camera, out ProfilingSampler sampler) ? sampler.name : camera.name;
         }
-        static MethodInfo RequireMethod(string name) => s_Utility.GetMethod(name, Static) ?? throw new MissingMethodException(s_Utility.FullName, name);
-        static object Read(object data, string name) => (data.GetType().GetField(name, Instance) ?? throw new MissingFieldException(data.GetType().FullName, name)).GetValue(data);
-        static void EnableViaWindow()
+        private static MethodInfo RequireMethod(string name) => s_Utility.GetMethod(name, Static) ?? throw new MissingMethodException(s_Utility.FullName, name);
+        private static object Read(object data, string name) => (data.GetType().GetField(name, Instance) ?? throw new MissingFieldException(data.GetType().FullName, name)).GetValue(data);
+        private static void EnableViaWindow()
         {
             Type windowType = null;
             foreach (Assembly assembly in UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies())
@@ -338,7 +338,7 @@ namespace InfinityTech.Rendering.Editor
             enable.Invoke(window, null);
         }
 
-        static Type FindType(string name)
+        private static Type FindType(string name)
         {
             foreach (Assembly assembly in UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies())
             {

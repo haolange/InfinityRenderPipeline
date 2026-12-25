@@ -7,9 +7,9 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
 {
     public class RGGraphExtensionTests
     {
-        struct EmptyPassData { }
+        private struct EmptyPassData { }
 
-        sealed class RecordingExtension : IRGGraphExtension
+        private sealed class RecordingExtension : IRGGraphExtension
         {
             public int contributions, clears, disposals;
             public readonly List<(int pass, bool culled, int[] uses)> seen = new List<(int, bool, int[])>();

@@ -27,8 +27,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     public static class ReflectionPlacement
     {
         public const float InfluenceRadius = 8.0f;
-        const float TexelReach = 4.0f * InfluenceRadius;
-        const double MinimumGain = 0.1;
+        private const float TexelReach = 4.0f * InfluenceRadius;
+        private const double MinimumGain = 0.1;
 
         public static List<BakeReflectionCapture> Place(BakeScene scene, List<BakePage> pages, IRayCaster caster, in GlobalIlluminationProfile profile, int maxCaptures)
         {
@@ -128,7 +128,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
         // The surfel's share of a capture at position: area x cosine toward it x (1 - distance / influence radius); 0 when the
         // surfel faces away, lies beyond the radius or is occluded.
-        static float Weight(IRayCaster caster, Vector3 position, in BakeSurfel surfel)
+        private static float Weight(IRayCaster caster, Vector3 position, in BakeSurfel surfel)
         {
             Vector3 toSurfel = surfel.position + surfel.normal * 1e-3f - position;
             float distance = toSurfel.Length();
@@ -145,7 +145,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         // Per axis direction, the distance to the nearest surface, at most the influence radius.
-        static (Vector3 min, Vector3 max) RoomBox(IRayCaster caster, Vector3 center)
+        private static (Vector3 min, Vector3 max) RoomBox(IRayCaster caster, Vector3 center)
         {
             float Reach(Vector3 direction) => caster.TraceClosest(center, direction, InfluenceRadius, out RayHit hit) ? hit.distance : InfluenceRadius;
             var low = new Vector3(Reach(-Vector3.UnitX), Reach(-Vector3.UnitY), Reach(-Vector3.UnitZ));
@@ -153,7 +153,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return (center - low, center + high);
         }
 
-        static BakeReflectionCapture Bind(BakeScene scene, Vector3 center, SurfelLookup surfels, IRayCaster caster, in GlobalIlluminationProfile profile)
+        private static BakeReflectionCapture Bind(BakeScene scene, Vector3 center, SurfelLookup surfels, IRayCaster caster, in GlobalIlluminationProfile profile)
         {
             PageCoord capturePage = PageAddress.CoordOf(center);
             surfels.TryGetPage(capturePage, out BakePage owner);
@@ -198,14 +198,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         // rgb: albedo ratio in [0, 2] stored as UNorm8 of half the ratio; a: sky fraction.
-        static uint PackDetail(Vector3 albedoRatio, float skyFraction)
+        private static uint PackDetail(Vector3 albedoRatio, float skyFraction)
         {
             uint Channel(float value) => (uint)Math.Clamp((int)MathF.Round(value * 255.0f), 0, 255);
             return Channel(albedoRatio.X * 0.5f) | Channel(albedoRatio.Y * 0.5f) << 8 | Channel(albedoRatio.Z * 0.5f) << 16 | Channel(skyFraction) << 24;
         }
 
         // AtmosphereCommon.hlsl CubemapFaceDirection.
-        static Vector3 FaceDirection(int face, float u, float v)
+        private static Vector3 FaceDirection(int face, float u, float v)
         {
             float s = u * 2 - 1, t = v * 2 - 1;
             Vector3 d = face switch

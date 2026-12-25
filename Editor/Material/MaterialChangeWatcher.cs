@@ -11,14 +11,14 @@ namespace InfinityTech.Rendering.Editor
     /// its script.
     /// </summary>
     [InitializeOnLoad]
-    static class MaterialChangeWatcher
+    internal static class MaterialChangeWatcher
     {
         static MaterialChangeWatcher()
         {
             ObjectChangeEvents.changesPublished += OnChangesPublished;
         }
 
-        static void OnChangesPublished(ref ObjectChangeEventStream stream)
+        private static void OnChangesPublished(ref ObjectChangeEventStream stream)
         {
             for (int i = 0; i < stream.length; ++i)
             {

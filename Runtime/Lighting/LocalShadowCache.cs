@@ -46,7 +46,7 @@ namespace InfinityTech.Rendering.LightPipeline
             public long production;
         }
 
-        struct Entry
+        private struct Entry
         {
             public int slot;
             public int tileResolution;
@@ -65,13 +65,13 @@ namespace InfinityTech.Rendering.LightPipeline
             public bool pendingHasSampling;
         }
 
-        long m_NextProduction;
+        private long m_NextProduction;
         public long NextProduction() => ++m_NextProduction;
 
-        readonly HistoryCache m_History;
-        readonly ShadowAtlasLayout m_Layout = new ShadowAtlasLayout();
-        readonly Dictionary<ShadowCacheKey, Entry> m_Entries = new Dictionary<ShadowCacheKey, Entry>();
-        readonly List<ShadowCacheKey> m_Scratch = new List<ShadowCacheKey>();
+        private readonly HistoryCache m_History;
+        private readonly ShadowAtlasLayout m_Layout = new ShadowAtlasLayout();
+        private readonly Dictionary<ShadowCacheKey, Entry> m_Entries = new Dictionary<ShadowCacheKey, Entry>();
+        private readonly List<ShadowCacheKey> m_Scratch = new List<ShadowCacheKey>();
 
         public int AtlasWidth => m_Layout.AtlasWidth;
         public int AtlasHeight => m_Layout.AtlasHeight;
@@ -435,7 +435,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return m_Scratch.Count;
         }
 
-        int AllocateSlot(int tileResolution, int frame)
+        private int AllocateSlot(int tileResolution, int frame)
         {
             if (m_Layout.TryAllocate(tileResolution, out int handle, out _))
             {

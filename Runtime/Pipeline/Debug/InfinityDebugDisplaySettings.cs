@@ -18,7 +18,7 @@ namespace InfinityTech.Rendering.Pipeline
         public InfinityDebugDisplaySettingsTimings timings { get; } = new InfinityDebugDisplaySettingsTimings();
 
         // Scene view Draw Modes (Editor/Debug/InfinitySceneViewDrawModes.cs): per-camera views keyed by entity id.
-        readonly Dictionary<ulong, EDebugView> m_CameraDebugViews = new Dictionary<ulong, EDebugView>();
+        private readonly Dictionary<ulong, EDebugView> m_CameraDebugViews = new Dictionary<ulong, EDebugView>();
 
         public EDebugView debugView
         {
@@ -64,9 +64,9 @@ namespace InfinityTech.Rendering.Pipeline
             m_CameraDebugViews.Clear();
         }
 
-        static bool s_Registered;
-        static DebugDisplaySettingsVolume s_VolumeSettings;
-        static IDebugDisplaySettingsPanelDisposable s_VolumePanel;
+        private static bool s_Registered;
+        private static DebugDisplaySettingsVolume s_VolumeSettings;
+        private static IDebugDisplaySettingsPanelDisposable s_VolumePanel;
 
         public static void EnsureRegistered()
         {
@@ -214,7 +214,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // A panel's subset of the debug views. It shows None while the active view belongs to another panel.
-        static DebugUI.EnumField CreatePanelViewField(InfinityDebugDisplaySettings state, EDebugViewPanel panel)
+        private static DebugUI.EnumField CreatePanelViewField(InfinityDebugDisplaySettings state, EDebugViewPanel panel)
         {
             EDebugView[] views = DebugViewCatalog.ViewsOf(panel);
             var names = new GUIContent[views.Length];
@@ -238,7 +238,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // Choosing None in a panel turns the debug view off only when that panel owns it.
-        static void SetPanelView(InfinityDebugDisplaySettings state, EDebugViewPanel panel, EDebugView view)
+        private static void SetPanelView(InfinityDebugDisplaySettings state, EDebugViewPanel panel, EDebugView view)
         {
             if (view == EDebugView.None && DebugViewCatalog.PanelOf(state.debugView) != panel)
             {

@@ -55,7 +55,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             fixture.Save();
         }
 
-        static ReflectionProbe Probe(string name, Vector3 position, Vector3 size, ReflectionProbeMode mode, int importance)
+        private static ReflectionProbe Probe(string name, Vector3 position, Vector3 size, ReflectionProbeMode mode, int importance)
         {
             var go = new GameObject(name);
             go.transform.position = position;

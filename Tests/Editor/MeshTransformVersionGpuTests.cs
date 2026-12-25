@@ -16,7 +16,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class MeshTransformVersionGpuTests
     {
-        static IEnumerator Produce(MeshWorld world, ResourcePool pool)
+        private static IEnumerator Produce(MeshWorld world, ResourcePool pool)
         {
             var graph = new RGBuilder("TransformVersionContract", pool);
             // The render context owns its own mesh world; keep its allocations out of the pool under test.
@@ -70,13 +70,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 if (previousFocus != null) previousFocus.Focus();
             }
         }
-        static void Move(MeshWorld world, MeshEntityId id, float x)
+        private static void Move(MeshWorld world, MeshEntityId id, float x)
             => world.WriteEntityPose(id, float4x4.Translate(new float3(x, 0, 0)), MeshTestUtility.Bound(new float3(x, 0, 0)));
-        static float4x4 ReadMatrix(MeshTransformVersion version, int index)
+        private static float4x4 ReadMatrix(MeshTransformVersion version, int index)
         {
             var result = new float4x4[1]; version.matricesHandle.buffer.GetData(result, 0, index, 1); return result[0];
         }
-        static Vector4 Previous(ComputeShader shader, MeshMotionBinding binding, int index)
+        private static Vector4 Previous(ComputeShader shader, MeshMotionBinding binding, int index)
         {
             using (var output = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, 16))
             {

@@ -20,7 +20,7 @@ namespace InfinityTech.Component.Editor
             ObjectChangeEvents.changesPublished += OnChangesPublished;
         }
 
-        static void OnChangesPublished(ref ObjectChangeEventStream stream)
+        private static void OnChangesPublished(ref ObjectChangeEventStream stream)
         {
             for (int i = 0; i < stream.length; ++i)
             {
@@ -34,7 +34,7 @@ namespace InfinityTech.Component.Editor
 
         // Additional data is the only per-Camera/Light Infinity storage. It is added with Undo when the
         // user (or a GameObject menu) adds the native component, never during asset load.
-        static void OnComponentAdded(UnityEngine.Component component)
+        private static void OnComponentAdded(UnityEngine.Component component)
         {
             if (component == null
                 || !(GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset)

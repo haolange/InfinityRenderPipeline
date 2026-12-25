@@ -11,13 +11,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // frame invalidates what it wrote. Only the memory test asks for arrays (pool textures); nothing is drawn.
     public class DecalTextureArrayTests
     {
-        ResourcePool m_Pool;
-        DecalTextureArray m_Textures;
-        Texture2D m_MapA;
-        Texture2D m_MapB;
-        Texture2D m_MapC;
+        private ResourcePool m_Pool;
+        private DecalTextureArray m_Textures;
+        private Texture2D m_MapA;
+        private Texture2D m_MapB;
+        private Texture2D m_MapC;
 
-        static Texture2D CreateMap() => new Texture2D(4, 4, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+        private static Texture2D CreateMap() => new Texture2D(4, 4, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
 
         [SetUp]
         public void SetUp()
@@ -40,14 +40,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             UnityEngine.Object.DestroyImmediate(m_MapC);
         }
 
-        int Uploads()
+        private int Uploads()
         {
             m_Textures.TakeUploads(out _, out int count);
             return count;
         }
 
         // One camera that records its copies and is queued, then the frame commits.
-        void ProduceAndCommit()
+        private void ProduceAndCommit()
         {
             m_Textures.TakeUploads(out _, out _);
             m_Textures.MarkRecordedProduced();

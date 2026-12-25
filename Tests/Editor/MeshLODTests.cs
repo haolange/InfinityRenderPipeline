@@ -11,10 +11,10 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
 {
     public class MeshLodTests
     {
-        static readonly MeshLODProjection Perspective = new MeshLODProjection { origin = float3.zero, scale = 1, bias = 1 };
+        private static readonly MeshLODProjection Perspective = new MeshLODProjection { origin = float3.zero, scale = 1, bias = 1 };
 
         // A bound whose largest half-extent is exactly 1, so the screen size is 1 / distance under the perspective projection above.
-        static BoundingBox UnitBound(float distance) => new BoundingBox(new float3(distance, 0, 0), new float3(1, 0, 0));
+        private static BoundingBox UnitBound(float distance) => new BoundingBox(new float3(distance, 0, 0), new float3(1, 0, 0));
 
         [Test]
         public void LodChainCreate_RejectsChainsThatAreNotLodGroupLowerBounds()
@@ -205,7 +205,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
         }
 
         // A camera context whose LOD origin sees a half-extent-0.5 bound at the origin with the given screen size.
-        static MeshCullingContext InBand(float screen)
+        private static MeshCullingContext InBand(float screen)
         {
             MeshLODProjection lod = MeshTestUtility.Lod;
             lod.origin = new float3(0.5f / screen, 0, 0);
@@ -213,7 +213,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
         }
 
         // Builds one pass under a view of a context on the CPU backend and returns (fading, factor) per instance.
-        static List<(bool fading, float fade)> Build(MeshWorld world, MeshPassId pass, in MeshCullingContext context)
+        private static List<(bool fading, float fade)> Build(MeshWorld world, MeshPassId pass, in MeshCullingContext context)
         {
             MeshDrawListBuild build = MeshTestUtility.BuildOnCPU(world, pass, context);
             try

@@ -66,21 +66,21 @@ namespace InfinityTech.Rendering.Decal
             Shader.PropertyToID("SRV_DecalMaskArray"),
         };
         // History slots of the one-texel arrays bound before a channel has a map.
-        static readonly int[] s_UnusedArrayIDs =
+        private static readonly int[] s_UnusedArrayIDs =
         {
             Shader.PropertyToID("_DecalBaseColorArrayUnused"),
             Shader.PropertyToID("_DecalNormalArrayUnused"),
             Shader.PropertyToID("_DecalMaskArrayUnused"),
         };
-        static readonly GraphicsFormat[] s_Formats = { GraphicsFormat.R8G8B8A8_SRGB, GraphicsFormat.R8G8_UNorm, GraphicsFormat.R8G8B8A8_UNorm };
-        static readonly string[] s_Names = { "DecalBaseColorArray", "DecalNormalArray", "DecalMaskArray" };
-        static readonly string[] s_UnusedNames = { "DecalBaseColorArrayUnused", "DecalNormalArrayUnused", "DecalMaskArrayUnused" };
+        private static readonly GraphicsFormat[] s_Formats = { GraphicsFormat.R8G8B8A8_SRGB, GraphicsFormat.R8G8_UNorm, GraphicsFormat.R8G8B8A8_UNorm };
+        private static readonly string[] s_Names = { "DecalBaseColorArray", "DecalNormalArray", "DecalMaskArray" };
+        private static readonly string[] s_UnusedNames = { "DecalBaseColorArrayUnused", "DecalNormalArrayUnused", "DecalMaskArrayUnused" };
 
-        struct Entry : IAtlasEntry
+        private struct Entry : IAtlasEntry
         {
             public int slice;
             public int lastUsedFrame;
-            AtlasContent m_Content;
+            private AtlasContent m_Content;
 
             public AtlasContent Content
             {
@@ -89,18 +89,18 @@ namespace InfinityTech.Rendering.Decal
             }
         }
 
-        sealed class Channel
+        private sealed class Channel
         {
             public readonly Stack<int> freeSlices = new Stack<int>();
             // A map of this channel took a slice since the arrays were configured: the full array exists.
             public bool used;
         }
 
-        readonly HistoryCache m_History;
-        readonly Dictionary<DecalTextureKey, Entry> m_Entries = new Dictionary<DecalTextureKey, Entry>();
-        readonly Channel[] m_Channels = { new Channel(), new Channel(), new Channel() };
-        readonly List<DecalTextureKey> m_Scratch = new List<DecalTextureKey>();
-        readonly AtlasUploadQueue<DecalTextureKey, DecalTextureUpload> m_Uploads = new AtlasUploadQueue<DecalTextureKey, DecalTextureUpload>();
+        private readonly HistoryCache m_History;
+        private readonly Dictionary<DecalTextureKey, Entry> m_Entries = new Dictionary<DecalTextureKey, Entry>();
+        private readonly Channel[] m_Channels = { new Channel(), new Channel(), new Channel() };
+        private readonly List<DecalTextureKey> m_Scratch = new List<DecalTextureKey>();
+        private readonly AtlasUploadQueue<DecalTextureKey, DecalTextureUpload> m_Uploads = new AtlasUploadQueue<DecalTextureKey, DecalTextureUpload>();
 
         public int Resolution
         {
@@ -168,7 +168,7 @@ namespace InfinityTech.Rendering.Decal
             return descriptor;
         }
 
-        static TextureDescriptor UnusedArrayDescriptor(EDecalTextureChannel channel)
+        private static TextureDescriptor UnusedArrayDescriptor(EDecalTextureChannel channel)
         {
             var descriptor = new TextureDescriptor(1, 1, 1);
             descriptor.name = s_UnusedNames[(int)channel];
@@ -195,7 +195,7 @@ namespace InfinityTech.Rendering.Decal
         }
 
         // A new array holds none of the channel's maps.
-        void InvalidateChannel(EDecalTextureChannel channel)
+        private void InvalidateChannel(EDecalTextureChannel channel)
         {
             m_Scratch.Clear();
             foreach (DecalTextureKey key in m_Entries.Keys)
@@ -250,7 +250,7 @@ namespace InfinityTech.Rendering.Decal
             return true;
         }
 
-        bool TryAllocate(EDecalTextureChannel channel, Channel table, int frame, out int slice)
+        private bool TryAllocate(EDecalTextureChannel channel, Channel table, int frame, out int slice)
         {
             if (table.freeSlices.Count > 0)
             {

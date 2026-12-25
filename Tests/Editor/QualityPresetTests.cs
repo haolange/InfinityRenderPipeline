@@ -6,7 +6,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class QualityPresetTests
     {
-        static T Create<T>() where T : ScriptableObject => ScriptableObject.CreateInstance<T>();
+        private static T Create<T>() where T : ScriptableObject => ScriptableObject.CreateInstance<T>();
 
         [Test]
         public void EveryTable_HasOnePresetPerLevel()

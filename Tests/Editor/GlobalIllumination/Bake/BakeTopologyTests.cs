@@ -9,10 +9,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
     // Topology across pages and capture records: the facts that a single-page, single-owner scene does not reach.
     public class BakeTopologyTests
     {
-        static readonly GlobalIlluminationProfile s_Profile = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile);
+        private static readonly GlobalIlluminationProfile s_Profile = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile);
 
         // Two pages along X; the only geometry is a small vertical quad a few cells inside the first page from the shared face.
-        static List<BakePage> PlaceTwoPages()
+        private static List<BakePage> PlaceTwoPages()
         {
             var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(64.0f, 32.0f, 32.0f) };
             scene.AddQuad(new Vector3(29.7f, 14.3f, 14.3f), new Vector3(29.7f, 15.2f, 14.3f), new Vector3(29.7f, 15.2f, 15.2f), new Vector3(29.7f, 14.3f, 15.2f),
@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             return pages;
         }
 
-        static int LevelAt(BakePage page, int x, int y, int z)
+        private static int LevelAt(BakePage page, int x, int y, int z)
         {
             Assert.IsTrue(BrickLayout.TryDecodeIndexEntry(page.index[BrickLayout.IndexOf(x, y, z, s_Profile.indexResolution)], out _, out int level, out _));
             return level;
@@ -162,7 +162,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // The probe stages without light: surfels, placement, probe statics and transport under a short reach.
-        static BakeReport TraceTransport(BakeScene scene, out List<BakePage> pages)
+        private static BakeReport TraceTransport(BakeScene scene, out List<BakePage> pages)
         {
             var caster = new BvhRayCaster(scene);
             BakeSettings settings = BakeSettings.Default(EGlobalIlluminationProfile.Mobile);
@@ -175,7 +175,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             return report;
         }
 
-        static int SurfelSources(List<BakePage> pages, Func<Vector3, bool> probeFilter)
+        private static int SurfelSources(List<BakePage> pages, Func<Vector3, bool> probeFilter)
         {
             int found = 0, count = s_Profile.gatherDirectionCount;
             foreach (BakePage page in pages)
@@ -254,7 +254,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // The captures of a scene whose probes are all usable: placement and binding without the probe stages.
-        static List<BakeReflectionCapture> PlaceCaptures(BakeScene scene, int maxCaptures)
+        private static List<BakeReflectionCapture> PlaceCaptures(BakeScene scene, int maxCaptures)
         {
             var caster = new BvhRayCaster(scene);
             List<BakePage> pages = ProbePlacement.Place(scene, SurfelGeneration.Generate(scene, caster, s_Profile.surfelSpacing), s_Profile);
@@ -309,7 +309,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // The cooked visibility of one light at the floor's surfels, by position: a 32 x 32 m floor under a horizontal blocker.
-        static List<(Vector3 position, byte value)> FloorVisibility(BakeLight light, Vector2 blockerMin, Vector2 blockerMax, float blockerHeight)
+        private static List<(Vector3 position, byte value)> FloorVisibility(BakeLight light, Vector2 blockerMin, Vector2 blockerMax, float blockerHeight)
         {
             var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(32.0f) };
             BakeSurface Surface(uint owner) => new BakeSurface { albedo = new Vector3(0.5f), owner = owner, castsShadow = true, renderingLayers = 1 };
@@ -459,7 +459,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // An upward strip over x0..x1, z 2..3 at y 0.5 with uv = base + (x - 2, z - 2).
-        static void AddStrip(BakeScene scene, float x0, float x1, Vector2 uvBase, uint owner)
+        private static void AddStrip(BakeScene scene, float x0, float x1, Vector2 uvBase, uint owner)
         {
             var surface = new BakeSurface { albedo = new Vector3(0.5f), owner = owner };
             Vector3 a = new Vector3(x0, 0.5f, 2.0f), b = new Vector3(x0, 0.5f, 3.0f), c = new Vector3(x1, 0.5f, 3.0f), d = new Vector3(x1, 0.5f, 2.0f);
@@ -526,7 +526,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         // The precondition that makes the classification test discriminate: the invalid probe is the only reason for Boundary.
-        static void AssertOtherCornersAreClean(IRayCaster caster, BakeBrick brick, int invalidProbe, int cx, int cy, int cz)
+        private static void AssertOtherCornersAreClean(IRayCaster caster, BakeBrick brick, int invalidProbe, int cx, int cy, int cz)
         {
             var corners = new List<int>();
             for (int c = 0; c < 8; ++c)
@@ -550,12 +550,12 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             }
         }
 
-        static uint Pack(uint r, uint g, uint b, uint a) => r | g << 8 | b << 16 | a << 24;
+        private static uint Pack(uint r, uint g, uint b, uint a) => r | g << 8 | b << 16 | a << 24;
 
-        static float Channel(uint color, int shift) => (color >> shift) & 0xFFu;
+        private static float Channel(uint color, int shift) => (color >> shift) & 0xFFu;
 
         // Barycentric weights of the point's (x, z) in the triangle (a, b, c).
-        static Vector3 BarycentricXZ(Vector3 a, Vector3 b, Vector3 c, Vector3 p)
+        private static Vector3 BarycentricXZ(Vector3 a, Vector3 b, Vector3 c, Vector3 p)
         {
             float denominator = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z);
             float u = ((b.Z - c.Z) * (p.X - c.X) + (c.X - b.X) * (p.Z - c.Z)) / denominator;

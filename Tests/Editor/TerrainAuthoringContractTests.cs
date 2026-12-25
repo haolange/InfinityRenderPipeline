@@ -7,7 +7,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class TerrainAuthoringContractTests
     {
-        static void Lifecycle(TerrainComponent component, string name) => typeof(EntityComponent).GetMethod(name,
+        private static void Lifecycle(TerrainComponent component, string name) => typeof(EntityComponent).GetMethod(name,
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(component, null);
 
         [Test]

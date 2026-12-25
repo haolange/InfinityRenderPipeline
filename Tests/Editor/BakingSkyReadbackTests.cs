@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class BakingSkyReadbackTests
     {
-        Texture2DArray m_Source, m_Destination;
+        private Texture2DArray m_Source, m_Destination;
 
         [SetUp]
         public void SetUp()

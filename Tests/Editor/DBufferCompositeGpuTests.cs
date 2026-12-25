@@ -65,14 +65,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // Same queue/readback ownership pattern as ColorOutputGpuTests.PresentGpuFixture.
-        sealed class CompositeGpuFixture : IDisposable
+        private sealed class CompositeGpuFixture : IDisposable
         {
-            static readonly HashSet<CompositeGpuFixture> s_Retained = new HashSet<CompositeGpuFixture>();
-            ComputeShader m_Shader;
-            GraphicsBuffer m_Output;
-            Texture2D m_A, m_B, m_C;
-            bool m_Pending, m_SubmissionAttempted, m_DisposeRequested, m_Released;
-            string m_Error;
+            private static readonly HashSet<CompositeGpuFixture> s_Retained = new HashSet<CompositeGpuFixture>();
+            private ComputeShader m_Shader;
+            private GraphicsBuffer m_Output;
+            private Texture2D m_A, m_B, m_C;
+            private bool m_Pending, m_SubmissionAttempted, m_DisposeRequested, m_Released;
+            private string m_Error;
             public Vector4[] values { get; private set; }
 
             public CompositeGpuFixture(Color[] a, Color[] b, Color[] c)
@@ -135,7 +135,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 TryRelease();
             }
 
-            void TryRelease()
+            private void TryRelease()
             {
                 if (!m_DisposeRequested || m_Pending || m_Released) return;
                 m_Released = true; s_Retained.Remove(this);
@@ -145,7 +145,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static Texture2D Texture(Color[] colors)
+        private static Texture2D Texture(Color[] colors)
         {
             var texture = new Texture2D(colors.Length, 1, TextureFormat.RGBAFloat, false, true);
             try

@@ -18,9 +18,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     public static class SurfelGeneration
     {
-        const int SubdivisionCount = 4;
+        private const int SubdivisionCount = 4;
 
-        struct Fragment
+        private struct Fragment
         {
             public int subcell;
             public int triangle;
@@ -88,7 +88,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         // +X, -X, +Y, -Y, +Z, -Z by the largest component of the normal.
-        static int DominantAxis(Vector3 normal)
+        private static int DominantAxis(Vector3 normal)
         {
             float x = MathF.Abs(normal.X), y = MathF.Abs(normal.Y), z = MathF.Abs(normal.Z);
             if (x >= y && x >= z)
@@ -99,7 +99,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         // Stratified barycentric samples: the centers of the steps x steps sub-triangles.
-        static void SampleTriangle(Dictionary<(int, int, int, int), Dictionary<(int, int), Fragment>> bins, Vector3 a, Vector3 b, Vector3 c, int axisBin,
+        private static void SampleTriangle(Dictionary<(int, int, int, int), Dictionary<(int, int), Fragment>> bins, Vector3 a, Vector3 b, Vector3 c, int axisBin,
             int triangle, float sampleSpacing)
         {
             float area = Vector3.Cross(b - a, c - a).Length() * 0.5f;
@@ -122,7 +122,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        static void AddSample(Dictionary<(int, int, int, int), Dictionary<(int, int), Fragment>> bins, Vector3 p, int octant, float area, int triangle, float sampleSpacing)
+        private static void AddSample(Dictionary<(int, int, int, int), Dictionary<(int, int), Fragment>> bins, Vector3 p, int octant, float area, int triangle, float sampleSpacing)
         {
             int sx = (int)MathF.Floor(p.X / sampleSpacing), sy = (int)MathF.Floor(p.Y / sampleSpacing), sz = (int)MathF.Floor(p.Z / sampleSpacing);
             int vx = FloorDivide(sx), vy = FloorDivide(sy), vz = FloorDivide(sz);
@@ -141,11 +141,11 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             bin[(subcell, triangle)] = fragment;
         }
 
-        static int FloorDivide(int value) => value >= 0 ? value / SubdivisionCount : -((-value + SubdivisionCount - 1) / SubdivisionCount);
+        private static int FloorDivide(int value) => value >= 0 ? value / SubdivisionCount : -((-value + SubdivisionCount - 1) / SubdivisionCount);
 
         // Both ends lift along their normals by a quarter of their distance: a convex surface of radius above half that
         // distance still sees itself, while a wall standing between the two pieces blocks the segment.
-        static bool Visible(BakeScene scene, IRayCaster caster, in Fragment from, in Fragment to)
+        private static bool Visible(BakeScene scene, IRayCaster caster, in Fragment from, in Fragment to)
         {
             Vector3 p = from.Centroid(), q = to.Centroid();
             float distance = Vector3.Distance(p, q);
@@ -161,7 +161,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return length < 1e-5f || !caster.TraceAny(origin, segment / length, length);
         }
 
-        static BakeSurfel BuildSurfel(BakeScene scene, List<Fragment> cluster)
+        private static BakeSurfel BuildSurfel(BakeScene scene, List<Fragment> cluster)
         {
             double area = 0.0;
             Vector3 centroid = Vector3.Zero, normal = Vector3.Zero, albedo = Vector3.Zero, emission = Vector3.Zero;
@@ -220,7 +220,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
         // The triangle's texture coordinate and vertex color at the point (barycentric, clamped into the triangle) and its
         // texture coordinate density: sqrt(uv area / world area).
-        static void ResolveCapture(BakeScene scene, int triangle, Vector3 point, ref BakeSurfel surfel)
+        private static void ResolveCapture(BakeScene scene, int triangle, Vector3 point, ref BakeSurfel surfel)
         {
             int ia = scene.indices[3 * triangle], ib = scene.indices[3 * triangle + 1], ic = scene.indices[3 * triangle + 2];
             Vector3 a = scene.positions[ia], b = scene.positions[ib], c = scene.positions[ic];
@@ -234,7 +234,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             surfel.vertexColor = BlendColor(scene.colors[ia], scene.colors[ib], scene.colors[ic], barycentric);
         }
 
-        static Vector3 Barycentric(Vector3 a, Vector3 b, Vector3 c, Vector3 p)
+        private static Vector3 Barycentric(Vector3 a, Vector3 b, Vector3 c, Vector3 p)
         {
             Vector3 v0 = b - a, v1 = c - a, v2 = p - a;
             float d00 = Vector3.Dot(v0, v0), d01 = Vector3.Dot(v0, v1), d11 = Vector3.Dot(v1, v1);
@@ -249,7 +249,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return new Vector3(1.0f - v - w, v, w);
         }
 
-        static uint BlendColor(uint a, uint b, uint c, Vector3 weights)
+        private static uint BlendColor(uint a, uint b, uint c, Vector3 weights)
         {
             uint result = 0;
             for (int shift = 0; shift < 32; shift += 8)
@@ -260,7 +260,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return result;
         }
 
-        static Vector3 ProjectOnTriangle(BakeScene scene, int triangle, Vector3 point)
+        private static Vector3 ProjectOnTriangle(BakeScene scene, int triangle, Vector3 point)
         {
             Vector3 a = scene.positions[scene.indices[3 * triangle]];
             Vector3 normal = scene.TriangleNormal(triangle);

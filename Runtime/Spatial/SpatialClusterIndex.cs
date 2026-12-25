@@ -41,20 +41,20 @@ namespace InfinityTech.Rendering.Spatial
     /// </summary>
     internal sealed class SpatialClusterIndex : IDisposable
     {
-        SpatialClusterGridDesc m_Desc;
-        NativeList<int4> m_ItemTileRects;
-        NativeList<int2> m_ItemZRanges;
-        NativeList<uint> m_Counts;
-        NativeList<uint> m_Cursors;
-        NativeList<uint2> m_Headers;
-        NativeList<uint> m_Indices;
+        private SpatialClusterGridDesc m_Desc;
+        private NativeList<int4> m_ItemTileRects;
+        private NativeList<int2> m_ItemZRanges;
+        private NativeList<uint> m_Counts;
+        private NativeList<uint> m_Cursors;
+        private NativeList<uint2> m_Headers;
+        private NativeList<uint> m_Indices;
 
-        GraphicsBuffer m_HeaderBuffer;
-        GraphicsBuffer m_IndexBuffer;
-        int m_HeaderCapacity;
-        int m_IndexCapacity;
-        int m_TotalIndices;
-        readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
+        private GraphicsBuffer m_HeaderBuffer;
+        private GraphicsBuffer m_IndexBuffer;
+        private int m_HeaderCapacity;
+        private int m_IndexCapacity;
+        private int m_TotalIndices;
+        private readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
 
         internal SpatialClusterIndex()
         {
@@ -189,7 +189,7 @@ namespace InfinityTech.Rendering.Spatial
             EnsureBufferCapacity(ref m_IndexBuffer, ref m_IndexCapacity, neededIndices, sizeof(uint));
         }
 
-        void EnsureBufferCapacity(ref GraphicsBuffer buffer, ref int capacity, int required, int stride)
+        private void EnsureBufferCapacity(ref GraphicsBuffer buffer, ref int capacity, int required, int stride)
         {
             if (capacity >= required && buffer != null)
             {

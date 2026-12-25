@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// </summary>
     public sealed class RangeAllocator
     {
-        readonly List<(int start, int length)> m_Free = new List<(int, int)>();
+        private readonly List<(int start, int length)> m_Free = new List<(int, int)>();
 
         public int capacity { get; }
         public int freeCount { get; private set; }

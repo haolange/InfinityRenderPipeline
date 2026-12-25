@@ -151,7 +151,7 @@ namespace InfinityTech.Rendering.Spatial
             return true;
         }
 
-        static int4 NdcBoundsToTileRect(float2 ndcMin, float2 ndcMax, int2 screenSize, int tileSize, int2 tiles)
+        private static int4 NdcBoundsToTileRect(float2 ndcMin, float2 ndcMax, int2 screenSize, int tileSize, int2 tiles)
         {
             float2 size = math.max(screenSize, new int2(1, 1));
             // One pixel of margin covers TAA jitter, which the unjittered projection does not include.
@@ -162,7 +162,7 @@ namespace InfinityTech.Rendering.Spatial
             return new int4(tileMin, tileMax);
         }
 
-        static float2 AxisTangents(float lateral, float depth, float radius)
+        private static float2 AxisTangents(float lateral, float depth, float radius)
         {
             float distanceSq = lateral * lateral + depth * depth;
             float centerAngle = math.atan2(lateral, depth);
@@ -170,7 +170,7 @@ namespace InfinityTech.Rendering.Spatial
             return new float2(math.tan(centerAngle - halfAngle), math.tan(centerAngle + halfAngle));
         }
 
-        static float2 ProjectOrtho(in Matrix4x4 projection, Vector3 positionVS)
+        private static float2 ProjectOrtho(in Matrix4x4 projection, Vector3 positionVS)
         {
             Vector4 clip = projection * new Vector4(positionVS.x, positionVS.y, positionVS.z, 1.0f);
             return new float2(clip.x, clip.y) / clip.w;

@@ -79,14 +79,14 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class AnalyticShadowPass
     {
-        readonly RGBuilder m_RGBuilder;
+        private readonly RGBuilder m_RGBuilder;
 
         internal AnalyticShadowPass(RGBuilder graph)
         {
             m_RGBuilder = graph;
         }
 
-        struct UploadAnalyticShadowDataPassData
+        private struct UploadAnalyticShadowDataPassData
         {
             public AnalyticShadowContext context;
             public RGBufferHandle recordBufferHandle;

@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // and the world sun.
     public class WorldLightSetTests
     {
-        static void Publish(LightModule module)
+        private static void Publish(LightModule module)
         {
             module.Prepare();
             module.Commit();

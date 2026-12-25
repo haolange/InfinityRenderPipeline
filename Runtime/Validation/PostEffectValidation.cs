@@ -20,10 +20,10 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class PostEffectValidation
     {
         internal static PostEffectSession current;
-        static bool s_ArgumentsRead;
-        static string s_RequestFile;
-        static DateTime s_RequestWrite;
-        static int s_Advance;
+        private static bool s_ArgumentsRead;
+        private static string s_RequestFile;
+        private static DateTime s_RequestWrite;
+        private static int s_Advance;
 
         internal static void Start(PostEffectRequest request)
         {
@@ -72,15 +72,15 @@ namespace InfinityTech.Rendering.Pipeline
             current?.Pump(cameras);
         }
 
-        static readonly Observer s_Observer = new Observer();
+        private static readonly Observer s_Observer = new Observer();
 
 #if UNITY_EDITOR
         [UnityEditor.InitializeOnLoadMethod]
 #endif
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Register() => PipelineDiagnostics.Register(s_Observer);
+        private static void Register() => PipelineDiagnostics.Register(s_Observer);
 
-        sealed class Observer : PipelineFrameObserver
+        private sealed class Observer : PipelineFrameObserver
         {
             internal override void BeginFrame(List<Camera> cameras) => Tick(cameras);
         }
@@ -88,32 +88,32 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class PostEffectSession
     {
-        [Serializable] sealed class Phase
+        [Serializable] private sealed class Phase
         {
             public string name, directory, status, settings;
             public int startedFrame, completedFrame;
         }
-        [Serializable] sealed class Evidence
+        [Serializable] private sealed class Evidence
         {
             public string status = "WaitingForCamera", error, scene, camera, measurementSpace = "linear Rec709";
             public RectInt roi;
             public bool restored;
             public List<Phase> phases = new List<Phase>();
         }
-        static readonly string[] s_Phases = { "Baseline", "Grain", "Vignette", "BloomTight", "BloomWide", "Restored" };
+        private static readonly string[] s_Phases = { "Baseline", "Grain", "Vignette", "BloomTight", "BloomWide", "Restored" };
         internal readonly PostEffectRequest request;
-        readonly Evidence m_Evidence = new Evidence();
-        readonly double m_Started = Time.realtimeSinceStartupAsDouble;
-        Camera m_Camera;
-        GameObject m_Object;
-        UnityEngine.Rendering.Volume m_Volume;
-        VolumeProfile m_Profile;
-        Bloom m_Bloom;
-        Vignette m_Vignette;
-        FilmGrain m_Grain;
-        RenderCaptureSession m_Capture;
-        int m_Phase = -1;
-        bool m_Stopping, m_Initialized;
+        private readonly Evidence m_Evidence = new Evidence();
+        private readonly double m_Started = Time.realtimeSinceStartupAsDouble;
+        private Camera m_Camera;
+        private GameObject m_Object;
+        private UnityEngine.Rendering.Volume m_Volume;
+        private VolumeProfile m_Profile;
+        private Bloom m_Bloom;
+        private Vignette m_Vignette;
+        private FilmGrain m_Grain;
+        private RenderCaptureSession m_Capture;
+        private int m_Phase = -1;
+        private bool m_Stopping, m_Initialized;
         public bool Finished
         {
             get;
@@ -210,7 +210,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void Initialize()
+        private void Initialize()
         {
             int mask = m_Camera.TryGetComponent(out InfinityAdditionalCameraData component) ? component.volumeLayerMask.value : -1;
             if (mask == 0)
@@ -238,7 +238,7 @@ namespace InfinityTech.Rendering.Pipeline
                 Math.Max(1, (int)(m_Camera.pixelWidth * 0.2f)), Math.Max(1, (int)(m_Camera.pixelHeight * 0.25f)));
         }
 
-        void NextPhase()
+        private void NextPhase()
         {
             m_Phase++;
             if (m_Phase == s_Phases.Length)
@@ -295,7 +295,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             Save();
         }
-        void Cleanup()
+        private void Cleanup()
         {
             if (m_Volume != null)
             {
@@ -317,7 +317,7 @@ namespace InfinityTech.Rendering.Pipeline
             Finished = true;
             Save();
         }
-        static void DestroyOwned(UnityEngine.Object value)
+        private static void DestroyOwned(UnityEngine.Object value)
         {
             if (Application.isPlaying)
             {
@@ -328,6 +328,6 @@ namespace InfinityTech.Rendering.Pipeline
                 UnityEngine.Object.DestroyImmediate(value);
             }
         }
-        void Save() => File.WriteAllText(Path.Combine(request.outputDirectory, "session.json"), JsonUtility.ToJson(m_Evidence, true));
+        private void Save() => File.WriteAllText(Path.Combine(request.outputDirectory, "session.json"), JsonUtility.ToJson(m_Evidence, true));
     }
 }

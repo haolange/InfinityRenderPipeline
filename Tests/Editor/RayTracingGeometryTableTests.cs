@@ -21,7 +21,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // material's constants (the bake's rule) and whether the bake cooks the instance.
     public class RayTracingGeometryTableTests
     {
-        static Mesh TwoSubmeshQuad()
+        private static Mesh TwoSubmeshQuad()
         {
             var mesh = new Mesh { vertices = new[] { Vector3.zero, Vector3.right, Vector3.up, new Vector3(1, 1, 0) }, subMeshCount = 2 };
             mesh.SetTriangles(new[] { 0, 2, 1 }, 0);

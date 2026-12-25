@@ -61,7 +61,7 @@ namespace InfinityTech.Rendering.Spatial
         // Sphere / Capsule / RoundedBox radius.
         public readonly float radius;
 
-        SpatialVolume(ESpatialVolumeKind kind, float3 center, quaternion orientation, float3 halfExtents, float radius)
+        private SpatialVolume(ESpatialVolumeKind kind, float3 center, quaternion orientation, float3 halfExtents, float radius)
         {
             this.kind = kind;
             this.center = center;

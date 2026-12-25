@@ -10,10 +10,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// </summary>
     public sealed class RetireQueue<T>
     {
-        readonly List<T> m_Open = new List<T>();
-        readonly Dictionary<int, List<T>> m_Closed = new Dictionary<int, List<T>>();
-        readonly Stack<List<T>> m_Free = new Stack<List<T>>();
-        int m_NextTicket;
+        private readonly List<T> m_Open = new List<T>();
+        private readonly Dictionary<int, List<T>> m_Closed = new Dictionary<int, List<T>>();
+        private readonly Stack<List<T>> m_Free = new Stack<List<T>>();
+        private int m_NextTicket;
 
         public void Add(T item) => m_Open.Add(item);
 

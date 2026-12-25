@@ -8,8 +8,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class CloudShellGpuTests
     {
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/CloudShellContract.compute";
-        readonly struct RayCase
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/CloudShellContract.compute";
+        private readonly struct RayCase
         {
             public readonly string name;
             public readonly Vector3 origin, direction;
@@ -27,7 +27,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static RayCase[] Cases(float radius)
+        private static RayCase[] Cases(float radius)
         {
             // A ray from above the cloud top whose closest approach lies inside
             // the inner cloud sphere, but above the planet: two visible segments.
@@ -60,7 +60,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         // Independent double-precision oracle: split the positive ray at every
         // sphere boundary and classify each midpoint, rather than subtract intervals.
-        static Vector4 Oracle(RayCase ray, double radius)
+        private static Vector4 Oracle(RayCase ray, double radius)
         {
             double ox = ray.origin.x, oz = ray.origin.z;
             double oy = radius + ray.origin.y;

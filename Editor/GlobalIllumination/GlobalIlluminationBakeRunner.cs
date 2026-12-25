@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     internal static class GlobalIlluminationBakeRunner
     {
-        sealed class Job
+        private sealed class Job
         {
             public GlobalIlluminationComponent volume;
             public EGlobalIlluminationProfile profile;
@@ -35,19 +35,19 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             public double startTime;
         }
 
-        static readonly Queue<(GlobalIlluminationComponent volume, EGlobalIlluminationProfile profile)> s_Queue = new Queue<(GlobalIlluminationComponent, EGlobalIlluminationProfile)>();
-        static Job s_Job;
+        private static readonly Queue<(GlobalIlluminationComponent volume, EGlobalIlluminationProfile profile)> s_Queue = new Queue<(GlobalIlluminationComponent, EGlobalIlluminationProfile)>();
+        private static Job s_Job;
 
         // A bake can be requested: none runs, and the Editor is in Edit mode.
         internal static bool canBake => s_Job == null && !EditorApplication.isPlayingOrWillChangePlaymode;
 
-        const string MenuPath = "Window/Infinity/Lighting/Bake Global Illumination";
+        private const string MenuPath = "Window/Infinity/Lighting/Bake Global Illumination";
 
         [MenuItem(MenuPath, true)]
-        static bool ValidateBakeAllVolumes() => canBake;
+        private static bool ValidateBakeAllVolumes() => canBake;
 
         [MenuItem(MenuPath)]
-        static void BakeAllVolumes()
+        private static void BakeAllVolumes()
         {
             EGlobalIlluminationProfile profile = ResolveActiveProfile();
             foreach (GlobalIlluminationComponent volume in GlobalIlluminationSceneExtraction.FindSorted<GlobalIlluminationComponent>())
@@ -73,7 +73,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        static void StartNext()
+        private static void StartNext()
         {
             while (s_Queue.Count > 0)
             {
@@ -102,7 +102,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        static void Poll()
+        private static void Poll()
         {
             Job job = s_Job;
             double elapsed = EditorApplication.timeSinceStartup - job.startTime;
@@ -135,14 +135,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             StartNext();
         }
 
-        static void Finish()
+        private static void Finish()
         {
             EditorUtility.ClearProgressBar();
             EditorApplication.update -= Poll;
             s_Job = null;
         }
 
-        static void Write(Job job, BakeResult result)
+        private static void Write(Job job, BakeResult result)
         {
             GlobalIlluminationComponent volume = job.volume;
             string scenePath = volume.gameObject.scene.path;

@@ -20,25 +20,25 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class MeshOcclusionIntegrationTests
     {
-        MeshWorld m_World;
-        MeshEntityId m_Entity;
-        EMeshDrawBackendPolicy? m_PreviousBackend;
-        Scene m_PreviousScene;
-        GameObject m_Root;
-        Camera m_Camera;
-        GameObject m_Occluder;
-        Material m_NativeMaterial, m_MeshMaterial;
-        RenderTexture m_Target;
-        EditorWindow m_GameView, m_PreviousFocus;
-        Action<ScriptableRenderContext, List<Camera>> m_End;
-        int m_Submits, m_Contexts, m_InitialEntities, m_InitialElements;
-        bool m_CaptureNext, m_Requested, m_Registered, m_PreviousCapture, m_PreviousPause, m_StateCaptured;
-        bool m_EnteredPlayMode;
-        bool m_PreviousRunBackground;
-        List<AsyncGPUReadbackRequest> m_Readbacks;
-        Exception m_CallbackFailure;
-        int m_DepthWidth, m_DepthHeight, m_DepthStride;
-        RGGraphSnapshot m_Snapshot;
+        private MeshWorld m_World;
+        private MeshEntityId m_Entity;
+        private EMeshDrawBackendPolicy? m_PreviousBackend;
+        private Scene m_PreviousScene;
+        private GameObject m_Root;
+        private Camera m_Camera;
+        private GameObject m_Occluder;
+        private Material m_NativeMaterial, m_MeshMaterial;
+        private RenderTexture m_Target;
+        private EditorWindow m_GameView, m_PreviousFocus;
+        private Action<ScriptableRenderContext, List<Camera>> m_End;
+        private int m_Submits, m_Contexts, m_InitialEntities, m_InitialElements;
+        private bool m_CaptureNext, m_Requested, m_Registered, m_PreviousCapture, m_PreviousPause, m_StateCaptured;
+        private bool m_EnteredPlayMode;
+        private bool m_PreviousRunBackground;
+        private List<AsyncGPUReadbackRequest> m_Readbacks;
+        private Exception m_CallbackFailure;
+        private int m_DepthWidth, m_DepthHeight, m_DepthStride;
+        private RGGraphSnapshot m_Snapshot;
 
         [UnityTest]
         public IEnumerator NativeOccluderMove_RecoversMeshAndActuallyWritesDepth()
@@ -132,7 +132,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsFalse(live[early].asyncCompute, "Immediate depth recovery must not cross to async compute.");
             TestContext.WriteLine("Recovered mesh depth=" + centerDepth);
         }
-        IEnumerator Wait(Func<bool> condition, string message)
+        private IEnumerator Wait(Func<bool> condition, string message)
         {
             double deadline = EditorApplication.timeSinceStartup + 20;
             while (!condition() && EditorApplication.timeSinceStartup < deadline)

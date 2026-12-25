@@ -4,7 +4,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 {
     public class LightVisibilityHashTests
     {
-        static ulong Hash(float x, float range, bool castShadows, uint cullingMask)
+        private static ulong Hash(float x, float range, bool castShadows, uint cullingMask)
         {
             LightVisibilityHash hash = LightVisibilityHash.Start();
             hash.Add(x);
@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.AreNotEqual(LightVisibilityHash.Start().value, reference);
         }
 
-        static ulong QuantizedHash(float position, float direction)
+        private static ulong QuantizedHash(float position, float direction)
         {
             LightVisibilityHash hash = LightVisibilityHash.Start();
             hash.AddQuantized(position, LightVisibilityHash.LengthStep);

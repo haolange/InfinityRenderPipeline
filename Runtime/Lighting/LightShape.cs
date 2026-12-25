@@ -515,7 +515,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
 #if UNITY_EDITOR
         // The native extent fields only the Editor has (the lightmapper reads them): area size and sun angle.
-        static void ReadNativeExtent(Light light, ref LightSourceShape shape)
+        private static void ReadNativeExtent(Light light, ref LightSourceShape shape)
         {
             Vector2 area = light.areaSize;
             switch (light.type)
@@ -574,7 +574,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
         // The native fields a player has (type, shape radius), derived from the shape; a field the shape does not own
         // keeps the light's current value.
-        static void DeriveNativeType(Light light, in LightSourceShape shape, out LightType type, out float shapeRadius)
+        private static void DeriveNativeType(Light light, in LightSourceShape shape, out LightType type, out float shapeRadius)
         {
             type = NativeType(shape);
             EResolvedLightShape resolved = Resolve(shape);
@@ -587,7 +587,7 @@ namespace InfinityTech.Rendering.LightPipeline
 #if UNITY_EDITOR
         // The native extent fields only the Editor has (area size, sun angle), derived from the shape; a field the shape
         // does not own keeps the light's current value.
-        static void DeriveNativeExtent(Light light, in LightSourceShape shape, out Vector2 areaSize, out float shadowAngle)
+        private static void DeriveNativeExtent(Light light, in LightSourceShape shape, out Vector2 areaSize, out float shadowAngle)
         {
             areaSize = light.areaSize;
             shadowAngle = light.shadowAngle;

@@ -31,7 +31,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
     internal sealed class GlobalIlluminationPools : IFrameTransaction, IDisposable
     {
         // History IDs in enum order.
-        static readonly int[] s_BufferIDs =
+        private static readonly int[] s_BufferIDs =
         {
             Shader.PropertyToID("GlobalIlluminationBufferPages"),
             Shader.PropertyToID("GlobalIlluminationBufferIndex"),
@@ -64,7 +64,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Shader.PropertyToID("GlobalIlluminationBufferTransportStatics"),
             Shader.PropertyToID("GlobalIlluminationBufferSweepWork"),
         };
-        static readonly int[] s_TextureIDs =
+        private static readonly int[] s_TextureIDs =
         {
             Shader.PropertyToID("GlobalIlluminationTexturePageTable"),
             Shader.PropertyToID("GlobalIlluminationTextureProbeRadianceRed"),
@@ -79,18 +79,18 @@ namespace InfinityTech.Rendering.GlobalIllumination
         };
 
         // One relit cube per reflection slot (AcquireReflection).
-        static readonly int[] s_ReflectionIDs = Enumerable.Range(0, GlobalIlluminationCapacity.MaxResidentReflections)
+        private static readonly int[] s_ReflectionIDs = Enumerable.Range(0, GlobalIlluminationCapacity.MaxResidentReflections)
             .Select(slot => Shader.PropertyToID("GlobalIlluminationTextureReflection" + slot)).ToArray();
 
         // Resource names in enum order, resolved once (a per-acquire ToString would allocate at frame rate).
-        static readonly string[] s_BufferNames = Enum.GetNames(typeof(EGlobalIlluminationBuffer));
-        static readonly string[] s_TextureNames = Enum.GetNames(typeof(EGlobalIlluminationTexture));
+        private static readonly string[] s_BufferNames = Enum.GetNames(typeof(EGlobalIlluminationBuffer));
+        private static readonly string[] s_TextureNames = Enum.GetNames(typeof(EGlobalIlluminationTexture));
 
-        readonly HistoryCache m_History;
-        readonly GlobalIlluminationProfile m_Profile;
+        private readonly HistoryCache m_History;
+        private readonly GlobalIlluminationProfile m_Profile;
         // The runtime transport producer runs: the runtime slot table and the cell ranges hold every resident page's.
-        readonly bool m_RuntimeTransport;
-        GlobalIlluminationCapacity m_Capacity;
+        private readonly bool m_RuntimeTransport;
+        private GlobalIlluminationCapacity m_Capacity;
 
         public GlobalIlluminationPools(ResourcePool pool, in GlobalIlluminationProfile profile, in GlobalIlluminationCapacity capacity, bool runtimeTransport)
         {
@@ -215,7 +215,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return m_History.GetTexture(s_ReflectionIDs[slot], descriptor, out created);
         }
 
-        static TextureDescriptor Volume(int width, int height, int depth, GraphicsFormat format, FilterMode filter) => new TextureDescriptor(width, height, depth)
+        private static TextureDescriptor Volume(int width, int height, int depth, GraphicsFormat format, FilterMode filter) => new TextureDescriptor(width, height, depth)
         {
             dimension = TextureDimension.Tex3D,
             colorFormat = format,
@@ -225,7 +225,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             wrapMode = TextureWrapMode.Clamp,
         };
 
-        static TextureDescriptor Plane(int width, int height, GraphicsFormat format) => new TextureDescriptor(width, Math.Max(1, height))
+        private static TextureDescriptor Plane(int width, int height, GraphicsFormat format) => new TextureDescriptor(width, Math.Max(1, height))
         {
             dimension = TextureDimension.Tex2D,
             colorFormat = format,

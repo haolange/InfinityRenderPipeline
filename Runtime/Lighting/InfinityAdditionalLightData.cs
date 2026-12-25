@@ -35,9 +35,9 @@ namespace InfinityTech.Component
         internal const string ShadowDistanceTooltip = "Realtime shadow range of this local light (meters): its shadow fades out over the last 10% as the light's nearest point moves this far from the camera. 0 uses the pipeline asset's Shadow Distance; a larger value outranges it.";
         internal const string IESTooltip = "IES profile from an imported .ies file: the Cube texture applies to every local light by direction, the 2D texture to Cone, Pyramid, and Disk + Cone lights. The cookie is this light's own Cookie.";
 
-        Light m_UnityLight;
-        ulong m_RegisteredLightId;
-        bool m_Registered;
+        private Light m_UnityLight;
+        private ulong m_RegisteredLightId;
+        private bool m_Registered;
 
         public ERenderingLayer lightLayer = ERenderingLayer.LightLayerDefault;
         public float diffuse = DefaultDiffuse;
@@ -55,40 +55,40 @@ namespace InfinityTech.Component
 
         // Source shape in Infinity two-dimensional (Emitter x Distribution) form; the native type, shape radius, area size
         // and sun angle are derived from it.
-        [SerializeField] LightSourceShape m_Shape = LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional);
-        [SerializeField] ELightIntensityEditMode m_IntensityEditMode = ELightIntensityEditMode.PhysicallyBased;
-        [SerializeField] EShadowFilter m_ShadowFilter = EShadowFilter.PCF;
-        [SerializeField] EShadowUpdateMode m_ShadowUpdateMode = EShadowUpdateMode.EveryFrame;
+        [SerializeField] private LightSourceShape m_Shape = LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional);
+        [SerializeField] private ELightIntensityEditMode m_IntensityEditMode = ELightIntensityEditMode.PhysicallyBased;
+        [SerializeField] private EShadowFilter m_ShadowFilter = EShadowFilter.PCF;
+        [SerializeField] private EShadowUpdateMode m_ShadowUpdateMode = EShadowUpdateMode.EveryFrame;
         // Commit a typed distance once so one Undo restores its previous value.
         [Delayed, Tooltip(ShadowDistanceTooltip)]
-        [SerializeField] float m_ShadowDistance;
+        [SerializeField] private float m_ShadowDistance;
 
         // Physical light. Defaults equal a new native Light's, so a component added in a player (where Reset does not run)
         // and its Light describe the same light.
-        [SerializeField] Color m_Color = Color.white;
-        [SerializeField] float m_ColorTemperature = 6570.0f;
-        [SerializeField] bool m_UseColorTemperature;
+        [SerializeField] private Color m_Color = Color.white;
+        [SerializeField] private float m_ColorTemperature = 6570.0f;
+        [SerializeField] private bool m_UseColorTemperature;
         // Canonical intensity of the shape (LightIntensityUtility.GetCanonicalUnit): Lux, Candela or Nits.
-        [SerializeField] float m_Intensity = 1.0f;
+        [SerializeField] private float m_Intensity = 1.0f;
         // The unit the inspector shows the intensity in; rendering reads the canonical intensity only.
-        [SerializeField] LightUnit m_LightUnit = LightUnit.Candela;
-        [SerializeField] float m_LuxAtDistance = 1.0f;
-        [SerializeField] float m_Range = 10.0f;
-        [SerializeField] float m_SpotAngle = 30.0f;
-        [SerializeField] float m_InnerSpotAngle = 21.80208f;
-        [SerializeField] bool m_CastShadows;
-        [SerializeField] float m_ShadowStrength = 1.0f;
-        [SerializeField] float m_ShadowBias = 0.05f;
-        [SerializeField] float m_ShadowNormalBias = 0.4f;
-        [SerializeField] float m_ShadowNearPlane = 0.2f;
-        [SerializeField] Texture m_Cookie;
+        [SerializeField] private LightUnit m_LightUnit = LightUnit.Candela;
+        [SerializeField] private float m_LuxAtDistance = 1.0f;
+        [SerializeField] private float m_Range = 10.0f;
+        [SerializeField] private float m_SpotAngle = 30.0f;
+        [SerializeField] private float m_InnerSpotAngle = 21.80208f;
+        [SerializeField] private bool m_CastShadows;
+        [SerializeField] private float m_ShadowStrength = 1.0f;
+        [SerializeField] private float m_ShadowBias = 0.05f;
+        [SerializeField] private float m_ShadowNormalBias = 0.4f;
+        [SerializeField] private float m_ShadowNearPlane = 0.2f;
+        [SerializeField] private Texture m_Cookie;
         // Directional lights: world size of one 2D cookie tile (meters).
-        [SerializeField] Vector2 m_CookieSize = new Vector2(10.0f, 10.0f);
+        [SerializeField] private Vector2 m_CookieSize = new Vector2(10.0f, 10.0f);
         // Rendering layers of the shadow casters this light accepts (the native renderingLayerMask).
-        [SerializeField] ERenderingLayer m_ShadowLayer = ERenderingLayer.LightLayerDefault;
+        [SerializeField] private ERenderingLayer m_ShadowLayer = ERenderingLayer.LightLayerDefault;
 
-        int m_ShadowRequestCount;
-        int m_EnableGeneration;
+        private int m_ShadowRequestCount;
+        private int m_EnableGeneration;
 
         // Advances on every edit of any InfinityRP light (setter, Inspector, Undo, animation): the edit half of the version
         // LightModule derives the longest shadow distance from. Membership is the light table's revision.
@@ -248,7 +248,7 @@ namespace InfinityTech.Component
 
         // A stored value is a distance of the light's own only when positive and finite; anything else (0, or a negative
         // or NaN written past the setter by serialization) follows the asset.
-        static bool IsOwnShadowDistance(float value) => value > 0.0f && !float.IsInfinity(value);
+        private static bool IsOwnShadowDistance(float value) => value > 0.0f && !float.IsInfinity(value);
 
         // The shadow distance a local light uses: its own when set, otherwise the asset's.
         internal static float ResolveShadowDistance(InfinityAdditionalLightData data, float assetShadowDistance)
@@ -282,7 +282,7 @@ namespace InfinityTech.Component
         // Version the shadow cache compares against: requests for OnDemand, enables for OnEnable.
         internal int shadowCacheVersion => m_ShadowUpdateMode == EShadowUpdateMode.OnDemand ? m_ShadowRequestCount : m_EnableGeneration;
 
-        void MarkChanged()
+        private void MarkChanged()
         {
             ++s_Revision;
             ApplyToNative();
@@ -318,7 +318,7 @@ namespace InfinityTech.Component
             if (light.renderingLayerMask != renderingLayerMask) light.renderingLayerMask = renderingLayerMask;
         }
 
-        Light ResolveNativeLight()
+        private Light ResolveNativeLight()
         {
             if (m_UnityLight == null)
             {
@@ -329,7 +329,7 @@ namespace InfinityTech.Component
 
         // Adopts every mirrored value of the native Light when the component is added, so adding it never changes how the
         // light renders. The Editor calls Reset on Add Component; a player never does.
-        void Reset()
+        private void Reset()
         {
             AdoptNativeLight();
             // The adopted shape may need another native carrier (a native Disc becomes a Rectangle carrier).
@@ -366,7 +366,7 @@ namespace InfinityTech.Component
         }
 
         // Animation writes the serialized fields directly.
-        void OnDidApplyAnimationProperties()
+        private void OnDidApplyAnimationProperties()
         {
             MarkChanged();
         }
@@ -374,7 +374,7 @@ namespace InfinityTech.Component
 #if UNITY_EDITOR
         // Inspector and Undo edits write the serialized fields directly. OnValidate also runs on load, before OnEnable: an
         // unregistered component writes nothing, so loading never edits the native Light.
-        void OnValidate()
+        private void OnValidate()
         {
             ++s_Revision;
             if (m_Registered)

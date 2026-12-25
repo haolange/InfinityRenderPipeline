@@ -46,7 +46,7 @@ namespace InfinityTech.Rendering.Pipeline
     {
         ETemporalBackend ITemporalExecutionBackend.Backend => ETemporalBackend.STP;
 
-        static class StpShaderIDs
+        private static class StpShaderIDs
         {
             internal static readonly int CBV_Stp = Shader.PropertyToID("CBV_TemporalStpParameters");
             internal static readonly int BlueNoiseIn = Shader.PropertyToID("_StpBlueNoiseIn");
@@ -81,12 +81,12 @@ namespace InfinityTech.Rendering.Pipeline
             internal static readonly int HistoryFeedbackID = Shader.PropertyToID("StpFeedback");
         }
 
-        static readonly ProfilingSampler s_StpSetupSampler = new ProfilingSampler("ComputeTemporalSTP.Setup");
-        static readonly ProfilingSampler s_StpPreTaaSampler = new ProfilingSampler("ComputeTemporalSTP.PreTaa");
-        static readonly ProfilingSampler s_StpTaaSampler = new ProfilingSampler("ComputeTemporalSTP.Taa");
-        static readonly ProfilingSampler s_StpSharpenSampler = new ProfilingSampler("ComputeTemporalSTP.Sharpen");
+        private static readonly ProfilingSampler s_StpSetupSampler = new ProfilingSampler("ComputeTemporalSTP.Setup");
+        private static readonly ProfilingSampler s_StpPreTaaSampler = new ProfilingSampler("ComputeTemporalSTP.PreTaa");
+        private static readonly ProfilingSampler s_StpTaaSampler = new ProfilingSampler("ComputeTemporalSTP.Taa");
+        private static readonly ProfilingSampler s_StpSharpenSampler = new ProfilingSampler("ComputeTemporalSTP.Sharpen");
 
-        struct StpSetupPassData
+        private struct StpSetupPassData
         {
             public ComputeShader shader;
             public int kernelIndex;
@@ -109,7 +109,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle intermediateConvergenceHandle;
         }
 
-        struct StpPreTaaPassData
+        private struct StpPreTaaPassData
         {
             public ComputeShader shader;
             public int kernelIndex;
@@ -122,7 +122,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle intermediateWeightsHandle;
         }
 
-        struct StpTaaPassData
+        private struct StpTaaPassData
         {
             public ComputeShader shader;
             public int kernelIndex;
@@ -138,7 +138,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle historyOutputHandle;
         }
 
-        struct StpSharpenPassData
+        private struct StpSharpenPassData
         {
             public ComputeShader shader;
             public int kernelIndex;
@@ -461,14 +461,14 @@ namespace InfinityTech.Rendering.Pipeline
             return constants;
         }
 
-        static Matrix4x4 BuildStpViewMatrix(Matrix4x4 worldToView, Vector3 worldPosition)
+        private static Matrix4x4 BuildStpViewMatrix(Matrix4x4 worldToView, Vector3 worldPosition)
         {
             Matrix4x4 view = worldToView;
             view.SetColumn(3, new Vector4(-worldPosition.x, -worldPosition.y, -worldPosition.z, 1.0f));
             return view;
         }
 
-        static Matrix4x4 ExtractRotation(Matrix4x4 input)
+        private static Matrix4x4 ExtractRotation(Matrix4x4 input)
         {
             Matrix4x4 output = input;
             output[0, 3] = 0.0f;
@@ -478,7 +478,7 @@ namespace InfinityTech.Rendering.Pipeline
             return output;
         }
 
-        static void PopulatePerViewConstants(
+        private static void PopulatePerViewConstants(
             Matrix4x4 currentProj,
             Matrix4x4 lastProj,
             Matrix4x4 lastLastProj,

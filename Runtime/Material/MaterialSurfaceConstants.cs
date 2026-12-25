@@ -13,12 +13,12 @@ namespace InfinityTech.Rendering.MaterialPipeline
     /// </summary>
     internal static class MaterialSurfaceConstants
     {
-        static readonly int s_BaseColorID = Shader.PropertyToID("_BaseColor");
-        static readonly int s_ColorID = Shader.PropertyToID("_Color");
-        static readonly int s_MetallicID = Shader.PropertyToID("_Metallic");
-        static readonly int s_EmissionColorID = Shader.PropertyToID("_EmissionColor");
-        static readonly int s_CullModeID = Shader.PropertyToID("_CullMode");
-        static readonly int s_CullID = Shader.PropertyToID("_Cull");
+        private static readonly int s_BaseColorID = Shader.PropertyToID("_BaseColor");
+        private static readonly int s_ColorID = Shader.PropertyToID("_Color");
+        private static readonly int s_MetallicID = Shader.PropertyToID("_Metallic");
+        private static readonly int s_EmissionColorID = Shader.PropertyToID("_EmissionColor");
+        private static readonly int s_CullModeID = Shader.PropertyToID("_CullMode");
+        private static readonly int s_CullID = Shader.PropertyToID("_Cull");
 
         public static void Resolve(Material material, out Color linearAlbedo, out Color linearEmission)
         {

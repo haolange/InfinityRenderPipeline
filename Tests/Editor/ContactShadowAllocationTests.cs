@@ -7,7 +7,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class ContactShadowAllocationTests
     {
-        static LightRecord Light(bool contact, bool directional = false)
+        private static LightRecord Light(bool contact, bool directional = false)
         {
             int flags = contact ? LightRecordFlags.EnableContactShadow : 0;
             if (directional) flags |= LightRecordFlags.Directional;

@@ -6,12 +6,12 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
     // Assets/Create/Shader Graph/Infinity: new graphs with the Infinity target and the sub-target's blocks.
     // Infinity/Shaders/Create Shader Graph Validation Graphs: the explicit validation command of the three sub-targets.
-    static class InfinityShaderGraphMenus
+    internal static class InfinityShaderGraphMenus
     {
-        const int kPriority = CoreUtils.Sections.section1 + CoreUtils.Priorities.assetsCreateShaderMenuPriority;
+        private const int kPriority = CoreUtils.Sections.section1 + CoreUtils.Priorities.assetsCreateShaderMenuPriority;
 
         [MenuItem("Assets/Create/Shader Graph/Infinity/Lit Shader Graph", priority = kPriority)]
-        static void CreateLitGraph()
+        private static void CreateLitGraph()
         {
             Create(typeof(InfinityLitSubTarget), new[]
             {
@@ -22,7 +22,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         }
 
         [MenuItem("Assets/Create/Shader Graph/Infinity/Unlit Shader Graph", priority = kPriority + 1)]
-        static void CreateUnlitGraph()
+        private static void CreateUnlitGraph()
         {
             Create(typeof(InfinityUnlitSubTarget), new[]
             {
@@ -32,7 +32,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         }
 
         [MenuItem("Assets/Create/Shader Graph/Infinity/Decal Shader Graph", priority = kPriority + 2)]
-        static void CreateDecalGraph()
+        private static void CreateDecalGraph()
         {
             Create(typeof(InfinityDecalSubTarget), new[]
             {
@@ -46,7 +46,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         // the selected project folder (InfinityShaderGraphValidation.CreateGraphs never overwrites a graph), imported, and
         // reported with its shader compiler message count.
         [MenuItem("Infinity/Shaders/Create Shader Graph Validation Graphs")]
-        static void CreateValidationGraphs()
+        private static void CreateValidationGraphs()
         {
             string selected = AssetDatabase.GetAssetPath(Selection.activeObject);
             if (!AssetDatabase.IsValidFolder(selected) || !selected.StartsWith("Assets", StringComparison.Ordinal))
@@ -69,7 +69,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             }
         }
 
-        static void Create(Type subTarget, BlockFieldDescriptor[] blocks)
+        private static void Create(Type subTarget, BlockFieldDescriptor[] blocks)
         {
             var target = (InfinityTarget)Activator.CreateInstance(typeof(InfinityTarget));
             target.TrySetActiveSubTarget(subTarget);

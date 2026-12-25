@@ -34,7 +34,7 @@ namespace InfinityTech.Rendering.Editor
     internal static class InfinityWizardChecks
     {
         // The first graphics API of each platform is the one a Player starts with.
-        static readonly GraphicsDeviceType[] s_SupportedApis =
+        private static readonly GraphicsDeviceType[] s_SupportedApis =
         {
             GraphicsDeviceType.Direct3D12, GraphicsDeviceType.Vulkan, GraphicsDeviceType.Metal,
         };
@@ -197,13 +197,13 @@ namespace InfinityTech.Rendering.Editor
             },
         };
 
-        static GraphicsDeviceType FirstApi(BuildTarget target)
+        private static GraphicsDeviceType FirstApi(BuildTarget target)
         {
             GraphicsDeviceType[] apis = PlayerSettings.GetGraphicsAPIs(target);
             return apis != null && apis.Length > 0 ? apis[0] : GraphicsDeviceType.Null;
         }
 
-        static void FixGraphicsApi()
+        private static void FixGraphicsApi()
         {
             BuildTarget target = EditorUserBuildSettings.activeBuildTarget;
             List<GraphicsDeviceType> apis = PlayerSettings.GetGraphicsAPIs(target).Where(a => s_SupportedApis.Contains(a)).ToList();
@@ -216,7 +216,7 @@ namespace InfinityTech.Rendering.Editor
             PlayerSettings.SetGraphicsAPIs(target, apis.ToArray());
         }
 
-        static void FixDefaultPipeline()
+        private static void FixDefaultPipeline()
         {
             InfinityRenderPipelineAsset asset = AssetDatabase.FindAssets("t:InfinityRenderPipelineAsset")
                 .Select(g => AssetDatabase.LoadAssetAtPath<InfinityRenderPipelineAsset>(AssetDatabase.GUIDToAssetPath(g)))
@@ -229,14 +229,14 @@ namespace InfinityTech.Rendering.Editor
             GraphicsSettings.defaultRenderPipeline = asset;
         }
 
-        static IEnumerable<RenderPipelineAsset> QualityOverrides()
+        private static IEnumerable<RenderPipelineAsset> QualityOverrides()
         {
             for (int i = 0; i < QualitySettings.names.Length; ++i)
                 yield return QualitySettings.GetRenderPipelineAssetAt(i);
         }
 
         // Non-Infinity overrides are cleared so the level uses the Graphics default.
-        static void FixQualityLevels()
+        private static void FixQualityLevels()
         {
             int current = QualitySettings.GetQualityLevel();
             try
@@ -255,7 +255,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static bool GlobalSettingsValid()
+        private static bool GlobalSettingsValid()
         {
             try
             {
@@ -276,7 +276,7 @@ namespace InfinityTech.Rendering.Editor
         // Registers an existing GlobalSettings asset, or creates one; Unity completes the containers of a newly registered
         // asset. On a registered asset this explicit Fix adds missing shader containers and reloads null [ResourcePath]
         // fields (dirty, not saved); any other missing container is reported, not rewritten.
-        static void FixGlobalSettings()
+        private static void FixGlobalSettings()
         {
             var registered = GraphicsSettings.GetSettingsForRenderPipeline<InfinityRenderPipeline>() as InfinityRenderPipelineGlobalSettings;
             if (registered != null)
@@ -306,7 +306,7 @@ namespace InfinityTech.Rendering.Editor
             UnityEditor.Rendering.EditorGraphicsSettings.SetRenderPipelineGlobalSettingsAsset<InfinityRenderPipeline>(settings);
         }
 
-        static bool TryDefaultProfile(out VolumeProfile profile)
+        private static bool TryDefaultProfile(out VolumeProfile profile)
         {
             profile = null;
             if (!GraphicsSettings.TryGetRenderPipelineSettings(out InfinityDefaultVolumeProfileSettings settings) || settings == null)
@@ -329,7 +329,7 @@ namespace InfinityTech.Rendering.Editor
             Debug.Log($"[InfinityRP] Added {added} missing default Volume components to {AssetDatabase.GetAssetPath(profile)}; existing components and values are unchanged.");
         }
 
-        static IEnumerable<T> LoadedSceneComponents<T>() where T : UnityEngine.Component
+        private static IEnumerable<T> LoadedSceneComponents<T>() where T : UnityEngine.Component
         {
             for (int i = 0; i < SceneManager.sceneCount; ++i)
             {
@@ -341,27 +341,27 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static List<Light> LightsWithoutData() => LoadedSceneComponents<Light>()
+        private static List<Light> LightsWithoutData() => LoadedSceneComponents<Light>()
             .Where(light => !light.TryGetComponent(out InfinityAdditionalLightData _)).ToList();
 
-        static List<Material> ConvertibleSceneMaterials() => LoadedSceneComponents<Renderer>()
+        private static List<Material> ConvertibleSceneMaterials() => LoadedSceneComponents<Renderer>()
             .SelectMany(r => r.sharedMaterials).Where(m => InfinityMaterialUpgraders.Find(m) != null).Distinct().ToList();
 
-        static List<WindZone> UnregisteredWindZones() => LoadedSceneComponents<WindZone>()
+        private static List<WindZone> UnregisteredWindZones() => LoadedSceneComponents<WindZone>()
             .Where(zone => !zone.TryGetComponent(out InfinityAdditionalWindZoneData _)).ToList();
 
         // An invalid displacement bound is reported by its own check; the batching check reads only valid materials.
-        static List<Renderer> StaticallyBatchedWindRenderers() => LoadedSceneComponents<Renderer>()
+        private static List<Renderer> StaticallyBatchedWindRenderers() => LoadedSceneComponents<Renderer>()
             .Where(r => GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)
                 && r.sharedMaterials.Any(m => !HasInvalidDisplacement(m) && MaterialRouteUtility.DisplacesVertices(m))).ToList();
 
-        static List<Material> InvalidDisplacementMaterials() => LoadedSceneComponents<Renderer>().SelectMany(r => r.sharedMaterials)
+        private static List<Material> InvalidDisplacementMaterials() => LoadedSceneComponents<Renderer>().SelectMany(r => r.sharedMaterials)
             .Concat(LoadedSceneComponents<MeshComponent>().SelectMany(c => c.Materials.ToArray()))
             .Where(HasInvalidDisplacement).Distinct().ToList();
 
         // The wizard observes the failure MaterialRouteUtility raises when it reads a displacement bound (a negative or
         // non-finite bound, or a malformed InfinityVertexDisplacement tag of the shader).
-        static bool HasInvalidDisplacement(Material material)
+        private static bool HasInvalidDisplacement(Material material)
         {
             try
             {
@@ -374,7 +374,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static List<Light> UnbakeableLightmappedLights() => LoadedSceneComponents<InfinityAdditionalLightData>()
+        private static List<Light> UnbakeableLightmappedLights() => LoadedSceneComponents<InfinityAdditionalLightData>()
             .Where(data => data.attachedLight != null && data.attachedLight.lightmapBakeType != LightmapBakeType.Realtime && !LightShapeUtility.IsBakeable(data.shape))
             .Select(data => data.attachedLight).ToList();
     }

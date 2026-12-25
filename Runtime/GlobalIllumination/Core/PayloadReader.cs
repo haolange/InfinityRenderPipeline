@@ -9,8 +9,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// </summary>
     public readonly ref struct PayloadReader
     {
-        readonly ReadOnlySpan<byte> m_Payload;
-        readonly ReadOnlySpan<PayloadSectionEntry> m_Sections;
+        private readonly ReadOnlySpan<byte> m_Payload;
+        private readonly ReadOnlySpan<PayloadSectionEntry> m_Sections;
         public readonly PayloadHeader header;
 
         public PayloadReader(ReadOnlySpan<byte> payload)

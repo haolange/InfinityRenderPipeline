@@ -29,8 +29,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     public sealed class InfinityRayTracingEnvironment : IDisposable, IRGPassQueueObserver
     {
-        const string VisibilityShaderPath = InfinityRenderPipelineGlobalSettings.PackagePath + "/" + InfinityRenderPipelineRayTracingShaders.VisibilityRTAOPath;
-        const string NoInstancesReason = "URT accel has no mesh instances.";
+        private const string VisibilityShaderPath = InfinityRenderPipelineGlobalSettings.PackagePath + "/" + InfinityRenderPipelineRayTracingShaders.VisibilityRTAOPath;
+        private const string NoInstancesReason = "URT accel has no mesh instances.";
 
         internal readonly struct GeometryInstance : IEquatable<GeometryInstance>
         {
@@ -58,7 +58,7 @@ namespace InfinityTech.Rendering.Pipeline
                 && mesh == other.mesh && section == other.section && matrix.Equals(other.matrix);
         }
 
-        readonly struct CustomInstanceKey : IEquatable<CustomInstanceKey>
+        private readonly struct CustomInstanceKey : IEquatable<CustomInstanceKey>
         {
             public readonly ulong entityHandle;
             public readonly int elementIndex;
@@ -76,7 +76,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // A Unified Ray Tracing instance handle is opaque: the compute backend obfuscates it, so any int value, negative
         // included, can be valid. A custom instance always holds one; a native instance holds one only while active.
-        struct TrackedCustomInstance
+        private struct TrackedCustomInstance
         {
             public int accelHandle;
             // The instance's slot in the instance table, which is also its instance ID.
@@ -92,7 +92,7 @@ namespace InfinityTech.Rendering.Pipeline
             public Matrix4x4 matrix;
         }
 
-        readonly struct CustomMatrixUpdate
+        private readonly struct CustomMatrixUpdate
         {
             public readonly CustomInstanceKey key;
             public readonly Matrix4x4 matrix;
@@ -104,34 +104,34 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        readonly ResourcePool m_ResourcePool;
-        RayTracingContext m_Context;
-        RayTracingResources m_Resources;
-        IRayTracingAccelStruct m_Accel;
-        IRayTracingShader m_Shader;
+        private readonly ResourcePool m_ResourcePool;
+        private RayTracingContext m_Context;
+        private RayTracingResources m_Resources;
+        private IRayTracingAccelStruct m_Accel;
+        private IRayTracingShader m_Shader;
         // The global illumination Ray visibility producer; null when its shader is missing (that backend is then not ready).
-        IRayTracingShader m_GlobalIlluminationVisibilityShader;
-        IRayTracingShader m_GlobalIlluminationTransportShader;
-        BufferHandle m_GlobalIlluminationTraceScratchHandle;
-        BufferHandle m_GlobalIlluminationTransportScratchHandle;
-        GraphicsBuffer m_FallbackGlobalIlluminationTransportScratch;
-        GraphicsBuffer m_FallbackGlobalIlluminationTraceScratch;
+        private IRayTracingShader m_GlobalIlluminationVisibilityShader;
+        private IRayTracingShader m_GlobalIlluminationTransportShader;
+        private BufferHandle m_GlobalIlluminationTraceScratchHandle;
+        private BufferHandle m_GlobalIlluminationTransportScratchHandle;
+        private GraphicsBuffer m_FallbackGlobalIlluminationTransportScratch;
+        private GraphicsBuffer m_FallbackGlobalIlluminationTraceScratch;
 
-        BufferHandle m_BuildScratchBufferHandle;
-        BufferHandle m_TraceScratchBufferHandle;
-        readonly List<BufferHandle> m_RetiredScratchBufferHandles = new List<BufferHandle>(4);
-        GraphicsBuffer m_FallbackBuildScratch;
-        GraphicsBuffer m_FallbackTraceScratch;
+        private BufferHandle m_BuildScratchBufferHandle;
+        private BufferHandle m_TraceScratchBufferHandle;
+        private readonly List<BufferHandle> m_RetiredScratchBufferHandles = new List<BufferHandle>(4);
+        private GraphicsBuffer m_FallbackBuildScratch;
+        private GraphicsBuffer m_FallbackTraceScratch;
 
-        readonly Dictionary<ulong, Mesh> m_MeshCache = new Dictionary<ulong, Mesh>(128);
-        readonly Dictionary<CustomInstanceKey, TrackedCustomInstance> m_CustomInstances = new Dictionary<CustomInstanceKey, TrackedCustomInstance>(128);
-        readonly HashSet<CustomInstanceKey> m_SeenCustomKeys = new HashSet<CustomInstanceKey>();
-        readonly List<CustomInstanceKey> m_RemoveCustomScratch = new List<CustomInstanceKey>(64);
-        readonly List<CustomMatrixUpdate> m_UpdateCustomScratch = new List<CustomMatrixUpdate>(64);
+        private readonly Dictionary<ulong, Mesh> m_MeshCache = new Dictionary<ulong, Mesh>(128);
+        private readonly Dictionary<CustomInstanceKey, TrackedCustomInstance> m_CustomInstances = new Dictionary<CustomInstanceKey, TrackedCustomInstance>(128);
+        private readonly HashSet<CustomInstanceKey> m_SeenCustomKeys = new HashSet<CustomInstanceKey>();
+        private readonly List<CustomInstanceKey> m_RemoveCustomScratch = new List<CustomInstanceKey>(64);
+        private readonly List<CustomMatrixUpdate> m_UpdateCustomScratch = new List<CustomMatrixUpdate>(64);
 
         // Per slot of the scene's NativeRendererTable: the table versions this environment last applied and the instances (one
         // per submesh) it holds for that renderer.
-        struct TrackedNativeSection
+        private struct TrackedNativeSection
         {
             public int subMesh;
             public int accelHandle;
@@ -142,7 +142,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RayTracingInstanceRecord record;
         }
 
-        sealed class TrackedNativeRenderer
+        private sealed class TrackedNativeRenderer
         {
             public uint generation;
             public int contentVersion, recordVersion, poseVersion, materialVersion;
@@ -154,54 +154,54 @@ namespace InfinityTech.Rendering.Pipeline
             public readonly List<TrackedNativeSection> sections = new List<TrackedNativeSection>(2);
         }
 
-        readonly List<TrackedNativeRenderer> m_NativeRenderers = new List<TrackedNativeRenderer>(256);
+        private readonly List<TrackedNativeRenderer> m_NativeRenderers = new List<TrackedNativeRenderer>(256);
 
         // The instance table (RayTracingInstanceRecord by instance ID) and the instance transforms (by the same slot). A removed
         // instance's slot is reused only after the reuse fence of the frame that removed it, since in-flight frames may still
         // trace the old structure.
-        NativeList<RayTracingInstanceRecord> m_InstanceRecords = new NativeList<RayTracingInstanceRecord>(256, Allocator.Persistent);
-        NativeList<RayTracingInstanceTransform> m_InstanceTransforms = new NativeList<RayTracingInstanceTransform>(256, Allocator.Persistent);
-        readonly List<int> m_FreeInstanceSlots = new List<int>(64);
-        readonly List<int> m_RetiredInstanceSlots = new List<int>(64);
-        BufferHandle m_InstanceRecordBufferHandle;
-        BufferHandle m_InstanceTransformBufferHandle;
-        readonly List<BufferHandle> m_RetiredInstanceBufferHandles = new List<BufferHandle>(2);
-        bool m_InstanceRecordsDirty;
+        private NativeList<RayTracingInstanceRecord> m_InstanceRecords = new NativeList<RayTracingInstanceRecord>(256, Allocator.Persistent);
+        private NativeList<RayTracingInstanceTransform> m_InstanceTransforms = new NativeList<RayTracingInstanceTransform>(256, Allocator.Persistent);
+        private readonly List<int> m_FreeInstanceSlots = new List<int>(64);
+        private readonly List<int> m_RetiredInstanceSlots = new List<int>(64);
+        private BufferHandle m_InstanceRecordBufferHandle;
+        private BufferHandle m_InstanceTransformBufferHandle;
+        private readonly List<BufferHandle> m_RetiredInstanceBufferHandles = new List<BufferHandle>(2);
+        private bool m_InstanceRecordsDirty;
         // The slots [first, end) whose transforms changed since the last queued upload. The transform upload is one range: an
         // acceleration structure build after a pose change already uploads every instance's descriptor.
-        int m_DirtyTransformFirst = int.MaxValue;
-        int m_DirtyTransformEnd;
+        private int m_DirtyTransformFirst = int.MaxValue;
+        private int m_DirtyTransformEnd;
         // What the queued upload carried, dirty again when its frame is not accepted.
-        bool m_InstanceUploadQueued;
-        bool m_QueuedRecords;
-        int m_QueuedTransformFirst = int.MaxValue;
-        int m_QueuedTransformEnd;
-        readonly InstanceUploadObserver m_InstanceUploadObserver;
+        private bool m_InstanceUploadQueued;
+        private bool m_QueuedRecords;
+        private int m_QueuedTransformFirst = int.MaxValue;
+        private int m_QueuedTransformEnd;
+        private readonly InstanceUploadObserver m_InstanceUploadObserver;
 
         // The object-space triangles of every section an instance uses.
-        readonly RayTracingGeometryTable m_GeometryTable;
+        private readonly RayTracingGeometryTable m_GeometryTable;
         // The material constants read during one sync, by the material's entity ID (0: no material). Records are built from a
         // material's state when they are built: a material is read once per sync that builds a record from it.
-        readonly Dictionary<ulong, RayTracingMaterialConstants> m_MaterialConstants = new Dictionary<ulong, RayTracingMaterialConstants>(64);
+        private readonly Dictionary<ulong, RayTracingMaterialConstants> m_MaterialConstants = new Dictionary<ulong, RayTracingMaterialConstants>(64);
         // This environment's cursor into MaterialChanges: a later change rebuilds every record.
-        int m_MaterialChangeCursor;
+        private int m_MaterialChangeCursor;
         // The world boxes of the transport instances whose material constants the last sync changed in place, and whether each
         // is cooked geometry; an instance that is new or left is not a material edit.
-        readonly List<(BoundingBox box, bool cookedGeometry)> m_MaterialEdits = new List<(BoundingBox, bool)>(16);
+        private readonly List<(BoundingBox box, bool cookedGeometry)> m_MaterialEdits = new List<(BoundingBox, bool)>(16);
 
-        readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>(128);
+        private readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>(128);
 
-        int m_SyncedStructural = -1;
-        ulong m_SyncedTransform = ulong.MaxValue;
-        int m_NextFakeHandle = 1;
+        private int m_SyncedStructural = -1;
+        private ulong m_SyncedTransform = ulong.MaxValue;
+        private int m_NextFakeHandle = 1;
 #if UNITY_EDITOR
-        static int s_MeshImportEpoch;
-        int m_SyncedMeshImportEpoch;
+        private static int s_MeshImportEpoch;
+        private int m_SyncedMeshImportEpoch;
 #endif
-        int m_InstanceCount;
-        bool m_NeedsBuild;
-        bool m_BuildQueued;
-        bool m_Disposed;
+        private int m_InstanceCount;
+        private bool m_NeedsBuild;
+        private bool m_BuildQueued;
+        private bool m_Disposed;
 
         internal IReadOnlyList<GeometryInstance> Geometry => m_CollectedGeometry;
         // The instance table changed since its last upload.
@@ -285,7 +285,7 @@ namespace InfinityTech.Rendering.Pipeline
             CreateContext(backend);
         }
 
-        bool LoadResources()
+        private bool LoadResources()
         {
             m_Resources = new RayTracingResources();
             bool loaded = m_Resources.LoadFromRenderPipelineResources();
@@ -304,7 +304,7 @@ namespace InfinityTech.Rendering.Pipeline
             return loaded;
         }
 
-        void CreateContext(RayTracingBackend backend)
+        private void CreateContext(RayTracingBackend backend)
         {
             BackendKind = backend == RayTracingBackend.Hardware ? ERayTracingBackend.Hardware : ERayTracingBackend.Compute;
             try
@@ -399,7 +399,7 @@ namespace InfinityTech.Rendering.Pipeline
             SyncInternal(world, natives);
         }
 
-        void SyncInternal(MeshWorld world, NativeRendererTable natives)
+        private void SyncInternal(MeshWorld world, NativeRendererTable natives)
         {
             IncrementalAddCount = 0;
             IncrementalUpdateCount = 0;
@@ -465,7 +465,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        bool ReleaseInstancesAfterMeshImport()
+        private bool ReleaseInstancesAfterMeshImport()
         {
             if (m_CustomInstances.Count == 0 && m_NativeRenderers.Count == 0)
             {
@@ -495,7 +495,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 #endif
 
-        bool SyncCustomInstances(MeshWorld world)
+        private bool SyncCustomInstances(MeshWorld world)
         {
             if (world == null)
             {
@@ -679,7 +679,7 @@ namespace InfinityTech.Rendering.Pipeline
         // its mesh or active state has its instances removed and added again, a changed caster record or material list builds
         // the instances' records and masks again in place (rebuildRecords: every renderer's), a moved one updates their
         // transforms.
-        bool SyncNativeInstances(NativeRendererTable natives, bool rebuildRecords)
+        private bool SyncNativeInstances(NativeRendererTable natives, bool rebuildRecords)
         {
             bool mutated = false;
             for (int slot = 0; slot < natives.slotCount; ++slot)
@@ -762,7 +762,7 @@ namespace InfinityTech.Rendering.Pipeline
             return mutated;
         }
 
-        void CollectMaterialEdit(in RayTracingInstanceRecord previous, in RayTracingInstanceRecord current, uint mask, Mesh mesh, in Matrix4x4 localToWorld)
+        private void CollectMaterialEdit(in RayTracingInstanceRecord previous, in RayTracingInstanceRecord current, uint mask, Mesh mesh, in Matrix4x4 localToWorld)
         {
             if ((mask & RayTracingInstanceRecord.TransportMask) != 0 && !current.HasMaterialOf(previous))
             {
@@ -773,7 +773,7 @@ namespace InfinityTech.Rendering.Pipeline
         // A native renderer that casts shadows occludes light visibility for global illumination, statically when it is a
         // static shadow caster, which is also the transport geometry the bake cooks; its record carries its layer and
         // rendering layers and whether the bake cooks it.
-        static void NativeRecord(in NativeRenderer entry, out uint mask, out RayTracingInstanceRecord record)
+        private static void NativeRecord(in NativeRenderer entry, out uint mask, out RayTracingInstanceRecord record)
         {
             bool shadows = entry.castsShadow;
             bool cooked = entry.staticShadowCaster && shadows;
@@ -782,7 +782,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // A submesh draws with the renderer's material of its index, the last one past the end, as the bake reads it.
-        RayTracingMaterialConstants NativeSectionMaterial(in NativeRenderer entry, int subMesh)
+        private RayTracingMaterialConstants NativeSectionMaterial(in NativeRenderer entry, int subMesh)
         {
             Material[] materials = entry.materials;
             Material material = materials != null && materials.Length > 0 ? materials[Mathf.Min(subMesh, materials.Length - 1)] : null;
@@ -790,7 +790,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // A material's constants, read once per sync; material is null when only its entity ID is known.
-        RayTracingMaterialConstants ResolveMaterialConstants(ulong materialId, Material material)
+        private RayTracingMaterialConstants ResolveMaterialConstants(ulong materialId, Material material)
         {
             if (!m_MaterialConstants.TryGetValue(materialId, out RayTracingMaterialConstants constants))
             {
@@ -805,13 +805,13 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // One section's record: its owner's record with the section's geometry ranges and material constants.
-        RayTracingInstanceRecord SectionRecord(in RayTracingInstanceRecord ownerRecord, int geometry, in RayTracingMaterialConstants material)
+        private RayTracingInstanceRecord SectionRecord(in RayTracingInstanceRecord ownerRecord, int geometry, in RayTracingMaterialConstants material)
         {
             m_GeometryTable.GetBases(geometry, out uint vertexBase, out uint indexBase);
             return ownerRecord.WithSection(vertexBase, indexBase, material);
         }
 
-        Mesh ResolveCachedMesh(ulong meshUnityId)
+        private Mesh ResolveCachedMesh(ulong meshUnityId)
         {
             if (meshUnityId == 0 || meshUnityId == ulong.MaxValue)
             {
@@ -829,7 +829,7 @@ namespace InfinityTech.Rendering.Pipeline
             return resolved;
         }
 
-        int AllocateInstanceSlot(in RayTracingInstanceRecord record, in Matrix4x4 matrix)
+        private int AllocateInstanceSlot(in RayTracingInstanceRecord record, in Matrix4x4 matrix)
         {
             int slot;
             RayTracingInstanceTransform transform = RayTracingInstanceTransform.FromMatrix(matrix);
@@ -851,7 +851,7 @@ namespace InfinityTech.Rendering.Pipeline
             return slot;
         }
 
-        void MarkTransformsDirty(int first, int end)
+        private void MarkTransformsDirty(int first, int end)
         {
             if (end > first)
             {
@@ -861,7 +861,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // The record carries the section's geometry ranges: its geometry is acquired before and released with the instance.
-        int AddAccelInstance(Mesh mesh, int subMesh, in Matrix4x4 matrix, uint mask, in RayTracingInstanceRecord record, out int slot)
+        private int AddAccelInstance(Mesh mesh, int subMesh, in Matrix4x4 matrix, uint mask, in RayTracingInstanceRecord record, out int slot)
         {
             slot = AllocateInstanceSlot(record, matrix);
             if (m_Accel == null)
@@ -878,7 +878,7 @@ namespace InfinityTech.Rendering.Pipeline
             return m_Accel.AddInstance(desc);
         }
 
-        void UpdateAccelRecord(int handle, int slot, uint mask, in RayTracingInstanceRecord record)
+        private void UpdateAccelRecord(int handle, int slot, uint mask, in RayTracingInstanceRecord record)
         {
             m_InstanceRecords[slot] = record;
             m_InstanceRecordsDirty = true;
@@ -888,7 +888,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void UpdateAccelTransform(int handle, int slot, in Matrix4x4 matrix)
+        private void UpdateAccelTransform(int handle, int slot, in Matrix4x4 matrix)
         {
             m_InstanceTransforms[slot] = RayTracingInstanceTransform.FromMatrix(matrix);
             MarkTransformsDirty(slot, slot + 1);
@@ -898,7 +898,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void RemoveAccelInstance(int handle, int slot, int geometry)
+        private void RemoveAccelInstance(int handle, int slot, int geometry)
         {
             m_RetiredInstanceSlots.Add(slot);
             m_GeometryTable.Release(geometry);
@@ -930,7 +930,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // True when the buffer was replaced: it holds nothing yet.
-        bool PrepareInstanceBuffer(ref BufferHandle bufferHandle, int slotCount, int stride, string name)
+        private bool PrepareInstanceBuffer(ref BufferHandle bufferHandle, int slotCount, int stride, string name)
         {
             if (m_ResourcePool == null)
             {
@@ -955,9 +955,9 @@ namespace InfinityTech.Rendering.Pipeline
         // cleaned nothing.
         internal IRGPassQueueObserver instanceUploadObserver => m_InstanceUploadObserver;
 
-        sealed class InstanceUploadObserver : IRGPassQueueObserver
+        private sealed class InstanceUploadObserver : IRGPassQueueObserver
         {
-            readonly InfinityRayTracingEnvironment m_Owner;
+            private readonly InfinityRayTracingEnvironment m_Owner;
 
             internal InstanceUploadObserver(InfinityRayTracingEnvironment owner)
             {
@@ -969,7 +969,7 @@ namespace InfinityTech.Rendering.Pipeline
             public void OnQueueFailed() { }
         }
 
-        void OnInstanceUploadQueued()
+        private void OnInstanceUploadQueued()
         {
             m_QueuedRecords = m_InstanceRecordsDirty;
             m_QueuedTransformFirst = m_DirtyTransformFirst;
@@ -1032,7 +1032,7 @@ namespace InfinityTech.Rendering.Pipeline
             return AcquireScratchBuffer(ref m_GlobalIlluminationTransportScratchHandle, ref m_FallbackGlobalIlluminationTransportScratch, "URTGlobalIlluminationTransportScratch", bytes);
         }
 
-        GraphicsBuffer AcquireScratchBuffer(ref BufferHandle bufferHandle, ref GraphicsBuffer fallbackBuffer, string bufferName, ulong bytes)
+        private GraphicsBuffer AcquireScratchBuffer(ref BufferHandle bufferHandle, ref GraphicsBuffer fallbackBuffer, string bufferName, ulong bytes)
         {
             int requiredCount = Mathf.Max(1, Mathf.CeilToInt(bytes / 4.0f));
             if (m_ResourcePool != null)
@@ -1122,7 +1122,7 @@ namespace InfinityTech.Rendering.Pipeline
             BlockReason = "URT environment was disposed.";
         }
 
-        void DisposeContextOnly()
+        private void DisposeContextOnly()
         {
             m_Shader = null;
             m_GlobalIlluminationVisibilityShader = null;

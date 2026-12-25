@@ -80,14 +80,14 @@ namespace InfinityTech.Rendering.Pipeline
     // direct GBuffer decals. Owns the material of Shaders/Utility/DecalTextureCopy.shader.
     internal sealed class DBufferPass
     {
-        static readonly ProfilingSampler s_UploadDecals = new ProfilingSampler("UploadDecalData");
-        static readonly ProfilingSampler s_CopyDecalTexture = new ProfilingSampler("CopyDecalTexture");
+        private static readonly ProfilingSampler s_UploadDecals = new ProfilingSampler("UploadDecalData");
+        private static readonly ProfilingSampler s_CopyDecalTexture = new ProfilingSampler("CopyDecalTexture");
 
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly DecalTextureArray m_Textures;
-        readonly DecalTextureProduction m_TextureProduction;
-        readonly Material m_CopyMaterial;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly DecalTextureArray m_Textures;
+        private readonly DecalTextureProduction m_TextureProduction;
+        private readonly Material m_CopyMaterial;
 
         internal DBufferPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings, DecalTextureArray textures)
         {
@@ -108,12 +108,12 @@ namespace InfinityTech.Rendering.Pipeline
             CoreUtils.Destroy(m_CopyMaterial);
         }
 
-        struct DecalUploadPassData
+        private struct DecalUploadPassData
         {
             public DecalContext context;
         }
 
-        struct DecalTextureCopyPassData
+        private struct DecalTextureCopyPassData
         {
             public Material material;
             public int shaderPass;
@@ -122,20 +122,20 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // The copies of one camera are produced once its last copy pass is queued.
-        sealed class DecalTextureProduction : IRGPassQueueObserver
+        private sealed class DecalTextureProduction : IRGPassQueueObserver
         {
             public DecalTextureArray textures;
             public void OnQueueFailed() { }
             public void OnQueued() => textures.MarkRecordedProduced();
         }
 
-        struct DBufferPassData
+        private struct DBufferPassData
         {
             public RGRendererListHandle rendererListHandle;
             public RGTextureHandle depthTextureHandle;
         }
 
-        struct DirectDecalPassData
+        private struct DirectDecalPassData
         {
             public RGRendererListHandle rendererListHandle;
             public RGTextureHandle depthTextureHandle;
@@ -158,7 +158,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Imports the texture arrays of the clustered decal maps and copies the maps that entered a slice or changed (once
         // per frame across cameras) into every mip of their slices: one raster pass per mip, bound to that mip and slice.
-        void UploadDecalTextures()
+        private void UploadDecalTextures()
         {
             for (int channel = 0; channel < DecalTextureArray.ChannelCount; ++channel)
             {
@@ -326,7 +326,7 @@ namespace InfinityTech.Rendering.Pipeline
             RecordDirectDecalReplacePass(context, CustomSamplerId.RasterDirectDecalReplaceB, InfinityPassIDs.RasterDirectDecalReplaceBPass, gBufferBHandle, depthTextureHandle);
         }
 
-        void RecordDirectDecalReplacePass(in ViewContext context, CustomSamplerId samplerId, ShaderTagId passTag, RGTextureHandle colorTargetHandle, RGTextureHandle depthTextureHandle)
+        private void RecordDirectDecalReplacePass(in ViewContext context, CustomSamplerId samplerId, ShaderTagId passTag, RGTextureHandle colorTargetHandle, RGTextureHandle depthTextureHandle)
         {
             RGRendererListHandle rendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, passTag,
                 new RenderQueueRange(2000, 2449), SortingCriteria.RendererPriority | SortingCriteria.CommonOpaque, PerObjectData.None, m_Settings.enableInstanceBatch));

@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // matrices CameraUniform uploads. The matrix comes from a real Camera, built the way CameraUniform builds it.
     public class ViewUniformAccessorGpuTests
     {
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/ViewUniformContract.compute";
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/ViewUniformContract.compute";
 
         [Test]
         public void Accessors_ReadTheCameraFromItsMatrices([Values(false, true)] bool orthographic)
@@ -53,7 +53,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void AssertNear(Vector3 expected, Vector4 actual, string what)
+        private static void AssertNear(Vector3 expected, Vector4 actual, string what)
         {
             Assert.That(Vector3.Distance(expected, actual), Is.LessThan(1e-4f), $"{what}: expected {expected}, read {actual}");
         }

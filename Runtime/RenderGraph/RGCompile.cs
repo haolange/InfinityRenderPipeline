@@ -17,7 +17,7 @@ namespace InfinityTech.Rendering.RenderGraph
         void Clear();
     }
 
-    sealed class RGProfileScope
+    internal sealed class RGProfileScope
     {
         public ProfilingSampler sampler;
         public readonly List<IRGPass> passes = new List<IRGPass>(8);
@@ -175,25 +175,25 @@ namespace InfinityTech.Rendering.RenderGraph
 
     public partial class RGBuilder
     {
-        struct RGCullItem
+        private struct RGCullItem
         {
             public int type;
             public int index;
         }
 
-        readonly List<RGCullItem> m_CullStack = new List<RGCullItem>(32);
-        readonly List<(int first, int last)> m_SegmentRanges = new List<(int first, int last)>(8);
-        readonly List<int> m_ProfileIndices = new List<int>(8);
-        readonly List<int> m_SegmentPasses = new List<int>(16);
+        private readonly List<RGCullItem> m_CullStack = new List<RGCullItem>(32);
+        private readonly List<(int first, int last)> m_SegmentRanges = new List<(int first, int last)>(8);
+        private readonly List<int> m_ProfileIndices = new List<int>(8);
+        private readonly List<int> m_SegmentPasses = new List<int>(16);
         // Physical keys released so far in the open segment.
-        readonly HashSet<long> m_SegmentReleases = new HashSet<long>();
+        private readonly HashSet<long> m_SegmentReleases = new HashSet<long>();
         // (effective create pass, physical key) of every created resource, ordered by pass.
-        readonly List<(int pass, long key)> m_SegmentCreates = new List<(int pass, long key)>(32);
-        static readonly Comparison<(int pass, long key)> s_ByCreatePass = (a, b) => a.pass.CompareTo(b.pass);
-        readonly int[][] m_PassLocalOwners = { Array.Empty<int>(), Array.Empty<int>() };
-        readonly Stack<RGProfileScope> m_ScopePool = new Stack<RGProfileScope>(8);
+        private readonly List<(int pass, long key)> m_SegmentCreates = new List<(int pass, long key)>(32);
+        private static readonly Comparison<(int pass, long key)> s_ByCreatePass = (a, b) => a.pass.CompareTo(b.pass);
+        private readonly int[][] m_PassLocalOwners = { Array.Empty<int>(), Array.Empty<int>() };
+        private readonly Stack<RGProfileScope> m_ScopePool = new Stack<RGProfileScope>(8);
 
-        bool IsAttachmentRaster(IRGPass pass)
+        private bool IsAttachmentRaster(IRGPass pass)
         {
             if (pass.passType != EPassType.Raster || !pass.enableNativeRenderPass)
             {
@@ -202,7 +202,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return pass.depthBufferHandle.IsValid() || pass.colorBufferMaxIndex >= 0 || CanUseNativeInputAttachments(pass);
         }
 
-        static void Ensure(ref int[] values, int count)
+        private static void Ensure(ref int[] values, int count)
         {
             if (values.Length < count)
             {
@@ -210,7 +210,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        static bool PassTouches(List<RGResourceHandle>[] lists, in RGResourceHandle handle)
+        private static bool PassTouches(List<RGResourceHandle>[] lists, in RGResourceHandle handle)
         {
             List<RGResourceHandle> list = lists[(int)handle.type];
             for (int i = 0; i < list.Count; ++i)
@@ -227,7 +227,7 @@ namespace InfinityTech.Rendering.RenderGraph
         // input, at the start of the native group that contains its first consumer, so it does not split that group.
         // Passes that share that insertion point are ordered by their own read/write edges. Creation order breaks ties.
         // A pass with no consumer is inserted after its inputs and then follows ordinary culling.
-        void PlaceDeclaredPasses()
+        private void PlaceDeclaredPasses()
         {
             int declared = m_DeclaredPasses.Count;
             if (declared == 0)
@@ -420,7 +420,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
         // A dependency whose passes share an insertion point is ordered here. Creation order remains the order when
         // there is no dependency. A writer that cannot sit at or before the reader's group limit has already thrown.
-        void RecordDeclaredEdges(int declared)
+        private void RecordDeclaredEdges(int declared)
         {
             m_DeclaredEdgeCount = 0;
             for (int i = 0; i < declared; ++i)
@@ -449,7 +449,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void AddDeclaredEdge(int before, int after)
+        private void AddDeclaredEdge(int before, int after)
         {
             for (int edge = 0; edge < m_DeclaredEdgeCount; ++edge)
             {
@@ -466,7 +466,7 @@ namespace InfinityTech.Rendering.RenderGraph
             m_DeclaredEdgeCount = count;
         }
 
-        void OrderDeclaredDependencies(int declared)
+        private void OrderDeclaredDependencies(int declared)
         {
             int start = 0;
             while (start < declared)
@@ -485,7 +485,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void OrderOneInsertPoint(int start, int end)
+        private void OrderOneInsertPoint(int start, int end)
         {
             int span = end - start;
             for (int guard = 0; guard < span * span; ++guard)
@@ -515,7 +515,7 @@ namespace InfinityTech.Rendering.RenderGraph
             throw new InvalidOperationException("Declared passes read each other's outputs in a cycle.");
         }
 
-        int DeclaredPosition(int declaredIndex, int start, int end)
+        private int DeclaredPosition(int declaredIndex, int start, int end)
         {
             for (int i = start; i < end; ++i)
             {
@@ -527,7 +527,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return -1;
         }
 
-        RGNativePassGroup RentProvisionalGroup()
+        private RGNativePassGroup RentProvisionalGroup()
         {
             for (int i = 0; i < m_ProvisionalGroups.Count; ++i)
             {
@@ -542,9 +542,9 @@ namespace InfinityTech.Rendering.RenderGraph
             return created;
         }
 
-        static string PassLabel(IRGPass pass) => string.IsNullOrEmpty(pass.name) ? "declared pass" : pass.name;
+        private static string PassLabel(IRGPass pass) => string.IsNullOrEmpty(pass.name) ? "declared pass" : pass.name;
 
-        void BuildProvisionalGroupStarts(int count)
+        private void BuildProvisionalGroupStarts(int count)
         {
             for (int i = 0; i < m_ProvisionalGroups.Count; ++i)
             {
@@ -578,7 +578,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void CompilePass()
+        private void CompilePass()
         {
             using (RGCpuMarkers.s_CompilePlace.Auto())
             {
@@ -626,14 +626,14 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void RunLiveness()
+        private void RunLiveness()
         {
             InitializeCompileData();
             CountPassReference();
             CullingUnusedPass();
         }
 
-        void InitializeCompileData()
+        private void InitializeCompileData()
         {
             for (int type = 0; type < (int)ERGResourceType.Max; ++type)
                 InitResourceInfoData(m_ResourcesCompileInfos[type], m_Resources.GetResourceCount(type));
@@ -643,14 +643,14 @@ namespace InfinityTech.Rendering.RenderGraph
                 m_PassCompileInfos[i].Reset(m_PassList[i], m_AsyncComputeSupported);
         }
 
-        void InitResourceInfoData(DynamicArray<RGResourceCompileInfo> resourceInfos, int count)
+        private void InitResourceInfoData(DynamicArray<RGResourceCompileInfo> resourceInfos, int count)
         {
             resourceInfos.Resize(count);
             for (int i = 0; i < resourceInfos.size; ++i)
                 resourceInfos[i].Reset();
         }
 
-        void CountPassReference()
+        private void CountPassReference()
         {
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
@@ -689,7 +689,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void CullingUnusedPass()
+        private void CullingUnusedPass()
         {
             m_CullStack.Clear();
             for (int type = 0; type < (int)ERGResourceType.Max; ++type)
@@ -731,7 +731,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void CloseRead(int type, int index)
+        private void CloseRead(int type, int index)
         {
             ref RGResourceCompileInfo info = ref m_ResourcesCompileInfos[type][index];
             info.refCount--;
@@ -739,7 +739,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 m_CullStack.Add(new RGCullItem { type = type, index = index });
         }
 
-        void UpdatePassSynchronization(ref RGPassCompileInfo currentPassInfo, ref RGPassCompileInfo producerPassInfo, int currentPassIndex, int lastProducer, ref int lastSyncIndex)
+        private void UpdatePassSynchronization(ref RGPassCompileInfo currentPassInfo, ref RGPassCompileInfo producerPassInfo, int currentPassIndex, int lastProducer, ref int lastSyncIndex)
         {
             lastSyncIndex = lastProducer;
             currentPassInfo.syncToPassIndex = lastProducer;
@@ -748,7 +748,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 producerPassInfo.syncFromPassIndex = currentPassIndex;
         }
 
-        void UpdateResourceSynchronization(ref int lastGraphicsPipeSync, ref int lastComputePipeSync, int currentPassIndex, in RGResourceCompileInfo resourceInfo, bool writesResource)
+        private void UpdateResourceSynchronization(ref int lastGraphicsPipeSync, ref int lastComputePipeSync, int currentPassIndex, in RGResourceCompileInfo resourceInfo, bool writesResource)
         {
             ref RGPassCompileInfo current = ref m_PassCompileInfos[currentPassIndex];
             int dependency = -1;
@@ -786,7 +786,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 UpdatePassSynchronization(ref current, ref m_PassCompileInfos[dependency], currentPassIndex, dependency, ref lastComputePipeSync);
         }
 
-        int GetLatestValidReadIndex(in RGResourceCompileInfo resourceInfo)
+        private int GetLatestValidReadIndex(in RGResourceCompileInfo resourceInfo)
         {
             for (int i = resourceInfo.consumers.Count - 1; i >= 0; --i)
             {
@@ -796,7 +796,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return -1;
         }
 
-        int GetFirstValidWriteIndex(in RGResourceCompileInfo resourceInfo)
+        private int GetFirstValidWriteIndex(in RGResourceCompileInfo resourceInfo)
         {
             for (int i = 0; i < resourceInfo.producers.Count; ++i)
             {
@@ -806,7 +806,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return -1;
         }
 
-        int GetLatestValidWriteIndex(in RGResourceCompileInfo resourceInfo)
+        private int GetLatestValidWriteIndex(in RGResourceCompileInfo resourceInfo)
         {
             for (int i = resourceInfo.producers.Count - 1; i >= 0; --i)
             {
@@ -816,12 +816,12 @@ namespace InfinityTech.Rendering.RenderGraph
             return -1;
         }
 
-        int LastUse(in RGResourceCompileInfo resourceInfo)
+        private int LastUse(in RGResourceCompileInfo resourceInfo)
         {
             return Math.Max(GetLatestValidReadIndex(resourceInfo), GetLatestValidWriteIndex(resourceInfo));
         }
 
-        void UpdateResource()
+        private void UpdateResource()
         {
             int lastComputePipeSync = -1;
             int lastGraphicsPipeSync = -1;
@@ -889,7 +889,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void RecordLastQueueUse(ref RGResourceCompileInfo resource, int passIndex)
+        private void RecordLastQueueUse(ref RGResourceCompileInfo resource, int passIndex)
         {
             ref RGPassCompileInfo pass = ref m_PassCompileInfos[passIndex];
             if (pass.culled)
@@ -919,7 +919,7 @@ namespace InfinityTech.Rendering.RenderGraph
             };
         }
 
-        void CompileRendererLists()
+        private void CompileRendererLists()
         {
             m_RendererListRecords.ClearConsumers();
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
@@ -944,7 +944,7 @@ namespace InfinityTech.Rendering.RenderGraph
             m_RendererListRecords.ReleaseUnused();
         }
 
-        bool TryAttachmentSize(in RGTextureHandle textureHandle, out int width, out int height, out int samples)
+        private bool TryAttachmentSize(in RGTextureHandle textureHandle, out int width, out int height, out int samples)
         {
             TextureDescriptor descriptor = m_Resources.GetTextureDescriptor(textureHandle.handle);
             width = descriptor.physicalWidth;
@@ -953,12 +953,12 @@ namespace InfinityTech.Rendering.RenderGraph
             return width > 0 && height > 0;
         }
 
-        static bool SameResource(in RGTextureHandle aHandle, in RGTextureHandle bHandle)
+        private static bool SameResource(in RGTextureHandle aHandle, in RGTextureHandle bHandle)
         {
             return aHandle.IsValid() && aHandle.handle.Equals(bHandle.handle);
         }
 
-        static bool ContainsResource(List<RGResourceHandle> list, in RGResourceHandle targetHandle)
+        private static bool ContainsResource(List<RGResourceHandle> list, in RGResourceHandle targetHandle)
         {
             for (int i = 0; i < list.Count; ++i)
             {
@@ -970,7 +970,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return false;
         }
 
-        bool IsDepthTexture(in RGTextureHandle textureHandle)
+        private bool IsDepthTexture(in RGTextureHandle textureHandle)
         {
             TextureDescriptor descriptor = m_Resources.GetTextureDescriptor(textureHandle.handle);
             return descriptor.colorFormat == GraphicsFormat.None
@@ -978,7 +978,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 : GraphicsFormatUtility.IsDepthFormat(descriptor.colorFormat);
         }
 
-        bool CanUseNativeInputAttachments(IRGPass pass)
+        private bool CanUseNativeInputAttachments(IRGPass pass)
         {
             if (pass.inputAttachmentMaxIndex < 0 || !pass.enableNativeRenderPass || !m_ColorInputAttachmentSupported)
             {
@@ -1002,7 +1002,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return true;
         }
 
-        bool Samples(IRGPass pass, in RGTextureHandle textureHandle)
+        private bool Samples(IRGPass pass, in RGTextureHandle textureHandle)
         {
             if (ContainsResource(pass.sampledResources, textureHandle.handle))
             {
@@ -1021,7 +1021,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return false;
         }
 
-        bool IsNativeRaster(int passIndex)
+        private bool IsNativeRaster(int passIndex)
         {
             ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
             if (info.culled || info.pass.passType != EPassType.Raster || !info.pass.enableNativeRenderPass)
@@ -1038,7 +1038,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return info.pass.depthBufferHandle.IsValid() || info.pass.colorBufferMaxIndex >= 0 || CanUseNativeInputAttachments(info.pass);
         }
 
-        int FindAttachment(RGNativePassGroup group, in RGTextureHandle textureHandle)
+        private int FindAttachment(RGNativePassGroup group, in RGTextureHandle textureHandle)
         {
             for (int i = 0; i < group.attachments.Count; ++i)
                 if (SameResource(group.attachments[i].textureHandle, textureHandle))
@@ -1049,9 +1049,9 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         // BeginRenderPass asserts numAttachments <= kMaxSupportedRenderTargets. Depth counts.
-        const int kMaxNativePassAttachments = 8;
+        private const int kMaxNativePassAttachments = 8;
 
-        bool TryAddAttachment(RGNativePassGroup group, in RGTextureHandle textureHandle, RenderBufferLoadAction load, RenderBufferStoreAction store, bool depth, out int attachmentIndex)
+        private bool TryAddAttachment(RGNativePassGroup group, in RGTextureHandle textureHandle, RenderBufferLoadAction load, RenderBufferStoreAction store, bool depth, out int attachmentIndex)
         {
             attachmentIndex = FindAttachment(group, textureHandle);
             if (attachmentIndex >= 0)
@@ -1124,7 +1124,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return true;
         }
 
-        bool TryJoinGroup(RGNativePassGroup group, int passIndex)
+        private bool TryJoinGroup(RGNativePassGroup group, int passIndex)
         {
             ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
             if (info.segment >= 0 && group.subpasses.Count > 0)
@@ -1138,7 +1138,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return TryJoinPass(group, info.pass);
         }
 
-        bool ValidateJoinAttachment(RGNativePassGroup group, in RGTextureHandle candidateHandle, bool depth,
+        private bool ValidateJoinAttachment(RGNativePassGroup group, in RGTextureHandle candidateHandle, bool depth,
             ref bool hasSize, ref int refWidth, ref int refHeight, ref int refSamples,
             ref bool hasDepth, ref RGTextureHandle depthCandidateHandle)
         {
@@ -1183,7 +1183,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
         // Attachment rules shared by the compiled groups and the provisional groups that place declared passes.
         // A failure returns before any attachment is added.
-        bool TryJoinPass(RGNativePassGroup group, IRGPass pass)
+        private bool TryJoinPass(RGNativePassGroup group, IRGPass pass)
         {
             for (int i = 0; i <= pass.colorBufferMaxIndex; ++i)
                 if (!pass.colorBuffersHandle[i].IsValid())
@@ -1330,7 +1330,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return true;
         }
 
-        void PushSubpass(RGNativePassGroup group, int passIndex)
+        private void PushSubpass(RGNativePassGroup group, int passIndex)
         {
             IRGPass pass = m_PassCompileInfos[passIndex].pass;
             bool useNativeInputs = CanUseNativeInputAttachments(pass);
@@ -1360,7 +1360,7 @@ namespace InfinityTech.Rendering.RenderGraph
             group.subpasses.Add(subpass);
         }
 
-        RGNativePassGroup RentGroup()
+        private RGNativePassGroup RentGroup()
         {
             for (int i = 0; i < m_NativeGroups.Count; ++i)
             {
@@ -1372,7 +1372,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return group;
         }
 
-        void BuildNativeGroups()
+        private void BuildNativeGroups()
         {
             for (int i = 0; i < m_NativeGroups.Count; ++i)
             {
@@ -1421,7 +1421,7 @@ namespace InfinityTech.Rendering.RenderGraph
             AssignGroupIndices();
         }
 
-        void AssignGroupIndices()
+        private void AssignGroupIndices()
         {
             for (int groupIndex = 0; groupIndex < m_NativeGroups.Count; ++groupIndex)
             {
@@ -1439,7 +1439,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        static bool PassUsesTexture(in RGPassCompileInfo info, int textureIndex)
+        private static bool PassUsesTexture(in RGPassCompileInfo info, int textureIndex)
         {
             IRGPass pass = info.pass;
             if (pass.depthBufferHandle.IsValid() && pass.depthBufferHandle.handle.index == textureIndex)
@@ -1462,7 +1462,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return false;
         }
 
-        void BuildSegments()
+        private void BuildSegments()
         {
             int segment = -1;
             bool open = false;
@@ -1513,7 +1513,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
         // The pool hands a released allocation to the next create of the same physical descriptor. A segment is queued as a
         // unit, so a create that would take an allocation released earlier in the open segment starts a new segment.
-        long PhysicalKey(int type, int index)
+        private long PhysicalKey(int type, int index)
         {
             if (type == (int)ERGResourceType.Buffer)
             {
@@ -1524,7 +1524,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
         // Resources created inside a native render-pass group hoist to the group's first pass (HoistGroupCreates);
         // segment planning uses that position so a hoisted create that overlaps an earlier release splits cleanly.
-        int EffectiveCreatePass(int createPass, int type, int index)
+        private int EffectiveCreatePass(int createPass, int type, int index)
         {
             int effective = createPass;
             if (createPass >= 0 && createPass < m_PassCompileInfos.size)
@@ -1559,7 +1559,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return effective;
         }
 
-        void CollectSegmentCreates()
+        private void CollectSegmentCreates()
         {
             m_SegmentCreates.Clear();
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
@@ -1576,7 +1576,7 @@ namespace InfinityTech.Rendering.RenderGraph
             m_SegmentCreates.Sort(s_ByCreatePass);
         }
 
-        bool CreatesReleasedPhysical(int passIndex, ref int cursor)
+        private bool CreatesReleasedPhysical(int passIndex, ref int cursor)
         {
             bool conflict = false;
             for (; cursor < m_SegmentCreates.Count && m_SegmentCreates[cursor].pass <= passIndex; ++cursor)
@@ -1586,7 +1586,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return conflict;
         }
 
-        void NoteReleases(int passIndex)
+        private void NoteReleases(int passIndex)
         {
             ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
             for (int type = 0; type < (int)ERGResourceType.Max; ++type)
@@ -1598,7 +1598,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void ConformGroupsToSegments()
+        private void ConformGroupsToSegments()
         {
             bool spans = false;
             for (int i = 0; i < m_NativeGroups.Count; ++i)
@@ -1696,7 +1696,7 @@ namespace InfinityTech.Rendering.RenderGraph
             AssignGroupIndices();
         }
 
-        void HoistGroupCreates()
+        private void HoistGroupCreates()
         {
             for (int groupIndex = 0; groupIndex < m_NativeGroups.Count; ++groupIndex)
             {
@@ -1758,7 +1758,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
         // Graphics fences, completion fences and resource releases must execute after EndRenderPass on the group's
         // last subpass; emitting a fence inside an active BeginRenderPass corrupts D3D12 command list render-pass state.
-        void DeferGroupFencesAndReleases()
+        private void DeferGroupFencesAndReleases()
         {
             for (int groupIndex = 0; groupIndex < m_NativeGroups.Count; ++groupIndex)
             {
@@ -1841,7 +1841,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        RenderBufferStoreAction EffectiveStore(in RGTextureHandle textureHandle, RenderBufferStoreAction declared, int passIndex)
+        private RenderBufferStoreAction EffectiveStore(in RGTextureHandle textureHandle, RenderBufferStoreAction declared, int passIndex)
         {
             if (declared != RenderBufferStoreAction.Store || !textureHandle.IsValid() || m_Resources.IsResourceImported(textureHandle.handle))
                 return declared;
@@ -1861,7 +1861,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return EffectiveStore(pass.depthBufferHandle, pass.depthBufferAction.storeAction, passIndex);
         }
 
-        void ApplyMemoryless()
+        private void ApplyMemoryless()
         {
             if (!GraphicsConventions.SupportsMemorylessRenderTargets)
             {
@@ -1913,7 +1913,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        bool CheckMemorylessUsers(List<int> passIndices, in RGTextureHandle textureHandle, int textureIndex, ref int group, ref bool attachmentOnly, ref bool hasLiveUse)
+        private bool CheckMemorylessUsers(List<int> passIndices, in RGTextureHandle textureHandle, int textureIndex, ref int group, ref bool attachmentOnly, ref bool hasLiveUse)
         {
             for (int i = 0; i < passIndices.Count; ++i)
             {
@@ -1942,12 +1942,12 @@ namespace InfinityTech.Rendering.RenderGraph
             return true;
         }
 
-        void SetTextureDescriptor(int index, in TextureDescriptor descriptor)
+        private void SetTextureDescriptor(int index, in TextureDescriptor descriptor)
         {
             m_Resources.SetTextureDescriptor(index, descriptor);
         }
 
-        void BakeProfileMarkers()
+        private void BakeProfileMarkers()
         {
             for (int scopeIndex = 0; scopeIndex < m_ProfileScopes.Count; ++scopeIndex)
             {
@@ -1993,7 +1993,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         // Keep BeginSample/EndSample strictly outside native render pass boundaries unless a run begins and ends inside the same subpass.
-        void EmitProfileRun(int runStart, int runEnd, ProfilingSampler sampler)
+        private void EmitProfileRun(int runStart, int runEnd, ProfilingSampler sampler)
         {
             while (runStart <= runEnd && m_PassCompileInfos[runStart].mergeGroup >= 0 && !m_PassCompileInfos[runStart].mergeFirst)
             {
@@ -2014,7 +2014,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void ValidateGraph()
+        private void ValidateGraph()
         {
             RecordPassLocalOwners();
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
@@ -2035,7 +2035,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void ValidateNativeGroupPass(in RGPassCompileInfo info)
+        private void ValidateNativeGroupPass(in RGPassCompileInfo info)
         {
             if (!info.mergeFirst)
             {
@@ -2073,7 +2073,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         // Each pass-local (temporal) resource has one live owner, recorded once; any other live pass using it is an error.
-        void RecordPassLocalOwners()
+        private void RecordPassLocalOwners()
         {
             for (int type = 0; type < (int)ERGResourceType.Max; ++type)
             {
@@ -2104,7 +2104,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void ValidatePassLocal(IRGPass pass, int passIndex)
+        private void ValidatePassLocal(IRGPass pass, int passIndex)
         {
             for (int type = 0; type < (int)ERGResourceType.Max; ++type)
             {
@@ -2115,14 +2115,14 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void RequirePassLocalOwner(in RGResourceHandle handle, IRGPass pass, int passIndex)
+        private void RequirePassLocalOwner(in RGResourceHandle handle, IRGPass pass, int passIndex)
         {
             int owner = m_PassLocalOwners[handle.iType][handle.index];
             if (owner >= 0 && owner != passIndex)
                 throw new InvalidOperationException($"Pass-local resource {m_Resources.GetResourceName(handle)} is used by '{pass.name}' but belongs to '{m_PassCompileInfos[owner].pass.name}'.");
         }
 
-        void ValidateReads(IRGPass pass, int passIndex)
+        private void ValidateReads(IRGPass pass, int passIndex)
         {
             for (int type = 0; type < (int)ERGResourceType.Max; ++type)
             {
@@ -2139,7 +2139,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void ValidateAttachments(IRGPass pass, int passIndex)
+        private void ValidateAttachments(IRGPass pass, int passIndex)
         {
             if (pass.colorBufferMaxIndex > 0 && !pass.depthBufferHandle.IsValid())
                 throw new InvalidOperationException($"'{pass.name}' sets multiple color attachments without a depth buffer.");
@@ -2192,7 +2192,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        void RequireEarlierWrite(IRGPass pass, int passIndex, in RGResourceHandle handle)
+        private void RequireEarlierWrite(IRGPass pass, int passIndex, in RGResourceHandle handle)
         {
             if (m_Resources.IsResourceImported(handle))
             {

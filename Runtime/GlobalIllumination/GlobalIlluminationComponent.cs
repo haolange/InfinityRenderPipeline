@@ -27,14 +27,14 @@ namespace InfinityTech.Component
         // Advances when a registered volume's assets or cooked lights change (a bake, an Inspector edit): the residency
         // directory is built again, like on a membership change.
         internal static int s_ContentRevision;
-        ulong m_RegistryId;
+        private ulong m_RegistryId;
 
         public Vector3 size => m_Size;
 
         public float transportDistance => m_TransportDistance;
 
         [System.Serializable]
-        struct CookedLightList
+        private struct CookedLightList
         {
             public InfinityAdditionalLightData[] lights;
         }
@@ -69,7 +69,7 @@ namespace InfinityTech.Component
         }
 
         [System.Serializable]
-        struct CookedOwnerList
+        private struct CookedOwnerList
         {
             public CookedOwner[] owners;
         }
@@ -134,7 +134,7 @@ namespace InfinityTech.Component
         }
 
 #if UNITY_EDITOR
-        void OnValidate() => ++s_ContentRevision;
+        private void OnValidate() => ++s_ContentRevision;
 #endif
     }
 }

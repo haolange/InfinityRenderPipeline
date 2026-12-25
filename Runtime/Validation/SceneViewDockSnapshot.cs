@@ -11,22 +11,22 @@ namespace InfinityTech.Rendering.Pipeline
     // Unity's position setter undocks an EditorWindow. Restore its original tab owner as well as its pose.
     internal sealed class SceneViewDockSnapshot
     {
-        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        static readonly Type DockType = typeof(EditorWindow).Assembly.GetType("UnityEditor.DockArea", true);
-        static readonly FieldInfo Parent = typeof(EditorWindow).GetField("m_Parent", Flags)
+        private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        private static readonly Type DockType = typeof(EditorWindow).Assembly.GetType("UnityEditor.DockArea", true);
+        private static readonly FieldInfo Parent = typeof(EditorWindow).GetField("m_Parent", Flags)
             ?? throw new MissingFieldException("EditorWindow.m_Parent");
-        static readonly FieldInfo Panes = DockType.GetField("m_Panes", Flags)
+        private static readonly FieldInfo Panes = DockType.GetField("m_Panes", Flags)
             ?? throw new MissingFieldException("DockArea.m_Panes");
-        static readonly MethodInfo Remove = DockType.GetMethod("RemoveTab", Flags, null,
+        private static readonly MethodInfo Remove = DockType.GetMethod("RemoveTab", Flags, null,
             new[] { typeof(EditorWindow), typeof(bool), typeof(bool) }, null)
             ?? throw new MissingMethodException("DockArea.RemoveTab");
-        static readonly MethodInfo Add = DockType.GetMethod("AddTab", Flags, null,
+        private static readonly MethodInfo Add = DockType.GetMethod("AddTab", Flags, null,
             new[] { typeof(int), typeof(EditorWindow), typeof(bool) }, null)
             ?? throw new MissingMethodException("DockArea.AddTab");
-        readonly UnityEngine.Object m_Parent;
-        readonly int m_Index;
-        readonly bool m_Docked;
-        readonly Rect m_Position;
+        private readonly UnityEngine.Object m_Parent;
+        private readonly int m_Index;
+        private readonly bool m_Docked;
+        private readonly Rect m_Position;
 
         internal SceneViewDockSnapshot(SceneView view)
         {
@@ -64,7 +64,7 @@ namespace InfinityTech.Rendering.Pipeline
                 view.position = m_Position;
             }
         }
-        static void Move(EditorWindow view, UnityEngine.Object target, int index)
+        private static void Move(EditorWindow view, UnityEngine.Object target, int index)
         {
             if (target == null || !DockType.IsInstanceOfType(target))
             {

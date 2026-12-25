@@ -143,7 +143,7 @@ namespace InfinityTech.Rendering.Pipeline
 
     public sealed class InfinityDebugDisplaySettingsTimings
     {
-        bool m_RecordPassTimings;
+        private bool m_RecordPassTimings;
 
         // Turns the ProfilingSampler recorders of every pass on or off (ProfilingSampler.enableRecording).
         public bool recordPassTimings

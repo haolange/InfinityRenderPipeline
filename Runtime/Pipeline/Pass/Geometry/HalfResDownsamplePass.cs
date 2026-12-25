@@ -30,8 +30,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class HalfResDownsamplePass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal HalfResDownsamplePass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -39,7 +39,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct HalfResDownsamplePassData
+        private struct HalfResDownsamplePassData
         {
             public int2 halfResolution;
             public RGConstantsHandle parametersHandle;

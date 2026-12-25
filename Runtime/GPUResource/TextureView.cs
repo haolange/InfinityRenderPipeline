@@ -49,11 +49,11 @@ namespace InfinityTech.Rendering.GPUResource
     // Requests are speculative until the camera's frame transaction commits.
     public sealed class TextureCapacityState
     {
-        readonly int2[] m_Recent = new int2[3];
-        int2 m_Capacity, m_LastSize, m_PendingSize, m_PendingCapacity;
-        int m_Index, m_SmallFrames, m_PendingSmallFrames;
-        bool m_OrientationChanged;
-        static int Align(int value) => checked((value + 63) / 64 * 64);
+        private readonly int2[] m_Recent = new int2[3];
+        private int2 m_Capacity, m_LastSize, m_PendingSize, m_PendingCapacity;
+        private int m_Index, m_SmallFrames, m_PendingSmallFrames;
+        private bool m_OrientationChanged;
+        private static int Align(int value) => checked((value + 63) / 64 * 64);
         public int2 Prepare(int2 size)
         {
             if (math.any(size <= 0))

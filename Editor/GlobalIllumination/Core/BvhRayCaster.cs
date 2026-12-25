@@ -10,17 +10,17 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     public sealed class BvhRayCaster : IRayCaster
     {
-        struct Node
+        private struct Node
         {
             public Vector3 min, max;
             // Leaf: first triangle (in m_Order) and count; inner: left child index, count 0 (right is left + 1).
             public int first, count;
         }
 
-        readonly BakeScene m_Scene;
-        readonly List<Node> m_Nodes = new List<Node>();
-        readonly int[] m_Order;
-        readonly Vector3[] m_Centroids;
+        private readonly BakeScene m_Scene;
+        private readonly List<Node> m_Nodes = new List<Node>();
+        private readonly int[] m_Order;
+        private readonly Vector3[] m_Centroids;
 
         public BvhRayCaster(BakeScene scene)
         {
@@ -40,14 +40,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        void Corners(int triangle, out Vector3 a, out Vector3 b, out Vector3 c)
+        private void Corners(int triangle, out Vector3 a, out Vector3 b, out Vector3 c)
         {
             a = m_Scene.positions[m_Scene.indices[3 * triangle]];
             b = m_Scene.positions[m_Scene.indices[3 * triangle + 1]];
             c = m_Scene.positions[m_Scene.indices[3 * triangle + 2]];
         }
 
-        int Build(int first, int count)
+        private int Build(int first, int count)
         {
             var min = new Vector3(float.MaxValue);
             var max = new Vector3(float.MinValue);
@@ -77,13 +77,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return index;
         }
 
-        void BuildInto(int slot, int first, int count)
+        private void BuildInto(int slot, int first, int count)
         {
             int built = Build(first, count);
             m_Nodes[slot] = m_Nodes[built];
         }
 
-        static float Axis(Vector3 v, int axis) => axis == 0 ? v.X : axis == 1 ? v.Y : v.Z;
+        private static float Axis(Vector3 v, int axis) => axis == 0 ? v.X : axis == 1 ? v.Y : v.Z;
 
         public bool TraceClosest(Vector3 origin, Vector3 direction, float maxDistance, out RayHit hit)
         {
@@ -101,7 +101,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return hit.triangle >= 0;
         }
 
-        void Traverse(Vector3 origin, Vector3 direction, ref RayHit hit, bool any)
+        private void Traverse(Vector3 origin, Vector3 direction, ref RayHit hit, bool any)
         {
             if (m_Nodes.Count == 0)
             {
@@ -149,7 +149,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         // Slab test, one axis at a time. A ray parallel to an axis has an infinite inverse there: it hits the slab when its
         // origin lies within it (bounds included), and never through the 0 * infinity a vectorized form would compute for an
         // origin exactly on a bound, which is where lattice-aligned probes and grid-snapped geometry meet.
-        static bool HitsBox(Vector3 origin, Vector3 inverse, Vector3 min, Vector3 max, float maxDistance)
+        private static bool HitsBox(Vector3 origin, Vector3 inverse, Vector3 min, Vector3 max, float maxDistance)
         {
             float enter = 0.0f, exit = maxDistance;
             return Slab(origin.X, inverse.X, min.X, max.X, ref enter, ref exit)
@@ -157,7 +157,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 && Slab(origin.Z, inverse.Z, min.Z, max.Z, ref enter, ref exit);
         }
 
-        static bool Slab(float origin, float inverse, float min, float max, ref float enter, ref float exit)
+        private static bool Slab(float origin, float inverse, float min, float max, ref float enter, ref float exit)
         {
             if (float.IsInfinity(inverse))
             {
@@ -173,7 +173,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return enter <= exit;
         }
 
-        bool Intersect(int triangle, Vector3 origin, Vector3 direction, float maxDistance, out float t, out Vector3 normal)
+        private bool Intersect(int triangle, Vector3 origin, Vector3 direction, float maxDistance, out float t, out Vector3 normal)
         {
             Corners(triangle, out Vector3 a, out Vector3 b, out Vector3 c);
             Vector3 e1 = b - a, e2 = c - a;

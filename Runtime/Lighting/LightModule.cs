@@ -32,31 +32,31 @@ namespace InfinityTech.Rendering.LightPipeline
 
         // The longest own shadow distance of the committed local lights and the version it was derived at: the table's
         // revision (membership) and the lights' edit revision.
-        float m_LongestShadowDistance;
-        int m_LongestShadowDistanceTableRevision = -1;
-        int m_LongestShadowDistanceEditRevision = -1;
+        private float m_LongestShadowDistance;
+        private int m_LongestShadowDistanceTableRevision = -1;
+        private int m_LongestShadowDistanceEditRevision = -1;
 
         // The world light set, in committed table order: its lights, their records and poses, and the index of each light id.
         // Membership (every committed light) is rebuilt when the table publishes a new revision; records are packed again
         // when a light is edited (InfinityAdditionalLightData.s_Revision) or its native Light is switched on or off; poses,
         // the component's public fields and the native enabled state are read every frame. A light whose shape is invalid
         // stays a member without a usable record, so fixing the shape brings it back at the next edit revision.
-        readonly List<InfinityAdditionalLightData> m_WorldLights = new List<InfinityAdditionalLightData>(64);
-        readonly Dictionary<ulong, int> m_WorldIndexById = new Dictionary<ulong, int>(64);
-        NativeList<LightRecord> m_WorldRecords = new NativeList<LightRecord>(64, Allocator.Persistent);
+        private readonly List<InfinityAdditionalLightData> m_WorldLights = new List<InfinityAdditionalLightData>(64);
+        private readonly Dictionary<ulong, int> m_WorldIndexById = new Dictionary<ulong, int>(64);
+        private NativeList<LightRecord> m_WorldRecords = new NativeList<LightRecord>(64, Allocator.Persistent);
         // Per world light: the native culling mask (read again at repack, the edit rate) and the visibility hash of its pose.
-        readonly List<int> m_WorldCullingMasks = new List<int>(64);
-        readonly List<ulong> m_WorldVisibilityHashes = new List<ulong>(64);
+        private readonly List<int> m_WorldCullingMasks = new List<int>(64);
+        private readonly List<ulong> m_WorldVisibilityHashes = new List<ulong>(64);
         // Per world light: the shape packed into a record, and the native Light is enabled (a disabled light keeps its
         // record with zero radiance, so world readers that do not cull, such as global illumination, drop it).
-        readonly List<bool> m_WorldValid = new List<bool>(64);
-        readonly List<bool> m_WorldEnabled = new List<bool>(64);
-        int m_FirstDirectionalIndex = -1;
-        NativeArray<float4x4> m_WorldPoses;
-        TransformAccessArray m_WorldTransforms;
-        int m_WorldTableRevision = -1;
-        int m_WorldEditRevision = -1;
-        int m_WorldSunIndex = -1;
+        private readonly List<bool> m_WorldValid = new List<bool>(64);
+        private readonly List<bool> m_WorldEnabled = new List<bool>(64);
+        private int m_FirstDirectionalIndex = -1;
+        private NativeArray<float4x4> m_WorldPoses;
+        private TransformAccessArray m_WorldTransforms;
+        private int m_WorldTableRevision = -1;
+        private int m_WorldEditRevision = -1;
+        private int m_WorldSunIndex = -1;
 
         // Committed lights, their records (world pose, no distance fade, no per-view fields) and the world sun:
         // RenderSettings.sun when it is a usable directional light of the set, otherwise the first one; -1 without one.
@@ -165,7 +165,7 @@ namespace InfinityTech.Rendering.LightPipeline
             m_WorldSunIndex = sunIndex >= 0 && m_WorldRecords[sunIndex].IsDirectional ? sunIndex : m_FirstDirectionalIndex;
         }
 
-        void RebuildWorldMembership()
+        private void RebuildWorldMembership()
         {
             m_WorldLights.Clear();
             m_WorldIndexById.Clear();

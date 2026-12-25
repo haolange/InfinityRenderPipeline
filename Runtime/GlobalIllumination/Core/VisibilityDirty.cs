@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return OverlapsAlong(u, widen, pageMin, pageMax, occluderMin, occluderMax) && OverlapsAlong(v, widen, pageMin, pageMax, occluderMin, occluderMax);
         }
 
-        static bool OverlapsAlong(Vector3 axis, float widen, Vector3 aMin, Vector3 aMax, Vector3 bMin, Vector3 bMax)
+        private static bool OverlapsAlong(Vector3 axis, float widen, Vector3 aMin, Vector3 aMax, Vector3 bMin, Vector3 bMax)
         {
             Interval(axis, aMin, aMax, out float aLow, out float aHigh);
             Interval(axis, bMin, bMax, out float bLow, out float bHigh);
@@ -48,7 +48,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         }
 
         // The projection of a box on an axis.
-        static void Interval(Vector3 axis, Vector3 min, Vector3 max, out float low, out float high)
+        private static void Interval(Vector3 axis, Vector3 min, Vector3 max, out float low, out float high)
         {
             Vector3 center = (min + max) * 0.5f;
             Vector3 extent = (max - min) * 0.5f;
@@ -58,7 +58,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             high = c + r;
         }
 
-        static bool Overlaps(Vector3 aMin, Vector3 aMax, Vector3 bMin, Vector3 bMax)
+        private static bool Overlaps(Vector3 aMin, Vector3 aMax, Vector3 bMin, Vector3 bMax)
             => aMin.X <= bMax.X && aMax.X >= bMin.X && aMin.Y <= bMax.Y && aMax.Y >= bMin.Y && aMin.Z <= bMax.Z && aMax.Z >= bMin.Z;
     }
 }

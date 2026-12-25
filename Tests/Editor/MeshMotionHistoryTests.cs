@@ -8,10 +8,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class MeshMotionHistoryTests
     {
-        ResourcePool m_Pool;
-        MeshWorld m_World;
-        readonly MeshMotionHistory m_A = new MeshMotionHistory();
-        readonly MeshMotionHistory m_B = new MeshMotionHistory();
+        private ResourcePool m_Pool;
+        private MeshWorld m_World;
+        private readonly MeshMotionHistory m_A = new MeshMotionHistory();
+        private readonly MeshMotionHistory m_B = new MeshMotionHistory();
 
         [SetUp]
         public void SetUp()
@@ -29,7 +29,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             m_World = null; m_Pool = null;
         }
 
-        MeshEntityId Create(float x)
+        private MeshEntityId Create(float x)
         {
             using (var update = m_World.BeginUpdate())
             {
@@ -38,15 +38,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        void Move(MeshEntityId id, float x)
+        private void Move(MeshEntityId id, float x)
             => m_World.WriteEntityPose(id, float4x4.Translate(new float3(x, 0, 0)), MeshTestUtility.Bound(new float3(x, 0, 0)));
 
-        void Remove(MeshEntityId id)
+        private void Remove(MeshEntityId id)
         {
             using (var update = m_World.BeginUpdate()) { update.RemoveEntity(id); update.Commit(); }
         }
 
-        MeshTransformVersion PrepareReference()
+        private MeshTransformVersion PrepareReference()
         {
             m_World.UpdateResidency();
             // These tests verify reference transactions only. GPU production is covered separately.

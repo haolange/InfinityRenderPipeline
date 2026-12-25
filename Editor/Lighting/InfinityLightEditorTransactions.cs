@@ -10,8 +10,8 @@ namespace InfinityTech.Component.Editor
     // Light too, because InfinityAdditionalLightData.ApplyToNative mirrors the edit into it inside the same Undo group.
     internal static class InfinityLightEditorTransactions
     {
-        static int s_ActiveDragHotControl;
-        static int s_ActiveDragUndoGroup = -1;
+        private static int s_ActiveDragHotControl;
+        private static int s_ActiveDragUndoGroup = -1;
 
         internal static void SyncDragState()
         {
@@ -109,7 +109,7 @@ namespace InfinityTech.Component.Editor
             }
         }
 
-        static LightSourceShape ReadShape(SerializedProperty shape) => new LightSourceShape
+        private static LightSourceShape ReadShape(SerializedProperty shape) => new LightSourceShape
         {
             kind = (ELightKind)shape.FindPropertyRelative("kind").enumValueIndex,
             emitter = (ELocalLightEmitter)shape.FindPropertyRelative("emitter").enumValueIndex,
@@ -157,7 +157,7 @@ namespace InfinityTech.Component.Editor
         }
 
         // Writes current[i] as the shape of every light whose shape changed, inside the caller's Undo group.
-        static bool CommitShapes(Light[] lights, InfinityAdditionalLightData[] lightData, LightSourceShape[] previous, LightSourceShape[] current,
+        private static bool CommitShapes(Light[] lights, InfinityAdditionalLightData[] lightData, LightSourceShape[] previous, LightSourceShape[] current,
             Func<string, bool> confirmRealtimeSwitch)
         {
             var changed = new bool[lightData.Length];
@@ -303,7 +303,7 @@ namespace InfinityTech.Component.Editor
             }
         }
 
-        static bool DefaultConfirmRealtimeSwitch(string message) =>
+        private static bool DefaultConfirmRealtimeSwitch(string message) =>
             EditorUtility.DisplayDialog("Switch Light Mode to Realtime", message, "Apply and Switch to Realtime", "Cancel");
 
         // The baking mode stays on the native Light, which owns it; a shape the lightmapper cannot bake allows Realtime only.
@@ -407,19 +407,19 @@ namespace InfinityTech.Component.Editor
             }
         }
 
-        static void SetRealtime(Light light)
+        private static void SetRealtime(Light light)
         {
             light.lightmapBakeType = LightmapBakeType.Realtime;
             if (light.lightmapBakeType != LightmapBakeType.Realtime)
                 throw new InvalidOperationException("Unity rejected switching the light mode to Realtime.");
         }
 
-        static void RecordPair(Light light, InfinityAdditionalLightData data, string name)
+        private static void RecordPair(Light light, InfinityAdditionalLightData data, string name)
         {
             Undo.RecordObjects(new UnityEngine.Object[] { light, data }, name);
         }
 
-        static void RecordAll(Light[] lights, InfinityAdditionalLightData[] lightData, string name)
+        private static void RecordAll(Light[] lights, InfinityAdditionalLightData[] lightData, string name)
         {
             var objects = new UnityEngine.Object[lights.Length + lightData.Length];
             lights.CopyTo(objects, 0);
@@ -427,7 +427,7 @@ namespace InfinityTech.Component.Editor
             Undo.RecordObjects(objects, name);
         }
 
-        static void MarkDirty(Light light, InfinityAdditionalLightData data)
+        private static void MarkDirty(Light light, InfinityAdditionalLightData data)
         {
             EditorUtility.SetDirty(data);
             EditorUtility.SetDirty(light);
@@ -435,7 +435,7 @@ namespace InfinityTech.Component.Editor
             RecordPrefab(light);
         }
 
-        static int Begin(string name, bool mergeDrag = false)
+        private static int Begin(string name, bool mergeDrag = false)
         {
             int hotControl = GUIUtility.hotControl;
             bool continuingDrag = mergeDrag && hotControl != 0 && hotControl == s_ActiveDragHotControl
@@ -452,18 +452,18 @@ namespace InfinityTech.Component.Editor
             return group;
         }
 
-        static void Complete()
+        private static void Complete()
         {
             Undo.FlushUndoRecordObjects();
         }
 
-        static void Rollback(int group)
+        private static void Rollback(int group)
         {
             Undo.FlushUndoRecordObjects();
             Undo.RevertAllDownToGroup(group);
         }
 
-        static void RecordPrefab(UnityEngine.Object target)
+        private static void RecordPrefab(UnityEngine.Object target)
         {
             if (PrefabUtility.IsPartOfPrefabInstance(target))
                 PrefabUtility.RecordPrefabInstancePropertyModifications(target);

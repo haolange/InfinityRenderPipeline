@@ -9,9 +9,9 @@ namespace InfinityTech.Rendering.Pipeline
     // Resolves visible preview probes -> global unity_SpecCube0 -> non-placeholder custom reflection cubemap -> studio procedural fallback.
     internal readonly struct PreviewEnvironmentSource : IEquatable<PreviewEnvironmentSource>
     {
-        static readonly int s_UnitySpecCube0ID = Shader.PropertyToID("unity_SpecCube0");
-        static readonly int s_UnitySpecCube0HDRID = Shader.PropertyToID("unity_SpecCube0_HDR");
-        const string PlaceholderPrefabCubemapName = "DefaultReflectionForPrefabMode";
+        private static readonly int s_UnitySpecCube0ID = Shader.PropertyToID("unity_SpecCube0");
+        private static readonly int s_UnitySpecCube0HDRID = Shader.PropertyToID("unity_SpecCube0_HDR");
+        private const string PlaceholderPrefabCubemapName = "DefaultReflectionForPrefabMode";
 
         internal readonly Texture cubemap;
         internal readonly Vector4 hdrDecodeValues;
@@ -20,7 +20,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal bool hasCubemap => cubemap != null;
 
-        PreviewEnvironmentSource(Texture cubemap, Vector4 hdrDecodeValues)
+        private PreviewEnvironmentSource(Texture cubemap, Vector4 hdrDecodeValues)
         {
             this.cubemap = cubemap;
             this.hdrDecodeValues = NormalizeHDRDecode(hdrDecodeValues);
@@ -57,10 +57,10 @@ namespace InfinityTech.Rendering.Pipeline
             return default;
         }
 
-        static bool IsUsableCubemap(Texture texture)
+        private static bool IsUsableCubemap(Texture texture)
             => texture != null && texture.dimension == TextureDimension.Cube && texture.width >= 8;
 
-        static Vector4 NormalizeHDRDecode(Vector4 decode)
+        private static Vector4 NormalizeHDRDecode(Vector4 decode)
             => decode.x == 0.0f && decode.y == 0.0f ? CubeFilterUtilityData.LinearHDRDecode : decode;
 
         public bool Equals(PreviewEnvironmentSource other)

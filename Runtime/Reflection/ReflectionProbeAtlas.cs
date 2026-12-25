@@ -63,12 +63,12 @@ namespace InfinityTech.Rendering.Reflection
     {
         public static readonly int AtlasID = Shader.PropertyToID("_ReflectionProbeAtlasTexture");
 
-        struct Entry : IAtlasEntry
+        private struct Entry : IAtlasEntry
         {
             public int slot;
             public bool pinned;
             public int lastUsedFrame;
-            AtlasContent m_Content;
+            private AtlasContent m_Content;
 
             public AtlasContent Content
             {
@@ -77,11 +77,11 @@ namespace InfinityTech.Rendering.Reflection
             }
         }
 
-        readonly HistoryCache m_History;
-        readonly Dictionary<ProbeCubeKey, Entry> m_Entries = new Dictionary<ProbeCubeKey, Entry>();
-        readonly List<ProbeCubeKey> m_Scratch = new List<ProbeCubeKey>();
-        readonly Stack<int> m_FreeSlots = new Stack<int>();
-        readonly AtlasUploadQueue<ProbeCubeKey, ProbeCubeUpload> m_Uploads = new AtlasUploadQueue<ProbeCubeKey, ProbeCubeUpload>();
+        private readonly HistoryCache m_History;
+        private readonly Dictionary<ProbeCubeKey, Entry> m_Entries = new Dictionary<ProbeCubeKey, Entry>();
+        private readonly List<ProbeCubeKey> m_Scratch = new List<ProbeCubeKey>();
+        private readonly Stack<int> m_FreeSlots = new Stack<int>();
+        private readonly AtlasUploadQueue<ProbeCubeKey, ProbeCubeUpload> m_Uploads = new AtlasUploadQueue<ProbeCubeKey, ProbeCubeUpload>();
 
         public int Resolution
         {
@@ -190,7 +190,7 @@ namespace InfinityTech.Rendering.Reflection
             return true;
         }
 
-        bool TryAllocate(int frame, out int slot)
+        private bool TryAllocate(int frame, out int slot)
         {
             if (m_FreeSlots.Count > 0)
             {

@@ -9,9 +9,9 @@ namespace InfinityTech.Rendering.Editor
     [SupportedOnRenderPipeline(typeof(InfinityRenderPipelineAsset))]
     internal sealed class InfinityVolumeProfileEditor : UnityEditor.Editor
     {
-        VolumeComponentListEditor m_Components;
+        private VolumeComponentListEditor m_Components;
 
-        void OnEnable()
+        private void OnEnable()
         {
             // Reuse CoreRP component editors without VolumeProfileEditor.Init's automatic
             // EnsureAllOverridesForDefaultProfile mutation of the live default profile.
@@ -19,7 +19,7 @@ namespace InfinityTech.Rendering.Editor
             m_Components.Init((VolumeProfile)target, serializedObject);
         }
 
-        void OnDisable()
+        private void OnDisable()
         {
             m_Components?.Clear();
             m_Components = null;

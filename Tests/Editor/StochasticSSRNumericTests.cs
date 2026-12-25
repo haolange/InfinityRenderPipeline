@@ -13,10 +13,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // history, and every output is finite. Classification counts must cover every tile exactly once.
     public class StochasticSSRNumericTests
     {
-        const string k_Package = "Packages/com.infinity.render-pipeline/";
-        const string k_ShaderPath = k_Package + "Shaders/Pass/ScreenSpace/Compute_ScreenSpaceReflection.compute";
+        private const string k_Package = "Packages/com.infinity.render-pipeline/";
+        private const string k_ShaderPath = k_Package + "Shaders/Pass/ScreenSpace/Compute_ScreenSpaceReflection.compute";
 
-        static void RequireGpu()
+        private static void RequireGpu()
         {
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback)
                 Assert.Ignore("Compute shaders and async readback are required.");
@@ -346,22 +346,22 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static float Frac(float value) => value - Mathf.Floor(value);
+        private static float Frac(float value) => value - Mathf.Floor(value);
 
-        static float PlaneDepth(Matrix4x4 projection, Vector3 view)
+        private static float PlaneDepth(Matrix4x4 projection, Vector3 view)
         {
             Vector4 clip = projection * new Vector4(view.x, view.y, view.z, 1);
             return clip.z / clip.w;
         }
 
-        static Vector3 WorldAt(int x, int y, int size, float rawDepth, Matrix4x4 inverseViewProj)
+        private static Vector3 WorldAt(int x, int y, int size, float rawDepth, Matrix4x4 inverseViewProj)
         {
             Vector3 ndc = new Vector3((x + 0.5f) / size * 2f - 1f, (y + 0.5f) / size * 2f - 1f, rawDepth);
             Vector4 world = inverseViewProj * new Vector4(ndc.x, ndc.y, ndc.z, 1);
             return new Vector3(world.x, world.y, world.z) / world.w;
         }
 
-        static Vector2Int NeighborOffset(Vector2 pixel, int frame, int sampleCount, float radius)
+        private static Vector2Int NeighborOffset(Vector2 pixel, int frame, int sampleCount, float radius)
         {
             Vector2 uv = pixel + frame * new Vector2(47, 17) * 0.695f;
             Vector2 magic = new Vector2(0.06711056f, 0.00583715f);
@@ -372,7 +372,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return new Vector2Int(Mathf.RoundToInt(Mathf.Cos(theta) * r), Mathf.RoundToInt(Mathf.Sin(theta) * r));
         }
 
-        struct ReflectionSample
+        private struct ReflectionSample
         {
             public uint packedRgb;
             public uint packedDirection;
@@ -402,7 +402,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static Vector2 EncodeOct(Vector3 n)
+        private static Vector2 EncodeOct(Vector3 n)
         {
             n.Normalize();
             Vector2 oct = new Vector2(n.x, n.y) / (Mathf.Abs(n.x) + Mathf.Abs(n.y) + Mathf.Abs(n.z));
@@ -411,12 +411,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return oct * 0.5f + new Vector2(0.5f, 0.5f);
         }
 
-        static uint PackRgb(Vector3 rgb)
+        private static uint PackRgb(Vector3 rgb)
         {
             return Pack11(rgb.x) | (Pack11(rgb.y) << 11) | (Pack10(rgb.z) << 22);
         }
 
-        static uint Pack11(float value)
+        private static uint Pack11(float value)
         {
             uint bits = BitConverter.ToUInt32(BitConverter.GetBytes(Mathf.Max(value, 0)), 0);
             uint exponent = (bits >> 23) & 0xFF;
@@ -425,7 +425,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return ((exponent - 112) << 6) | ((bits & 0x7FFFFF) >> 17);
         }
 
-        static uint Pack10(float value)
+        private static uint Pack10(float value)
         {
             uint bits = BitConverter.ToUInt32(BitConverter.GetBytes(Mathf.Max(value, 0)), 0);
             uint exponent = (bits >> 23) & 0xFF;
@@ -434,19 +434,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return ((exponent - 112) << 5) | ((bits & 0x7FFFFF) >> 18);
         }
 
-        sealed class Run : IDisposable
+        private sealed class Run : IDisposable
         {
-            readonly List<UnityEngine.Object> m_Objects = new List<UnityEngine.Object>();
-            readonly List<GraphicsBuffer> m_Buffers = new List<GraphicsBuffer>();
-            readonly ComputeShader m_Shader;
-            readonly int m_Width, m_Height;
-            readonly Vector2Int m_Trace;
-            readonly GraphicsBuffer m_Args, m_TileList, m_Samples, m_RayCount, m_RayOffset;
-            readonly RenderTexture m_TileClass, m_RayHit, m_Resolved, m_ResolvedConfidence, m_HitDistance;
-            readonly Texture2D m_Depth, m_HistoryDepth, m_HiZ, m_GBufferA, m_GBufferB, m_HistoryGBufferB, m_Lighting, m_Motion;
-            readonly Texture2D m_HistoryRadiance, m_HistoryConfidence, m_TemporalColorMips, m_TemporalColorMipConfidence;
-            readonly float m_PlaneDepth;
-            readonly UniformBinding<ViewUniform> m_View;
+            private readonly List<UnityEngine.Object> m_Objects = new List<UnityEngine.Object>();
+            private readonly List<GraphicsBuffer> m_Buffers = new List<GraphicsBuffer>();
+            private readonly ComputeShader m_Shader;
+            private readonly int m_Width, m_Height;
+            private readonly Vector2Int m_Trace;
+            private readonly GraphicsBuffer m_Args, m_TileList, m_Samples, m_RayCount, m_RayOffset;
+            private readonly RenderTexture m_TileClass, m_RayHit, m_Resolved, m_ResolvedConfidence, m_HitDistance;
+            private readonly Texture2D m_Depth, m_HistoryDepth, m_HiZ, m_GBufferA, m_GBufferB, m_HistoryGBufferB, m_Lighting, m_Motion;
+            private readonly Texture2D m_HistoryRadiance, m_HistoryConfidence, m_TemporalColorMips, m_TemporalColorMipConfidence;
+            private readonly float m_PlaneDepth;
+            private readonly UniformBinding<ViewUniform> m_View;
 
             public Vector2Int TileCount { get; }
 
@@ -641,7 +641,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return new Color(resolved[center], resolved[center + 1], resolved[center + 2], resolved[center + 3]);
             }
 
-            void DispatchResolve()
+            private void DispatchResolve()
             {
                 int kernel = m_Shader.FindKernel("SSRResolve");
                 BindSurface(kernel);
@@ -730,7 +730,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return values;
             }
 
-            float[] DispatchTemporal(Texture resolved, Texture resolvedConfidence, Texture history, Texture historyConfidence,
+            private float[] DispatchTemporal(Texture resolved, Texture resolvedConfidence, Texture history, Texture historyConfidence,
                 Texture historyDepth, Texture historyGBufferB, Texture motion)
             {
                 RenderTexture temporal = Track(ScreenSpaceRadianceTestUtility.Target(m_Width, m_Height));
@@ -758,7 +758,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return ScreenSpaceRadianceTestUtility.Read(temporal, temporalConfidence);
             }
 
-            int CenterIndex() => ((m_Height / 2) * m_Width + m_Width / 2) * 4;
+            private int CenterIndex() => ((m_Height / 2) * m_Width + m_Width / 2) * 4;
 
             public float[] Spatial(Color input)
             {
@@ -841,26 +841,26 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return new Color(values[centerIdx], values[centerIdx + 1], values[centerIdx + 2], values[centerIdx + 3]);
             }
 
-            void BindSurface(int kernel)
+            private void BindSurface(int kernel)
             {
                 m_Shader.SetTexture(kernel, "SRV_DepthTexture", m_Depth);
                 m_Shader.SetTexture(kernel, "SRV_GBufferA", m_GBufferA);
                 m_Shader.SetTexture(kernel, "SRV_GBufferB", m_GBufferB);
             }
 
-            void DispatchFull(int kernel)
+            private void DispatchFull(int kernel)
             {
                 m_Shader.Dispatch(kernel, (m_Width + 7) / 8, (m_Height + 7) / 8, 1);
             }
 
-            static Texture2D LoadTexture(string name)
+            private static Texture2D LoadTexture(string name)
             {
                 var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(k_Package + "Runtime/Resources/Textures/MonteCarlo/" + name + ".png");
                 Assert.IsNotNull(texture, "Missing blue-noise texture " + name);
                 return texture;
             }
 
-            static float[] Read(RenderTexture target, int channels)
+            private static float[] Read(RenderTexture target, int channels)
             {
                 AsyncGPUReadbackRequest request = AsyncGPUReadback.Request(target);
                 request.WaitForCompletion();
@@ -882,31 +882,31 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return values;
             }
 
-            T Track<T>(T obj) where T : UnityEngine.Object
+            private T Track<T>(T obj) where T : UnityEngine.Object
             {
                 obj.hideFlags = HideFlags.HideAndDontSave;
                 m_Objects.Add(obj);
                 return obj;
             }
 
-            GraphicsBuffer Buffer(GraphicsBuffer.Target target, int count)
+            private GraphicsBuffer Buffer(GraphicsBuffer.Target target, int count)
             {
                 var buffer = new GraphicsBuffer(target, count, sizeof(uint));
                 m_Buffers.Add(buffer);
                 return buffer;
             }
 
-            RenderTexture Target(int width, int height, GraphicsFormat format)
+            private RenderTexture Target(int width, int height, GraphicsFormat format)
             {
                 var target = new RenderTexture(width, height, 0, format) { enableRandomWrite = true, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "SSRTest-" + format };
                 Assert.IsTrue(target.Create(), "Cannot create " + format);
                 return Track(target);
             }
 
-            Texture2D Radiance(int width, int height, Color value)
+            private Texture2D Radiance(int width, int height, Color value)
                 => Track(ScreenSpaceRadianceTestUtility.Source(width, height, (_, _) => value));
 
-            Texture2D Confidence(int width, int height, float value)
+            private Texture2D Confidence(int width, int height, float value)
             {
                 Texture2D texture = Track(ScreenSpaceRadianceTestUtility.ConfidenceOcclusionSource(width, height));
                 var values = new Vector2[width * height];
@@ -916,7 +916,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return texture;
             }
 
-            Texture2D Solid(int width, int height, Color value, bool mips)
+            private Texture2D Solid(int width, int height, Color value, bool mips)
             {
                 var texture = Track(new Texture2D(width, height, TextureFormat.RGBAFloat, mips, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
                 for (int mip = 0; mip < texture.mipmapCount; ++mip)

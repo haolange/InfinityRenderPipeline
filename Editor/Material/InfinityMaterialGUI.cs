@@ -15,8 +15,8 @@ namespace InfinityTech.Rendering.Editor
     /// </summary>
     public sealed class InfinityMaterialGUI : ShaderGUI
     {
-        const string FoldoutPrefix = "InfinityRP.MaterialGUI.Foldout.";
-        const string SurfaceOptionsGroup = "Surface Options";
+        private const string FoldoutPrefix = "InfinityRP.MaterialGUI.Foldout.";
+        private const string SurfaceOptionsGroup = "Surface Options";
 
         public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] properties)
         {
@@ -95,7 +95,7 @@ namespace InfinityTech.Rendering.Editor
 
         #region Presets
 
-        static void DrawPresets(MaterialEditor materialEditor, InfinityMaterialSchemaAsset schema, Material material)
+        private static void DrawPresets(MaterialEditor materialEditor, InfinityMaterialSchemaAsset schema, Material material)
         {
             if (schema.presets.Length == 0)
             {
@@ -121,7 +121,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         // A preset matches when exactly its feature keywords are on among the selectable features.
-        static bool PresetMatches(InfinityMaterialSchemaAsset schema, InfinityMaterialSchemaAsset.Preset preset, Material material)
+        private static bool PresetMatches(InfinityMaterialSchemaAsset schema, InfinityMaterialSchemaAsset.Preset preset, Material material)
         {
             foreach (InfinityMaterialSchemaAsset.Feature feature in schema.features)
             {
@@ -141,7 +141,7 @@ namespace InfinityTech.Rendering.Editor
             return true;
         }
 
-        static void ApplyPreset(MaterialEditor materialEditor, InfinityMaterialSchemaAsset schema, InfinityMaterialSchemaAsset.Preset preset)
+        private static void ApplyPreset(MaterialEditor materialEditor, InfinityMaterialSchemaAsset schema, InfinityMaterialSchemaAsset.Preset preset)
         {
             Undo.RecordObjects(materialEditor.targets, "Apply Preset " + preset.name);
             foreach (Object target in materialEditor.targets)
@@ -184,7 +184,7 @@ namespace InfinityTech.Rendering.Editor
 
         #region Groups
 
-        static List<string> Groups(InfinityMaterialSchemaAsset schema)
+        private static List<string> Groups(InfinityMaterialSchemaAsset schema)
         {
             var groups = new List<string>();
             foreach (InfinityMaterialSchemaAsset.Parameter parameter in schema.parameters)
@@ -198,7 +198,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         // A group whose every parameter belongs to an optical feature is drawn with that feature.
-        static bool FeatureOnlyGroup(InfinityMaterialSchemaAsset schema, string group)
+        private static bool FeatureOnlyGroup(InfinityMaterialSchemaAsset schema, string group)
         {
             foreach (InfinityMaterialSchemaAsset.Parameter parameter in schema.parameters)
             {
@@ -210,7 +210,7 @@ namespace InfinityTech.Rendering.Editor
             return true;
         }
 
-        static void DrawGroup(MaterialEditor materialEditor, MaterialProperty[] properties, InfinityMaterialSchemaAsset schema, string group, Material material, bool defaultOpen)
+        private static void DrawGroup(MaterialEditor materialEditor, MaterialProperty[] properties, InfinityMaterialSchemaAsset schema, string group, Material material, bool defaultOpen)
         {
             if (!Foldout(group, defaultOpen))
             {
@@ -243,7 +243,7 @@ namespace InfinityTech.Rendering.Editor
             EditorGUILayout.Space();
         }
 
-        static void DrawParameter(MaterialEditor materialEditor, MaterialProperty[] properties, InfinityMaterialSchemaAsset.Parameter parameter)
+        private static void DrawParameter(MaterialEditor materialEditor, MaterialProperty[] properties, InfinityMaterialSchemaAsset.Parameter parameter)
         {
             MaterialProperty property = FindProperty(parameter.name, properties, false);
             if (property == null)
@@ -265,7 +265,7 @@ namespace InfinityTech.Rendering.Editor
             materialEditor.ShaderProperty(property, label);
         }
 
-        static void DrawRouteNotice(InfinityMaterialSchemaAsset schema, Material material)
+        private static void DrawRouteNotice(InfinityMaterialSchemaAsset schema, Material material)
         {
             foreach (InfinityMaterialSchemaAsset.Feature feature in schema.features)
             {
@@ -281,7 +281,7 @@ namespace InfinityTech.Rendering.Editor
 
         #region Features
 
-        static void DrawFeatures(MaterialEditor materialEditor, MaterialProperty[] properties, InfinityMaterialSchemaAsset schema, Material material)
+        private static void DrawFeatures(MaterialEditor materialEditor, MaterialProperty[] properties, InfinityMaterialSchemaAsset schema, Material material)
         {
             bool any = false;
             foreach (InfinityMaterialSchemaAsset.Feature feature in schema.features)
@@ -323,11 +323,11 @@ namespace InfinityTech.Rendering.Editor
             EditorGUI.indentLevel--;
         }
 
-        const string DiffusionProfileProperty = "_DiffusionProfileIndex";
+        private const string DiffusionProfileProperty = "_DiffusionProfileIndex";
 
         // The profile index selects a slot of the active pipeline asset's Diffusion Profile list; outside the list or on
         // an empty slot the surface scatters nothing.
-        static void DrawProfileWarning(Material material)
+        private static void DrawProfileWarning(Material material)
         {
             var asset = GraphicsSettings.currentRenderPipeline as InfinityTech.Rendering.Pipeline.InfinityRenderPipelineAsset;
             DiffusionProfile[] profiles = asset != null ? asset.ReadDiffusionProfiles() : null;
@@ -343,7 +343,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         // One keyword: a toggle. Several: a popup with Off and the options.
-        static void DrawFeatureToggle(MaterialEditor materialEditor, InfinityMaterialSchemaAsset.Feature feature, Material material)
+        private static void DrawFeatureToggle(MaterialEditor materialEditor, InfinityMaterialSchemaAsset.Feature feature, Material material)
         {
             Shader shader = material.shader;
             int current = 0;
@@ -388,12 +388,12 @@ namespace InfinityTech.Rendering.Editor
         }
 
         // A feature the user selects: not engine-owned and not following a texture.
-        static bool Selectable(InfinityMaterialSchemaAsset.Feature feature)
+        private static bool Selectable(InfinityMaterialSchemaAsset.Feature feature)
         {
             return !feature.engine && string.IsNullOrEmpty(feature.autoTexture);
         }
 
-        static bool IsOption(InfinityMaterialSchemaAsset schema, string featureName)
+        private static bool IsOption(InfinityMaterialSchemaAsset schema, string featureName)
         {
             foreach (InfinityMaterialSchemaAsset.Feature feature in schema.features)
             {
@@ -405,7 +405,7 @@ namespace InfinityTech.Rendering.Editor
             return false;
         }
 
-        static bool FeatureEnabled(InfinityMaterialSchemaAsset schema, string featureName, Material material)
+        private static bool FeatureEnabled(InfinityMaterialSchemaAsset schema, string featureName, Material material)
         {
             foreach (InfinityMaterialSchemaAsset.Feature feature in schema.features)
             {
@@ -432,7 +432,7 @@ namespace InfinityTech.Rendering.Editor
 
         #endregion Features
 
-        static bool HasProperty(InfinityMaterialSchemaAsset schema, string name)
+        private static bool HasProperty(InfinityMaterialSchemaAsset schema, string name)
         {
             foreach (InfinityMaterialSchemaAsset.Parameter parameter in schema.parameters)
             {
@@ -444,7 +444,7 @@ namespace InfinityTech.Rendering.Editor
             return false;
         }
 
-        static bool Foldout(string title, bool defaultOpen)
+        private static bool Foldout(string title, bool defaultOpen)
         {
             string key = FoldoutPrefix + title;
             bool open = SessionState.GetBool(key, defaultOpen);

@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Pipeline
     internal readonly struct RayTracingMaterialConstants
     {
         // The largest finite half float: a larger emission component is stored as this.
-        const float HalfMax = 65504.0f;
+        private const float HalfMax = 65504.0f;
 
         // Linear diffuse reflectance as RGBA8 UNorm: red in bits 0-7, green 8-15, blue 16-23, alpha (unused) 255 in 24-31.
         public readonly uint albedo;
@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline
         public readonly uint emissionB;
         public readonly bool twoSided;
 
-        RayTracingMaterialConstants(uint albedo, uint emissionRG, uint emissionB, bool twoSided)
+        private RayTracingMaterialConstants(uint albedo, uint emissionRG, uint emissionB, bool twoSided)
         {
             this.albedo = albedo;
             this.emissionRG = emissionRG;
@@ -44,8 +44,8 @@ namespace InfinityTech.Rendering.Pipeline
             return new RayTracingMaterialConstants(albedo, emissionRG, Half(linearEmission.b), twoSided);
         }
 
-        static uint UNorm8(float value) => (uint)math.round(math.saturate(value) * 255.0f);
+        private static uint UNorm8(float value) => (uint)math.round(math.saturate(value) * 255.0f);
 
-        static uint Half(float value) => math.f32tof16(math.clamp(value, -HalfMax, HalfMax));
+        private static uint Half(float value) => math.f32tof16(math.clamp(value, -HalfMax, HalfMax));
     }
 }

@@ -240,10 +240,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
         }
 
         // The cooked pages' dependencies come first in the list.
-        int CookedDependencyCount() => cookedPageCount == pageCount ? dependencies.Length
+        private int CookedDependencyCount() => cookedPageCount == pageCount ? dependencies.Length
             : pages[cookedPageCount].dependencyFirst;
 
-        static bool TryReadPages(GlobalIlluminationComponent component, NativeArray<byte> payload, in GlobalIlluminationProfile profile,
+        private static bool TryReadPages(GlobalIlluminationComponent component, NativeArray<byte> payload, in GlobalIlluminationProfile profile,
             Dictionary<PageCoord, int> claimed, out PayloadPage[] pages, out PageCoord[] dependencies, out float transportDistance)
         {
             pages = null;
@@ -285,7 +285,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return true;
         }
 
-        static void Report(GlobalIlluminationComponent component, string reason)
+        private static void Report(GlobalIlluminationComponent component, string reason)
         {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             Debug.LogError($"InfinityRP: global illumination volume '{component.name}' is not used: {reason}", component);

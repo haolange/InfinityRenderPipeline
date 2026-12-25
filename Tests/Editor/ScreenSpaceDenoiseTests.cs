@@ -90,14 +90,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             StringAssert.DoesNotContain("TryQueryTexture(", source);
         }
 
-        static string ReadPackageFile(string path)
+        private static string ReadPackageFile(string path)
         {
             string fullPath = Path.GetFullPath(Path.Combine(Application.dataPath, "../Packages/com.infinity.render-pipeline", path));
             Assert.IsTrue(File.Exists(fullPath), fullPath);
             return File.ReadAllText(fullPath);
         }
 
-        static void AssertOccludedOnceBefore(string source, string occlusionProduct, string replacement)
+        private static void AssertOccludedOnceBefore(string source, string occlusionProduct, string replacement)
         {
             int product = source.IndexOf(occlusionProduct, StringComparison.Ordinal);
             int replaced = source.IndexOf(replacement, StringComparison.Ordinal);
@@ -107,7 +107,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // The only query of the buffer sits inside the feature's branch.
-        static void AssertGatedQuery(string source, string flag, string handle, string buffer)
+        private static void AssertGatedQuery(string source, string flag, string handle, string buffer)
         {
             string query = "graph.scoper.QueryTexture(InfinityShaderIDs." + buffer + ");";
             string pattern = @"if \(inputs\." + flag + @"\)\s*\{\s*inputs\." + handle + @" = " + Regex.Escape(query);

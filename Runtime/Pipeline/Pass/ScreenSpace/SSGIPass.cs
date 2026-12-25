@@ -85,15 +85,15 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class SSGIPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
         internal SSGIPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
             m_RGBuilder = graph;
             m_Resources = resources;
         }
 
-        struct SSGIPassData
+        private struct SSGIPassData
         {
             public RGConstantsHandle parametersHandle;
             public int2 tileCount;
@@ -503,7 +503,7 @@ namespace InfinityTech.Rendering.Pipeline
             context.features.MarkProduced(EFrameFeature.SSGI);
         }
 
-        static void DispatchSSGITemporal(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, ProfilingSampler marker,
+        private static void DispatchSSGITemporal(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, ProfilingSampler marker,
             RGTextureHandle currentHandle, RGTextureHandle currentConfidenceHandle,
             RGTextureHandle historyHandle, RGTextureHandle historyConfidenceHandle, RGTextureHandle historyVarianceHandle,
             RGTextureHandle outputHandle, RGTextureHandle outputConfidenceHandle, RGTextureHandle outputVarianceHandle,
@@ -526,7 +526,7 @@ namespace InfinityTech.Rendering.Pipeline
             cmdEncoder.EndSample(marker);
         }
 
-        static void DispatchSSGISpatialPoisson(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, ProfilingSampler marker, int spatialPass,
+        private static void DispatchSSGISpatialPoisson(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, ProfilingSampler marker, int spatialPass,
             RGTextureHandle inputHandle, RGTextureHandle inputConfidenceHandle, RGTextureHandle varianceHandle,
             RGTextureHandle outputHandle, RGTextureHandle outputConfidenceHandle,
             int groupsX, int groupsY, in SSGIPassData passData)
@@ -548,7 +548,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // Depth and GBuffer inputs shared by every kernel that tests or reconstructs the surface.
-        static void BindSSGISurface(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, in SSGIPassData passData)
+        private static void BindSSGISurface(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, in SSGIPassData passData)
         {
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_DepthTexture, passData.depthTextureHandle);
             cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_GBufferB, passData.gBufferBHandle);

@@ -15,7 +15,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
     {
         public const int DirtyBonus = 8;
 
-        struct PageState
+        private struct PageState
         {
             public int cursor;
             // Units the pass owed since the page entered; 0 once it completed.
@@ -23,11 +23,11 @@ namespace InfinityTech.Rendering.GlobalIllumination
             public int lastCompleted;
         }
 
-        PageState[] m_Committed = Array.Empty<PageState>();
-        PageState[] m_Staged = Array.Empty<PageState>();
-        bool[] m_Dirty = Array.Empty<bool>();
-        int[] m_Order = Array.Empty<int>();
-        long[] m_Keys = Array.Empty<long>();
+        private PageState[] m_Committed = Array.Empty<PageState>();
+        private PageState[] m_Staged = Array.Empty<PageState>();
+        private bool[] m_Dirty = Array.Empty<bool>();
+        private int[] m_Order = Array.Empty<int>();
+        private long[] m_Keys = Array.Empty<long>();
 
         /// <summary>A new directory: every page starts with nothing owed.</summary>
         public void Resize(int pageCount)

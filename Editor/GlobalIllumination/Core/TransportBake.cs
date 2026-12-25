@@ -55,7 +55,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         internal static bool OccludedBeyond(IRayCaster caster, Vector3 origin, Vector3 direction, float distance)
             => caster.TraceAny(origin + direction * distance, direction, FarDistance);
 
-        static uint Trace(BakePage page, Vector3 origin, Vector3 direction, IRayCaster caster, SurfelLookup surfels, float transportDistance, BakeReport report)
+        private static uint Trace(BakePage page, Vector3 origin, Vector3 direction, IRayCaster caster, SurfelLookup surfels, float transportDistance, BakeReport report)
         {
             if (!caster.TraceClosest(origin, direction, transportDistance, out RayHit hit))
             {

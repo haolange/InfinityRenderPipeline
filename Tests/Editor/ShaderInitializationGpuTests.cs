@@ -9,9 +9,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class ShaderInitializationGpuTests
     {
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Fixtures/ShaderInitializationContract.compute";
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Fixtures/ShaderInitializationContract.compute";
 
-        static Vector4[] Run(string kernelName, Vector4[] inputs, Action<ComputeShader, int> bind)
+        private static Vector4[] Run(string kernelName, Vector4[] inputs, Action<ComputeShader, int> bind)
         {
             if (!SystemInfo.supportsComputeShaders || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("A compute-capable graphics device is required.");

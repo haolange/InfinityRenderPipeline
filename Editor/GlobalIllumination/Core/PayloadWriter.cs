@@ -180,9 +180,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return payload;
         }
 
-        static int Align(int value) => (value + PayloadFormat.Alignment - 1) / PayloadFormat.Alignment * PayloadFormat.Alignment;
+        private static int Align(int value) => (value + PayloadFormat.Alignment - 1) / PayloadFormat.Alignment * PayloadFormat.Alignment;
 
-        static (EPayloadSection, byte[], int) Section<T>(EPayloadSection section, List<T> items) where T : struct
+        private static (EPayloadSection, byte[], int) Section<T>(EPayloadSection section, List<T> items) where T : struct
         {
             T[] array = items.ToArray();
             return (section, MemoryMarshal.AsBytes(array.AsSpan()).ToArray(), Marshal.SizeOf<T>());
@@ -200,7 +200,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return Channel(albedo.X) | Channel(albedo.Y) << 8 | Channel(albedo.Z) << 16 | 255u << 24;
         }
 
-        static uint PackStatic(System.Numerics.Vector3 offsetOverSpacing, bool valid)
+        private static uint PackStatic(System.Numerics.Vector3 offsetOverSpacing, bool valid)
         {
             uint SNorm(float value) => (uint)(sbyte)Math.Clamp((int)MathF.Round(Math.Clamp(value, -1.0f, 1.0f) * 127.0f), -127, 127) & 0xFFu;
             return SNorm(offsetOverSpacing.X) | SNorm(offsetOverSpacing.Y) << 8 | SNorm(offsetOverSpacing.Z) << 16 | (valid ? 127u : 0u) << 24;
@@ -243,7 +243,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             };
         }
 
-        static System.Numerics.Vector2 OctahedralEncode(System.Numerics.Vector3 n)
+        private static System.Numerics.Vector2 OctahedralEncode(System.Numerics.Vector3 n)
         {
             n /= MathF.Abs(n.X) + MathF.Abs(n.Y) + MathF.Abs(n.Z);
             if (n.Z < 0.0f)

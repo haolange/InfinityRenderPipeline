@@ -8,10 +8,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
     // The closed loop on cooked data: furnace, energy decay, thin-wall leakage, the sky counted once, linearity.
     public class ReferenceSolverTests
     {
-        static BakeResult s_ClosedBox;
-        static BakeResult ClosedBox => s_ClosedBox ??= BakeTestScenes.Bake(BakeTestScenes.ClosedBox(0.8f, 0.1f));
+        private static BakeResult s_ClosedBox;
+        private static BakeResult ClosedBox => s_ClosedBox ??= BakeTestScenes.Bake(BakeTestScenes.ClosedBox(0.8f, 0.1f));
 
-        static GlobalIlluminationProfile Mobile => GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile);
+        private static GlobalIlluminationProfile Mobile => GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile);
 
         // Every surface of a closed room emits E with albedo rho: the radiosity is E / (1 - rho) everywhere (0.5 here).
         [TestCase(false)]

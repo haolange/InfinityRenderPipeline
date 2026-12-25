@@ -10,7 +10,7 @@ namespace InfinityTech.Component.Editor
     internal static class LightChannelClampCommand
     {
         [MenuItem("Window/Infinity/Lighting/Clamp Light Channels In Open Scenes")]
-        static void ClampOpenScenes()
+        private static void ClampOpenScenes()
         {
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
@@ -64,7 +64,7 @@ namespace InfinityTech.Component.Editor
             return clamped;
         }
 
-        static int ClampUnsigned(Object owner, string propertyName)
+        private static int ClampUnsigned(Object owner, string propertyName)
         {
             var serializedOwner = new SerializedObject(owner);
             SerializedProperty property = serializedOwner.FindProperty(propertyName);
@@ -78,7 +78,7 @@ namespace InfinityTech.Component.Editor
             return 1;
         }
 
-        static int ClampEnum(Object owner, string propertyName)
+        private static int ClampEnum(Object owner, string propertyName)
         {
             var serializedOwner = new SerializedObject(owner);
             SerializedProperty property = serializedOwner.FindProperty(propertyName);
@@ -93,7 +93,7 @@ namespace InfinityTech.Component.Editor
         }
 
         // A mask that loses every channel would leave its object unlit or uncast; it is reported for an explicit correction.
-        static uint Clamp(uint mask, Object owner)
+        private static uint Clamp(uint mask, Object owner)
         {
             uint channels = mask & RenderingLayerUtility.ValidMask;
             if (channels == 0)

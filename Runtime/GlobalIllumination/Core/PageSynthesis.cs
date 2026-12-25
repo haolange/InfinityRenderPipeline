@@ -19,7 +19,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public const int Radius = 1;
         public const int Level = 1;
         // How much farther than a page's entry distance a viewer moves before the page leaves (meters).
-        const float LeaveMargin = 0.5f * PageAddress.PageSize;
+        private const float LeaveMargin = 0.5f * PageAddress.PageSize;
 
         /// <summary>
         /// The coordinates to synthesize around the viewers: within radius of each viewer's page (the module passes

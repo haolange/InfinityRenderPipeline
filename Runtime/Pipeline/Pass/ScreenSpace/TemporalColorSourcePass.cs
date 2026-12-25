@@ -42,8 +42,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class TemporalColorSourcePass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal TemporalColorSourcePass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -51,7 +51,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct TemporalColorMipData
+        private struct TemporalColorMipData
         {
             internal TemporalColorView source;
             internal RGConstantsHandle parametersHandle;
@@ -59,7 +59,7 @@ namespace InfinityTech.Rendering.Pipeline
             internal int mipCount;
             internal int2 size;
         }
-        static class TemporalColorBindings
+        private static class TemporalColorBindings
         {
             internal static readonly int Color = Shader.PropertyToID("SRV_TemporalColor"),
                 Mips = Shader.PropertyToID("SRV_TemporalColorMips"),

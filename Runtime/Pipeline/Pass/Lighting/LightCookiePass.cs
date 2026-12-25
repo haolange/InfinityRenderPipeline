@@ -19,10 +19,10 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class LightCookiePass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly LightCookieAtlas m_LightCookieAtlas;
-        readonly CookieProduction m_CookieProduction;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly LightCookieAtlas m_LightCookieAtlas;
+        private readonly CookieProduction m_CookieProduction;
 
         internal LightCookiePass(RGBuilder graph, InfinityRenderPipelineResources resources, LightCookieAtlas lightCookieAtlas)
         {
@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_CookieProduction = new CookieProduction { atlas = lightCookieAtlas };
         }
 
-        struct LightCookiePassData
+        private struct LightCookiePassData
         {
             public ComputeKernel copy2D, cubeToOctahedral, downsample;
             public CookieUpload[] uploads;
@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle atlasHandle;
         }
 
-        sealed class CookieProduction : IRGPassQueueObserver
+        private sealed class CookieProduction : IRGPassQueueObserver
         {
             public LightCookieAtlas atlas;
             public void OnQueueFailed() { }

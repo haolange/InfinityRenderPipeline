@@ -12,9 +12,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class LightRecordLayoutTests
     {
-        const string RecordPath = "Packages/com.infinity.render-pipeline/Shaders/Library/Lighting/LightRecord.hlsl";
+        private const string RecordPath = "Packages/com.infinity.render-pipeline/Shaders/Library/Lighting/LightRecord.hlsl";
 
-        static List<(string type, string name)> ParseHlslStruct(string text, string structName)
+        private static List<(string type, string name)> ParseHlslStruct(string text, string structName)
         {
             Match body = Regex.Match(text, @"struct\s+" + structName + @"\s*\{(?<body>[^}]*)\}");
             Assert.IsTrue(body.Success, structName + " not found in " + RecordPath);
@@ -24,7 +24,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return fields;
         }
 
-        static string HlslTypeOf(Type type)
+        private static string HlslTypeOf(Type type)
         {
             if (type == typeof(Vector4)) return "float4";
             if (type == typeof(int)) return "int";

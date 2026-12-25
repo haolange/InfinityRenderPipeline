@@ -326,7 +326,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
         internal static event Action<Material> routingChanged;
 
         // A material that no longer reads drops its cached mesh route instead of keeping the last valid one.
-        static void ForgetMeshRoute(Material material)
+        private static void ForgetMeshRoute(Material material)
         {
             if (s_MeshRoutes.Remove(material))
             {
@@ -385,7 +385,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
             return RouteEnablesPass(route, stage, EmissivePassName, EmissionActive(material));
         }
 
-        static bool EmissionActive(Material material)
+        private static bool EmissionActive(Material material)
         {
             if (material.HasProperty(ID_EmissionColor))
             {

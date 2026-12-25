@@ -170,7 +170,7 @@ namespace InfinityTech.Rendering.Pipeline
             return inputs;
         }
 
-        static bool LocalMomentsAreTwoChannel(ShadowAllocator allocator)
+        private static bool LocalMomentsAreTwoChannel(ShadowAllocator allocator)
         {
             for (int i = 0; i < allocator.LocalSliceCount; ++i)
             {

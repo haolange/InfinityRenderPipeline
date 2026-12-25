@@ -13,10 +13,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// </summary>
     public struct LightVisibilityHash
     {
-        const ulong OffsetBasis = 14695981039346656037ul;
-        const ulong Prime = 1099511628211ul;
+        private const ulong OffsetBasis = 14695981039346656037ul;
+        private const ulong Prime = 1099511628211ul;
 
-        ulong m_Value;
+        private ulong m_Value;
 
         public ulong value => m_Value;
 

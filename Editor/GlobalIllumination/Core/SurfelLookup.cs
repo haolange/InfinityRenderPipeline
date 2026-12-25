@@ -10,9 +10,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     internal sealed class SurfelLookup
     {
-        readonly Dictionary<PageCoord, BakePage> m_Pages = new Dictionary<PageCoord, BakePage>();
-        readonly Dictionary<PageCoord, SurfelPoint[]> m_Points = new Dictionary<PageCoord, SurfelPoint[]>();
-        readonly GlobalIlluminationProfile m_Profile;
+        private readonly Dictionary<PageCoord, BakePage> m_Pages = new Dictionary<PageCoord, BakePage>();
+        private readonly Dictionary<PageCoord, SurfelPoint[]> m_Points = new Dictionary<PageCoord, SurfelPoint[]>();
+        private readonly GlobalIlluminationProfile m_Profile;
 
         public SurfelLookup(List<BakePage> pages, in GlobalIlluminationProfile profile)
         {
@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         // RayHit.normal is on the side the ray came from.
-        static Vector3 FrontSide(in RayHit hit) => hit.position + hit.normal * PageAddress.SurfaceBias;
+        private static Vector3 FrontSide(in RayHit hit) => hit.position + hit.normal * PageAddress.SurfaceBias;
 
         public static PageCoord PageOf(in RayHit hit) => PageAddress.CoordOf(FrontSide(hit));
 

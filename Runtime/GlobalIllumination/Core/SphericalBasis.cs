@@ -24,7 +24,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         }
 
         // Radiance coefficient weights of the second order (projection over the basis' squared norm, times 4pi).
-        static float SecondOrderWeight(int m) => m == 2 ? 5.0f : 3.75f;
+        private static float SecondOrderWeight(int m) => m == 2 ? 5.0f : 3.75f;
 
         // E(n)/pi of one channel from its first-order coefficients.
         public static float IrradianceOverPi(float zeroOrder, Vector3 firstOrder, Vector3 normal)

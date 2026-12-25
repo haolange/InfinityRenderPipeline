@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.Pipeline
     {
         public const string PackagePath = "Packages/com.infinity.render-pipeline";
 
-        [SerializeField] int m_Version = 1;
+        [SerializeField] private int m_Version = 1;
         public int version => m_Version;
         public bool isAvailableInPlayerBuild => true;
 

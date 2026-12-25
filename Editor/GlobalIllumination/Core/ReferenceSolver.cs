@@ -15,16 +15,16 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     public sealed class ReferenceSolver
     {
-        readonly BakeScene m_Scene;
-        readonly List<BakePage> m_Pages;
-        readonly GlobalIlluminationProfile m_Profile;
-        readonly bool m_Quantized;
-        readonly Dictionary<PageCoord, int> m_PageIndex = new Dictionary<PageCoord, int>();
-        readonly Vector3[][] m_Incoming;
-        readonly Vector3[][] m_Outgoing;
-        readonly ProbeCoefficients[][] m_Probes;
-        float m_EmissionScale = 1.0f;
-        float m_LightScale = 1.0f;
+        private readonly BakeScene m_Scene;
+        private readonly List<BakePage> m_Pages;
+        private readonly GlobalIlluminationProfile m_Profile;
+        private readonly bool m_Quantized;
+        private readonly Dictionary<PageCoord, int> m_PageIndex = new Dictionary<PageCoord, int>();
+        private readonly Vector3[][] m_Incoming;
+        private readonly Vector3[][] m_Outgoing;
+        private readonly ProbeCoefficients[][] m_Probes;
+        private float m_EmissionScale = 1.0f;
+        private float m_LightScale = 1.0f;
 
         // True: the pages shade (relight reads probe feedback); false: transport only (relight reads the sky transfer).
         public bool probeFeedback = true;
@@ -79,7 +79,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        void Relight()
+        private void Relight()
         {
             for (int p = 0; p < m_Pages.Count; ++p)
             {
@@ -106,7 +106,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        Vector3 DirectLight(BakePage page, int surfelIndex, in BakeSurfel surfel)
+        private Vector3 DirectLight(BakePage page, int surfelIndex, in BakeSurfel surfel)
         {
             Vector3 sum = Vector3.Zero;
             for (int l = 0; l < m_Scene.lights.Count; ++l)
@@ -138,7 +138,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return sum;
         }
 
-        Vector3 Feedback(int pageIndex, in BakeSurfel surfel)
+        private Vector3 Feedback(int pageIndex, in BakeSurfel surfel)
         {
             Vector3 sum = Vector3.Zero;
             sum += Bound(pageIndex, surfel.probe0, surfel.probeWeights.X, surfel.normal);
@@ -148,7 +148,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return sum;
         }
 
-        static float Covered(in BakeSurfel surfel)
+        private static float Covered(in BakeSurfel surfel)
         {
             float covered = 0.0f;
             covered += surfel.probe0 >= 0 ? surfel.probeWeights.X : 0.0f;
@@ -158,7 +158,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return covered;
         }
 
-        Vector3 Bound(int pageIndex, int probe, float weight, Vector3 normal)
+        private Vector3 Bound(int pageIndex, int probe, float weight, Vector3 normal)
         {
             if (probe < 0 || weight <= 0.0f)
             {
@@ -168,13 +168,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         // E_sky/pi = sum T_i L_i with the uniform sky's radiance coefficients L_00 = 4pi Y00 L, L_1m = 0.
-        Vector3 SkyTransfer(in BakeSurfel surfel)
+        private Vector3 SkyTransfer(in BakeSurfel surfel)
         {
             float l00 = 4.0f * MathF.PI * 0.2820947917f;
             return MathF.Max(0.0f, surfel.skyTransfer.X * l00) * m_Scene.skyRadiance;
         }
 
-        void Gather()
+        private void Gather()
         {
             int count = m_Profile.gatherDirectionCount;
             for (int p = 0; p < m_Pages.Count; ++p)
@@ -200,7 +200,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        Vector3 SourceRadiance(BakePage page, uint source)
+        private Vector3 SourceRadiance(BakePage page, uint source)
         {
             if (source == ProbeSourceReference.Sky)
             {
