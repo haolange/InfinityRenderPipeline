@@ -684,6 +684,7 @@ Cached tiles are copied into the frame atlas, so receivers read one atlas. A cac
 - `LightContext.Build` gives the first two visible Mixed + Shadowmask directional lights slots 0 and 1 (`LightRecord.bakedVisibilitySlot`; `_MixedLightChannels` maps a slot to its Unity channel, −1 when empty). The geometry draw stores the two values in the sideband's G and B, and forward shading selects the same two from the renderer's own shadowmask.
 - A third such light is counted and keeps realtime shadows only.
 - Local lights never read the shadowmask. A Mixed local light has realtime shadows and baked indirect.
+- In Quality > Shadowmask mode a light with a slot leaves renderers marked Static Shadow Caster out of its realtime shadow map, because surfaces take their shadow from the shadowmask. The record's `LightRecordFlags.MixedShadowmask` decides it, the same flag the shader reads. Every other light draws all its casters.
 
 ### Analytic occluders
 
@@ -946,7 +947,7 @@ These are properties of the current implementation that no subsystem section sta
 | Receive Shadow, Affect Indirect Lighting | — | stored on the entity, and no pass reads them |
 | Occlusion | Unity's culling | Hi-Z under GPU Indirect only. CPU Direct tests no occluder and submits instances Hi-Z would reject; depth testing hides them, so only the draw count differs |
 | Translucent order | drawn second, sorted on its own | drawn first, by priority, then back to front. The two lists have no order between them |
-| Static casters of a baked Mixed light in Quality > Shadowmask mode | left out of its realtime shadow map | always drawn |
+| Static Shadow Casters of a directional light with a baked-visibility slot, in Quality > Shadowmask mode | left out of its realtime shadow map (§10) | always drawn |
 | Wind displacement | mesh bounds stay, so a large displacement can be culled at the screen edge | bounds grow with the displacement |
 | Wind motion vectors | only with `MotionVectorGenerationMode.Object`: Unity 6000.6.11f1 (Direct3D 12) ignores the material override tag `AlwaysRenderMotionVectors` in `Camera` mode (`MaterialRouteUtility` still sets it) | enters the motion pass itself |
 
@@ -979,7 +980,7 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 
 ### Lighting and shadows
 
-- In Quality > Shadowmask mode a baked Mixed light with Shadowmask lighting leaves static native casters out of its realtime shadow map, also where nothing reads its baked visibility: local lights, directional lights without one of the two mixed slots (§10), and volumetric fog and clouds for every such light. There static native geometry casts no shadow from it. Distance Shadowmask is not affected.
+- In Quality > Shadowmask mode volumetric fog and clouds read the realtime shadow map of a directional light with a baked-visibility slot, but not its baked visibility, so native Static Shadow Casters cast no shadow from it there. Distance Shadowmask is not affected.
 - Forward shading tests each renderer's own light channels; deferred shading uses all channels when the asset disables Rendering Layers.
 - Indirect irradiance in the geometry draw is baked only (`EnvironmentIrradiance`: lightmap, APV, probes or sky). The pipeline asset has no Baked / APV / SSGI / ray-traced irradiance enum, no half-resolution irradiance target, and no keyword that strips the geometry write. Screen-space indirect diffuse still replaces the occluded indirect term inside deferred and forward shading. It is not that project mode. Lightmaps stay in effect.
 - Deferred occlusion and SSGI scale the whole indirect term in the blend.

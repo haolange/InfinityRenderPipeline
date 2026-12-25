@@ -124,14 +124,6 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 #endif
 
-        internal static bool ExcludesStatic(Light light, ShadowmaskMode shadowmaskMode)
-        {
-            LightBakingOutput baking = light.bakingOutput;
-            return baking.isBaked && baking.lightmapBakeType == LightmapBakeType.Mixed
-                && baking.mixedLightingMode == MixedLightingMode.Shadowmask
-                && shadowmaskMode == ShadowmaskMode.Shadowmask;
-        }
-
         // shadowPass is the pipeline's shadow caster pass in the world's pass table.
         // The grid build is completed once here, before any light query.
         internal void Collect(MeshWorld world, MeshPassId shadowPass, int frame)

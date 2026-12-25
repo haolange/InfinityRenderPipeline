@@ -61,6 +61,11 @@ namespace InfinityTech.Rendering.Pipeline
             public RGRendererListHandle[] rendererListsHandle;
         }
 
+        // Surfaces take a light's static shadows from the shadowmask only when its record has a baked-visibility slot, and
+        // only in Shadowmask mode. Every other light draws all its casters.
+        internal static bool TakesStaticShadowsFromBake(in LightRecord record, ShadowmaskMode shadowmaskMode)
+            => shadowmaskMode == ShadowmaskMode.Shadowmask && (record.flags & LightRecordFlags.MixedShadowmask) != 0;
+
         internal void RasterCascadeShadow(in ViewContext context)
         {
             int cascadeCount = ShadowAllocator.CascadeCount;
@@ -95,7 +100,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (lightIndex >= 0)
             {
                 Light shadowLight = context.cullingResults.visibleLights[lightIndex].light;
-                bool excludeStatic = ShadowCasterBounds.ExcludesStatic(shadowLight, context.shadowmaskMode);
+                bool excludeStatic = TakesStaticShadowsFromBake(context.lights.Records[allocator.CascadeRecordIndex], context.shadowmaskMode);
                 bool hasNativeCasters = context.cullingResults.GetShadowCasterBounds(lightIndex, out _);
 
                 EnsureCascadeViewCapacity(cascadeCount);

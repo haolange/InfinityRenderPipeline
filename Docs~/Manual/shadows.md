@@ -27,12 +27,15 @@ Volumetric fog and volumetric clouds always evaluate shadows in O(1) per sample 
 
 Every shape casts shadows: point, sphere, line and tube lights render six cube faces (capped at a quarter of the atlas's shorter side per face); cone, pyramid, disk-cone and box spots, rect and disk lights one tile (`SpotBox` orthographic, rect / disk from behind the emitter with a 120° field of view, `DiskCone` from its rim apex). A spot's screen-size tier follows its projection: past a 90° cone the wanted tile grows with the tangent of the half angle, so a wide cone asks for the texels its wider projection spreads out. Screen-space resolution tiers are kept per camera and use 1.25× / 0.75× hysteresis and a 0.25 s cooldown (real time, also in Edit mode) to avoid camera-jitter thrashing. A light that held a tile in that camera's previous frame ranks 1.25× higher, and after its tile changes it waits 0.25 s before taking a larger one.
 
-**Shadow Update Mode** (local lights): Every Frame; On Enable (re-renders when enabled or when shadow/pose parameters or tile resolution tier change); On Demand (re-renders on first use and after `InfinityAdditionalLightData.RequestShadowMapRendering()`, or when downgraded by contention). Resolution changes relocate cached tiles cleanly without sampling stale texels. Cached tiles hold static casters as of their last render.
+**Shadow Update Mode** (local lights): Every Frame; On Enable (re-renders when enabled or when shadow/pose parameters or tile resolution tier change); On Demand (re-renders on first use and after `InfinityAdditionalLightData.RequestShadowMapRendering()`, or when downgraded by contention). Resolution changes relocate cached tiles cleanly without sampling stale texels. Cached tiles hold every caster as it stood at their last render.
 
 ## Shadowmask
 
-A Mixed light in Shadowmask mode (Lighting Settings Mixed Lighting = Shadowmask, Quality Shadowmask Mode =
-Shadowmask) renders realtime shadows from dynamic objects only and takes static occlusion from the shadowmask.
+The first two visible Mixed directional lights in Shadowmask mode (Lighting Settings Mixed Lighting = Shadowmask,
+Quality Shadowmask Mode = Shadowmask) leave renderers marked **Static Shadow Caster** out of their realtime shadows and
+take that occlusion from the shadowmask. Further Mixed directional lights and Mixed local lights read no shadowmask, so
+they render every caster in realtime. Volumetric fog and clouds read no shadowmask either: use Distance Shadowmask when
+static objects must shadow them.
 Distance Shadowmask renders every caster in realtime up to Shadow Distance and uses the shadowmask beyond it.
 
 ## Contact shadows
