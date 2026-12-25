@@ -269,6 +269,8 @@ void SSGITemporal(uint3 id : SV_DispatchThreadID)
         }
     }
     NeighborhoodMoments compressedMoments = ResolveNeighborhoodMoments(sum, sumSquares, 9.0, currentMomentSample, SSGI_TemporalClampScale);
+    // The clip box never exceeds the brightest neighbor: near the compression pole (Yc = 1) mean + dev on a mixed-chroma
+    // edge decompresses to a spike no neighbor has.
     compressedMoments.maximum.x = min(compressedMoments.maximum.x, maxNeighborY * rcp(1.0 + maxNeighborY));
     float spatialVariance = max(0.0, sumSquares.x / 9.0 - compressedMoments.mean.x * compressedMoments.mean.x);
     float confidenceMin = compressedMoments.minimum.a;

@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline
     }
 
     /// <summary>
-    /// Native InfinityRP temporal reconstruction backend (PRD §10.2). Unifies NativeAA (TAA) and
+    /// Native InfinityRP temporal reconstruction backend. Unifies NativeAA (TAA) and
     /// Upscaling (TAAU) under Compute_TemporalAntiAliasing.compute using TAA_UPSCALING.
     /// </summary>
     internal sealed class NativeTemporalBackend : ITemporalExecutionBackend

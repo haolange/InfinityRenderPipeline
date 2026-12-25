@@ -243,6 +243,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     {
                         depthFormat = texture.depthStencilFormat;
                     }
+                    // The whole texture as load and store target: Unity's D3D12 render pass then keeps depth and stencil access.
                     var descriptor = new AttachmentDescriptor(attachment.depth ? texture.depthStencilFormat : texture.graphicsFormat)
                     {
                         loadAction = attachment.load,

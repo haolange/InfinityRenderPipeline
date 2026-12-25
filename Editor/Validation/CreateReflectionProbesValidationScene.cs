@@ -6,7 +6,7 @@ using InfinityTech.Rendering.LightPipeline;
 
 namespace InfinityTech.Rendering.Editor.Validation
 {
-    // Reflection probes in the clustered list (0.5.0 S13): a glossy floor and a roughness ramp of metal spheres between
+    // Reflection probes in the clustered list: a glossy floor and a roughness ramp of metal spheres between
     // a red and a blue wall; a baked box probe (left), a realtime box probe with higher importance overlapping it
     // (right) and a realtime sphere-influence probe around the middle sphere. Bake the left probe once.
     public static class CreateReflectionProbesValidationScene

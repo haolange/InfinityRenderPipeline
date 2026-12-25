@@ -81,7 +81,7 @@ namespace InfinityTech.Rendering.Editor
     {
         private static RuntimeProbeSession s_Session;
 
-        [CliCommand("infinity_runtime_probe_start", "Spawn a bounded MeshComponent stress set in Play mode and record frame time, GC allocation, memory and pipeline-state windows; never saves assets.")]
+        [CliCommand("infinity_runtime_probe_start", "Spawn a bounded MeshComponent stress set in Play mode and record frame time, GC allocation, memory and pipeline-state windows; never saves assets. requestPath is a JSON file of RuntimeProbeRequest; paths are absolute and outputDirectory must not exist yet.")]
         public static object Start(string requestPath)
         {
             if (s_Session != null && !s_Session.Finished) throw new InvalidOperationException("A runtime probe is already active.");

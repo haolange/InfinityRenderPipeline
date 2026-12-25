@@ -331,7 +331,7 @@ namespace InfinityTech.Rendering.Pipeline
             // PHASE 6: previous-color screen-space effects, then deferred and forward shading, then skin scattering.
             // SSR and SSGI read only the GBuffer, depth, motion and history, and deferred and forward shading consume
             // them, so they record after the shadow window and before deferred shading. Recorded ahead of the shadows,
-            // a device without async compute ran them inside the shadow window on the graphics queue (FeatureStatus).
+            // a device without async compute ran them inside the shadow window on the graphics queue.
             using (PipelineCpuMarkers.s_RecordComputeScreenSpaceReflection.Auto())
             {
                 m_SSRPass.ComputeScreenSpaceReflection(context);

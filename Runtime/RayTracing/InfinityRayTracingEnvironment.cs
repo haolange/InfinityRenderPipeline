@@ -427,6 +427,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_SyncedStructural = -1;
                 rebuildRecords = true;
             }
+            anyMutation |= RemoveDestroyedMeshInstances();
             anyMutation |= SyncCustomInstances(world);
             anyMutation |= SyncNativeInstances(natives, rebuildRecords);
 
@@ -451,6 +452,56 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 BlockReason = string.Empty;
             }
+        }
+
+        // Unity's hardware acceleration structure can remove instances when their Mesh is destroyed and reuse those handles
+        // immediately. Their records, slots and geometry references go before either collector adds replacement instances.
+        private bool RemoveDestroyedMeshInstances()
+        {
+            bool mutated = false;
+            m_RemoveCustomScratch.Clear();
+            foreach (KeyValuePair<CustomInstanceKey, TrackedCustomInstance> pair in m_CustomInstances)
+            {
+                if (pair.Value.mesh == null)
+                {
+                    m_RemoveCustomScratch.Add(pair.Key);
+                }
+            }
+            for (int i = 0; i < m_RemoveCustomScratch.Count; ++i)
+            {
+                CustomInstanceKey key = m_RemoveCustomScratch[i];
+                TrackedCustomInstance instance = m_CustomInstances[key];
+                RemoveAccelInstance(instance.accelHandle, instance.slot, instance.geometry);
+                m_MeshCache.Remove(instance.meshId);
+                m_CustomInstances.Remove(key);
+                IncrementalRemoveCount++;
+                mutated = true;
+            }
+            if (m_RemoveCustomScratch.Count > 0)
+            {
+                m_SyncedStructural = -1;
+            }
+
+            foreach (TrackedNativeRenderer native in m_NativeRenderers)
+            {
+                if (native.present && native.mesh == null)
+                {
+                    RemoveNativeInstances(native);
+                    mutated = true;
+                }
+            }
+            return mutated;
+        }
+
+        private void RemoveNativeInstances(TrackedNativeRenderer native)
+        {
+            foreach (TrackedNativeSection section in native.sections)
+            {
+                RemoveAccelInstance(section.accelHandle, section.slot, section.geometry);
+                IncrementalRemoveCount++;
+            }
+            native.sections.Clear();
+            native.present = false;
         }
 
 #if UNITY_EDITOR
@@ -694,13 +745,7 @@ namespace InfinityTech.Rendering.Pipeline
                 bool replaced = tracked.generation != entry.generation || tracked.contentVersion != entry.contentVersion;
                 if (tracked.present && (!want || replaced))
                 {
-                    foreach (TrackedNativeSection section in tracked.sections)
-                    {
-                        RemoveAccelInstance(section.accelHandle, section.slot, section.geometry);
-                        IncrementalRemoveCount++;
-                    }
-                    tracked.sections.Clear();
-                    tracked.present = false;
+                    RemoveNativeInstances(tracked);
                     mutated = true;
                 }
                 if (want && !tracked.present)

@@ -86,9 +86,8 @@ namespace InfinityTech.Component.Editor
             {
                 EditorGUILayout.PropertyField(m_CastShadow, new GUIContent("Cast Shadow"));
                 EditorGUILayout.PropertyField(m_ReceiveShadow, new GUIContent("Receive Shadow"));
-                // Global illumination uses static geometry only.
                 EditorGUILayout.PropertyField(m_AffectIndirectLighting, new GUIContent("Affect Indirect",
-                    "A static mesh is baked into global illumination (bounce and shadow); a moving mesh that also casts shadows occludes its light visibility at run time."));
+                    "A static mesh is baked into global illumination (bounce and shadow); a moving mesh that also casts shadows occludes it at run time, and bounces light when runtime transport is on."));
             }
             InfinityInspectorGUI.EndFoldout();
             #endregion

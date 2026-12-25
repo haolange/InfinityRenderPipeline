@@ -143,6 +143,8 @@ void DebugViewGBuffer(uint3 id : SV_DispatchThreadID)
     else if (DV_Mode == DEBUGVIEW_SURFACESTENCIL)
     {
         // Black: no surface; gray: deferred; orange: subsurface (skin); blue: other forward. Object motion tints green.
+        // Core RP's GetStencilValue picks the channel of the stencil plane: green on Direct3D, red on Vulkan and Metal
+        // (RenderTextureSubElement.Stencil).
         uint stencil = GetStencilValue(SRV_StencilTexture.Load(int3(inputPixel, 0)));
         color = !validSurface ? float3(0, 0, 0)
             : (stencil & STENCIL_BIT_DEFERRED) != 0 ? float3(0.7, 0.7, 0.7)

@@ -7,7 +7,7 @@ using InfinityTech.Rendering.LightPipeline;
 
 namespace InfinityTech.Rendering.Editor.Validation
 {
-    // Baked GI (0.5.0 S12): a static room with a red and a green wall, a mixed (Shadowmask) sun through a window slot,
+    // Baked GI: a static room with a red and a green wall, a mixed (Shadowmask) sun through a window slot,
     // a baked warm point light and an emissive panel; a light probe grid lights a dynamic sphere, a large dynamic
     // capsule uses a Light Probe Proxy Volume, and a baked reflection probe covers the room. Lighting settings: Progressive
     // GPU, baked GI on, Shadowmask. Press Generate Lighting after creating it (with APV selected in the RP Asset the

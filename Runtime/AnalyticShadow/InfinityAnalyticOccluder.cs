@@ -193,7 +193,7 @@ namespace InfinityTech.Rendering.AnalyticShadow
 
         /// <summary>
         /// Computes the world-space shadow-receiver influence bounds extruded away from a light source.
-        /// Direct shadow influence extends far beyond geometry bounds along the light ray (PRD §8.4).
+        /// Direct shadow influence extends far beyond geometry bounds along the light ray.
         /// </summary>
         internal static SpatialBounds ComputeDirectShadowBounds(in SpatialBounds geometryBounds, float3 toLightDirectionWS,
             float softness, float maxShadowDistance)

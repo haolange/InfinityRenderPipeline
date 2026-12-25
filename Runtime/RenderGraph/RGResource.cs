@@ -359,7 +359,7 @@ namespace InfinityTech.Rendering.RenderGraph
             return result;
         }
 
-        // The checked texture lookup for encoders: rejects a handle from another graph and a texture with no live resource.
+        // The checked texture lookup for encoders: rejects a handle kept from an earlier graph and a texture with no live resource.
         internal RGTexture ResolveTexture(in RGTextureHandle textureHandle)
         {
             RGTexture texture = GetTextureResource(textureHandle.handle);

@@ -394,14 +394,17 @@ class StaticCheckTests(unittest.TestCase):
                           'Runtime/Pipeline/HDROutputState.cs:3'],
                          sorted(o[2].split(': ')[0] for o in out))
 
-    def test_agents_over_limit_fails_and_at_limit_passes(self):
-        self.write('AGENTS.md', 'a' * static_check.AGENTS_LIMIT)
-        out = []
-        static_check.check_agents_size(str(self.repo), out)
-        self.assertEqual([], out)
-        self.write('AGENTS.md', 'a' * (static_check.AGENTS_LIMIT + 1))
-        static_check.check_agents_size(str(self.repo), out)
-        self.assertEqual(['agentsize'], [o[1] for o in out])
+    def test_document_over_its_size_limit_fails_and_at_limit_passes(self):
+        for name, limit in static_check.DOC_SIZE_LIMITS.items():
+            with self.subTest(name):
+                self.write(name, 'a' * limit)
+                out = []
+                static_check.check_doc_size(str(self.repo), out)
+                self.assertEqual([], out)
+                self.write(name, 'a' * (limit + 1))
+                static_check.check_doc_size(str(self.repo), out)
+                self.assertEqual([f'{name} is {limit + 1} bytes; the limit is {limit}'], [o[2] for o in out])
+                self.write(name, '')
 
     def test_sentence_in_both_documents_fails(self):
         shared = 'History lives only in the history cache, and every reader imports the accepted version of it.'
@@ -414,6 +417,118 @@ class StaticCheckTests(unittest.TestCase):
         out = []
         static_check.check_doc_facts(str(self.repo), out)
         self.assertEqual([], out)
+
+    def missing_access(self, text):
+        return [text[offset:].splitlines()[0].strip() for offset in static_check.csharp_missing_access(text)]
+
+    def test_access_modifier_is_required_on_types_and_members(self):
+        self.assertEqual(['class Outer', 'static readonly int[] s_Table = { 1, 2 };', 'int m_Count;', 'T Own<T>(T value) where T : System.Object',
+                          '(int, int) Pair() => (1, 2);', 'float Weight { get; set; } = 1f;', 'Outer()', 'enum Mode { A, B }', 'struct Inner',
+                          'int m_Value;', 'delegate void Callback(int value);', 'event System.Action Changed;', 'int this[int index] => index;'],
+                         self.missing_access("""using System;
+namespace A.B
+{
+    [Serializable, Tag(new[] { 1 }, Name = "x")]
+    class Outer
+    {
+        static readonly int[] s_Table = { 1, 2 };
+        [SerializeField] int m_Count;
+        T Own<T>(T value) where T : System.Object
+        {
+            return value;
+        }
+        (int, int) Pair() => (1, 2);
+        float Weight { get; set; } = 1f;
+        Outer()
+        {
+        }
+        enum Mode { A, B }
+        struct Inner
+        {
+            int m_Value;
+        }
+        delegate void Callback(int value);
+        event System.Action Changed;
+        int this[int index] => index;
+    }
+}
+"""))
+
+    def test_access_modifier_is_not_required_where_csharp_forbids_or_scopes_it(self):
+        self.assertEqual([], self.missing_access("""namespace A;
+internal interface IShape { float Area { get; } void Draw(); }
+internal enum Kind { Point = 1, Spot }
+internal partial class Shape : IShape, IEquatable<Shape>
+{
+    static Shape() { s_All = null; }
+    ~Shape() { }
+    partial void OnReset();
+    float IShape.Area => 1f;
+    void IShape.Draw() { }
+    bool System.IEquatable<Shape>.Equals(Shape other) { return true; }
+    public static bool operator ==(Shape a, Shape b) => true;
+    private static readonly System.Func<int, int> s_Map = x => { int y = x; return y; };
+    private readonly Dictionary<string, int> m_Names = new Dictionary<string, int> { { "a;{", 1 }, { $"b{1}}}", 2 } };
+    private int m_A = 1, m_B;
+    public int Run(int count = 2)
+    {
+        int local = count;
+        int Twice(int value) { return value * 2; }
+        for (int i = 0; i < count; ++i) { local += Twice(i); }
+        return local;
+    }
+    // int m_Comment;
+    private const string Text = @"class Quoted { int m_X; ""}"" }";
+}
+"""))
+
+    def test_access_modifier_covers_both_preprocessor_branches(self):
+        self.assertEqual(['int m_Editor;', 'int m_Player;'], self.missing_access(
+            'internal class A\n{\n#if UNITY_EDITOR\n    int m_Editor;\n#else\n    int m_Player;\n#endif\n    private int m_Both;\n}\n'))
+
+    def test_access_modifier_check_reports_package_sources_only(self):
+        self.write('Runtime/A.cs', 'namespace N\n{\n    internal class A\n    {\n        int m_X;\n    }\n}\n')
+        self.write('Docs~/Record/Evidence/B.cs', 'class B { int m_X; }')
+        self.write('Tools/Harness~/obj/C.cs', 'class C { int m_X; }')
+        out = []
+        static_check.check_access_modifiers(str(self.repo), out)
+        self.assertEqual([('ERROR', 'accessmodifier', 'Runtime/A.cs:5: no access modifier: int m_X;')], out)
+
+    def doc_symbols(self, line, external=None):
+        self.write('Runtime/Lighting/LightRecord.cs', '// StaleName\nclass LightRecord { int SRV_Depth, HistorySSRColor; }')
+        self.write('ARCHITECTURE.md', line)
+        out = []
+        static_check.check_doc_symbols(str(self.repo), out, external or {})
+        return [message for _, _, message in out]
+
+    def test_doc_symbols_accept_code_names_prefixes_globs_and_paths(self):
+        self.assertEqual([], self.doc_symbols('`LightRecord` `SRV_` `HistorySSR*` `*Record` `Lighting/LightRecord.cs` `LightRecord<T>` '
+                                              '`<root cause>`'))
+
+    def test_doc_symbols_reject_missing_names_globs_and_paths(self):
+        self.assertEqual(['ARCHITECTURE.md:2: no file Mesh/LightRecord.cs', 'ARCHITECTURE.md:2: LightRow is not in the package',
+                          'ARCHITECTURE.md:2: CopyHistory* is not in the package', 'ARCHITECTURE.md:2: UAV_ is not in the package'],
+                         self.doc_symbols('title\n`Mesh/LightRecord.cs` `LightRow` `CopyHistory*` `UAV_`'))
+
+    def test_doc_symbols_ignore_code_comments_as_evidence(self):
+        self.assertEqual(['ARCHITECTURE.md:1: StaleName is not in the package'], self.doc_symbols('`StaleName`'))
+
+    def test_doc_symbols_ignore_fences_prose_and_records(self):
+        self.write('Docs~/Record/History/Plan.md', '`Removed`')
+        self.write('Docs~/Project/Status/FeatureStatus.md', '`Removed`')
+        self.assertEqual([], self.doc_symbols('Prose about Removed.\n```csharp\nRemoved `Removed`\n```\n'))
+
+    def test_doc_symbols_cover_manual_and_style(self):
+        self.write('Docs~/Manual/lights.md', '`Removed`')
+        self.write('Docs~/Project/Style/Type.md', '`Removed`')
+        self.assertEqual(['Docs~/Manual/lights.md:1: Removed is not in the package', 'Docs~/Project/Style/Type.md:1: Removed is not in the package'],
+                         self.doc_symbols(''))
+
+    def test_doc_symbol_external_names_are_quoted_and_absent_from_the_package(self):
+        self.assertEqual([], self.doc_symbols('`GetTemporaryRT` `DESIGN.md`', {'platform': 'GetTemporaryRT', 'notation': 'DESIGN'}))
+        self.assertEqual(['DOC_EXTERNAL_SYMBOLS platform: GetTemporaryRT is quoted by no living document',
+                          'DOC_EXTERNAL_SYMBOLS platform: LightRecord exists in the package'],
+                         self.doc_symbols('`LightRecord`', {'platform': 'GetTemporaryRT LightRecord'}))
 
     def test_lower_layer_naming_an_upper_layer_fails(self):
         self.write('Runtime/RenderGraph/RGBuilder.cs', 'using InfinityTech.Rendering.MeshPipeline;\nclass RGBuilder {}')
@@ -449,11 +564,11 @@ class StaticCheckTests(unittest.TestCase):
         self.assertEqual([], out)
         self.write('Runtime/Mesh/Pass/MeshPassCache.cs', 'class MeshPassCache { Camera camera; }')
         self.write('Runtime/Mesh/Backend/Gpu.cs', 'class Gpu { int id = InfinityShaderIDs.DepthBuffer; }')
-        self.write('Runtime/Mesh/View/MeshViews.cs', 'enum EMeshViewKind { Main }')
+        self.write('Runtime/Mesh/View/MeshViews.cs', 'struct MeshViews { ECaptureBuffer buffer; }')
         self.write('Runtime/Mesh/World/MeshWorld.cs', 'class MeshWorld { MeshPassId id = InfinityMeshPasses.Depth; }')
         static_check.check_mesh_mechanism(str(self.repo), out)
         self.assertEqual(['Runtime/Mesh/Backend/Gpu.cs names InfinityShaderIDs', 'Runtime/Mesh/Pass/MeshPassCache.cs names Camera',
-                          'Runtime/Mesh/View/MeshViews.cs names EMeshViewKind', 'Runtime/Mesh/World/MeshWorld.cs names InfinityMeshPasses'],
+                          'Runtime/Mesh/View/MeshViews.cs names ECaptureBuffer', 'Runtime/Mesh/World/MeshWorld.cs names InfinityMeshPasses'],
                          sorted(o[2] for o in out))
 
     def test_mesh_lists_filter_their_views_visibility(self):

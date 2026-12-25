@@ -189,7 +189,7 @@ namespace InfinityTech.Rendering.Pipeline
     }
 
     /// <summary>
-    /// Camera-lifetime state for unified Temporal Reconstruction (PRD §9.4 & §10.1): tracks active backend,
+    /// Camera-lifetime state for unified Temporal Reconstruction: tracks active backend,
     /// reconstruction mode, accepted history color view, and backend-switch resets across frames.
     /// </summary>
     internal sealed class TemporalCameraState : ICameraStateExtension

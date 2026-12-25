@@ -5,8 +5,7 @@
     "Unity.RenderPipelines.Infinity.Validation",
     "Unity.RenderPipelines.Infinity.Editor",
     "Unity.RenderPipelines.Core.Runtime",
-    "Unity.Pipeline",
-    "Unity.Pipeline.Editor"
+    "Unity.Pipeline.Attributes"
   ],
   "includePlatforms": [
     "Editor"
@@ -17,7 +16,7 @@
   "versionDefines": [
     {
       "name": "com.unity.pipeline",
-      "expression": "0.6.0-exp.1",
+      "expression": "0.8.0-exp.1",
       "define": "INFINITY_UNITY_CLI"
     }
   ]

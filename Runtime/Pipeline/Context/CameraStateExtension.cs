@@ -4,7 +4,7 @@ using InfinityTech.Rendering.GPUResource;
 namespace InfinityTech.Rendering.Pipeline
 {
     /// <summary>
-    /// Typed camera-lifetime state extension participating in camera frame transactions and retirement (PRD §10.1).
+    /// Typed camera-lifetime state extension participating in camera frame transactions and retirement.
     /// Implementations live with their owning rendering feature rather than on <see cref="CameraFrameState"/>.
     /// </summary>
     internal interface ICameraStateExtension : IDisposable

@@ -9,6 +9,8 @@ using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.Reflection;
 using InfinityTech.Rendering.TerrainPipeline;
 
+// Not named Scene or SceneWorld: inside InfinityTech.Rendering those names would hide UnityEngine.SceneManagement.Scene
+// and the SceneWorld type.
 namespace InfinityTech.Rendering.SceneModules
 {
     /// <summary>

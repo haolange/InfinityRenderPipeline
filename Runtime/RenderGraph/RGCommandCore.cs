@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.RenderGraph
 {
     // The one implementation of every command more than one pass-type encoder offers. A public encoder restricts which
     // commands its pass type may record and forwards each of them here; graph handles resolve only through the graph's own
-    // factory, so a handle from another graph is rejected where it is used.
+    // factory, so a handle kept from an earlier graph is rejected where it is used.
     internal readonly struct RGCommandCore
     {
         internal readonly CommandBuffer commands;

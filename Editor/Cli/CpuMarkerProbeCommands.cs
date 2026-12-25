@@ -44,7 +44,7 @@ namespace InfinityTech.Rendering.Editor
     {
         private static CpuMarkerProbeSession s_Session;
 
-        [CliCommand("infinity_cpu_markers_start", "Record CPU marker means, call counts and optional GC.Alloc stacks in Play mode. Does not save assets.")]
+        [CliCommand("infinity_cpu_markers_start", "Record CPU marker means, call counts and optional GC.Alloc stacks in Play mode. Does not save assets. requestPath is a JSON file of CpuMarkerProbeRequest.")]
         public static object Start(string requestPath)
         {
             if (s_Session != null && !s_Session.Finished)

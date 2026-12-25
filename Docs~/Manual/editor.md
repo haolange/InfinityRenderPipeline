@@ -8,7 +8,7 @@ Assigning an Infinity pipeline asset selects the camera, light and Volume Profil
 
 | Tool | Menu | Behavior |
 |---|---|---|
-| Render Pipeline Wizard | Window > Infinity > Render Pipeline Wizard | Checks color space, graphics API, pipeline assignment, Global Settings, the default Volume profile, the SRP Batcher, mixed lighting, the baking sky, light-shape sync, realtime-only tube and line lights, registered wind zones, wind materials with an invalid Max Displacement (correct them yourself), statically batched wind surfaces, and convertible materials. Fix and Fix All are explicit. |
+| Render Pipeline Wizard | Window > Infinity > Render Pipeline Wizard | Checks color space, graphics API, pipeline assignment, Global Settings, the default Volume profile, the SRP Batcher, mixed lighting, the baking sky, lights without Infinity Light Data, realtime-only tube and line lights, registered wind zones, wind materials with an invalid Max Displacement (correct them yourself), statically batched wind surfaces, and convertible materials. Fix and Fix All are explicit. |
 | Validate Default Volume Profile | Window > Infinity > Validate Default Volume Profile | Checks the Global Settings profile. A complete profile is left unchanged. An incomplete profile fails the check. |
 | Append missing Volume components | Window > Infinity > Append Missing Default Volume Components | Adds absent default-profile components. Existing components, identities and values stay. |
 | Material Conversion Wizard | Window > Infinity > Material Conversion Wizard | Converts checked Built-in, URP and HDRP materials in place. See [Materials](materials.md). |
@@ -23,7 +23,7 @@ Assigning an Infinity pipeline asset selects the camera, light and Volume Profil
 | Rendering Debugger | Window > Analysis > Rendering Debugger | See [Rendering Debugger](rendering-debugger.md). |
 | Render Graph Viewer | Window > Analysis > Infinity Render Graph Viewer | See below. |
 | Validation fixtures | Window > Infinity > Create … Fixture | Scenes for lights, shadows, cookies, probes, baked lighting, screen space, decals, translucency, temporal effects, output, volumes and UI. |
-| Image regression | Window > Infinity > Image Regression | Record Baselines and Run Comparison on fixture cameras in Play mode. Baselines live in `ImageBaselines/<graphics API>/` next to `Assets`. Reports live in `Library/InfinityImageRegression/`. |
+| Image regression | Window > Infinity > Image Regression | Record Baselines and Run Comparison on fixture cameras in Play mode. Baselines live in `ImageBaselines/<graphics API>/` next to `Assets`. Each run writes its report to a new folder under `intermediate/image-regression/`, also next to `Assets`. |
 
 Create menus are GameObject > Light > Infinity, GameObject > Rendering > Infinity (volumes, decal projector, reflection probes, light probe group, directional and spherical wind zones), GameObject > 3D Object > Infinity > MeshEntity, Assets > Create > Rendering > Infinity, and Assets > Create > Shader Graph > Infinity.
 

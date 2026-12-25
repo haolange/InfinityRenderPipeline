@@ -1,6 +1,6 @@
 # CPU time
 
-This page explains the CPU and allocation changes measured on 2026-11-17. The rules live in [ARCHITECTURE.md](../../../ARCHITECTURE.md). The numbers live in [Feature status](FeatureStatus.md). If a figure here and a figure there disagree, Feature status is the record.
+This page explains the CPU and allocation changes measured on 2026-11-17. The rules live in [ARCHITECTURE.md](../../../ARCHITECTURE.md). The numbers live in the [measurement log](../../Record/History/FeatureStatus-log-2026-12-23.md). If a figure here and a figure there disagree, the log is the record.
 
 ## In one pass
 
@@ -69,6 +69,6 @@ Three names, three jobs:
 
 Release, Play mode, Game view only, one Game camera. Warm up 300 frames, then average 300. Matrix moves the camera on a 40 m circle. Spazon leaves the camera still.
 
-A larger caster set saves more, because the skipped work grows with entity count and with local lights times faces. The measured times are in Feature status.
+A larger caster set saves more, because the skipped work grows with entity count and with local lights times faces. The measured times are in the measurement log.
 
-Moving Matrix, both mesh backends, and still Spazon stop allocating inside `Render` after the observer reuse. Before that change the moving camera allocated while recording the atmosphere observer. The window counts are in Feature status.
+Moving Matrix, both mesh backends, and still Spazon stop allocating inside `Render` after the observer reuse. Before that change the moving camera allocated while recording the atmosphere observer. The window counts are in the measurement log.

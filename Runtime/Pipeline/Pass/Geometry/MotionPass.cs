@@ -57,6 +57,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             RGTextureHandle motionTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.MotionBuffer, motionTextureDsc);
 
+            // Unity's motion draw skips renderers in Camera motion mode; the camera motion pass covers them.
             RGRendererListHandle motionRendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, CameraRendererLists.MotionVectorsPass,
                 new RenderQueueRange(0, 2999), SortingCriteria.CommonOpaque, PerObjectData.MotionVectors, m_Settings.enableInstanceBatch));
 

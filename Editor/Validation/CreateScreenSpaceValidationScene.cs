@@ -7,7 +7,7 @@ using InfinityTech.Rendering.Volume;
 
 namespace InfinityTech.Rendering.Editor.Validation
 {
-    // Stochastic SSR and SSGI (0.5.0 S5, S14): a mirror floor strip next to a rough strip, bright colored blocks and
+    // Stochastic SSR and SSGI: a mirror floor strip next to a rough strip, bright colored blocks and
     // emissive bars in front of white walls, one sun; the Volume enables SSR (High), SSGI (High) and GTAO. Use the
     // Infinity Screen Space debug views (SSR Tile Class, SSR Ray Hit, SSR Confidence, SSGI).
     public static class CreateScreenSpaceValidationScene

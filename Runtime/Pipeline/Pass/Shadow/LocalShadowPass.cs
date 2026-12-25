@@ -90,10 +90,9 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Identity of a cached tile's content: the shadow matrix (position, orientation, projection), caster bias and
         // the caster filters. Scene visibility is part of the exact cache key.
-        private static int CachedShadowHash(in LocalShadowSlice slice, InfinityAdditionalLightData lightData, bool excludeStatic)
+        private static int CachedShadowHash(in LocalShadowSlice slice, InfinityAdditionalLightData lightData)
         {
             var hash = new System.HashCode();
-            hash.Add(excludeStatic);
             for (int i = 0; i < 16; ++i)
             {
                 hash.Add(slice.shadowMatrix[i]);
@@ -181,7 +180,6 @@ namespace InfinityTech.Rendering.Pipeline
                     InfinityAdditionalLightData groupData = context.lights.AdditionalData(local.visibleLightIndex);
                     ulong groupLightId = groupData.lightId;
                     int groupFaces = local.isSpot ? 1 : 6;
-                    bool groupExcludeStatic = ShadowCasterBounds.ExcludesStatic(groupData.attachedLight, context.shadowmaskMode);
                     int groupResolution = (int)local.atlasPixelRect.z;
                     cacheGroupActive = !local.skipCacheSave
                         && groupData.shadowUpdateMode != EShadowUpdateMode.EveryFrame
@@ -201,7 +199,7 @@ namespace InfinityTech.Rendering.Pipeline
                             ShadowCacheKey key = new ShadowCacheKey(groupLightId, faceSlice.face, sceneMask);
                             cacheKeys[slice + f] = key;
                             int slot = m_LocalShadowCache.Acquire(key, groupData.shadowUpdateMode, (int)faceSlice.atlasPixelRect.z,
-                                CachedShadowHash(faceSlice, groupData, groupExcludeStatic), groupData.shadowCacheVersion, frame, out cacheRender[slice + f]);
+                                CachedShadowHash(faceSlice, groupData), groupData.shadowCacheVersion, frame, out cacheRender[slice + f]);
                             if (slot < 0)
                             {
                                 allValidAndAcquired = false;
@@ -238,7 +236,6 @@ namespace InfinityTech.Rendering.Pipeline
                 InfinityAdditionalLightData shadowLightData = context.lights.AdditionalData(lightIdx);
                 Vector3 lightPosition = visibleLight.localToWorldMatrix.GetColumn(3);
                 casterLight[slice] = new Vector4(lightPosition.x, lightPosition.y, lightPosition.z, 1);
-                bool excludeStatic = ShadowCasterBounds.ExcludesStatic(shadowLightData.attachedLight, context.shadowmaskMode);
 
                 if (cacheGroupActive && cacheSlots[slice] >= 0 && !cacheRender[slice])
                 {
@@ -257,7 +254,8 @@ namespace InfinityTech.Rendering.Pipeline
                 ShadowDrawingSettings shadowDrawingSettings = new ShadowDrawingSettings(context.cullingResults, lightIdx);
                 shadowDrawingSettings.useRenderingLayerMaskTest = true;
                 shadowDrawingSettings.splitIndex = local.face;
-                shadowDrawingSettings.objectsFilter = excludeStatic ? ShadowObjectsFilter.DynamicOnly : ShadowObjectsFilter.AllObjects;
+                // No surface reads a shadowmask for a local light, so static casters are always drawn.
+                shadowDrawingSettings.objectsFilter = ShadowObjectsFilter.AllObjects;
                 sliceRendererListsHandle[slice] = m_RGBuilder.CreateShadowRendererList(shadowDrawingSettings);
             }
 

@@ -39,7 +39,7 @@ namespace InfinityTech.Rendering.Pipeline
     }
 
     /// <summary>
-    /// Native RGBuilder backend implementing Unity Spatial-Temporal Post-Processing (STP) (PRD §10.2).
+    /// Native RGBuilder backend implementing Unity Spatial-Temporal Post-Processing (STP).
     /// Consumes CameraUniform's 3-frame unjittered projection/view/position history without CoreRP RenderGraph or RTHandle.
     /// </summary>
     internal sealed class StpTemporalBackend : ITemporalExecutionBackend

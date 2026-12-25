@@ -11,7 +11,7 @@ using InfinityTech.Rendering.MaterialPipeline;
 namespace InfinityTech.Rendering.Editor.Validation
 {
     // Every light shape on a glossy and a rough floor: sphere, line, tube, rect with barn doors, disk, pyramid and box
-    // spots, and a sun with a visible disk. Used to check the Karis representative-point highlights (0.5.0 S8).
+    // spots, and a sun with a visible disk. Used to check the Karis representative-point highlights.
     public static class CreateAreaLightsValidationScene
     {
 

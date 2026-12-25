@@ -80,6 +80,8 @@ namespace InfinityTech.Rendering.Pipeline
             const GraphicsFormatUsage loadStoreSample = GraphicsFormatUsage.LoadStore | GraphicsFormatUsage.Sample;
             bool supportsStencilView = SystemInfo.IsFormatSupported(GraphicsFormat.R8_UInt, GraphicsFormatUsage.StencilSampling);
             // SystemInfo Sample for B10G11R11_UFloatPack32 is not an authority. The gate is Render and LoadStore on every graphics API.
+            // Metal reports Sample false and samples the format; Direct3D 12 feature level 12.0 requires shader sampling of
+            // DXGI_FORMAT_R11G11B10_FLOAT, where the Editor also reports false. Vulkan is not verified.
             return new DeviceCapabilitySnapshot(
                 supportsD24S8: supportsStencilView && SystemInfo.IsFormatSupported(GraphicsFormat.D24_UNorm_S8_UInt, GraphicsFormatUsage.Render),
                 supportsD32FS8: supportsStencilView && SystemInfo.IsFormatSupported(GraphicsFormat.D32_SFloat_S8_UInt, GraphicsFormatUsage.Render),

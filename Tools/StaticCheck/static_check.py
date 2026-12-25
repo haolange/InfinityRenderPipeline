@@ -38,8 +38,12 @@ Checks
   keywordguard     no include guard has the name of a shader keyword
   fprefix          no type name borrows another engine's F prefix
   generationname   no type, file or living-document line carries a generation version (V2, V3)
-  agentsize        AGENTS.md stays at or below 15 KiB, the shortest living document
+  docsize          AGENTS.md, ARCHITECTURE.md and FeatureStatus stay within DOC_SIZE_LIMITS: the rules stay short, the
+                   architecture keeps cross-file facts only, the status stays a table
   docfacts         no sentence of 80 or more characters appears in both AGENTS.md and ARCHITECTURE.md
+  docsymbols       every identifier and file path in an inline code span of a living document (AGENTS, ARCHITECTURE, README,
+                   Manual, Style) exists in the package, or DOC_EXTERNAL_SYMBOLS names why it cannot
+  accessmodifier   every C# type and member states its access modifier where the language allows one (Style/Type.md)
   legacyresidue    no [Obsolete], FormerlySerializedAs or Legacy/Deprecated/Compat/Migrate identifier in package code
   unusedtypes      every type declared in Runtime is referenced outside its declaration
   assemblies       Infinity assemblies grant InternalsVisibleTo to each Infinity consumer; diagnostics exist only for UNITY_EDITOR or UNITY_ENABLE_CHECKS
@@ -98,8 +102,6 @@ def check_meta(repo, out):
                         out.append(('ERROR', 'meta', f'duplicate guid {g}: {guids[g].replace(chr(92), "/")} and {display_path(rel, n)}'))
                     guids[g] = os.path.join(rel, n)
                 continue
-            if rel == '.' and n in ('Tools', 'README.md', 'LICENSE', 'package.json', 'CHANGELOG.md') and False:
-                pass
             if n + '.meta' in ignored and rel == '.':
                 continue
             if n + '.meta' not in names:
@@ -823,7 +825,7 @@ def check_unity_boundary(repo, out):
         if not os.path.basename(p).startswith('MeshComponent'):
             continue
         text = read(p)
-        if re.search(r'GetComponent\s*<\s*(?:Mesh)?Renderer\s*>|forceRenderingOff|LightmapSettings|LightProbes|BakedLightingSource', text):
+        if re.search(r'GetComponent\s*<\s*(?:Mesh)?Renderer\s*>|forceRenderingOff|LightmapSettings|LightProbes', text):
             out.append(('ERROR', 'unityboundary', os.path.relpath(p, repo) + ': custom Mesh must not own native renderer lighting/state'))
 
 
@@ -957,7 +959,7 @@ def check_mesh_passes(repo, out):
 
 MESH_MECHANISM = ('World', 'Pass', 'View', 'DrawList', 'Backend')
 # A mesh view is a mechanism concept (MeshViewDesc, RGMeshViewHandle); a pipeline's kind of view is not.
-MESH_PIPELINE_CONCEPT = re.compile(r'\b(InfinityShaderIDs|InfinityMeshPasses|RenderCapture\w*|ECaptureBuffer|EMeshViewKind)\b')
+MESH_PIPELINE_CONCEPT = re.compile(r'\b(InfinityShaderIDs|InfinityMeshPasses|RenderCapture\w*|ECaptureBuffer)\b')
 MESH_CAMERA = re.compile(r'\bCamera\b')
 
 
@@ -1320,14 +1322,19 @@ def check_keyword_guards(repo, out):
             out.append(('ERROR', 'keywordguard', f'{os.path.relpath(path, repo)}: include guard {match.group(1)} is also a shader keyword'))
 
 
-AGENTS_LIMIT = 15 * 1024
+DOC_SIZE_LIMITS = {
+    'AGENTS.md': 15 * 1024,
+    'ARCHITECTURE.md': 134 * 1024,
+    'Docs~/Project/Status/FeatureStatus.md': 10 * 1024,
+}
 
 
-def check_agents_size(repo, out):
-    agents = os.path.join(repo, 'AGENTS.md')
-    size = len(read(agents).replace('\r\n', '\n').encode('utf-8')) if os.path.exists(agents) else 0
-    if size > AGENTS_LIMIT:
-        out.append(('ERROR', 'agentsize', f'AGENTS.md is {size} bytes; the limit is {AGENTS_LIMIT}'))
+def check_doc_size(repo, out):
+    for name, limit in DOC_SIZE_LIMITS.items():
+        document = os.path.join(repo, name)
+        size = len(read(document).replace('\r\n', '\n').encode('utf-8')) if os.path.exists(document) else 0
+        if size > limit:
+            out.append(('ERROR', 'docsize', f'{name} is {size} bytes; the limit is {limit}'))
 
 
 def doc_sentences(text):
@@ -1343,6 +1350,200 @@ def check_doc_facts(repo, out):
     shared = doc_sentences(read(paths[0])) & doc_sentences(read(paths[1]))
     for sentence in sorted(shared):
         out.append(('ERROR', 'docfacts', 'stated in both AGENTS.md and ARCHITECTURE.md: ' + sentence[:120]))
+
+
+# Names a living document may quote although the package does not contain them, by the reason it does not.
+DOC_EXTERNAL_SYMBOLS = {
+    # Engine, driver, .NET and command-line names the package describes and does not call.
+    'platform': """ArrayPool Blit EnablePlaymode FormerlySerializedAs
+        GetTemporaryRT GraphicsStateCollection MotionVectorGenerationMode NativeInputSystem NotifyBeforeUpdate
+        ProfilerSession ScriptingProfiler ShaderVariantCollection WalkScriptingMetaData WarmUp blackTexture
+        consoleLogPath dotnet duplicated mono_string_new screenshot xlatMtlMain""",
+    # A stand-in the reader replaces.
+    'placeholder': """NAME RasterXXXPass XxxPass XxxPassData XxxPassUtilityData _Bound _BoundProperty _FEATURE _KEYWORD _OtherTexture
+        _PascalCase _Prop _Property _Texture _UPPER_SNAKE""",
+    # A name fragment, a comment tag or a file the rules forbid.
+    'notation': 'DESIGN Handle RECORD SFloat TODO UNorm',
+    # Content of the Example project.
+    'project': 'Scene_Landscape',
+}
+DOC_SYMBOL_ROOTS = ('Runtime', 'Editor', 'Shaders', 'Tests', 'Tools')
+DOC_COMMENTED = ('.cs', '.hlsl', '.compute', '.shader', '.urtshader', '.infinityshader', '.infinityshaderlib', '.template')
+DOC_PLAIN = ('.py', '.sh', '.ps1', '.json', '.asmdef', '.asmref', '.csproj')
+DOC_FENCE = re.compile(r'(?ms)^```.*?^```[^\n]*$')
+DOC_PATH = re.compile(r'(?<![\w.*/~<>-])[\w.~/-]*[\w~-]\.(?:cs|hlsl|compute|shader|urtshader|infinityshader|infinityshaderlib|py|sh|ps1|'
+                      r'asmdef|asmref|json|md)(?![\w.])')
+DOC_PLACEHOLDER = re.compile(r'(?<![A-Za-z0-9])<[^<>`]*>')
+DOC_WORD = re.compile(r'(?<![\w*])[A-Za-z_*][\w*]*')
+
+
+def living_documents(repo):
+    names = ['AGENTS.md', 'ARCHITECTURE.md', 'README.md']
+    for folder in ('Docs~/Manual', 'Docs~/Project/Style'):
+        directory = os.path.join(repo, folder)
+        if os.path.isdir(directory):
+            names += [f'{folder}/{name}' for name in sorted(os.listdir(directory)) if name.endswith('.md')]
+    return [name for name in names if os.path.exists(os.path.join(repo, name))]
+
+
+def package_folders(repo):
+    """(relative path, path, file names) of every folder, "~" folders included, without hidden folders and build output."""
+    for directory, folders, files in os.walk(repo):
+        folders[:] = [name for name in folders if not name.startswith('.') and name not in ('__pycache__', 'bin', 'obj')]
+        yield os.path.relpath(directory, repo).replace('\\', '/'), directory, files
+
+
+def package_vocabulary(repo):
+    """Identifiers of package code outside comments, plus file and folder names; and every repository file path."""
+    words, paths = set(re.findall(r'^  ([a-z]+) ', __doc__, re.M)), []
+    for relative, directory, files in package_folders(repo):
+        paths += [f'/{name}' if relative == '.' else f'/{relative}/{name}' for name in files]
+        if relative.split('/')[0] not in DOC_SYMBOL_ROOTS:
+            continue
+        words.update(re.findall(r'\w+', relative))
+        for name in files:
+            if name.endswith('.meta'):
+                continue
+            words.update(re.findall(r'\w+', name))
+            # The gate's own sources quote names that must not count as package code.
+            if name.endswith(DOC_COMMENTED):
+                words.update(re.findall(r'[A-Za-z_]\w*', without_comments(read(os.path.join(directory, name)))))
+            elif name.endswith(DOC_PLAIN) and relative != 'Tools/StaticCheck':
+                words.update(re.findall(r'[A-Za-z_]\w*', read(os.path.join(directory, name))))
+    if os.path.exists(os.path.join(repo, 'package.json')):
+        words.update(re.findall(r'[A-Za-z_]\w*', read(os.path.join(repo, 'package.json'))))
+    return words, paths
+
+
+def check_doc_symbols(repo, out, external=None):
+    documents = living_documents(repo)
+    if not documents:
+        return
+    words, paths = package_vocabulary(repo)
+    listed = {name: reason for reason, names in (DOC_EXTERNAL_SYMBOLS if external is None else external).items() for name in names.split()}
+    names = '\n'.join(sorted(words))
+    suffixes = {path[index:] for path in paths for index, character in enumerate(path) if character == '/'}
+    known, quoted = {}, set()
+
+    def exists(word):
+        if word not in known:
+            pattern = word if '*' in word else word + '*' if word.endswith('_') else None
+            known[word] = word in words if pattern is None else \
+                re.search('(?m)^' + r'\w*'.join(map(re.escape, pattern.split('*'))) + '$', names) is not None
+        return known[word]
+
+    for document in documents:
+        text = DOC_FENCE.sub(lambda match: '\n' * match.group().count('\n'), read(os.path.join(repo, document)))
+        for number, line in enumerate(text.split('\n'), 1):
+            for span in re.findall(r'`([^`]+)`', line):
+                for path in DOC_PATH.findall(span):
+                    stem = os.path.splitext(os.path.basename(path))[0]
+                    if stem in listed:
+                        quoted.add(stem)
+                    elif '/' + path.lstrip('/') not in suffixes:
+                        out.append(('ERROR', 'docsymbols', f'{document}:{number}: no file {path}'))
+                for word in DOC_WORD.findall(DOC_PLACEHOLDER.sub(' ', DOC_PATH.sub(' ', span))):
+                    if word in listed:
+                        quoted.add(word)
+                    elif len(word.replace('*', '')) >= 4 and not exists(word):
+                        out.append(('ERROR', 'docsymbols', f'{document}:{number}: {word} is not in the package'))
+    for word, reason in sorted(listed.items()):
+        if word not in quoted:
+            out.append(('ERROR', 'docsymbols', f'DOC_EXTERNAL_SYMBOLS {reason}: {word} is quoted by no living document'))
+        elif exists(word):
+            out.append(('ERROR', 'docsymbols', f'DOC_EXTERNAL_SYMBOLS {reason}: {word} exists in the package'))
+
+
+CSHARP_OPAQUE = re.compile(r"""//[^\n]*|/\*.*?\*/|^[ \t]*\#[^\n]*|(?:\$@|@\$|@)"(?:""|[^"])*"|"""
+                           r"""\$"(?:\\.|\{\{|\}\}|\{(?:"(?:\\.|[^"\\\n])*"|[^{}"])*\}|[^"\\{}\n])*"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])+'""", re.S | re.M)
+CSHARP_ACCESS = {'public', 'private', 'protected', 'internal', 'file'}
+CSHARP_MODIFIERS = {'static', 'readonly', 'const', 'volatile', 'unsafe', 'extern', 'sealed', 'abstract', 'virtual', 'override', 'new', 'async',
+                    'partial', 'ref', 'fixed', 'required'}
+CSHARP_TYPES = {'class', 'struct', 'interface', 'enum', 'record'}
+
+
+def csharp_declaration(header):
+    """(offset, modifiers, following text) of one declaration header, after its attributes."""
+    offset = 0
+    while True:
+        offset += len(header[offset:]) - len(header[offset:].lstrip())
+        if header[offset:offset + 1] != '[':
+            break
+        depth = 0
+        for offset in range(offset, len(header)):
+            depth += {'[': 1, ']': -1}.get(header[offset], 0)
+            if depth == 0:
+                break
+        offset += 1
+    modifiers, position = [], offset
+    for word in re.finditer(r'(\w+)\s+', header[offset:]):
+        if offset + word.start() != position or word.group(1) not in CSHARP_ACCESS | CSHARP_MODIFIERS:
+            break
+        modifiers.append(word.group(1))
+        position = offset + word.end()
+    return offset, modifiers, header[position:]
+
+
+def csharp_missing_access(text):
+    """Offsets of the type and member declarations in text that state no access modifier although C# allows one."""
+    text = CSHARP_OPAQUE.sub(lambda match: re.sub(r'[^\n]', ' ', match.group()), text)
+    missing, scopes, start, nesting, value = [], ['namespace'], 0, 0, False
+
+    def declare(header, in_type):
+        offset, modifiers, rest = csharp_declaration(header)
+        first = re.match(r'\w+', rest)
+        kind = first.group() if first else ''
+        is_type = kind in CSHARP_TYPES or kind == 'delegate'
+        if CSHARP_ACCESS.isdisjoint(modifiers) and rest and (is_type or in_type and rest[0] not in '=~'):
+            # The name, without parameters, type arguments, constraints and initializer.
+            name = re.split(r'[={]|\bwhere\b', re.sub(r'\[[^\]]*\]', '', rest))[0]
+            while re.search(r'<[^<>]*>|\([^()]*\)', name):
+                name = re.sub(r'<[^<>]*>', '', re.sub(r'\([^()]*\)', ' ; ', name))
+            name = name.strip(' ;\n\r\t').split()
+            static_constructor = 'static' in modifiers and re.match(r'\w+\s*\(', rest)
+            explicit = name and '.' in name[-1]
+            if is_type or not (static_constructor or explicit or 'partial' in modifiers):
+                missing.append(start + offset)
+        return kind
+
+    for token in re.finditer(r'[{}();\[\]]|=>|(?<![=!<>])=(?!=)', text):
+        symbol, scope = token.group(), scopes[-1]
+        if symbol == '}':
+            if len(scopes) > 1:
+                scopes.pop()
+            if scopes[-1] in ('namespace', 'type') and scope != 'value':
+                start, nesting, value = token.end(), 0, False
+        elif scope not in ('namespace', 'type'):
+            if symbol == '{':
+                scopes.append('body')
+        elif symbol in '([':
+            nesting += 1
+        elif symbol in ')]':
+            nesting -= 1
+        elif symbol == '{' and (nesting > 0 or value):
+            scopes.append('value')
+        elif symbol == '{':
+            kind = declare(text[start:token.start()], scope == 'type')
+            scopes.append('namespace' if kind == 'namespace' else 'type' if kind in ('class', 'struct', 'record') else 'body')
+            start = token.end()
+        elif symbol == ';':
+            declare(text[start:token.start()], scope == 'type')
+            start, nesting, value = token.end(), 0, False
+        elif nesting == 0:
+            value = True
+    return missing
+
+
+def check_access_modifiers(repo, out):
+    for relative, directory, files in package_folders(repo):
+        if relative.split('/')[0] not in DOC_SYMBOL_ROOTS:
+            continue
+        for name in sorted(files):
+            if name.endswith('.cs'):
+                text = read(os.path.join(directory, name))
+                for offset in csharp_missing_access(text):
+                    line = text.count('\n', 0, offset) + 1
+                    out.append(('ERROR', 'accessmodifier', f'{relative}/{name}:{line}: no access modifier: {text[offset:].splitlines()[0][:90]}'))
 
 
 # Unity concept names that contain a flagged word but are not compatibility residue.
@@ -1579,10 +1780,10 @@ PIPELINE_BASE_PASS_TYPES = {
     'OutputTransformUtility',  # every camera resolves its output transform and HDR output ownership
     'CameraCulling',           # CullCamera builds the camera's main mesh culling context
     'ScreenSpaceModeUtility',  # FrameFeatureSet.ResolveFrame requests SSR and SSGI from the volumes
-    'CombineLutCache',         # CameraFrameState owns the camera's combine-LUT frame transaction
-    'ShadowUniform',           # CameraFrameState owns the camera's shadow constant buffer (ARCHITECTURE §16)
-    'LightLoopUniform',        # CameraFrameState owns the camera's light-loop constant buffer (ARCHITECTURE §16)
-    'TemporalColorView',       # CameraFrameState keeps the accepted temporal color between frames
+    'CombineLutCache',         # AtmosphereCameraState holds the camera's combine-LUT frame transaction (ARCHITECTURE §16)
+    'ShadowUniform',           # LightingCameraState holds the camera's shadow constant buffer (ARCHITECTURE §16)
+    'LightLoopUniform',        # LightingCameraState holds the camera's light-loop constant buffer (ARCHITECTURE §16)
+    'TemporalColorView',       # TemporalCameraState keeps the frame's temporal color for its readers
     'OutputTransformDecision', # CameraSetup carries the camera's output transform
     'EOutputMode', 'EScreenSpaceMode',  # inputs of the output decision and the feature request
 }
@@ -1644,7 +1845,7 @@ def main():
                      ('meshbindings', check_mesh_bindings), ('meshsubmit', check_mesh_submit),
                      ('meshpasses', check_mesh_passes), ('meshmechanism', check_mesh_mechanism), ('meshvisibility', check_mesh_visibility), ('findproperty', check_find_property), ('lodither', check_lod_dither), ('stencilmask', check_stencil_mask),
                      ('fprefix', check_fprefix), ('generationname', check_generationname),
-                     ('agentsize', check_agents_size), ('docfacts', check_doc_facts),
+                     ('docsize', check_doc_size), ('docfacts', check_doc_facts), ('docsymbols', check_doc_symbols), ('accessmodifier', check_access_modifiers),
                      ('legacyresidue', check_legacy_residue), ('unusedtypes', check_unused_types), ('assemblies', check_assemblies),
                      ('diagnostics', check_diagnostics), ('layering', check_layering), ('staticid', check_static_ids),
                      ('hotpathlookup', check_hot_path_lookups), ('physicalalloc', check_physical_alloc), ('rgapi', check_rg_api),

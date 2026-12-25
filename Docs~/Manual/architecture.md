@@ -62,7 +62,7 @@ internal sealed class DepthPass
 
 ## Writing a pipeline
 
-A pipeline derives `InfinityRenderPipelineBase`, gives the base constructor its `PipelineCapabilities`, builds its passes and overrides `RecordCamera`. The base owns everything else in a frame: camera preparation, culling, the light context, volumes, history, graph execution and submission.
+A pipeline derives `InfinityRenderPipelineBase`, gives the base constructor its `PipelineCapabilities`, builds its passes and overrides `RecordFrame`, for work no camera owns, and `RecordCamera`. The base owns everything else in a frame: camera preparation, culling, the light context, volumes, history, graph execution and submission.
 
 ```csharp
 internal sealed class DepthOnlyPipeline : InfinityRenderPipelineBase
@@ -81,6 +81,11 @@ internal sealed class DepthOnlyPipeline : InfinityRenderPipelineBase
     internal DepthOnlyPipeline(InfinityRenderPipelineAsset asset) : base(asset, s_Capabilities)
     {
         m_DepthPass = new DepthPass(renderContext.graph, settings, new MeshPassId(0));
+    }
+
+    // No work outside a camera.
+    private protected override void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer)
+    {
     }
 
     private protected override void RecordCamera(in ViewContext context, CommandBuffer cmdBuffer)

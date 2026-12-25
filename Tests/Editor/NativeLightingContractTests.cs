@@ -49,6 +49,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void AbsentLightHasNoMixedLightChannel() => Assert.AreEqual(-1, LightContext.MixedLightChannel(null));
 
+        // Static casters leave the realtime shadow map only where the shadowmask replaces them.
+        [TestCase(LightRecordFlags.MixedShadowmask, ShadowmaskMode.Shadowmask, true)]
+        [TestCase(LightRecordFlags.MixedShadowmask, ShadowmaskMode.DistanceShadowmask, false)]
+        [TestCase(0, ShadowmaskMode.Shadowmask, false)]
+        [TestCase(0, ShadowmaskMode.DistanceShadowmask, false)]
+        public void StaticShadowsComeFromTheBakeOnlyWithABakedVisibilitySlot(int flags, ShadowmaskMode mode, bool expected)
+            => Assert.AreEqual(expected, CascadeShadowPass.TakesStaticShadowsFromBake(new LightRecord { flags = flags }, mode));
+
         [TestCase(false)]
         [TestCase(true)]
         public void CustomComponentDoesNotChangeNativeRenderer(bool original)

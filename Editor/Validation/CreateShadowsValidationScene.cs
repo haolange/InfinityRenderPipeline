@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     // One spot light per shadow filter (Hard, PCF, PCSS, VSM, EVSM) over a pole each, a PCSS sphere light (cube
     // shadows), an OnDemand cached spot, a sun with a 2 degree disk (cascades, PCSS) and pebbles under contact shadows
-    // from the sun and a local light (0.5.0 S9, S10).
+    // from the sun and a local light.
     public static class CreateShadowsValidationScene
     {
         [MenuItem("Window/Infinity/Create Shadows Fixture", false, 57)]

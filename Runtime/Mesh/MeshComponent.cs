@@ -184,14 +184,16 @@ namespace InfinityTech.Component
                 next.desc = desc;
             }
             // A changed displacement keeps the entity: a dynamic entity's bounds change with its mobility record, a static
-            // entity's world box with its next pose, written after this transaction.
+            // entity's world box with its next pose, written after this transaction. An entity that turns static takes its
+            // pose the same way: the stored one is the last dynamic update's, a frame old.
             bool boundsChanged = !bounds.Equals(current.bounds);
-            if (mobility != current.mobility || (boundsChanged && mobility == EMeshMobility.Dynamic))
+            bool mobilityChanged = mobility != current.mobility;
+            if (mobilityChanged || (boundsChanged && mobility == EMeshMobility.Dynamic))
             {
                 update.SetEntityMobility(current.entity, mobility == EMeshMobility.Dynamic ? transform : null, bounds);
                 next.mobility = mobility;
             }
-            if (boundsChanged && mobility == EMeshMobility.Static)
+            if ((mobilityChanged || boundsChanged) && mobility == EMeshMobility.Static)
             {
                 MarkTransformDirty();
             }

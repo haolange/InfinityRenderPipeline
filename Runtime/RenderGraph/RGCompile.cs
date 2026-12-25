@@ -199,6 +199,13 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 return false;
             }
+            for (int i = 0; i <= pass.colorBufferMaxIndex; ++i)
+            {
+                if (pass.colorBufferMipLevels[i] != 0 || pass.colorBufferDepthSlices[i] != 0)
+                {
+                    return false;
+                }
+            }
             return pass.depthBufferHandle.IsValid() || pass.colorBufferMaxIndex >= 0 || CanUseNativeInputAttachments(pass);
         }
 
@@ -1024,18 +1031,7 @@ namespace InfinityTech.Rendering.RenderGraph
         private bool IsNativeRaster(int passIndex)
         {
             ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
-            if (info.culled || info.pass.passType != EPassType.Raster || !info.pass.enableNativeRenderPass)
-            {
-                return false;
-            }
-            for (int i = 0; i <= info.pass.colorBufferMaxIndex; ++i)
-            {
-                if (info.pass.colorBufferMipLevels[i] != 0 || info.pass.colorBufferDepthSlices[i] != 0)
-                {
-                    return false;
-                }
-            }
-            return info.pass.depthBufferHandle.IsValid() || info.pass.colorBufferMaxIndex >= 0 || CanUseNativeInputAttachments(info.pass);
+            return !info.culled && IsAttachmentRaster(info.pass);
         }
 
         private int FindAttachment(RGNativePassGroup group, in RGTextureHandle textureHandle)

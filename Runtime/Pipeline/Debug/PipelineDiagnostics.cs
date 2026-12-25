@@ -49,7 +49,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal virtual void PipelineDisposed() { }
     }
 
-    // The pipeline's only entry to diagnostics. Registered observers run first; normal-frame capture runs at its fixed place.
+    // The pipeline's only entry to diagnostics: normal-frame capture at fixed calls, and every registered observer.
     internal static class PipelineDiagnostics
     {
         private static readonly List<PipelineFrameObserver> s_Observers = new List<PipelineFrameObserver>(8);

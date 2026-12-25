@@ -285,6 +285,107 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void HardwareBackendReplacesDestroyedNativeMeshWhileAddingNativeAndCustomInstances()
+        {
+            Mesh destroyedMesh = CreateTriangle("DestroyedHardwareMesh");
+            Mesh replacementMesh = CreateTriangle("ReplacementHardwareMesh");
+            Mesh customMesh = CreateTriangle("CustomHardwareMesh");
+            GameObject first = CreateNative("HardwareNativeA", destroyedMesh);
+            GameObject second = CreateNative("HardwareNativeB", destroyedMesh);
+            GameObject replacement = null;
+            var env = new InfinityRayTracingEnvironment();
+            var natives = new NativeRendererTable();
+            try
+            {
+                env.TryInitialize(RayTracingBackend.Hardware);
+                if (!env.IsReady)
+                    Assert.Ignore("The UnifiedRayTracing hardware backend is unavailable: " + env.BlockReason);
+                using (var fixture = new MeshWorldFixture())
+                {
+                    MeshWorld world = fixture.world;
+                    natives.Sync();
+                    env.CollectGeometry(world, natives);
+                    Assert.AreEqual(2, env.Geometry.Count(x => x.mesh == destroyedMesh));
+
+                    Object.DestroyImmediate(destroyedMesh);
+                    replacement = CreateNative("HardwareNativeReplacement", replacementMesh);
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        MeshEntityId entity = MeshTestUtility.CreateEntity(update, float3.zero);
+                        MeshTestUtility.SetSingleElement(update, entity, UnityEntityId.ToUInt64(customMesh), 0, 0, default);
+                        update.Commit();
+                    }
+
+                    natives.Sync();
+                    env.CollectGeometry(world, natives);
+                    Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == replacementMesh && x.native));
+                    Assert.AreEqual(1, env.Geometry.Count(x => x.mesh == customMesh && !x.native));
+                    Assert.AreEqual(env.InstanceCount, AccelDictionary(env, "m_Meshes").Count);
+                }
+            }
+            finally
+            {
+                env.Dispose();
+                natives.Dispose();
+                Object.DestroyImmediate(first);
+                Object.DestroyImmediate(second);
+                if (replacement != null) Object.DestroyImmediate(replacement);
+                if (destroyedMesh != null) Object.DestroyImmediate(destroyedMesh);
+                Object.DestroyImmediate(replacementMesh);
+                Object.DestroyImmediate(customMesh);
+            }
+        }
+
+        [Test]
+        public void MobilityChangeOfAnUnmovedEntity_UpdatesItsInstanceInPlace()
+        {
+            Mesh mesh = CreateTriangle("MobilityMesh");
+            var owner = new GameObject("MobilityOwner");
+            var env = new InfinityRayTracingEnvironment();
+            var natives = new NativeRendererTable();
+            try
+            {
+                using (var fixture = new MeshWorldFixture())
+                {
+                    MeshWorld world = fixture.world;
+                    MeshEntityId entity;
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        entity = MeshTestUtility.CreateEntity(update, float3.zero,
+                            EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow | EMeshEntityFlags.AffectIndirect);
+                        MeshTestUtility.SetSingleElement(update, entity, UnityEntityId.ToUInt64(mesh), 0, 0, default);
+                        update.Commit();
+                    }
+                    natives.Sync();
+                    env.CollectGeometry(world, natives);
+                    uint staticMask = env.Geometry.Single(x => x.mesh == mesh).mask;
+
+                    foreach (Transform dynamicTransform in new[] { owner.transform, null })
+                    {
+                        using (MeshWorldUpdate update = world.BeginUpdate())
+                        {
+                            update.SetEntityMobility(entity, dynamicTransform, new MeshEntityBounds(MeshTestUtility.Bound(float3.zero), 0.0f));
+                            update.Commit();
+                        }
+                        env.CollectGeometry(world, natives);
+                        uint expected = RayTracingInstanceRecord.InstanceMask(world.entities[(int)entity.Index].desc.flags, dynamicTransform != null);
+                        Assert.AreEqual(expected, env.Geometry.Single(x => x.mesh == mesh).mask);
+                        Assert.AreEqual(dynamicTransform == null, expected == staticMask, "The mask tells a static entity from a dynamic one.");
+                        Assert.AreEqual(0, env.IncrementalAddCount);
+                        Assert.AreEqual(0, env.IncrementalRemoveCount);
+                    }
+                }
+            }
+            finally
+            {
+                env.Dispose();
+                natives.Dispose();
+                Object.DestroyImmediate(owner);
+                Object.DestroyImmediate(mesh);
+            }
+        }
+
+        [Test]
         public void MeshImportReregistersEveryInstance()
         {
             Mesh mesh = CreateTriangle("ImportedMesh");

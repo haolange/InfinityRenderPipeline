@@ -54,7 +54,7 @@ On conflict: P1–P4, then P5–P6, then P7, then local readability. P8 decides 
 
 ## 3. Conventions
 
-Conventions are uniform choices, not principles; static checks enforce them.
+Conventions are uniform choices, not principles; static checks enforce some, review the rest.
 
 | Kind | Convention | Examples |
 |---|---|---|
@@ -73,10 +73,10 @@ Conventions are uniform choices, not principles; static checks enforce them.
 - A variable keeps its type's head noun and may drop the domain prefix (`MeshCullingContext cullingContext`). A Handle type keeps the suffix (`RGTextureHandle depthTextureHandle`). No abbreviations. Time words are `previous` and `current`.
 - Acronyms stay uppercase in type and method names; a camelCase identifier starting with an acronym lowercases it. A verb is not repeated in one name; an ordinal does not stand in for meaning. `Draw` alone is a verb, never a noun prefix.
 - Correct a misspelled symbol when a change touches it. A misspelled serialized field is corrected only in an approved migration (§5). Add no divergent spelling or old-name alias.
-- A pipeline derives `InfinityRenderPipelineBase` with a `PipelineCapabilities` and overrides `RecordCamera`. A pass is an `internal sealed class XxxPass` in `Runtime/Pipeline/Pass/<domain>/` with its `XxxPassData` and optional `XxxPassUtilityData`; its constructor takes setup-time dependencies; it records from `in ViewContext` and handle parameters and never names the pipeline or render context. One primary type per file.
+- A pipeline derives `InfinityRenderPipelineBase` with `PipelineCapabilities` and overrides `RecordFrame` and `RecordCamera`. A pass is an `internal sealed class XxxPass` in `Runtime/Pipeline/Pass/<domain>/` with its `XxxPassData` and optional `XxxPassUtilityData`; its constructor takes setup-time dependencies; it records from `in ViewContext` and handles and never names the pipeline or render context. One primary type per file.
 - Follow [Style](Docs~/Project/Style). Inspector edits go to their serialized owner.
 - Assemblies are `Unity.RenderPipelines.Infinity.*`. Components use `[ExecuteAlways]`, `AddComponentMenu("InfinityRenderer/...")`. Asset fields are `[SerializeField] private`, names kept (§5).
-- Shader names start with `InfinityPipeline/`; the tag is `RenderPipeline=InfinityRenderPipeline`; compute files are `Compute_<Feature>.compute`. Owned LightModes are `RasterXXXPass` (`InfinityPassIDs`), other owned raster passes `Raster*`; Unity `ShadowCaster`, `MotionVectors`, `Meta` and `SRPDefaultUnlit` stay. GPU work types are Raster, Compute, Copy, Upload. Pass names come from `ProfilingSampler`. A surface shader is an `.infinityshader` composition (ARCHITECTURE §8); a feature is a `_FEATURE` local keyword.
+- Shader names start with `InfinityPipeline/`; the tag is `RenderPipeline=InfinityRenderPipeline`; compute files are `Compute_<Feature>.compute`. Owned LightModes are `RasterXXXPass` (`InfinityPassIDs`), other owned raster passes `Raster*`; Unity `ShadowCaster`, `MotionVectors`, `Meta` and `SRPDefaultUnlit` stay. GPU work types are Raster, Compute, RayTracing, Copy, Upload. Pass names come from `ProfilingSampler`. A surface shader is an `.infinityshader` composition (ARCHITECTURE §8); a feature is a `_FEATURE` local keyword.
 - Comments are English. A TODO is `// TODO: <action>`. No large commented-out blocks.
 
 ## 4. Work method
@@ -89,21 +89,22 @@ Deliver the requested scope in the same interaction: decide, change, verify and 
 
 Verification: a check must be able to fail for a meaningful error; cover a mechanism with representative cases. The implementer owns its checks; an independent verifier reviews a batch and returns it on failure, which locks dependent batches. Without an Editor, `Tools/StaticCheck/` plus independent review is the static gate, consumer closure is a repository-wide search including `Editor/Cli`, docs and tests, and runtime and image results stay `TODO(UNVERIFIED)`.
 
-A format capability uses one usage mask on every graphics API. No scripting define or `graphicsDeviceType` selects it. An OS this machine cannot run is `TODO(UNVERIFIED)` in FeatureStatus, cited from that API's format contract; one OS does not prove another.
+A format capability uses one usage mask on every graphics API. No scripting define or `graphicsDeviceType` selects it. An OS this machine cannot run stays open in FeatureStatus, cited from that API's format contract; one OS does not prove another.
 
-Living documents: update `AGENTS.md` and `ARCHITECTURE.md` after changes (truth in, obsolete out, no log, single source per fact; `AGENTS.md` shortest; no `DESIGN.md`).
+Living documents: update `AGENTS.md` and `ARCHITECTURE.md` after changes (truth in, obsolete out, no log, one source per fact; no `DESIGN.md`).
 
 Intermediate data lives only in `<Unity project root>/intermediate/<task-id>/<run-id>/` (git-ignored). Bound captures, check space, stop producers, drain readbacks, and delete that task's files when done (keep failure evidence while diagnosing). Never delete shared `intermediate/`, sources, baked data, `Library`, caches, logs or other tasks' files. State removed paths, reclaimed space and blockers.
 
-Track active work in the conversation task list, not a repo ledger. Branch only when prescribed; unverified work merges after FeatureStatus records runtime evidence. History authorizes no work.
+Track active work in the conversation task list, not a repo ledger. Branch only when prescribed; unverified work merges after FeatureStatus has runtime evidence. History authorizes no work.
 
 ## 5. Repository safety
 
 - Editor load and script reload never migrate, rebuild, delete or save user assets. Preflight never activates source scenes or instantiates prefabs.
 - A serialized schema change needs approval, a written intent, a fresh backup, an exact allowed delta, stable GUIDs and local IDs, a byte-identical second save and a separate no-op; prove every non-approved field unchanged. Renaming a serialized field resets user values (`FormerlySerializedAs` is not used): prefer adding a field and list every unavoidable rename in the verification notes. A replaced serialized type is deleted after consumer closure and an explicit Example-project migration. Schema, compilation and image checks are separate gates.
 - Player builds and packaging require explicit user authorization.
-- Automated Editor interaction uses the Unity CLI (`Editor/Cli`, `INFINITY_UNITY_CLI`) against an explicitly selected project on `127.0.0.1` with bearer authentication; commands take explicit arguments, return status and evidence paths and never save assets. Never print or archive credentials.
+- Automate only via Unity CLI on an explicit project (`127.0.0.1`, bearer auth). Never print or archive credentials. Commands take explicit arguments, return status and evidence paths and never save assets.
 - Never run `unity run`, a batch build or a second Editor against a project an Editor holds; confirm the project and process ID first, and use the authorized task mirror when the source project is occupied. A timeout is not permission to resubmit, release resources or restart.
 - Scene views are created, closed, docked and restored on the Editor update pump, never inside their own render or `OnGUI` stack; the render callback may only advance a bounded motion pose. Preserve tab ownership and position (`EditorWindow.position` can undock a view).
 - Capture uses the graph transfer capture of an explicitly selected active Game camera (or the single one, never by MainCamera tag) and observes the real window; never `com.unity.pipeline` `screenshot`, which replaces `targetTexture`. Long-running operations expose status and cancellation.
+- After CLI changes verify `unity command global` against declarations and run `infinity_reload_status`.
 - After a code or shader change: confirm the owned Editor, refresh with the Unity CLI or `Tools/RefreshUnityEditor.sh`/`.ps1`, wait for compilation and domain reload, confirm the candidate DLL, and read only the new window of `Application.consoleLogPath`. Fix the first owner, order, lifetime or shader-contract defect, then capture with `Tools/CaptureUnityWindow.sh`/`.ps1`. Clears, depth, attachments, pass order or present stay unverified until the image is inspected. Repeat until that window has no InfinityRP flood and the frame is correct; log-only results stay `TODO(UNVERIFIED)`.
