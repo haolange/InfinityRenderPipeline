@@ -19,9 +19,9 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class RenderFaultValidation
     {
         internal static RenderFaultSession current;
-        static bool s_ReadArguments;
-        static string s_RequestFile;
-        static DateTime s_RequestWrite;
+        private static bool s_ReadArguments;
+        private static string s_RequestFile;
+        private static DateTime s_RequestWrite;
 
         internal static void Start(RenderFaultRequest request)
         {
@@ -62,19 +62,19 @@ namespace InfinityTech.Rendering.Pipeline
             current?.BeginFrame(cameras);
         }
 
-        static readonly Observer s_Observer = new Observer();
+        private static readonly Observer s_Observer = new Observer();
 
 #if UNITY_EDITOR
         [UnityEditor.InitializeOnLoadMethod]
 #endif
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Register()
+        private static void Register()
         {
             PipelineDiagnostics.Register(s_Observer);
             RenderGraph.RGBuilder.executionObserver = s_Observer;
         }
 
-        sealed class Observer : PipelineFrameObserver, RenderGraph.IRGExecutionObserver
+        private sealed class Observer : PipelineFrameObserver, RenderGraph.IRGExecutionObserver
         {
             internal override void BeginFrame(List<Camera> cameras) => Tick(cameras);
             internal override void BeforeCamera(in FrameContext frameContext, in CameraSetup setup) => current?.BeforeCamera(setup.camera, setup.state);
@@ -94,7 +94,7 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class RenderFaultSession
     {
-        [Serializable] sealed class CameraEvidence
+        [Serializable] private sealed class CameraEvidence
         {
             public string name;
             public int id, generationBefore, generationAfter, retired;
@@ -102,20 +102,20 @@ namespace InfinityTech.Rendering.Pipeline
             public Vector3 position;
             public Matrix4x4 cameraWorldToView, uniformWorldToView;
         }
-        [Serializable] sealed class FrameEvidence
+        [Serializable] private sealed class FrameEvidence
         {
             public int frame, graphRetired, lightRetired, captureOutstanding;
             public bool submitted, nativeSubmitReached, originalException, asyncJoined;
             public string error;
             public List<CameraEvidence> cameras = new List<CameraEvidence>();
         }
-        [Serializable] sealed class CaseEvidence
+        [Serializable] private sealed class CaseEvidence
         {
             public string name, point, camera, pass, status = "Warming", faultCapture, recoveryCapture, error;
             public FrameEvidence faultFrame;
             public List<FrameEvidence> recoveryFrames = new List<FrameEvidence>();
         }
-        [Serializable] sealed class Evidence
+        [Serializable] private sealed class Evidence
         {
             public string status = "WaitingForCameras", error, unity, platform, api, gpu, scene, primary, secondary;
             public bool temporaryCameraDestroyed, temporaryCameraStateRecycled;
@@ -124,8 +124,8 @@ namespace InfinityTech.Rendering.Pipeline
             public Vector2Int cameraSize;
             public List<CaseEvidence> cases = new List<CaseEvidence>();
         }
-        sealed class InjectedFault : Exception { internal InjectedFault(string message) : base(message) { } }
-        sealed class CameraObservation
+        private sealed class InjectedFault : Exception { internal InjectedFault(string message) : base(message) { } }
+        private sealed class CameraObservation
         {
             public Camera camera;
             public CameraFrameState state;
@@ -133,14 +133,14 @@ namespace InfinityTech.Rendering.Pipeline
             public bool executed;
         }
 
-        readonly RenderFaultRequest m_Request;
-        readonly Evidence m_Evidence;
-        readonly Dictionary<int, CameraObservation> m_Cameras = new Dictionary<int, CameraObservation>();
-        readonly double m_Started;
-        Camera m_Primary, m_Secondary, m_CurrentCamera;
-        int m_SecondaryId, m_Index, m_ArmedFrame = -1, m_FaultFrame = -1, m_CleanupFrame = -1;
-        bool m_Ready, m_Fired, m_Recovery, m_NativeSubmitReached, m_Failed;
-        InjectedFault m_Injected;
+        private readonly RenderFaultRequest m_Request;
+        private readonly Evidence m_Evidence;
+        private readonly Dictionary<int, CameraObservation> m_Cameras = new Dictionary<int, CameraObservation>();
+        private readonly double m_Started;
+        private Camera m_Primary, m_Secondary, m_CurrentCamera;
+        private int m_SecondaryId, m_Index, m_ArmedFrame = -1, m_FaultFrame = -1, m_CleanupFrame = -1;
+        private bool m_Ready, m_Fired, m_Recovery, m_NativeSubmitReached, m_Failed;
+        private InjectedFault m_Injected;
         internal bool Finished
         {
             get;
@@ -275,10 +275,10 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void AddCase(string name, ERenderFaultPoint point, string camera, string pass)
+        private void AddCase(string name, ERenderFaultPoint point, string camera, string pass)
             => m_Evidence.cases.Add(new CaseEvidence { name = name, point = point.ToString(), camera = camera, pass = pass });
 
-        void StartCapture(CaseEvidence active, bool recovery)
+        private void StartCapture(CaseEvidence active, bool recovery)
         {
             Camera camera = active.camera == m_Primary.name ? m_Primary : m_Secondary;
             string path = Path.Combine(m_Request.outputDirectory, active.name + (recovery ? "-recovery" : "-fault"));
@@ -459,7 +459,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void Fail(string error)
+        private void Fail(string error)
         {
             if (Finished || m_Failed)
             {
@@ -472,7 +472,7 @@ namespace InfinityTech.Rendering.Pipeline
             BeginCleanup();
             Save();
         }
-        void BeginCleanup()
+        private void BeginCleanup()
         {
             if (m_CleanupFrame >= 0)
             {
@@ -486,6 +486,6 @@ namespace InfinityTech.Rendering.Pipeline
             }
             m_Evidence.temporaryCameraDestroyed = true;
         }
-        void Save() => File.WriteAllText(Path.Combine(m_Request.outputDirectory, "fault-suite.json"), JsonUtility.ToJson(m_Evidence, true));
+        private void Save() => File.WriteAllText(Path.Combine(m_Request.outputDirectory, "fault-suite.json"), JsonUtility.ToJson(m_Evidence, true));
     }
 }

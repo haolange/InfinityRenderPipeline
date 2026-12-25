@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
     /// </summary>
     public static class MaterialKeywordUtility
     {
-        static readonly ShaderTagId s_TextureKeywordsTag = new ShaderTagId("InfinityTextureKeywords");
+        private static readonly ShaderTagId s_TextureKeywordsTag = new ShaderTagId("InfinityTextureKeywords");
 
         public static void ApplyTextureKeywords(Material material)
         {

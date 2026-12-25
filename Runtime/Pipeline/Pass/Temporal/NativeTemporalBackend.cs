@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline
     }
 
     /// <summary>
-    /// Native InfinityRP temporal reconstruction backend (PRD §10.2). Unifies NativeAA (TAA) and
+    /// Native InfinityRP temporal reconstruction backend. Unifies NativeAA (TAA) and
     /// Upscaling (TAAU) under Compute_TemporalAntiAliasing.compute using TAA_UPSCALING.
     /// </summary>
     internal sealed class NativeTemporalBackend : ITemporalExecutionBackend
@@ -31,7 +31,7 @@ namespace InfinityTech.Rendering.Pipeline
         ETemporalBackend ITemporalExecutionBackend.Backend => ETemporalBackend.Native;
 
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        readonly RenderCapturePass m_RenderCapturePass;
+        private readonly RenderCapturePass m_RenderCapturePass;
 
         internal NativeTemporalBackend(RenderCapturePass renderCapturePass = null)
         {
@@ -41,7 +41,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal NativeTemporalBackend() { }
 #endif
 
-        static class NativeShaderIDs
+        private static class NativeShaderIDs
         {
             internal static readonly int CBV_TAA = Shader.PropertyToID("CBV_TemporalAntiAliasingParameters");
             internal static readonly int SRV_AliasingColorTexture = Shader.PropertyToID("SRV_AliasingColorTexture");
@@ -56,10 +56,10 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         }
 
-        static readonly ProfilingSampler s_NativeAASampler = new ProfilingSampler("ComputeTemporalNativeAA");
-        static readonly ProfilingSampler s_NativeUpscaleSampler = new ProfilingSampler("ComputeTemporalNativeUpscale");
+        private static readonly ProfilingSampler s_NativeAASampler = new ProfilingSampler("ComputeTemporalNativeAA");
+        private static readonly ProfilingSampler s_NativeUpscaleSampler = new ProfilingSampler("ComputeTemporalNativeUpscale");
 
-        struct NativeTemporalPassData
+        private struct NativeTemporalPassData
         {
             public ComputeShader shader;
             public int kernelIndex;

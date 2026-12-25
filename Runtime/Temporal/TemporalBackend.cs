@@ -66,15 +66,15 @@ namespace InfinityTech.Rendering.Temporal
 
     internal sealed class TemporalReconstructionSystem
     {
-        static readonly int s_BackendCount = Enum.GetValues(typeof(ETemporalBackend)).Length;
-        static readonly ETemporalBackend[] s_CrossPlatformFallbackOrder =
+        private static readonly int s_BackendCount = Enum.GetValues(typeof(ETemporalBackend)).Length;
+        private static readonly ETemporalBackend[] s_CrossPlatformFallbackOrder =
         {
             ETemporalBackend.FSR,
             ETemporalBackend.STP,
             ETemporalBackend.Native,
         };
 
-        readonly ITemporalBackendPlanner[] m_Planners = new ITemporalBackendPlanner[s_BackendCount];
+        private readonly ITemporalBackendPlanner[] m_Planners = new ITemporalBackendPlanner[s_BackendCount];
 
         internal TemporalReconstructionSystem() : this(TemporalDeviceCapabilities.AllCrossPlatformSupported)
         {
@@ -286,9 +286,9 @@ namespace InfinityTech.Rendering.Temporal
             return math.clamp(phases, minPhases, maxPhases);
         }
 
-        sealed class NativeBackendPlanner : ITemporalBackendPlanner
+        private sealed class NativeBackendPlanner : ITemporalBackendPlanner
         {
-            readonly TemporalBackendCapability m_Cap;
+            private readonly TemporalBackendCapability m_Cap;
 
             internal NativeBackendPlanner(bool supported, string unavailableReason)
             {
@@ -339,9 +339,9 @@ namespace InfinityTech.Rendering.Temporal
             }
         }
 
-        sealed class StpBackendPlanner : ITemporalBackendPlanner
+        private sealed class StpBackendPlanner : ITemporalBackendPlanner
         {
-            readonly TemporalBackendCapability m_Cap;
+            private readonly TemporalBackendCapability m_Cap;
 
             internal StpBackendPlanner(bool supported, string unavailableReason)
             {
@@ -389,9 +389,9 @@ namespace InfinityTech.Rendering.Temporal
             }
         }
 
-        sealed class FsrBackendPlanner : ITemporalBackendPlanner
+        private sealed class FsrBackendPlanner : ITemporalBackendPlanner
         {
-            readonly TemporalBackendCapability m_Cap;
+            private readonly TemporalBackendCapability m_Cap;
 
             internal FsrBackendPlanner(bool supported, string unavailableReason)
             {
@@ -440,9 +440,9 @@ namespace InfinityTech.Rendering.Temporal
             }
         }
 
-        sealed class SgsrBackendPlanner : ITemporalBackendPlanner
+        private sealed class SgsrBackendPlanner : ITemporalBackendPlanner
         {
-            readonly TemporalBackendCapability m_Cap;
+            private readonly TemporalBackendCapability m_Cap;
 
             internal SgsrBackendPlanner(bool supported, string unavailableReason)
             {
@@ -489,9 +489,9 @@ namespace InfinityTech.Rendering.Temporal
             }
         }
 
-        sealed class UnintegratedSlotPlanner : ITemporalBackendPlanner
+        private sealed class UnintegratedSlotPlanner : ITemporalBackendPlanner
         {
-            readonly TemporalBackendCapability m_Cap;
+            private readonly TemporalBackendCapability m_Cap;
 
             internal UnintegratedSlotPlanner(
                 ETemporalProvider provider,

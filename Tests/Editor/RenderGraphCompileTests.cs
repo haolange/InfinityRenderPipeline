@@ -14,11 +14,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class RenderGraphCompileTests
     {
-        struct PassData { public RGTextureHandle textureHandle; public RGBufferHandle bufferHandle; }
+        private struct PassData { public RGTextureHandle textureHandle; public RGBufferHandle bufferHandle; }
 
-        static RGBuilder Graph() => new RGBuilder("CompileContract", null, true);
+        private static RGBuilder Graph() => new RGBuilder("CompileContract", null, true);
 
-        static TextureDescriptor Color(string name, int size = 4)
+        private static TextureDescriptor Color(string name, int size = 4)
         {
             return new TextureDescriptor(size, size)
             {
@@ -27,7 +27,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             };
         }
 
-        static string[] Compile(RGBuilder graph)
+        private static string[] Compile(RGBuilder graph)
         {
             typeof(RGBuilder).GetMethod("CompilePass", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
                 .Invoke(graph, null);
@@ -257,7 +257,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { graph.Dispose(); }
         }
 
-        static void RasterReading(RGBuilder graph, string name, RGTextureHandle colorHandle, RGBufferHandle bufferHandle)
+        private static void RasterReading(RGBuilder graph, string name, RGTextureHandle colorHandle, RGBufferHandle bufferHandle)
         {
             {
                 RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler(name));
@@ -394,25 +394,25 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(0, again[0]);
         }
 
-        struct ArrayPassData
+        private struct ArrayPassData
         {
             public RGBuilder graph;
             public int length;
         }
 
-        static readonly ProfilingSampler s_KeepSampler = new ProfilingSampler("Keep");
-        static readonly ProfilingSampler s_ExtraSampler = new ProfilingSampler("Extra");
-        static readonly RGComputePassExecuteAction<ArrayPassData> s_RentTemp = RentTemp;
-        static int[] s_Recording;
-        static int[] s_ExtraRecording;
+        private static readonly ProfilingSampler s_KeepSampler = new ProfilingSampler("Keep");
+        private static readonly ProfilingSampler s_ExtraSampler = new ProfilingSampler("Extra");
+        private static readonly RGComputePassExecuteAction<ArrayPassData> s_RentTemp = RentTemp;
+        private static int[] s_Recording;
+        private static int[] s_ExtraRecording;
 
-        static void RentTemp(in ArrayPassData data, in RGComputeEncoder commands)
+        private static void RentTemp(in ArrayPassData data, in RGComputeEncoder commands)
         {
             int[] temp = data.graph.GetTempArray<int>(data.length);
             temp[0] = -1;
         }
 
-        static void RecordArrayGraph(RGBuilder graph, int length, bool extra)
+        private static void RecordArrayGraph(RGBuilder graph, int length, bool extra)
         {
             RGComputePassHandle<ArrayPassData> keepHandle = graph.AddComputePass<ArrayPassData>(s_KeepSampler);
             keepHandle.EnablePassCulling(false);
@@ -440,7 +440,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             s_ExtraRecording = other;
         }
 
-        static void RequireRecordingIntact(int length)
+        private static void RequireRecordingIntact(int length)
         {
             if (s_Recording == null || s_Recording.Length != length || s_Recording[0] != 42 || s_Recording[length - 1] != length)
             {
@@ -554,7 +554,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { graph.Dispose(); }
         }
 
-        static void WriteThenRead(RGBuilder graph, string writer, string reader, RGTextureHandle textureHandle)
+        private static void WriteThenRead(RGBuilder graph, string writer, string reader, RGTextureHandle textureHandle)
         {
             {
                 RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler(writer));
@@ -568,7 +568,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void Raster(RGBuilder graph, string name, RGTextureHandle colorHandle, bool sample)
+        private static void Raster(RGBuilder graph, string name, RGTextureHandle colorHandle, bool sample)
         {
             {
                 RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler(name));
@@ -875,7 +875,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { graph.Dispose(); }
         }
 
-        static TextureDescriptor Depth(string name, int size = 4)
+        private static TextureDescriptor Depth(string name, int size = 4)
         {
             return new TextureDescriptor(size, size)
             {
@@ -884,7 +884,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             };
         }
 
-        static RGBuilder GraphWithCaps(bool colorInputSupported = true)
+        private static RGBuilder GraphWithCaps(bool colorInputSupported = true)
         {
             return new RGBuilder("CompileInputAttachmentContract", null, true, colorInputSupported);
         }
@@ -1217,7 +1217,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { graph.Dispose(); }
         }
 
-        static void CompileExpectingInvalid(RGBuilder graph, string expectedMessage)
+        private static void CompileExpectingInvalid(RGBuilder graph, string expectedMessage)
         {
             var wrapped = Assert.Throws<System.Reflection.TargetInvocationException>(() => Compile(graph));
             Assert.IsInstanceOf<InvalidOperationException>(wrapped.InnerException);
@@ -1338,7 +1338,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static bool HasSampler(System.Collections.Generic.List<ProfilingSampler> samples, ProfilingSampler sampler)
+        private static bool HasSampler(System.Collections.Generic.List<ProfilingSampler> samples, ProfilingSampler sampler)
         {
             if (samples == null) return false;
             for (int i = 0; i < samples.Count; ++i)
@@ -1348,7 +1348,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return false;
         }
 
-        static string[] Row(string[] rows, string name)
+        private static string[] Row(string[] rows, string name)
         {
             foreach (string row in rows)
             {

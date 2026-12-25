@@ -8,18 +8,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class TemporalResolveGpuTests
     {
-        const string Path = "Packages/com.infinity.render-pipeline/Shaders/Pass/Temporal/Compute_TemporalAntiAliasing.compute";
-        const string ReferencePath = "Packages/com.infinity.render-pipeline/Tests/Editor/Fixtures/TemporalResolveReference.compute";
+        private const string Path = "Packages/com.infinity.render-pipeline/Shaders/Pass/Temporal/Compute_TemporalAntiAliasing.compute";
+        private const string ReferencePath = "Packages/com.infinity.render-pipeline/Tests/Editor/Fixtures/TemporalResolveReference.compute";
 
-        sealed class Fixture : IDisposable
+        private sealed class Fixture : IDisposable
         {
             public readonly int width, height, inputWidth, inputHeight;
             public readonly ComputeShader shader;
             public Texture2D current, depth, history, motion, reactive;
             public RenderTexture result, display, diagnostics, reprojection;
-            readonly bool reference;
-            readonly Texture2D m_PreviousSampleCount;
-            readonly RenderTexture m_SampleCount;
+            private readonly bool reference;
+            private readonly Texture2D m_PreviousSampleCount;
+            private readonly RenderTexture m_SampleCount;
 
             public Fixture(int w, int h, bool reference = false, int inputW = 0, int inputH = 0)
             {
@@ -45,7 +45,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
             }
 
-            static Texture2D Input(int w, int h, Color color)
+            private static Texture2D Input(int w, int h, Color color)
             {
                 var texture = new Texture2D(w, h, TextureFormat.RGBAFloat, false, true);
                 Fill(texture, color);
@@ -54,7 +54,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
             public void Fill(Texture2D texture, Color color) => Fill((Texture2D)texture, (object)color);
 
-            static void Fill(Texture2D texture, object colorObj)
+            private static void Fill(Texture2D texture, object colorObj)
             {
                 Color color = (Color)colorObj;
                 var data = new Color[texture.width * texture.height];
@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 texture.Apply(false, false);
             }
 
-            RenderTexture Output(RenderTextureFormat format)
+            private RenderTexture Output(RenderTextureFormat format)
             {
                 var texture = new RenderTexture(width, height, 0, format) { enableRandomWrite = true };
                 texture.Create();
@@ -135,7 +135,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return pixels;
             }
 
-            static Color[] ReadPixels(RenderTexture texture)
+            private static Color[] ReadPixels(RenderTexture texture)
             {
                 AsyncGPUReadbackRequest request = AsyncGPUReadback.Request(texture, 0, TextureFormat.RGBAFloat);
                 request.WaitForCompletion();
@@ -248,7 +248,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void AssertHistoryUnused(Fixture f, float reason)
+        private static void AssertHistoryUnused(Fixture f, float reason)
         {
             foreach (Color p in f.Read(f.diagnostics))
             {

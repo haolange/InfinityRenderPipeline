@@ -26,12 +26,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
     public class RenderGraphConstantsGpuTests
     {
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/RenderGraphConstantsContract.compute";
-        static readonly int s_Constants = Shader.PropertyToID("CBV_ContractConstants");
-        static readonly int s_Results = Shader.PropertyToID("ContractResults");
-        static readonly Vector4 s_Vector = new Vector4(1.5f, -2.25f, 3.125f, 7);
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/RenderGraphConstantsContract.compute";
+        private static readonly int s_Constants = Shader.PropertyToID("CBV_ContractConstants");
+        private static readonly int s_Results = Shader.PropertyToID("ContractResults");
+        private static readonly Vector4 s_Vector = new Vector4(1.5f, -2.25f, 3.125f, 7);
 
-        struct ConstantsPassData
+        private struct ConstantsPassData
         {
             public RGConstantsHandle constantsHandle;
             public ComputeShader shader;
@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // A separate method: an iterator cannot hold the ref local GetPassData returns.
-        static void RecordCopyConstants(RGBuilder graph, ComputeShader shader, GraphicsBuffer results)
+        private static void RecordCopyConstants(RGBuilder graph, ComputeShader shader, GraphicsBuffer results)
         {
             {
                 RGComputePassHandle<ConstantsPassData> passHandle = graph.AddComputePass<ConstantsPassData>(new ProfilingSampler("ConstantsContract"));

@@ -79,7 +79,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RectInt sourceRoi;
             public RawCaptureStatistics statistics;
         }
-        [Serializable] sealed class ShadowEvidence
+        [Serializable] private sealed class ShadowEvidence
         {
             public int frame, validCount;
             public Vector4 splitDistances;
@@ -87,7 +87,7 @@ namespace InfinityTech.Rendering.Pipeline
             public Matrix4x4[] rasterMatrices = new Matrix4x4[4], cullingMatrices = new Matrix4x4[4];
             public Vector4[] spheres = new Vector4[4], bias = new Vector4[4];
         }
-        [Serializable] sealed class CameraEvidence
+        [Serializable] private sealed class CameraEvidence
         {
             public int frame, width, height, captureIndex, internalWidth, internalHeight;
             public Rect presentViewport;
@@ -109,7 +109,7 @@ namespace InfinityTech.Rendering.Pipeline
             public Quaternion rotation;
             public Matrix4x4 view, projection, jitteredViewProjection, inverseJitteredViewProjection, previousJitteredViewProjection, motionViewProjection, previousMotionViewProjection;
         }
-        [Serializable] sealed class SessionEvidence
+        [Serializable] private sealed class SessionEvidence
         {
             public string status = "Warming", error, persistenceError, unity, api, gpu, platform, scene, camera;
             public int successfulFrames, capturedFrames, outstanding, retired, nativeRetired;
@@ -133,20 +133,20 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         internal readonly RenderCaptureRequest request;
-        readonly SessionEvidence m_Evidence;
-        readonly List<Staging> m_Staging = new List<Staging>();
-        readonly List<NativeDisplayProbe> m_NativeProbes = new List<NativeDisplayProbe>();
-        readonly double m_Started;
-        bool m_StopRecording, m_CameraSucceeded, m_CaptureThisFrame, m_DidCapture, m_PersistenceFailed;
-        Camera m_Camera;
-        bool m_CameraAssigned;
-        int m_LastGraphFrame = -1;
-        int m_CaptureIndex;
-        int m_Frame;
-        int m_CountedFrame;
-        bool m_HasCountedFrame;
-        bool m_CountThisFrame;
-        bool m_DimensionsResolved;
+        private readonly SessionEvidence m_Evidence;
+        private readonly List<Staging> m_Staging = new List<Staging>();
+        private readonly List<NativeDisplayProbe> m_NativeProbes = new List<NativeDisplayProbe>();
+        private readonly double m_Started;
+        private bool m_StopRecording, m_CameraSucceeded, m_CaptureThisFrame, m_DidCapture, m_PersistenceFailed;
+        private Camera m_Camera;
+        private bool m_CameraAssigned;
+        private int m_LastGraphFrame = -1;
+        private int m_CaptureIndex;
+        private int m_Frame;
+        private int m_CountedFrame;
+        private bool m_HasCountedFrame;
+        private bool m_CountThisFrame;
+        private bool m_DimensionsResolved;
         internal int CapturedFrames => m_Evidence.capturedFrames;
         internal int SuccessfulFrames => m_Evidence.successfulFrames;
         public bool Finished => m_StopRecording && m_Staging.Count == 0 && m_NativeProbes.Count == 0;
@@ -154,7 +154,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal string Status => m_Evidence.status;
         internal int OutstandingCount => m_Staging.Count + m_NativeProbes.Count;
 
-        readonly ECaptureBuffer m_Buffers;
+        private readonly ECaptureBuffer m_Buffers;
 
         internal bool Captures(ECaptureBuffer buffer) => (m_Buffers & buffer) != 0;
 
@@ -388,7 +388,7 @@ namespace InfinityTech.Rendering.Pipeline
             frame.outputTargetFormat = decision.backbufferFormat.ToString();
         }
 
-        RectInt ScaleRoi(int width, int height)
+        private RectInt ScaleRoi(int width, int height)
         {
             int left = (int)((long)request.roi.xMin * width / request.width);
             int bottom = (int)((long)request.roi.yMin * height / request.height);
@@ -524,7 +524,7 @@ namespace InfinityTech.Rendering.Pipeline
             Pump();
         }
 
-        void OnReadback(Staging staging, AsyncGPUReadbackRequest readback)
+        private void OnReadback(Staging staging, AsyncGPUReadbackRequest readback)
         {
             try
             {
@@ -636,7 +636,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             Save();
         }
-        void Save(bool requirePersistence = false)
+        private void Save(bool requirePersistence = false)
         {
             m_Evidence.outstanding = m_Staging.Count + m_NativeProbes.Count;
             try

@@ -13,10 +13,10 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class MotionPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly MeshPassId m_MotionMeshPass;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly MeshPassId m_MotionMeshPass;
 
         internal MotionPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings, MeshPassId motionMeshPass)
         {
@@ -26,13 +26,13 @@ namespace InfinityTech.Rendering.Pipeline
             m_MotionMeshPass = motionMeshPass;
         }
 
-        struct ObjectMotionPassData
+        private struct ObjectMotionPassData
         {
             public RGMeshDrawListHandle meshDrawListHandle;
             public RGRendererListHandle rendererListHandle;
         }
 
-        struct CameraMotionPassData
+        private struct CameraMotionPassData
         {
             public RGTextureHandle depthTextureHandle;
             public int shaderPass;
@@ -57,6 +57,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             RGTextureHandle motionTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.MotionBuffer, motionTextureDsc);
 
+            // Unity's motion draw skips renderers in Camera motion mode; the camera motion pass covers them.
             RGRendererListHandle motionRendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, CameraRendererLists.MotionVectorsPass,
                 new RenderQueueRange(0, 2999), SortingCriteria.CommonOpaque, PerObjectData.MotionVectors, m_Settings.enableInstanceBatch));
 

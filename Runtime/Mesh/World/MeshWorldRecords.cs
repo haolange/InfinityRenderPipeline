@@ -252,7 +252,7 @@ namespace InfinityTech.Rendering.MeshPipeline
     {
         public const int PageSize = 64;
 
-        NativeList<ulong> m_Words;
+        private NativeList<ulong> m_Words;
 
         public void Init() => m_Words = new NativeList<ulong>(4, Allocator.Persistent);
 

@@ -23,14 +23,14 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class CascadeShadowPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly MeshPassId m_ShadowMeshPass;
-        MeshViewDesc[] m_CascadeViewDescs = new MeshViewDesc[ShadowAllocator.CascadeCount];
-        RGMeshViewHandle[] m_CascadeViewsHandle = new RGMeshViewHandle[ShadowAllocator.CascadeCount];
-        int[] m_ViewToCascade = new int[ShadowAllocator.CascadeCount];
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly MeshPassId m_ShadowMeshPass;
+        private MeshViewDesc[] m_CascadeViewDescs = new MeshViewDesc[ShadowAllocator.CascadeCount];
+        private RGMeshViewHandle[] m_CascadeViewsHandle = new RGMeshViewHandle[ShadowAllocator.CascadeCount];
+        private int[] m_ViewToCascade = new int[ShadowAllocator.CascadeCount];
 
-        void EnsureCascadeViewCapacity(int cascadeCount)
+        private void EnsureCascadeViewCapacity(int cascadeCount)
         {
             if (m_CascadeViewDescs.Length >= cascadeCount)
             {
@@ -48,7 +48,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_ShadowMeshPass = shadowMeshPass;
         }
 
-        struct CascadeShadowPassData
+        private struct CascadeShadowPassData
         {
             public int cascadeCount;
             public int shadowMapResolution;
@@ -60,6 +60,11 @@ namespace InfinityTech.Rendering.Pipeline
             public RGMeshDrawListHandle[] meshDrawListsHandle;
             public RGRendererListHandle[] rendererListsHandle;
         }
+
+        // Surfaces take a light's static shadows from the shadowmask only when its record has a baked-visibility slot, and
+        // only in Shadowmask mode. Every other light draws all its casters.
+        internal static bool TakesStaticShadowsFromBake(in LightRecord record, ShadowmaskMode shadowmaskMode)
+            => shadowmaskMode == ShadowmaskMode.Shadowmask && (record.flags & LightRecordFlags.MixedShadowmask) != 0;
 
         internal void RasterCascadeShadow(in ViewContext context)
         {
@@ -95,7 +100,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (lightIndex >= 0)
             {
                 Light shadowLight = context.cullingResults.visibleLights[lightIndex].light;
-                bool excludeStatic = ShadowCasterBounds.ExcludesStatic(shadowLight, context.shadowmaskMode);
+                bool excludeStatic = TakesStaticShadowsFromBake(context.lights.Records[allocator.CascadeRecordIndex], context.shadowmaskMode);
                 bool hasNativeCasters = context.cullingResults.GetShadowCasterBounds(lightIndex, out _);
 
                 EnsureCascadeViewCapacity(cascadeCount);

@@ -10,16 +10,16 @@ namespace InfinityTech.Component
         public float period = 4.0f;
 
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        Vector3 m_Origin;
-        bool m_HasOrigin;
+        private Vector3 m_Origin;
+        private bool m_HasOrigin;
 
-        void OnEnable()
+        private void OnEnable()
         {
             m_Origin = transform.position;
             m_HasOrigin = true;
         }
 
-        void Update()
+        private void Update()
         {
             if (!m_HasOrigin)
             {

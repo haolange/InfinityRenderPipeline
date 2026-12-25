@@ -16,7 +16,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public sealed class ColorOutputGpuTests
     {
-        const string k_Root = "Packages/com.infinity.render-pipeline/";
+        private const string k_Root = "Packages/com.infinity.render-pipeline/";
 
         [UnityTest]
         public IEnumerator NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite()
@@ -46,7 +46,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Assert.That(owner.values[pixel * 4 + channel], Is.EqualTo(expected[pixel][channel] * 160 / referenceWhite).Within(.00003f));
         }
 
-        static readonly float[] s_GrainSignals = { 0f, 0.02f, 0.18f, 1f };
+        private static readonly float[] s_GrainSignals = { 0f, 0.02f, 0.18f, 1f };
 
         [UnityTest]
         public IEnumerator FilmGrain_PreservesMeanAndBlackWithoutBloomBinding([ValueSource(nameof(s_GrainSignals))] float signal)
@@ -110,7 +110,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static readonly float[] s_BloomScatterValues = { 0f, 0.5f, 1f };
+        private static readonly float[] s_BloomScatterValues = { 0f, 0.5f, 1f };
 
         [UnityTest]
         public IEnumerator BloomScatter_ControlsWidthWithoutMultiplyingConstantEnergy([ValueSource(nameof(s_BloomScatterValues))] float scatter)
@@ -149,7 +149,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static readonly GraphicsFormat[] s_LutFormats = { GraphicsFormat.R16G16B16A16_SFloat, GraphicsFormat.R32G32B32A32_SFloat };
+        private static readonly GraphicsFormat[] s_LutFormats = { GraphicsFormat.R16G16B16A16_SFloat, GraphicsFormat.R32G32B32A32_SFloat };
 
         [UnityTest]
         public IEnumerator ProductionLut_NeutralDiagonalIsFiniteMonotonicAndNeutral([ValueSource(nameof(s_LutFormats))] GraphicsFormat format)
@@ -206,7 +206,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static readonly int[] s_PresentFixtures = { 0, 1, 2 };
+        private static readonly int[] s_PresentFixtures = { 0, 1, 2 };
 
         [UnityTest]
         public IEnumerator ProductionPresent_GrayTransferAndBoundary([ValueSource(nameof(s_PresentFixtures))] int fixture)
@@ -278,9 +278,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        sealed class PresentGpuFixture : IDisposable
+        private sealed class PresentGpuFixture : IDisposable
         {
-            static readonly System.Collections.Generic.HashSet<PresentGpuFixture> s_Retained = new System.Collections.Generic.HashSet<PresentGpuFixture>();
+            private static readonly System.Collections.Generic.HashSet<PresentGpuFixture> s_Retained = new System.Collections.Generic.HashSet<PresentGpuFixture>();
             public Material material;
             public Texture2D input;
             public RenderTexture target;
@@ -288,7 +288,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public bool pending { get; private set; }
             public float[] values { get; private set; }
             public string error { get; private set; }
-            bool m_SubmissionAttempted, m_DisposeRequested, m_Released;
+            private bool m_SubmissionAttempted, m_DisposeRequested, m_Released;
 
             public PresentGpuFixture(Shader shader, int width, int height)
             {
@@ -338,7 +338,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 TryRelease();
             }
 
-            void TryRelease()
+            private void TryRelease()
             {
                 if (!m_DisposeRequested || pending || m_Released) return;
                 m_Released = true;
@@ -349,20 +349,20 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static double Pq(double nits)
+        private static double Pq(double nits)
         {
             double p = Math.Pow(nits / 10000, 2610.0 / 16384);
             return Math.Pow((3424.0 / 4096 + 2413.0 / 128 * p) / (1 + 2392.0 / 128 * p), 2523.0 / 32);
         }
 
-        sealed class RawColorReadback : IDisposable
+        private sealed class RawColorReadback : IDisposable
         {
-            static readonly List<RawColorReadback> s_Retained = new();
-            readonly RenderTexture m_Target;
-            readonly List<UnityEngine.Object> m_Owned;
-            bool m_Pending, m_DisposeRequested;
-            byte[] m_Bytes;
-            string m_Error;
+            private static readonly List<RawColorReadback> s_Retained = new();
+            private readonly RenderTexture m_Target;
+            private readonly List<UnityEngine.Object> m_Owned;
+            private bool m_Pending, m_DisposeRequested;
+            private byte[] m_Bytes;
+            private string m_Error;
 
             public float[] values { get; private set; }
 
@@ -417,7 +417,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
             }
 
-            void Complete(AsyncGPUReadbackRequest request)
+            private void Complete(AsyncGPUReadbackRequest request)
             {
                 try
                 {
@@ -464,7 +464,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
             }
 
-            void Release()
+            private void Release()
             {
                 s_Retained.Remove(this);
                 m_Target.Release();

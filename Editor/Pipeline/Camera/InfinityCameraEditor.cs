@@ -11,19 +11,19 @@ namespace InfinityTech.Component.Editor
     [SupportedOnRenderPipeline(typeof(InfinityRenderPipelineAsset))]
     public sealed class InfinityCameraEditor : UnityEditor.Editor
     {
-        SerializedObject m_Additional;
-        SerializedProperty m_Projection;
-        SerializedProperty m_FOV;
-        SerializedProperty m_Orthographic;
-        SerializedProperty m_Near;
-        SerializedProperty m_Far;
-        SerializedProperty m_Viewport;
-        SerializedProperty m_TargetTexture;
-        SerializedProperty m_CullingMask;
-        SerializedProperty m_Background;
-        SerializedProperty m_ClearFlags;
+        private SerializedObject m_Additional;
+        private SerializedProperty m_Projection;
+        private SerializedProperty m_FOV;
+        private SerializedProperty m_Orthographic;
+        private SerializedProperty m_Near;
+        private SerializedProperty m_Far;
+        private SerializedProperty m_Viewport;
+        private SerializedProperty m_TargetTexture;
+        private SerializedProperty m_CullingMask;
+        private SerializedProperty m_Background;
+        private SerializedProperty m_ClearFlags;
 
-        void OnEnable()
+        private void OnEnable()
         {
             EnsureAdditional();
             m_Projection = serializedObject.FindProperty("orthographic");
@@ -38,7 +38,7 @@ namespace InfinityTech.Component.Editor
             m_ClearFlags = serializedObject.FindProperty("m_ClearFlags");
         }
 
-        void EnsureAdditional()
+        private void EnsureAdditional()
         {
             var extras = new Object[targets.Length];
             for (int i = 0; i < targets.Length; ++i)

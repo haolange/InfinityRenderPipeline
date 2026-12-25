@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.LightPipeline
         public int visibleLightIndex;
         // Mixed directional lights: 0 or 1, the sideband slot (G or B) holding the light's baked visibility; -1 otherwise.
         public int bakedVisibilitySlot;
-        // -1 until the cookie / IES atlas lands (0.5.0 S11).
+        // Index into the camera's light cookie records; -1 when the light has no cookie or IES block in the atlas.
         public int cookieIndex;
 
         public bool IsDirectional => (flags & LightRecordFlags.Directional) != 0;

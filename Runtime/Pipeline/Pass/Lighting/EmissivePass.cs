@@ -10,9 +10,9 @@ namespace InfinityTech.Rendering.Pipeline
     // the forward pass, so this pass draws only the deferred route.
     internal sealed class EmissivePass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly MeshPassId m_EmissiveMeshPass;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly MeshPassId m_EmissiveMeshPass;
 
         internal EmissivePass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId emissiveMeshPass)
         {
@@ -21,7 +21,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_EmissiveMeshPass = emissiveMeshPass;
         }
 
-        struct EmissivePassData
+        private struct EmissivePassData
         {
             public RGMeshDrawListHandle meshDrawListHandle;
             public RGRendererListHandle rendererListHandle;

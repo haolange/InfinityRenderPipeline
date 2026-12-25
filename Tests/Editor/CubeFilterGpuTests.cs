@@ -12,16 +12,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // (CubemapFaceDirection layout = Unity face order +X, -X, +Y, -Y, +Z, -Z).
     public class CubeFilterGpuTests
     {
-        const string ShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/Lighting/Compute_CubeFilter.compute";
-        const int Size = 16;
+        private const string ShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/Lighting/Compute_CubeFilter.compute";
+        private const int Size = 16;
 
-        static void RequireGpu()
+        private static void RequireGpu()
         {
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("Compute shaders and async readback are required.");
         }
 
-        static Cubemap MakeCube(System.Func<int, Color> faceColor)
+        private static Cubemap MakeCube(System.Func<int, Color> faceColor)
         {
             var cube = new Cubemap(Size, TextureFormat.RGBAFloat, true);
             for (int mip = 0; mip < cube.mipmapCount; mip++)
@@ -38,7 +38,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return cube;
         }
 
-        static Vector4[][] Filter(Cubemap source, float roughness, float intensity)
+        private static Vector4[][] Filter(Cubemap source, float roughness, float intensity)
         {
             var sourceShader = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath);
             Assert.IsNotNull(sourceShader, ShaderPath);

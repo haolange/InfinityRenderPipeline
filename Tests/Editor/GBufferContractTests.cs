@@ -14,19 +14,19 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public partial class GBufferContractTests
     {
-        const int k_Width = 32;
-        const int k_Height = 32;
-        const float k_AlbedoAbsTol = 2.0f / 255.0f;
-        const float k_NormalAngleTolDeg = 1.5f;
-        const float k_UNormAbsTol = 0.51f / 255.0f;
-        const string k_RasterShaderName = "Hidden/InfinityPipeline/GBufferContractRaster";
-        const string k_ComputePath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/Compute_GBufferContract.compute";
+        private const int k_Width = 32;
+        private const int k_Height = 32;
+        private const float k_AlbedoAbsTol = 2.0f / 255.0f;
+        private const float k_NormalAngleTolDeg = 1.5f;
+        private const float k_UNormAbsTol = 0.51f / 255.0f;
+        private const string k_RasterShaderName = "Hidden/InfinityPipeline/GBufferContractRaster";
+        private const string k_ComputePath = "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/Compute_GBufferContract.compute";
 
         internal static int RetainedGpuFixtureCount => GBufferContractGpuRun.RetainedCount;
 
         // Flat gray, pure red, a red / magenta hue boundary, then silhouettes against cleared pixels (dark diagonal,
         // saturated thin pole, saturated field with a cleared normal target).
-        static readonly int[] s_AlbedoFixtures = { 0, 1, 2, 4, 5, 6 };
+        private static readonly int[] s_AlbedoFixtures = { 0, 1, 2, 4, 5, 6 };
 
         [UnityTest]
         public IEnumerator GBufferContract_AlbedoRoundtrip([ValueSource(nameof(s_AlbedoFixtures))] int fixture)
@@ -99,7 +99,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             InfinityTech.Rendering.Tests.ValidationTestRunner.RunValidation(directory, nameof(GBufferContractTests));
         }
 
-        static void RequireGpu()
+        private static void RequireGpu()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
             {
@@ -117,7 +117,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static Shader LoadRasterShader()
+        private static Shader LoadRasterShader()
         {
             Shader shader = Shader.Find(k_RasterShaderName);
             if (shader == null)
@@ -128,7 +128,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return shader;
         }
 
-        static ComputeShader LoadComputeShader()
+        private static ComputeShader LoadComputeShader()
         {
             ComputeShader compute = AssetDatabase.LoadAssetAtPath<ComputeShader>(k_ComputePath);
             if (compute == null)
@@ -172,29 +172,29 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return new Vector4((x + 0.5f) / 32.0f, (y + 0.5f) / 32.0f, 1.0f - (x + 0.5f) / 32.0f, (y & 15) + (x & 15) * 16);
         }
 
-        sealed class GBufferContractGpuRun : IDisposable
+        private sealed class GBufferContractGpuRun : IDisposable
         {
-            readonly Material m_Material;
-            readonly ComputeShader m_Compute;
-            readonly int m_Kernel;
-            readonly int m_FixtureId;
-            readonly RenderTexture m_GBufferA;
-            readonly RenderTexture m_GBufferB;
-            readonly RenderTexture m_Sideband;
-            readonly Color m_SidebandClearColor;
-            readonly RenderTexture m_Depth;
-            readonly RenderTexture m_DecodedAlbedo;
-            readonly RenderTexture m_DecodedNormal;
-            readonly RenderTexture m_DecodedSideband;
-            Color[] m_AlbedoPixels;
-            Color[] m_NormalPixels;
-            Color[] m_SidebandPixels;
-            int m_PendingReadbacks;
-            string m_ReadbackFailure;
-            bool m_DisposeRequested, m_Released;
+            private readonly Material m_Material;
+            private readonly ComputeShader m_Compute;
+            private readonly int m_Kernel;
+            private readonly int m_FixtureId;
+            private readonly RenderTexture m_GBufferA;
+            private readonly RenderTexture m_GBufferB;
+            private readonly RenderTexture m_Sideband;
+            private readonly Color m_SidebandClearColor;
+            private readonly RenderTexture m_Depth;
+            private readonly RenderTexture m_DecodedAlbedo;
+            private readonly RenderTexture m_DecodedNormal;
+            private readonly RenderTexture m_DecodedSideband;
+            private Color[] m_AlbedoPixels;
+            private Color[] m_NormalPixels;
+            private Color[] m_SidebandPixels;
+            private int m_PendingReadbacks;
+            private string m_ReadbackFailure;
+            private bool m_DisposeRequested, m_Released;
             // A failed/uncertain submission may never callback. Keep ownership explicit until real callbacks
             // drain, or the owning Editor exits; never clear pending counts to make teardown appear complete.
-            static readonly List<GBufferContractGpuRun> s_Retained = new List<GBufferContractGpuRun>();
+            private static readonly List<GBufferContractGpuRun> s_Retained = new List<GBufferContractGpuRun>();
             internal static int RetainedCount => s_Retained.Count;
 
             public GBufferContractGpuRun(Shader raster, ComputeShader compute, int fixtureId, Vector3 normal)
@@ -281,7 +281,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
 
             // target: 0 albedo, 1 normal, 2 sideband.
-            void CompleteReadback(AsyncGPUReadbackRequest request, int target)
+            private void CompleteReadback(AsyncGPUReadbackRequest request, int target)
             {
                 try
                 {
@@ -409,7 +409,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 TryRelease();
             }
 
-            void TryRelease()
+            private void TryRelease()
             {
                 if (!m_DisposeRequested || m_Released || m_PendingReadbacks != 0) return;
                 m_Released = true;
@@ -428,7 +428,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Release(m_DecodedSideband);
             }
 
-            static RenderTexture CreateGBuffer(string name, GraphicsFormat format)
+            private static RenderTexture CreateGBuffer(string name, GraphicsFormat format)
             {
                 var rt = new RenderTexture(k_Width, k_Height, 0, format)
                 {
@@ -442,7 +442,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return CreateOwned(rt);
             }
 
-            static RenderTexture CreateDecoded(string name)
+            private static RenderTexture CreateDecoded(string name)
             {
                 var rt = new RenderTexture(k_Width, k_Height, 0, GraphicsFormat.R32G32B32A32_SFloat)
                 {
@@ -457,7 +457,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return CreateOwned(rt);
             }
 
-            static RenderTexture CreateOwned(RenderTexture texture)
+            private static RenderTexture CreateOwned(RenderTexture texture)
             {
                 try
                 {
@@ -471,7 +471,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
             }
 
-            static void Release(RenderTexture rt)
+            private static void Release(RenderTexture rt)
             {
                 if (rt == null)
                 {

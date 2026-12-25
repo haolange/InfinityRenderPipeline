@@ -7,7 +7,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // DecalComponent angle-fade parameters as Shaders/Library/DecalProjection.hlsl evaluates them.
     public class DecalProjectionTests
     {
-        static float Fade(Vector4 p, float angleDegrees) =>
+        private static float Fade(Vector4 p, float angleDegrees) =>
             p.z <= 0 ? 1 : Mathf.Clamp01(Mathf.Cos(angleDegrees * Mathf.Deg2Rad) * p.x + p.y);
 
         [Test]

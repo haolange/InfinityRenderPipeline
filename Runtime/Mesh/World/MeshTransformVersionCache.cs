@@ -58,22 +58,22 @@ namespace InfinityTech.Rendering.MeshPipeline
             properties.SetBuffer(s_PreviousGeneration, source.generationsHandle.buffer);
             properties.SetBuffer(s_PreviousMatrices, source.matricesHandle.buffer);
         }
-        static readonly int s_Valid = MeshShaderIDs.PreviousEntityValid;
-        static readonly int s_Count = MeshShaderIDs.PreviousEntityCount;
-        static readonly int s_CurrentGeneration = MeshShaderIDs.EntityGenerations;
-        static readonly int s_PreviousGeneration = MeshShaderIDs.PreviousEntityGenerations;
-        static readonly int s_PreviousMatrices = MeshShaderIDs.PreviousEntityTransforms;
+        private static readonly int s_Valid = MeshShaderIDs.PreviousEntityValid;
+        private static readonly int s_Count = MeshShaderIDs.PreviousEntityCount;
+        private static readonly int s_CurrentGeneration = MeshShaderIDs.EntityGenerations;
+        private static readonly int s_PreviousGeneration = MeshShaderIDs.PreviousEntityGenerations;
+        private static readonly int s_PreviousMatrices = MeshShaderIDs.PreviousEntityTransforms;
     }
 
     // The world owns immutable matrix/generation tables per entity slot; views retain version references only.
     internal sealed class MeshTransformVersionCache : IDisposable
     {
-        readonly ResourcePool m_Pool;
-        readonly Stack<MeshTransformVersion> m_FreeVersions = new Stack<MeshTransformVersion>();
-        readonly HashSet<MeshTransformVersion> m_Versions = new HashSet<MeshTransformVersion>();
-        readonly List<MeshTransformVersion> m_Retired = new List<MeshTransformVersion>();
-        MeshTransformVersion m_Current;
-        bool m_Disposed;
+        private readonly ResourcePool m_Pool;
+        private readonly Stack<MeshTransformVersion> m_FreeVersions = new Stack<MeshTransformVersion>();
+        private readonly HashSet<MeshTransformVersion> m_Versions = new HashSet<MeshTransformVersion>();
+        private readonly List<MeshTransformVersion> m_Retired = new List<MeshTransformVersion>();
+        private MeshTransformVersion m_Current;
+        private bool m_Disposed;
         internal MeshTransformVersion current => m_Current;
         internal int versionCount => m_Versions.Count;
         internal long uploadedBytes
@@ -86,17 +86,17 @@ namespace InfinityTech.Rendering.MeshPipeline
             get;
             private set;
         }
-        static readonly int ID_TransformVersionCount = Shader.PropertyToID("_TransformVersionCount");
-        static readonly int ID_TransformSourceCount = Shader.PropertyToID("_TransformSourceCount");
-        static readonly int ID_TransformSourceMatrices = Shader.PropertyToID("_TransformSourceMatrices");
-        static readonly int ID_TransformSourceGenerations = Shader.PropertyToID("_TransformSourceGenerations");
-        static readonly int ID_TransformVersionMatrices = Shader.PropertyToID("_TransformVersionMatrices");
-        static readonly int ID_TransformVersionGenerations = Shader.PropertyToID("_TransformVersionGenerations");
-        static readonly int ID_TransformPatchCount = Shader.PropertyToID("_TransformPatchCount");
-        static readonly int ID_TransformChanges = Shader.PropertyToID("_TransformChanges");
-        readonly ComputeKernel m_InitializeKernel, m_CopyKernel, m_PatchKernel;
-        static readonly ProfilingSampler s_Upload = new ProfilingSampler("UploadMeshTransformChanges");
-        static readonly ProfilingSampler s_Build = new ProfilingSampler("ComputeMeshTransformVersion");
+        private static readonly int ID_TransformVersionCount = Shader.PropertyToID("_TransformVersionCount");
+        private static readonly int ID_TransformSourceCount = Shader.PropertyToID("_TransformSourceCount");
+        private static readonly int ID_TransformSourceMatrices = Shader.PropertyToID("_TransformSourceMatrices");
+        private static readonly int ID_TransformSourceGenerations = Shader.PropertyToID("_TransformSourceGenerations");
+        private static readonly int ID_TransformVersionMatrices = Shader.PropertyToID("_TransformVersionMatrices");
+        private static readonly int ID_TransformVersionGenerations = Shader.PropertyToID("_TransformVersionGenerations");
+        private static readonly int ID_TransformPatchCount = Shader.PropertyToID("_TransformPatchCount");
+        private static readonly int ID_TransformChanges = Shader.PropertyToID("_TransformChanges");
+        private readonly ComputeKernel m_InitializeKernel, m_CopyKernel, m_PatchKernel;
+        private static readonly ProfilingSampler s_Upload = new ProfilingSampler("UploadMeshTransformChanges");
+        private static readonly ProfilingSampler s_Build = new ProfilingSampler("ComputeMeshTransformVersion");
 
         internal MeshTransformVersionCache(ResourcePool pool, ComputeShader shader)
         {
@@ -162,6 +162,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             bool recycle = mergePending;
             MeshTransformVersion next = recycle ? m_Current
                 : m_FreeVersions.Count > 0 ? m_FreeVersions.Pop() : new MeshTransformVersion();
+            // The buffers come first: a failed allocation throws before the version or the current one changes.
+            EnsureVersionBuffers(next, capacity, patchCount);
             EnsureChanges(next, patchCount);
             var matrices = world.entityTransforms;
             var generations = world.entityGenerations;
@@ -188,49 +190,20 @@ namespace InfinityTech.Rendering.MeshPipeline
             next.submitted = false;
             if (recycle)
             {
-                EnsureVersionBuffers(next, capacity, patchCount);
                 return;
             }
             next.references = 1;
-            try
-            {
-                next.matricesHandle = m_Pool.GetBuffer(new BufferDescriptor(capacity, 64) { name = "MeshTransformVersion" });
-                next.generationsHandle = m_Pool.GetBuffer(new BufferDescriptor(capacity, 4) { name = "MeshTransformGenerations" });
-                if (patchCount > 0)
-                    next.patchesHandle = m_Pool.GetBuffer(new BufferDescriptor(patchCount, Marshal.SizeOf<MeshTransformPatch>()) { name = "MeshTransformChanges" });
-            }
-            catch
-            {
-                if (next.matricesHandle.buffer != null)
-                {
-                    m_Pool.ReleaseBuffer(next.matricesHandle);
-                }
-                if (next.generationsHandle.buffer != null)
-                {
-                    m_Pool.ReleaseBuffer(next.generationsHandle);
-                }
-                if (next.patchesHandle.buffer != null)
-                {
-                    m_Pool.ReleaseBuffer(next.patchesHandle);
-                }
-                ReturnChanges(next);
-                next.matricesHandle = default;
-                next.generationsHandle = default;
-                next.patchesHandle = default;
-                m_FreeVersions.Push(next);
-                throw;
-            }
             source?.Retain();
             m_Versions.Add(next);
             m_Current?.Release();
             m_Current = next;
         }
 
-        struct UploadData
+        private struct UploadData
         {
             public MeshTransformVersion version;
         }
-        struct BuildData
+        private struct BuildData
         {
             public MeshTransformVersion version;
             public ComputeShader shader;
@@ -361,16 +334,16 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_Retired.Clear();
         }
 
-        static readonly RGTransferPassExecuteAction<UploadData> s_WritePatches = WritePatches;
-        static readonly RGComputePassExecuteAction<BuildData> s_BuildVersion = BuildVersion;
+        private static readonly RGTransferPassExecuteAction<UploadData> s_WritePatches = WritePatches;
+        private static readonly RGComputePassExecuteAction<BuildData> s_BuildVersion = BuildVersion;
 
-        static void WritePatches(in UploadData data, in RGTransferEncoder commands)
+        private static void WritePatches(in UploadData data, in RGTransferEncoder commands)
         {
             MeshTransformVersion version = data.version;
             commands.SetBufferData(version.patchesHandle.buffer, version.changes, 0, 0, version.changeCount);
         }
 
-        static void BuildVersion(in BuildData data, in RGComputeEncoder commands)
+        private static void BuildVersion(in BuildData data, in RGComputeEncoder commands)
         {
             MeshTransformVersion version = data.version;
             ComputeShader shader = data.shader;
@@ -394,7 +367,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        static void EnsureChanges(MeshTransformVersion version, int count)
+        private static void EnsureChanges(MeshTransformVersion version, int count)
         {
             if (count <= 0)
             {
@@ -408,32 +381,54 @@ namespace InfinityTech.Rendering.MeshPipeline
             version.changes = new MeshTransformPatch[capacity];
         }
 
-        void EnsureVersionBuffers(MeshTransformVersion version, int capacity, int patchCount)
+        // Acquires every replacement before it returns an old buffer, so a failed allocation leaves the version as it was.
+        private void EnsureVersionBuffers(MeshTransformVersion version, int capacity, int patchCount)
         {
-            if (version.matricesHandle.buffer == null || version.matricesHandle.descriptor.count < capacity)
+            bool growColumns = version.matricesHandle.buffer == null || version.matricesHandle.descriptor.count < capacity;
+            bool growPatches = patchCount > 0 && (version.patchesHandle.buffer == null || version.patchesHandle.descriptor.count < patchCount);
+            BufferHandle matricesHandle = default, generationsHandle = default, patchesHandle = default;
+            try
             {
-                if (version.matricesHandle.buffer != null)
+                if (growColumns)
                 {
-                    m_Pool.ReleaseBuffer(version.matricesHandle);
+                    matricesHandle = m_Pool.GetBuffer(new BufferDescriptor(capacity, 64) { name = "MeshTransformVersion" });
+                    generationsHandle = m_Pool.GetBuffer(new BufferDescriptor(capacity, 4) { name = "MeshTransformGenerations" });
                 }
-                if (version.generationsHandle.buffer != null)
+                if (growPatches)
                 {
-                    m_Pool.ReleaseBuffer(version.generationsHandle);
+                    patchesHandle = m_Pool.GetBuffer(new BufferDescriptor(patchCount, Marshal.SizeOf<MeshTransformPatch>()) { name = "MeshTransformChanges" });
                 }
-                version.matricesHandle = m_Pool.GetBuffer(new BufferDescriptor(capacity, 64) { name = "MeshTransformVersion" });
-                version.generationsHandle = m_Pool.GetBuffer(new BufferDescriptor(capacity, 4) { name = "MeshTransformGenerations" });
             }
-            if (patchCount > 0 && (version.patchesHandle.buffer == null || version.patchesHandle.descriptor.count < patchCount))
+            catch
             {
-                if (version.patchesHandle.buffer != null)
-                {
-                    m_Pool.ReleaseBuffer(version.patchesHandle);
-                }
-                version.patchesHandle = m_Pool.GetBuffer(new BufferDescriptor(patchCount, Marshal.SizeOf<MeshTransformPatch>()) { name = "MeshTransformChanges" });
+                ReleaseIfAcquired(matricesHandle);
+                ReleaseIfAcquired(generationsHandle);
+                ReleaseIfAcquired(patchesHandle);
+                throw;
+            }
+            if (growColumns)
+            {
+                ReleaseIfAcquired(version.matricesHandle);
+                ReleaseIfAcquired(version.generationsHandle);
+                version.matricesHandle = matricesHandle;
+                version.generationsHandle = generationsHandle;
+            }
+            if (growPatches)
+            {
+                ReleaseIfAcquired(version.patchesHandle);
+                version.patchesHandle = patchesHandle;
             }
         }
 
-        static void ReturnChanges(MeshTransformVersion version)
+        private void ReleaseIfAcquired(in BufferHandle bufferHandle)
+        {
+            if (bufferHandle.buffer != null)
+            {
+                m_Pool.ReleaseBuffer(bufferHandle);
+            }
+        }
+
+        private static void ReturnChanges(MeshTransformVersion version)
         {
             version.changeCount = 0;
         }

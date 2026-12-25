@@ -13,13 +13,13 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     internal sealed class MeshGraphExtension : IRGGraphExtension
     {
-        struct MeshBatchUploadData
+        private struct MeshBatchUploadData
         {
             public MeshViewRegistry registry;
             public int batchIndex;
         }
 
-        struct MeshViewOcclusionData
+        private struct MeshViewOcclusionData
         {
             public MeshViewRegistry registry;
             public int view;
@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             public MeshOccluderInputs occluder;
         }
 
-        struct MeshDrawProducerData
+        private struct MeshDrawProducerData
         {
             public MeshViewRegistry registry;
             public int index;
@@ -38,19 +38,19 @@ namespace InfinityTech.Rendering.MeshPipeline
             public RGBufferHandle drawnHandle;
         }
 
-        struct MeshDrawUploadData
+        private struct MeshDrawUploadData
         {
             public MeshViewRegistry registry;
             public int index;
         }
 
-        static readonly RGTransferPassExecuteAction<MeshBatchUploadData> s_UploadBatch = static (in MeshBatchUploadData data, in RGTransferEncoder encoder)
+        private static readonly RGTransferPassExecuteAction<MeshBatchUploadData> s_UploadBatch = static (in MeshBatchUploadData data, in RGTransferEncoder encoder)
             => data.registry.UploadBatch(data.batchIndex, encoder.m_Core.commands);
-        static readonly RGComputePassExecuteAction<MeshViewOcclusionData> s_ProduceOcclusion = static (in MeshViewOcclusionData data, in RGComputeEncoder encoder)
+        private static readonly RGComputePassExecuteAction<MeshViewOcclusionData> s_ProduceOcclusion = static (in MeshViewOcclusionData data, in RGComputeEncoder encoder)
             => data.registry.ProduceOccludedView(data.view, encoder, data.inputs, data.occludedMaskHandle, data.occluder);
-        static readonly RGComputePassExecuteAction<MeshDrawProducerData> s_Produce = static (in MeshDrawProducerData data, in RGComputeEncoder encoder)
+        private static readonly RGComputePassExecuteAction<MeshDrawProducerData> s_Produce = static (in MeshDrawProducerData data, in RGComputeEncoder encoder)
             => data.registry.ProduceDrawList(data.index, encoder, data.viewMaskHandle, data.viewLodHandle, data.viewBitMask, data.drawnHandle);
-        static readonly RGTransferPassExecuteAction<MeshDrawUploadData> s_Upload = static (in MeshDrawUploadData data, in RGTransferEncoder encoder)
+        private static readonly RGTransferPassExecuteAction<MeshDrawUploadData> s_Upload = static (in MeshDrawUploadData data, in RGTransferEncoder encoder)
             => data.registry.Upload(data.index, encoder.m_Core.commands);
 
         internal readonly MeshWorld world;
@@ -164,7 +164,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        MeshCullInputs CullInputs<TPassData>(RGBuilder builder, RGComputePassHandle<TPassData> passHandle) where TPassData : struct
+        private MeshCullInputs CullInputs<TPassData>(RGBuilder builder, RGComputePassHandle<TPassData> passHandle) where TPassData : struct
         {
             MeshWorldGPU gpu = world.gpu;
             return new MeshCullInputs
@@ -174,9 +174,9 @@ namespace InfinityTech.Rendering.MeshPipeline
             };
         }
 
-        static int ViewSlotCount(int entityHighWater) => math.max(1, entityHighWater);
+        private static int ViewSlotCount(int entityHighWater) => math.max(1, entityHighWater);
 
-        MeshViewBatch EnsureBatchUploaded(RGBuilder builder, int batchIndex, int slotCount)
+        private MeshViewBatch EnsureBatchUploaded(RGBuilder builder, int batchIndex, int slotCount)
         {
             MeshViewBatch batch = registry.GetBatchCopy(batchIndex);
             if (batch.gpuPayload != null)
@@ -207,7 +207,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        RGBufferHandle ViewOcclusionMask(RGBuilder builder, int viewIndex, int slotCount)
+        private RGBufferHandle ViewOcclusionMask(RGBuilder builder, int viewIndex, int slotCount)
         {
             MeshViewRecord view = registry.GetViewCopy(viewIndex);
             if (view.occlusionRecorded)
@@ -221,7 +221,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return RecordViewOcclusion(builder, viewIndex, view, slotCount);
         }
 
-        RGBufferHandle RequireDrawnMask(in MeshViewRecord view, int slotCount)
+        private RGBufferHandle RequireDrawnMask(in MeshViewRecord view, int slotCount)
         {
             MeshViewRecord drawn = registry.GetViewCopy(view.drawnView);
             if (!drawn.occludedMaskHandle.IsValid())
@@ -237,7 +237,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return drawn.occludedMaskHandle;
         }
 
-        RGBufferHandle RecordViewOcclusion(RGBuilder builder, int viewIndex, in MeshViewRecord view, int entityCount)
+        private RGBufferHandle RecordViewOcclusion(RGBuilder builder, int viewIndex, in MeshViewRecord view, int entityCount)
         {
             MeshViewRecord baseView = registry.GetViewCopy(view.baseView);
             MeshViewBatch batch = EnsureBatchUploaded(builder, baseView.batchIndex, entityCount);
@@ -282,7 +282,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void RecordProducer(RGBuilder builder, int drawIndex, RGBufferHandle viewMaskHandle, RGBufferHandle viewLodHandle, uint viewBitMask, RGBufferHandle drawnHandle)
+        private void RecordProducer(RGBuilder builder, int drawIndex, RGBufferHandle viewMaskHandle, RGBufferHandle viewLodHandle, uint viewBitMask, RGBufferHandle drawnHandle)
         {
             using (MeshCpuMarkers.s_RecordProducer.Auto())
             {
@@ -330,7 +330,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void RecordUpload(RGBuilder builder, int drawIndex)
+        private void RecordUpload(RGBuilder builder, int drawIndex)
         {
             using (MeshCpuMarkers.s_RecordProducer.Auto())
             {

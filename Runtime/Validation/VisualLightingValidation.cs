@@ -14,7 +14,7 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class VisualLightingValidation
     {
         internal static VisualLightingSession current;
-        static bool s_ArgumentsRead;
+        private static bool s_ArgumentsRead;
         internal static void Start(string directory, bool pauseForVisual = false, string scenario = null)
         {
             if (!Application.isPlaying || (current != null && !current.Finished) || (RenderCaptureService.current != null && !RenderCaptureService.current.Finished))
@@ -36,15 +36,15 @@ namespace InfinityTech.Rendering.Pipeline
             current?.Tick();
         }
 
-        static readonly Observer s_Observer = new Observer();
+        private static readonly Observer s_Observer = new Observer();
 
 #if UNITY_EDITOR
         [UnityEditor.InitializeOnLoadMethod]
 #endif
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Register() => PipelineDiagnostics.Register(s_Observer);
+        private static void Register() => PipelineDiagnostics.Register(s_Observer);
 
-        sealed class Observer : PipelineFrameObserver
+        private sealed class Observer : PipelineFrameObserver
         {
             internal override void BeginFrame(List<Camera> cameras) => Tick();
 
@@ -66,14 +66,14 @@ namespace InfinityTech.Rendering.Pipeline
             public bool restored;
             public List<string> captures = new List<string>();
         }
-        [Serializable] sealed class ReceiverEvidence
+        [Serializable] private sealed class ReceiverEvidence
         {
             public string name, route, owner;
             public int map;
             public Vector3 viewport;
             public Color expectedDiffuse, expectedMask;
         }
-        [Serializable] sealed class PhaseEvidence
+        [Serializable] private sealed class PhaseEvidence
         {
             public string name, backend, mode;
             public int maskChannel;
@@ -81,42 +81,42 @@ namespace InfinityTech.Rendering.Pipeline
             public bool casters;
             public List<ReceiverEvidence> receivers = new List<ReceiverEvidence>();
         }
-        readonly List<UnityEngine.Object> m_Resources = new List<UnityEngine.Object>();
-        readonly List<Camera> m_Cameras = new List<Camera>();
-        readonly List<Light> m_Lights = new List<Light>();
-        readonly List<GameObject> m_Casters = new List<GameObject>();
-        readonly List<MeshRenderer> m_Receivers = new List<MeshRenderer>();
-        readonly LightmapData[] m_PreviousMaps;
-        readonly LightmapsMode m_PreviousLightmapMode;
-        readonly ShadowmaskMode m_PreviousShadowmaskMode;
-        double m_PhaseStarted;
-        readonly Scene m_Scene;
-        readonly Camera m_Camera;
-        readonly Light m_Light;
-        readonly InfinityAdditionalLightData m_LightExtension;
-        readonly Transform m_ProbeAnchor;
-        static readonly string[] s_Scenarios = { "NonDirectional", "Directional", "Shadowmask", "DistanceNear", "DistanceFar", "ProbeShadowmask", "ProbeDistanceNear", "ProbeDistanceFar", "CasterHard", "CasterPCF", "CasterStrengthHalf", "CasterStrengthZero", "BakedIndirect", "Cascade1", "Cascade2", "Cascade3", "ShadowLayerExcluded", "LightLayerExcluded", "CasterFarExit", "Boundary0Near", "Boundary0Far", "Boundary1Near", "Boundary1Far", "Boundary2Near", "Boundary2Far", "TemporalPerspective", "TemporalOrthographic", "TemporalTranslucentPerspective", "TemporalTranslucentOrthographic" };
-        readonly Evidence m_Evidence;
-        readonly LightmapData[] m_Maps;
-        readonly Color[] m_Colors = { new Color(0.12f, 0.20f, 0.32f, 1), new Color(0.35f, 0.14f, 0.07f, 1) };
-        readonly Color m_Mask = new Color(0.15f, 0.35f, 0.60f, 0.85f);
-        RenderCaptureSession m_Capture;
-        bool m_Stopping, m_Waiting;
-        readonly bool m_PauseForVisual;
-        readonly int m_EndPhase;
-        int m_BoundaryPreparedPhase = -1, m_BoundaryPreparedFrame;
-        int m_LastMotionStep = -1;
-        [Serializable] sealed class MotionSample
+        private readonly List<UnityEngine.Object> m_Resources = new List<UnityEngine.Object>();
+        private readonly List<Camera> m_Cameras = new List<Camera>();
+        private readonly List<Light> m_Lights = new List<Light>();
+        private readonly List<GameObject> m_Casters = new List<GameObject>();
+        private readonly List<MeshRenderer> m_Receivers = new List<MeshRenderer>();
+        private readonly LightmapData[] m_PreviousMaps;
+        private readonly LightmapsMode m_PreviousLightmapMode;
+        private readonly ShadowmaskMode m_PreviousShadowmaskMode;
+        private double m_PhaseStarted;
+        private readonly Scene m_Scene;
+        private readonly Camera m_Camera;
+        private readonly Light m_Light;
+        private readonly InfinityAdditionalLightData m_LightExtension;
+        private readonly Transform m_ProbeAnchor;
+        private static readonly string[] s_Scenarios = { "NonDirectional", "Directional", "Shadowmask", "DistanceNear", "DistanceFar", "ProbeShadowmask", "ProbeDistanceNear", "ProbeDistanceFar", "CasterHard", "CasterPCF", "CasterStrengthHalf", "CasterStrengthZero", "BakedIndirect", "Cascade1", "Cascade2", "Cascade3", "ShadowLayerExcluded", "LightLayerExcluded", "CasterFarExit", "Boundary0Near", "Boundary0Far", "Boundary1Near", "Boundary1Far", "Boundary2Near", "Boundary2Far", "TemporalPerspective", "TemporalOrthographic", "TemporalTranslucentPerspective", "TemporalTranslucentOrthographic" };
+        private readonly Evidence m_Evidence;
+        private readonly LightmapData[] m_Maps;
+        private readonly Color[] m_Colors = { new Color(0.12f, 0.20f, 0.32f, 1), new Color(0.35f, 0.14f, 0.07f, 1) };
+        private readonly Color m_Mask = new Color(0.15f, 0.35f, 0.60f, 0.85f);
+        private RenderCaptureSession m_Capture;
+        private bool m_Stopping, m_Waiting;
+        private readonly bool m_PauseForVisual;
+        private readonly int m_EndPhase;
+        private int m_BoundaryPreparedPhase = -1, m_BoundaryPreparedFrame;
+        private int m_LastMotionStep = -1;
+        [Serializable] private sealed class MotionSample
         {
             public int sample;
             public Vector3 displacement;
             public Vector3[] positions, viewport;
         }
-        [Serializable] sealed class MotionSamples
+        [Serializable] private sealed class MotionSamples
         {
             public List<MotionSample> samples = new List<MotionSample>();
         }
-        MotionSamples m_MotionSamples;
+        private MotionSamples m_MotionSamples;
         internal void Advance() => m_Waiting = false;
         public bool Finished
         {
@@ -303,18 +303,18 @@ namespace InfinityTech.Rendering.Pipeline
                 throw;
             }
         }
-        T Own<T>(T value) where T : UnityEngine.Object
+        private T Own<T>(T value) where T : UnityEngine.Object
         {
             m_Resources.Add(value);
             return value;
         }
-        GameObject Object(string name)
+        private GameObject Object(string name)
         {
             var go = Own(new GameObject(name) { layer = 31, hideFlags = HideFlags.DontSave });
             SceneManager.MoveGameObjectToScene(go, m_Scene);
             return go;
         }
-        Texture2D Texture(string name, Color color)
+        private Texture2D Texture(string name, Color color)
         {
             var texture = Own(new Texture2D(4, 4, TextureFormat.RGBAHalf, false, true) { name = name, hideFlags = HideFlags.DontSave, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
             var pixels = new Color[16];
@@ -326,7 +326,7 @@ namespace InfinityTech.Rendering.Pipeline
             texture.Apply(false, false);
             return texture;
         }
-        Mesh Quad()
+        private Mesh Quad()
         {
             var mesh = Own(new Mesh { name = "FixtureQuad", hideFlags = HideFlags.DontSave });
             mesh.vertices = new[] { new Vector3(-0.5f, -0.5f), new Vector3(-0.5f, 0.5f), new Vector3(0.5f, 0.5f), new Vector3(0.5f, -0.5f) };
@@ -539,7 +539,7 @@ namespace InfinityTech.Rendering.Pipeline
                 Cancel(error.ToString());
             }
         }
-        void TrackOtherViews(ScriptableRenderContext context, Camera camera)
+        private void TrackOtherViews(ScriptableRenderContext context, Camera camera)
         {
             if (camera.cameraType == CameraType.SceneView)
             {
@@ -547,7 +547,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void PrepareObjectMotion()
+        private void PrepareObjectMotion()
         {
             int step = m_Capture.CapturedFrames;
             if (step == m_LastMotionStep || step >= 16)
@@ -585,7 +585,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Capture?.Cancel(reason);
             Save();
         }
-        void Cleanup()
+        private void Cleanup()
         {
             RenderPipelineManager.endCameraRendering -= TrackOtherViews;
             LightmapSettings.lightmaps = m_PreviousMaps;
@@ -621,6 +621,6 @@ namespace InfinityTech.Rendering.Pipeline
             Finished = true;
             Save();
         }
-        void Save() => File.WriteAllText(Path.Combine(m_Evidence.directory, "visual-fixture.json"), JsonUtility.ToJson(m_Evidence, true));
+        private void Save() => File.WriteAllText(Path.Combine(m_Evidence.directory, "visual-fixture.json"), JsonUtility.ToJson(m_Evidence, true));
     }
 }

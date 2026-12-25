@@ -12,12 +12,12 @@ namespace InfinityTech.Rendering.GPUResource
         internal int lease;
         internal UnityEngine.RenderTexture textureIdentity;
         internal bool uncertain => m_Uncertain;
-        int m_RecordReferences, m_Queues;
-        readonly HashSet<int> m_PendingEpochs = new HashSet<int>();
+        private int m_RecordReferences, m_Queues;
+        private readonly HashSet<int> m_PendingEpochs = new HashSet<int>();
         internal bool pending => m_Pending;
-        bool m_Pending, m_Uncertain, m_HasSubmittedUse, m_Completed;
-        GraphicsFence m_Completion;
-        ResourceReuseFence m_Tail, m_SubmittedTail, m_ReturnFence;
+        private bool m_Pending, m_Uncertain, m_HasSubmittedUse, m_Completed;
+        private GraphicsFence m_Completion;
+        private ResourceReuseFence m_Tail, m_SubmittedTail, m_ReturnFence;
 
         internal void RetainRecording()
         {

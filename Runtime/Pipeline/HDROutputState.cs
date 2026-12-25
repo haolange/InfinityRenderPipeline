@@ -4,10 +4,10 @@ namespace InfinityTech.Rendering.Pipeline
 {
     public abstract partial class InfinityRenderPipelineBase
     {
-        HDROutputSettings m_OwnedHdrOutput;
-        bool m_PreviousAutomaticHdrTonemapping;
+        private HDROutputSettings m_OwnedHdrOutput;
+        private bool m_PreviousAutomaticHdrTonemapping;
 
-        void InheritHdrTonemappingOwnership(InfinityRenderPipelineBase previous)
+        private void InheritHdrTonemappingOwnership(InfinityRenderPipelineBase previous)
         {
             if (previous == null || previous.m_OwnedHdrOutput == null)
             {
@@ -18,7 +18,7 @@ namespace InfinityTech.Rendering.Pipeline
             previous.m_OwnedHdrOutput = null;
         }
 
-        void UpdateHdrTonemapping()
+        private void UpdateHdrTonemapping()
         {
             if (m_Settings.outputMode != EOutputMode.HDR)
             {
@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.Pipeline
             output.automaticHDRTonemapping = false;
         }
 
-        void RestoreHdrTonemapping()
+        private void RestoreHdrTonemapping()
         {
             if (m_OwnedHdrOutput == null)
             {

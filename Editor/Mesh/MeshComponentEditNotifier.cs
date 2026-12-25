@@ -13,9 +13,9 @@ namespace InfinityTech.Component.Editor
     /// scenes) name none, so in Edit mode they notify every static component. Nothing is saved.
     /// </summary>
     [InitializeOnLoad]
-    static class MeshComponentEditNotifier
+    internal static class MeshComponentEditNotifier
     {
-        static readonly List<MeshComponent> s_Components = new List<MeshComponent>();
+        private static readonly List<MeshComponent> s_Components = new List<MeshComponent>();
 
         static MeshComponentEditNotifier()
         {
@@ -24,7 +24,7 @@ namespace InfinityTech.Component.Editor
             EditorApplication.hierarchyChanged += OnUntargetedChange;
         }
 
-        static UndoPropertyModification[] OnPropertyModifications(UndoPropertyModification[] modifications)
+        private static UndoPropertyModification[] OnPropertyModifications(UndoPropertyModification[] modifications)
         {
             foreach (UndoPropertyModification modification in modifications)
             {
@@ -46,7 +46,7 @@ namespace InfinityTech.Component.Editor
         }
 
         // In Play mode, spawning objects changes the hierarchy every frame; scripts notify the static objects they move.
-        static void OnUntargetedChange()
+        private static void OnUntargetedChange()
         {
             if (!EditorApplication.isPlayingOrWillChangePlaymode)
             {

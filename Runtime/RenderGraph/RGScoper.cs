@@ -45,9 +45,9 @@ namespace InfinityTech.Rendering.RenderGraph
 
     public class RGScoper
     {
-        RGBuilder m_RGBuilder;
-        RGResourceMap<RGBufferHandle> m_BufferMap;
-        RGResourceMap<RGTextureHandle> m_TextureMap;
+        private RGBuilder m_RGBuilder;
+        private RGResourceMap<RGBufferHandle> m_BufferMap;
+        private RGResourceMap<RGTextureHandle> m_TextureMap;
 
         internal RGScoper(RGBuilder graphBuilder)
         {
@@ -153,12 +153,12 @@ namespace InfinityTech.Rendering.RenderGraph
             m_TextureMap.Dispose();
         }
 
-        static bool SameTextureHandle(in RGTextureHandle aHandle, in RGTextureHandle bHandle)
+        private static bool SameTextureHandle(in RGTextureHandle aHandle, in RGTextureHandle bHandle)
         {
             return aHandle.IsValid() && aHandle.handle.Equals(bHandle.handle);
         }
 
-        static bool SameBufferHandle(in RGBufferHandle aHandle, in RGBufferHandle bHandle)
+        private static bool SameBufferHandle(in RGBufferHandle aHandle, in RGBufferHandle bHandle)
         {
             return aHandle.IsValid() && aHandle.handle.Equals(bHandle.handle);
         }

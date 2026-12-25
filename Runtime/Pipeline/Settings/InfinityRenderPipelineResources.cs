@@ -32,9 +32,9 @@ namespace InfinityTech.Rendering.Pipeline
         internal CaptureKernels captureKernels => m_ShaderResources.captureKernels;
 #endif
 
-        ShaderResourceRevision m_ShaderResources;
+        private ShaderResourceRevision m_ShaderResources;
 
-        sealed class ShaderResourceRevision
+        private sealed class ShaderResourceRevision
         {
             internal readonly PipelineKernels kernels;
             internal readonly BlitShaderPasses blitPasses;
@@ -66,7 +66,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // The pipeline's required producers: every resolution, including the one after a shader import, fails when the
         // resources cannot support one of them.
-        readonly EFrameFeature[] m_RequiredProducers;
+        private readonly EFrameFeature[] m_RequiredProducers;
 
         public InfinityRenderPipelineResources(EFrameFeature[] requiredProducers)
         {
@@ -94,19 +94,19 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // A failed resolution keeps the previous revision intact.
-        void ResolveShaders() => m_ShaderResources = new ShaderResourceRevision(this);
+        private void ResolveShaders() => m_ShaderResources = new ShaderResourceRevision(this);
 
 #if UNITY_EDITOR
-        static int s_ImportEpoch;
+        private static int s_ImportEpoch;
 
-        static TemporalReconstructionSystem s_EditorTemporalPlanner;
-        static int s_EditorTemporalImportEpoch;
-        static TemporalResourceBindings s_EditorTemporalBindings;
+        private static TemporalReconstructionSystem s_EditorTemporalPlanner;
+        private static int s_EditorTemporalImportEpoch;
+        private static TemporalResourceBindings s_EditorTemporalBindings;
 
-        readonly struct TemporalResourceBindings
+        private readonly struct TemporalResourceBindings
         {
-            readonly ComputeShader m_Native, m_Stp, m_Fsr, m_Sgsr;
-            readonly Texture2D m_StpNoise;
+            private readonly ComputeShader m_Native, m_Stp, m_Fsr, m_Sgsr;
+            private readonly Texture2D m_StpNoise;
 
             internal TemporalResourceBindings(InfinityRenderPipelineRuntimeShaders shaders, InfinityRenderPipelineRuntimeTextures textures)
             {
@@ -158,7 +158,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 #endif
 
-        static TemporalDeviceCapabilities BuildTemporalCapabilities(PipelineKernels kernels, InfinityRenderPipelineRuntimeTextures textures)
+        private static TemporalDeviceCapabilities BuildTemporalCapabilities(PipelineKernels kernels, InfinityRenderPipelineRuntimeTextures textures)
         {
             string nativeReason = !kernels.temporalAntiAliasing.isValid ? kernels.temporalAntiAliasing.missingReason
                 : null;

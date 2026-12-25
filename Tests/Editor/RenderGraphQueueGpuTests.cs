@@ -14,8 +14,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class RenderGraphQueueGpuTests
     {
-        const int Count = 4096;
-        struct Data
+        private const int Count = 4096;
+        private struct Data
         {
             internal ComputeShader shader;
             internal int kernel, value;
@@ -24,7 +24,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             internal RGResourceFactory resources;
         }
 
-        static void Add(RGBuilder graph, ComputeShader shader, RGBufferHandle inputHandle, RGBufferHandle outputHandle,
+        private static void Add(RGBuilder graph, ComputeShader shader, RGBufferHandle inputHandle, RGBufferHandle outputHandle,
             bool async, int value, List<GraphicsBuffer> physical = null)
         {
             bool copy = inputHandle.IsValid();
@@ -62,7 +62,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             yield return Run(true);
         }
 
-        static IEnumerator Run(bool async)
+        private static IEnumerator Run(bool async)
         {
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback)
                 Assert.Ignore("This GPU/API cannot execute the fixture.");
@@ -157,7 +157,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        struct NativeRasterGroupPassData
+        private struct NativeRasterGroupPassData
         {
             public RGBufferHandle bufferHandle;
             public RGTextureHandle colorHandle;
@@ -266,7 +266,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void RecordNativeRenderPassGroupWithAsyncComputeAndSubpassConstants(
+        private static void RecordNativeRenderPassGroupWithAsyncComputeAndSubpassConstants(
             RGBuilder graph, ComputeShader computeShader, RenderTexture target, Material blitMaterial, int passIndex)
         {
             var bufferDesc = new BufferDescriptor(Count, sizeof(uint)) { name = "AsyncCrossQueueInput" };

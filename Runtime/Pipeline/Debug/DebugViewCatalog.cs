@@ -25,8 +25,8 @@ namespace InfinityTech.Rendering.Pipeline
     {
         public const string SceneViewSectionPrefix = "Infinity ";
 
-        static readonly EDebugViewPanel[] s_Panels = { EDebugViewPanel.Material, EDebugViewPanel.Lighting, EDebugViewPanel.ScreenSpace, EDebugViewPanel.Rendering };
-        static Dictionary<EDebugViewPanel, EDebugView[]> s_Views;
+        private static readonly EDebugViewPanel[] s_Panels = { EDebugViewPanel.Material, EDebugViewPanel.Lighting, EDebugViewPanel.ScreenSpace, EDebugViewPanel.Rendering };
+        private static Dictionary<EDebugViewPanel, EDebugView[]> s_Views;
 
         public static IReadOnlyList<EDebugViewPanel> Panels => s_Panels;
 

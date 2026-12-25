@@ -10,8 +10,8 @@ namespace InfinityTech.Rendering.Editor
     // the same choices as InfinityPipeline/Surface, and a route change applies the pass enables through MaterialRouteUtility.
     public class InfinityShaderGraphLitGUI : ShaderGUI
     {
-        static readonly string[] s_Routes = { "Deferred", "Forward" };
-        static readonly string[] s_Stages = { "None", "T0", "T1", "T2" };
+        private static readonly string[] s_Routes = { "Deferred", "Forward" };
+        private static readonly string[] s_Stages = { "None", "T0", "T1", "T2" };
 
         public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] properties)
         {
@@ -47,7 +47,7 @@ namespace InfinityTech.Rendering.Editor
             MaterialRouteUtility.Read(material, out _, out _);
         }
 
-        static void Popup(MaterialProperty property, string label, string[] options)
+        private static void Popup(MaterialProperty property, string label, string[] options)
         {
             if (property == null)
             {
@@ -62,7 +62,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static void Float(MaterialEditor materialEditor, MaterialProperty property, string label)
+        private static void Float(MaterialEditor materialEditor, MaterialProperty property, string label)
         {
             if (property != null)
             {

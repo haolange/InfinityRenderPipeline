@@ -190,7 +190,7 @@ namespace InfinityTech.Rendering.Pipeline
         // Readers of the sideband: rendering-layer channels, mixed-light baked visibility and subsurface scattering.
         // Deferred shading reads G, B and A when the attachment exists and does not write it. Screen-space occlusion,
         // SSGI and analytic indirect occlusion do not allocate it. Without a reader it is not allocated.
-        static bool ResolveSideband(FrameFeatureSet features, bool renderingLayers, LightContext lights)
+        private static bool ResolveSideband(FrameFeatureSet features, bool renderingLayers, LightContext lights)
         {
             return renderingLayers
                 || lights.HasMixedLights

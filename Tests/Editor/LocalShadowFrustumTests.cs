@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // emitter inside its tile's clip volume.
     public class LocalShadowFrustumTests
     {
-        static LightRecord Record(int flags, Vector4 area, float radius = 0)
+        private static LightRecord Record(int flags, Vector4 area, float radius = 0)
         {
             return new LightRecord
             {
@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             };
         }
 
-        static bool InsideClip(ShadowAllocator.LocalShadowViewProjection frustum, Vector3 positionWS)
+        private static bool InsideClip(ShadowAllocator.LocalShadowViewProjection frustum, Vector3 positionWS)
         {
             Vector4 clip = frustum.projection * (frustum.view * new Vector4(positionWS.x, positionWS.y, positionWS.z, 1));
             if (clip.w <= 0) return false;

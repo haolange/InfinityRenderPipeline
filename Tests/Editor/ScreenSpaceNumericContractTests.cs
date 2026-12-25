@@ -64,20 +64,20 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         // Direct CommandBuffer + raw AsyncGPUReadback follows the existing GBuffer contract entry.
         // Each dispatch writes a padded allocation: inactive threads must preserve the sentinel.
         // Active pixels are copied byte-for-value into exact-sized inputs for the next production kernel.
-        sealed class ScreenSpaceNumericGpuRun : IDisposable
+        private sealed class ScreenSpaceNumericGpuRun : IDisposable
         {
-            const string k_Package = "Packages/com.infinity.render-pipeline/";
-            const float k_Sentinel = -12345.25f;
-            readonly int m_Width, m_Height;
-            readonly Matrix4x4 m_Projection;
-            readonly float m_PlaneDepth;
-            readonly string m_Output;
-            readonly List<UnityEngine.Object> m_Resources = new List<UnityEngine.Object>();
-            readonly Texture2D m_Depth, m_Motion;
-            readonly Vector4 m_PreviousZ, m_PreviousProjection;
-            readonly StringBuilder m_Report = new StringBuilder();
-            readonly UniformBinding<ViewUniform> m_View;
-            int m_Sequence;
+            private const string k_Package = "Packages/com.infinity.render-pipeline/";
+            private const float k_Sentinel = -12345.25f;
+            private readonly int m_Width, m_Height;
+            private readonly Matrix4x4 m_Projection;
+            private readonly float m_PlaneDepth;
+            private readonly string m_Output;
+            private readonly List<UnityEngine.Object> m_Resources = new List<UnityEngine.Object>();
+            private readonly Texture2D m_Depth, m_Motion;
+            private readonly Vector4 m_PreviousZ, m_PreviousProjection;
+            private readonly StringBuilder m_Report = new StringBuilder();
+            private readonly UniformBinding<ViewUniform> m_View;
+            private int m_Sequence;
 
             public ScreenSpaceNumericGpuRun(int width, int height, string output)
             {
@@ -109,7 +109,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 File.WriteAllText(Path.Combine(output, "fixture.txt"), $"UTC={DateTime.UtcNow:O}\nGPU={SystemInfo.graphicsDeviceName}\nAPI={SystemInfo.graphicsDeviceType}\nUnity={Application.unityVersion}\nfull={width}x{height}\nhalf=max(1, full >> 1)\nDepth={m_PlaneDepth}; constant plane at view Z=-5; perspective near=0.1 far=100; no output sanitization.\nInactive padded allocation sentinel={k_Sentinel}\n");
             }
 
-            ComputeShader Load(string path)
+            private ComputeShader Load(string path)
             {
                 var asset = AssetDatabase.LoadAssetAtPath<ComputeShader>(k_Package + path);
                 Assert.IsNotNull(asset, "Missing production compute shader: " + path);
@@ -155,7 +155,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 RequireSignal(result, "GTAO final occlusion", 0.01f);
             }
 
-            Texture2D[] Dispatch(ComputeShader shader, string kernelName, int width, int height, bool scalar,
+            private Texture2D[] Dispatch(ComputeShader shader, string kernelName, int width, int height, bool scalar,
                 string[] outputs, params (string name, Texture texture)[] inputs)
             {
                 int kernel = shader.FindKernel(kernelName);
@@ -235,23 +235,23 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return result;
             }
 
-            static void RequireSignal(Texture2D texture, string label, float minimum)
+            private static void RequireSignal(Texture2D texture, string label, float minimum)
             {
                 float maximum = 0;
                 foreach (Color value in texture.GetPixels()) maximum = Mathf.Max(maximum, value.r);
                 Assert.Greater(maximum, minimum, label + ": output is missing or zero");
             }
 
-            static Vector4 Resolution(int width, int height) => new Vector4(width, height, 1.0f / width, 1.0f / height);
+            private static Vector4 Resolution(int width, int height) => new Vector4(width, height, 1.0f / width, 1.0f / height);
 
-            Texture2D Solid(int width, int height, Color value)
+            private Texture2D Solid(int width, int height, Color value)
             {
                 var colors = new Color[width * height];
                 for (int i = 0; i < colors.Length; ++i) colors[i] = value;
                 return Pixels(width, height, colors);
             }
 
-            Texture2D Pixels(int width, int height, Color[] colors)
+            private Texture2D Pixels(int width, int height, Color[] colors)
             {
                 var texture = new Texture2D(width, height, TextureFormat.RGBAFloat, true, true)
                 {

@@ -72,47 +72,47 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     internal sealed class MeshDrawGPUBackend : IDisposable
     {
-        static readonly int ID_EntityBoundsCenter = Shader.PropertyToID("_EntityBoundsCenter");
-        static readonly int ID_EntityBoundsExtent = Shader.PropertyToID("_EntityBoundsExtent");
-        static readonly int ID_EntityElementSet = Shader.PropertyToID("_EntityElementSet");
-        static readonly int ID_ElementSetLevelRanges = Shader.PropertyToID("_ElementSetLevelRanges");
-        static readonly int ID_ElementToCommand = Shader.PropertyToID("_ElementToCommand");
-        static readonly int ID_CommandSlotInfo = Shader.PropertyToID("_CommandSlotInfo");
-        static readonly int ID_InstanceToEntity = Shader.PropertyToID("_InstanceToEntity");
-        static readonly int ID_IndirectArgs = Shader.PropertyToID("_IndirectArgs");
-        static readonly int ID_InstanceFade = Shader.PropertyToID("_InstanceFade");
-        static readonly int ID_InstanceFadeBase = Shader.PropertyToID("_InstanceFadeBase");
-        static readonly int ID_DitherLod = Shader.PropertyToID("_DitherLod");
-        static readonly int ID_EntityCount = Shader.PropertyToID("_EntityCount");
-        static readonly int ID_ViewBitMask = Shader.PropertyToID("_ViewBitMask");
-        static readonly int ID_RequireEntityFlags = Shader.PropertyToID("_RequireEntityFlags");
-        static readonly int ID_ViewMaskOutput = Shader.PropertyToID("UAV_MeshViewMask");
-        static readonly int ID_ViewMask = Shader.PropertyToID("SRV_MeshViewMask");
-        static readonly int ID_ViewLod = Shader.PropertyToID("SRV_MeshViewLod");
-        static readonly int ID_ViewDrawn = Shader.PropertyToID("SRV_MeshViewDrawn");
-        static readonly int ID_Furthest = Shader.PropertyToID("_MeshCullFurthest");
-        static readonly int ID_Projection = Shader.PropertyToID("_MeshCullProjection");
-        static readonly int ID_Extent = Shader.PropertyToID("_MeshCullFullExtent");
-        static readonly int ID_MipCount = Shader.PropertyToID("_MeshCullMipCount");
-        static readonly int ID_CurrentCount = Shader.PropertyToID("_MeshCullCurrentCount");
-        static readonly int ID_PreviousCount = Shader.PropertyToID("_MeshCullPreviousCount");
-        static readonly int ID_CurrentTransforms = Shader.PropertyToID("_MeshCullCurrentTransforms");
-        static readonly int ID_PreviousTransforms = Shader.PropertyToID("_MeshCullPreviousTransforms");
-        static readonly int ID_CurrentGenerations = Shader.PropertyToID("_MeshCullCurrentGenerations");
-        static readonly int ID_PreviousGenerations = Shader.PropertyToID("_MeshCullPreviousGenerations");
-        static readonly GlobalKeyword s_LodDither = GlobalKeyword.Create("INFINITY_LOD_DITHER");
-        const int k_ArgsStride = 5;
+        private static readonly int ID_EntityBoundsCenter = Shader.PropertyToID("_EntityBoundsCenter");
+        private static readonly int ID_EntityBoundsExtent = Shader.PropertyToID("_EntityBoundsExtent");
+        private static readonly int ID_EntityElementSet = Shader.PropertyToID("_EntityElementSet");
+        private static readonly int ID_ElementSetLevelRanges = Shader.PropertyToID("_ElementSetLevelRanges");
+        private static readonly int ID_ElementToCommand = Shader.PropertyToID("_ElementToCommand");
+        private static readonly int ID_CommandSlotInfo = Shader.PropertyToID("_CommandSlotInfo");
+        private static readonly int ID_InstanceToEntity = Shader.PropertyToID("_InstanceToEntity");
+        private static readonly int ID_IndirectArgs = Shader.PropertyToID("_IndirectArgs");
+        private static readonly int ID_InstanceFade = Shader.PropertyToID("_InstanceFade");
+        private static readonly int ID_InstanceFadeBase = Shader.PropertyToID("_InstanceFadeBase");
+        private static readonly int ID_DitherLod = Shader.PropertyToID("_DitherLod");
+        private static readonly int ID_EntityCount = Shader.PropertyToID("_EntityCount");
+        private static readonly int ID_ViewBitMask = Shader.PropertyToID("_ViewBitMask");
+        private static readonly int ID_RequireEntityFlags = Shader.PropertyToID("_RequireEntityFlags");
+        private static readonly int ID_ViewMaskOutput = Shader.PropertyToID("UAV_MeshViewMask");
+        private static readonly int ID_ViewMask = Shader.PropertyToID("SRV_MeshViewMask");
+        private static readonly int ID_ViewLod = Shader.PropertyToID("SRV_MeshViewLod");
+        private static readonly int ID_ViewDrawn = Shader.PropertyToID("SRV_MeshViewDrawn");
+        private static readonly int ID_Furthest = Shader.PropertyToID("_MeshCullFurthest");
+        private static readonly int ID_Projection = Shader.PropertyToID("_MeshCullProjection");
+        private static readonly int ID_Extent = Shader.PropertyToID("_MeshCullFullExtent");
+        private static readonly int ID_MipCount = Shader.PropertyToID("_MeshCullMipCount");
+        private static readonly int ID_CurrentCount = Shader.PropertyToID("_MeshCullCurrentCount");
+        private static readonly int ID_PreviousCount = Shader.PropertyToID("_MeshCullPreviousCount");
+        private static readonly int ID_CurrentTransforms = Shader.PropertyToID("_MeshCullCurrentTransforms");
+        private static readonly int ID_PreviousTransforms = Shader.PropertyToID("_MeshCullPreviousTransforms");
+        private static readonly int ID_CurrentGenerations = Shader.PropertyToID("_MeshCullCurrentGenerations");
+        private static readonly int ID_PreviousGenerations = Shader.PropertyToID("_MeshCullPreviousGenerations");
+        private static readonly GlobalKeyword s_LodDither = GlobalKeyword.Create("INFINITY_LOD_DITHER");
+        private const int k_ArgsStride = 5;
 
-        readonly ResourcePool m_Pool;
-        readonly ComputeShader m_Shader;
-        readonly ComputeKernel m_ViewOcclusionKernel, m_ViewOcclusionHistoryKernel;
-        readonly ComputeKernel m_WriteDrawListKernel, m_WriteDrawListRemainderKernel;
-        readonly LocalKeyword m_MeshFadingKeyword;
-        readonly MaterialPropertyBlock m_Properties = new MaterialPropertyBlock();
-        readonly Stack<MeshGPUViewBatchPayload> m_FreeViewPayloads = new Stack<MeshGPUViewBatchPayload>(8);
-        readonly List<MeshGPUViewBatchPayload> m_RetiredViews = new List<MeshGPUViewBatchPayload>(8);
-        readonly Stack<MeshGPUDrawPayload> m_FreePayloads = new Stack<MeshGPUDrawPayload>(8);
-        readonly List<MeshGPUDrawPayload> m_Retired = new List<MeshGPUDrawPayload>(8);
+        private readonly ResourcePool m_Pool;
+        private readonly ComputeShader m_Shader;
+        private readonly ComputeKernel m_ViewOcclusionKernel, m_ViewOcclusionHistoryKernel;
+        private readonly ComputeKernel m_WriteDrawListKernel, m_WriteDrawListRemainderKernel;
+        private readonly LocalKeyword m_MeshFadingKeyword;
+        private readonly MaterialPropertyBlock m_Properties = new MaterialPropertyBlock();
+        private readonly Stack<MeshGPUViewBatchPayload> m_FreeViewPayloads = new Stack<MeshGPUViewBatchPayload>(8);
+        private readonly List<MeshGPUViewBatchPayload> m_RetiredViews = new List<MeshGPUViewBatchPayload>(8);
+        private readonly Stack<MeshGPUDrawPayload> m_FreePayloads = new Stack<MeshGPUDrawPayload>(8);
+        private readonly List<MeshGPUDrawPayload> m_Retired = new List<MeshGPUDrawPayload>(8);
 
         /// <summary>Device capability; the compute shader and its kernels are required on every backend.</summary>
         public static bool DeviceSupportsIndirect => SystemInfo.supportsComputeShaders && SystemInfo.supportsInstancing;
@@ -144,7 +144,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             isSupported = DeviceSupportsIndirect;
         }
 
-        void RequireSupported()
+        private void RequireSupported()
         {
             if (!isSupported)
             {
@@ -233,7 +233,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void ReleaseViewBuffers(MeshGPUViewBatchPayload payload, ResourceReuseFence reuseFence)
+        private void ReleaseViewBuffers(MeshGPUViewBatchPayload payload, ResourceReuseFence reuseFence)
         {
             if (payload.viewMaskHandle.buffer != null)
             {
@@ -350,7 +350,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             stats.drawListProductions++;
         }
 
-        static long BufferBytes(in BufferHandle handle) => handle.buffer != null ? (long)handle.buffer.count * handle.buffer.stride : 0L;
+        private static long BufferBytes(in BufferHandle handle) => handle.buffer != null ? (long)handle.buffer.count * handle.buffer.stride : 0L;
 
         internal void SubmitMeshDrawList(CommandBuffer commands, MeshGPUDrawPayload payload, MeshPassCache cache, in MeshDrawListBuild build,
             in MeshWorldGPUTables tables, in MeshMotionBinding motion, int viewIndex = 0, MeshWorldStats stats = null)
@@ -423,7 +423,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void ReleaseBuffers(MeshGPUDrawPayload payload, ResourceReuseFence reuseFence)
+        private void ReleaseBuffers(MeshGPUDrawPayload payload, ResourceReuseFence reuseFence)
         {
             if (payload.indirectArgsHandle.buffer != null)
             {

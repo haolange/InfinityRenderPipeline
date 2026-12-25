@@ -12,9 +12,9 @@ namespace InfinityTech.Rendering.Editor
     // RuntimeProbeCommands.cs (the measurement) does not.
     internal static class RuntimeProbeContent
     {
-        const string k_Shader = "InfinityPipeline/Surface";
-        static readonly int ID_SurfaceRoute = Shader.PropertyToID("_SurfaceRoute");
-        static readonly int ID_TranslucentStage = Shader.PropertyToID("_TranslucentStage");
+        private const string k_Shader = "InfinityPipeline/Surface";
+        private static readonly int ID_SurfaceRoute = Shader.PropertyToID("_SurfaceRoute");
+        private static readonly int ID_TranslucentStage = Shader.PropertyToID("_TranslucentStage");
 
         internal static void Spawn(RuntimeProbeRequest request, Camera camera, List<Object> owned, List<Transform> moving, List<Vector3> basePositions, out int translucent)
         {
@@ -73,7 +73,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static MeshAsset[] BuildAssets(bool flatCube, int lodCount, int subMeshCount, int uniqueAssets, float fadeWidth,
+        private static MeshAsset[] BuildAssets(bool flatCube, int lodCount, int subMeshCount, int uniqueAssets, float fadeWidth,
             float[] customSizes, Material defaultMat, List<Object> owned)
         {
             var assets = new MeshAsset[uniqueAssets];
@@ -124,7 +124,7 @@ namespace InfinityTech.Rendering.Editor
             return assets;
         }
 
-        static float[] ResolveScreenSizes(int lodCount, float[] customSizes)
+        private static float[] ResolveScreenSizes(int lodCount, float[] customSizes)
         {
             if (customSizes != null && customSizes.Length == lodCount) return customSizes;
             if (lodCount == 1) return new[] { 0f };
@@ -136,7 +136,7 @@ namespace InfinityTech.Rendering.Editor
             return sizes;
         }
 
-        static Mesh BuildMultiSubmeshTemplate(int subMeshCount)
+        private static Mesh BuildMultiSubmeshTemplate(int subMeshCount)
         {
             var mesh = new Mesh { name = "ProbeMultiSubmeshTemplate", hideFlags = HideFlags.DontSave };
             int vertCount = subMeshCount * 4;
@@ -171,7 +171,7 @@ namespace InfinityTech.Rendering.Editor
             return mesh;
         }
 
-        static Material[][] BuildMaterialPalette(Material material, int subMeshCount)
+        private static Material[][] BuildMaterialPalette(Material material, int subMeshCount)
         {
             var arr = new Material[subMeshCount];
             for (int s = 0; s < subMeshCount; ++s) arr[s] = material;
@@ -239,7 +239,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static void SpawnLights(RuntimeProbeRequest request, Vector3 gridCenter, float gridSpan, List<Object> owned)
+        private static void SpawnLights(RuntimeProbeRequest request, Vector3 gridCenter, float gridSpan, List<Object> owned)
         {
             if (request.directionalLightCount > 0)
             {
@@ -284,7 +284,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         // Opaque uses the Deferred route; translucent stages use the Forward route, as the visual fixtures do.
-        static Material CreateMaterial(Shader shader, int translucentStage, List<Object> owned)
+        private static Material CreateMaterial(Shader shader, int translucentStage, List<Object> owned)
         {
             var material = new Material(shader) { hideFlags = HideFlags.DontSave, enableInstancing = true, name = translucentStage == 0 ? "InfinityRuntimeProbeOpaque" : "InfinityRuntimeProbeTranslucent" };
             material.SetFloat(ID_SurfaceRoute, translucentStage == 0 ? 0.0f : 1.0f);

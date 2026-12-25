@@ -11,10 +11,10 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     internal struct SlotTable<T> : IDisposable where T : unmanaged
     {
-        NativeList<T> m_Items;
-        NativeList<uint> m_Generations;
-        NativeList<int> m_FreeList;
-        int m_LiveCount;
+        private NativeList<T> m_Items;
+        private NativeList<uint> m_Generations;
+        private NativeList<int> m_FreeList;
+        private int m_LiveCount;
 
         public SlotTable(int capacity)
         {
@@ -101,7 +101,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_LiveCount++;
         }
 
-        static uint NextGeneration(uint generation)
+        private static uint NextGeneration(uint generation)
         {
             unchecked
             {

@@ -13,9 +13,9 @@ namespace InfinityTech.Rendering.Editor
     /// Built-in modes the pipeline does not render (the same list URP rejects) are disabled while Infinity is active.
     /// </summary>
     [InitializeOnLoad]
-    static class InfinitySceneViewDrawModes
+    internal static class InfinitySceneViewDrawModes
     {
-        static readonly HashSet<SceneView> s_ValidatedViews = new HashSet<SceneView>();
+        private static readonly HashSet<SceneView> s_ValidatedViews = new HashSet<SceneView>();
 
         static InfinitySceneViewDrawModes()
         {
@@ -43,10 +43,10 @@ namespace InfinityTech.Rendering.Editor
             SceneView.beforeSceneGui += SyncSceneView;
         }
 
-        static bool InfinityActive => GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset;
+        private static bool InfinityActive => GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset;
 
         // Runs before the Scene view renders, so a mode change takes effect on the same repaint.
-        static void SyncSceneView(SceneView sceneView)
+        private static void SyncSceneView(SceneView sceneView)
         {
             if (sceneView == null || sceneView.camera == null)
             {
@@ -68,7 +68,7 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        static bool ValidateCameraMode(SceneView.CameraMode mode)
+        private static bool ValidateCameraMode(SceneView.CameraMode mode)
         {
             if (!InfinityActive)
             {

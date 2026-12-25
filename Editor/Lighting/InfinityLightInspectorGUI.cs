@@ -7,27 +7,27 @@ namespace InfinityTech.Component.Editor
 {
     internal static class InfinityLightInspectorGUI
     {
-        const float MinimumKelvin = 1000f;
-        const float NeutralKelvin = 6500f;
-        const float MaximumKelvin = 20000f;
-        const float NarrowIntensityStackWidth = 320f;
-        const float TemperatureStackWidth = 350f;
-        const float ControlGap = 4f;
-        const float UnitPopupWidth = 68f;
+        private const float MinimumKelvin = 1000f;
+        private const float NeutralKelvin = 6500f;
+        private const float MaximumKelvin = 20000f;
+        private const float NarrowIntensityStackWidth = 320f;
+        private const float TemperatureStackWidth = 350f;
+        private const float ControlGap = 4f;
+        private const float UnitPopupWidth = 68f;
 
-        static readonly GUIContent s_ColorLabel = new GUIContent("Color / Intensity", "Light color and physical intensity.");
-        static readonly GUIContent s_ColorFilterLabel = new GUIContent("Color / Intensity", "The swatch filters the temperature color; intensity sits to the right.");
-        static readonly GUIContent s_IntensityLabel = new GUIContent("Intensity", "Light intensity in the selected physical display unit.");
-        static readonly GUIContent s_IntensityTooltip = new GUIContent("", "Intensity");
-        static readonly GUIContent s_TemperatureLabel = new GUIContent("Color Temperature", "The light's color temperature in Kelvin.");
-        static readonly GUIContent s_KelvinLabel = new GUIContent("K", "Kelvin");
-        static Texture2D s_TemperatureGradient;
-        static GUIStyle s_SectionTitle;
-        static bool s_DarkSectionTitle;
-        static readonly string[] s_UnitBuffer1 = new string[1];
-        static readonly string[] s_UnitBuffer2 = new string[2];
-        static readonly string[] s_UnitBuffer3 = new string[3];
-        static readonly string[] s_UnitBuffer4 = new string[4];
+        private static readonly GUIContent s_ColorLabel = new GUIContent("Color / Intensity", "Light color and physical intensity.");
+        private static readonly GUIContent s_ColorFilterLabel = new GUIContent("Color / Intensity", "The swatch filters the temperature color; intensity sits to the right.");
+        private static readonly GUIContent s_IntensityLabel = new GUIContent("Intensity", "Light intensity in the selected physical display unit.");
+        private static readonly GUIContent s_IntensityTooltip = new GUIContent("", "Intensity");
+        private static readonly GUIContent s_TemperatureLabel = new GUIContent("Color Temperature", "The light's color temperature in Kelvin.");
+        private static readonly GUIContent s_KelvinLabel = new GUIContent("K", "Kelvin");
+        private static Texture2D s_TemperatureGradient;
+        private static GUIStyle s_SectionTitle;
+        private static bool s_DarkSectionTitle;
+        private static readonly string[] s_UnitBuffer1 = new string[1];
+        private static readonly string[] s_UnitBuffer2 = new string[2];
+        private static readonly string[] s_UnitBuffer3 = new string[3];
+        private static readonly string[] s_UnitBuffer4 = new string[4];
 
         internal static bool Section(string key, string title)
         {
@@ -219,7 +219,7 @@ namespace InfinityTech.Component.Editor
             EditorGUI.showMixedValue = previousMixed;
         }
 
-        static string[] FillUnitLabels(IReadOnlyList<LightUnit> units)
+        private static string[] FillUnitLabels(IReadOnlyList<LightUnit> units)
         {
             string[] labels = units.Count switch
             {
@@ -243,7 +243,7 @@ namespace InfinityTech.Component.Editor
             _ => unit.ToString()
         };
 
-        static Rect SplitNumericField(ref Rect controls)
+        private static Rect SplitNumericField(ref Rect controls)
         {
             float width = Mathf.Max(54f, EditorGUIUtility.fieldWidth);
             var field = new Rect(controls.xMax - width, controls.y, width, controls.height);
@@ -313,7 +313,7 @@ namespace InfinityTech.Component.Editor
             ? 0.5f * Mathf.InverseLerp(MinimumKelvin, NeutralKelvin, kelvin)
             : 0.5f + 0.5f * Mathf.InverseLerp(NeutralKelvin, MaximumKelvin, kelvin);
 
-        static void DrawTemperatureTrack(Rect slider)
+        private static void DrawTemperatureTrack(Rect slider)
         {
             if (!s_TemperatureGradient)
             {
@@ -340,7 +340,7 @@ namespace InfinityTech.Component.Editor
             GUI.DrawTexture(track, s_TemperatureGradient, ScaleMode.StretchToFill, true, 0f, tint, 0f, 0f);
         }
 
-        static void ReleaseTemperatureGradient()
+        private static void ReleaseTemperatureGradient()
         {
             Object.DestroyImmediate(s_TemperatureGradient);
             s_TemperatureGradient = null;

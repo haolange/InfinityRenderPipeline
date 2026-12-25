@@ -6,7 +6,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class ImageComparisonTests
     {
-        static byte[] Half(params float[] values)
+        private static byte[] Half(params float[] values)
         {
             var bytes = new byte[values.Length * 2];
             for (int i = 0; i < values.Length; i++)

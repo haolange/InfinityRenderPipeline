@@ -12,10 +12,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // GPU resource is created and nothing is executed: the checks cover what the core resolves and what it rejects.
     public class RenderGraphBindingTests
     {
-        static readonly int s_ViewProperty = Shader.PropertyToID("SRV_DepthTexture");
-        static readonly int s_ViewCompanion = Shader.PropertyToID("SRV_DepthTexture_InfinityView");
-        static readonly int s_PlainProperty = Shader.PropertyToID("RenderGraphBindingTests_PlainTexture");
-        static readonly RenderTargetIdentifier s_External = new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget);
+        private static readonly int s_ViewProperty = Shader.PropertyToID("SRV_DepthTexture");
+        private static readonly int s_ViewCompanion = Shader.PropertyToID("SRV_DepthTexture_InfinityView");
+        private static readonly int s_PlainProperty = Shader.PropertyToID("RenderGraphBindingTests_PlainTexture");
+        private static readonly RenderTargetIdentifier s_External = new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget);
 
         [Test]
         public void GraphTexture_BindsItsLogicalAndCapacityViewToAViewProperty()
@@ -89,7 +89,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        struct DeclarationPassData { }
+        private struct DeclarationPassData { }
 
         // While a pass executes, a texture binds only when the pass declared it sampled. A read-only depth attachment is
         // not that declaration: it is the DBuffer defect, where the decal sampled depth its native group had not stored.

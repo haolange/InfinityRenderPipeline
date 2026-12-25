@@ -8,8 +8,8 @@ namespace InfinityTech.Component.Editor
 {
     internal static class InfinityLightEditorTransactions
     {
-        static int s_ActiveDragHotControl;
-        static int s_ActiveDragUndoGroup = -1;
+        private static int s_ActiveDragHotControl;
+        private static int s_ActiveDragUndoGroup = -1;
 
         internal static void SyncDragState()
         {
@@ -259,7 +259,7 @@ namespace InfinityTech.Component.Editor
             }
         }
 
-        static bool DefaultConfirmRealtimeSwitch(string message) =>
+        private static bool DefaultConfirmRealtimeSwitch(string message) =>
             EditorUtility.DisplayDialog("Switch Light Mode to Realtime", message, "Apply and Switch to Realtime", "Cancel");
 
         internal static void ApplyBakeMode(Light[] lights, LightmapBakeType mode)
@@ -401,7 +401,7 @@ namespace InfinityTech.Component.Editor
             }
         }
 
-        static InfinityAdditionalLightData GetOrCreate(Light light, bool authorShape)
+        private static InfinityAdditionalLightData GetOrCreate(Light light, bool authorShape)
         {
             if (light.TryGetComponent(out InfinityAdditionalLightData data))
                 return data;
@@ -418,7 +418,7 @@ namespace InfinityTech.Component.Editor
             return data;
         }
 
-        static int Begin(string name, bool mergeDrag = false)
+        private static int Begin(string name, bool mergeDrag = false)
         {
             int hotControl = GUIUtility.hotControl;
             bool continuingDrag = mergeDrag && hotControl != 0 && hotControl == s_ActiveDragHotControl
@@ -435,18 +435,18 @@ namespace InfinityTech.Component.Editor
             return group;
         }
 
-        static void Complete()
+        private static void Complete()
         {
             Undo.FlushUndoRecordObjects();
         }
 
-        static void Rollback(int group)
+        private static void Rollback(int group)
         {
             Undo.FlushUndoRecordObjects();
             Undo.RevertAllDownToGroup(group);
         }
 
-        static void RecordPrefab(UnityEngine.Object target)
+        private static void RecordPrefab(UnityEngine.Object target)
         {
             if (PrefabUtility.IsPartOfPrefabInstance(target))
                 PrefabUtility.RecordPrefabInstancePropertyModifications(target);

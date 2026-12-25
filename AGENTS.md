@@ -54,7 +54,7 @@ On conflict: P1–P4, then P5–P6, then P7, then local readability. P8 decides 
 
 ## 3. Conventions
 
-Conventions are uniform choices, not principles; static checks enforce them.
+Conventions are uniform choices, not principles; static checks enforce some, review covers the rest.
 
 | Kind | Convention | Examples |
 |---|---|---|
@@ -76,7 +76,7 @@ Conventions are uniform choices, not principles; static checks enforce them.
 - A pipeline derives `InfinityRenderPipelineBase` with a `PipelineCapabilities` and overrides `RecordCamera`. A pass is an `internal sealed class XxxPass` in `Runtime/Pipeline/Pass/<domain>/` with its `XxxPassData` and optional `XxxPassUtilityData`; its constructor takes setup-time dependencies; it records from `in ViewContext` and handle parameters and never names the pipeline or render context. One primary type per file.
 - Follow [Style](Docs~/Project/Style). Inspector edits go to their serialized owner.
 - Assemblies are `Unity.RenderPipelines.Infinity.*`. Components use `[ExecuteAlways]`, `AddComponentMenu("InfinityRenderer/...")`. Asset fields are `[SerializeField] private`, names kept (§5).
-- Shader names start with `InfinityPipeline/`; the tag is `RenderPipeline=InfinityRenderPipeline`; compute files are `Compute_<Feature>.compute`. Owned LightModes are `RasterXXXPass` (`InfinityPassIDs`), other owned raster passes `Raster*`; Unity `ShadowCaster`, `MotionVectors`, `Meta` and `SRPDefaultUnlit` stay. GPU work types are Raster, Compute, Copy, Upload. Pass names come from `ProfilingSampler`. A surface shader is an `.infinityshader` composition (ARCHITECTURE §8); a feature is a `_FEATURE` local keyword.
+- Shader names start with `InfinityPipeline/`; the tag is `RenderPipeline=InfinityRenderPipeline`; compute files are `Compute_<Feature>.compute`. Owned LightModes are `RasterXXXPass` (`InfinityPassIDs`), other owned raster passes `Raster*`; Unity `ShadowCaster`, `MotionVectors`, `Meta` and `SRPDefaultUnlit` stay. GPU work types are Raster, Compute, RayTracing, Copy, Upload. Pass names come from `ProfilingSampler`. A surface shader is an `.infinityshader` composition (ARCHITECTURE §8); a feature is a `_FEATURE` local keyword.
 - Comments are English. A TODO is `// TODO: <action>`. No large commented-out blocks.
 
 ## 4. Work method
@@ -89,7 +89,7 @@ Deliver the requested scope in the same interaction: decide, change, verify and 
 
 Verification: a check must be able to fail for a meaningful error; cover a mechanism with representative cases. The implementer owns its checks; an independent verifier reviews a batch and returns it on failure, which locks dependent batches. Without an Editor, `Tools/StaticCheck/` plus independent review is the static gate, consumer closure is a repository-wide search including `Editor/Cli`, docs and tests, and runtime and image results stay `TODO(UNVERIFIED)`.
 
-A format capability uses one usage mask on every graphics API. No scripting define or `graphicsDeviceType` selects it. An OS this machine cannot run is `TODO(UNVERIFIED)` in FeatureStatus, cited from that API's format contract; one OS does not prove another.
+A format capability uses one usage mask on every graphics API. No scripting define or `graphicsDeviceType` selects it. An OS this machine cannot run stays open in FeatureStatus, cited from that API's format contract; one OS does not prove another.
 
 Living documents: update `AGENTS.md` and `ARCHITECTURE.md` after changes (truth in, obsolete out, no log, single source per fact; `AGENTS.md` shortest; no `DESIGN.md`).
 

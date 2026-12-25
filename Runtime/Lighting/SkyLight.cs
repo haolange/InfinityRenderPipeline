@@ -40,7 +40,7 @@ namespace InfinityTech.Component
         [Tooltip("Higher priority wins when multiple Sky Light components are enabled across loaded scenes.")]
         public int priority;
 
-        ulong m_RegisteredId;
+        private ulong m_RegisteredId;
 
         internal bool HasValidCubemap()
         {

@@ -8,18 +8,18 @@ namespace InfinityTech.Component.Editor
     [CustomEditor(typeof(SkyLight))]
     internal sealed class SkyLightEditor : UnityEditor.Editor
     {
-        SerializedProperty m_SourceMode;
-        SerializedProperty m_Cubemap;
-        SerializedProperty m_Rotation;
-        SerializedProperty m_Tint;
-        SerializedProperty m_DiffuseIntensity;
-        SerializedProperty m_SpecularIntensity;
-        SerializedProperty m_OverrideSkyBackground;
-        SerializedProperty m_BackgroundIntensity;
-        SerializedProperty m_EnableAerialPerspective;
-        SerializedProperty m_Priority;
+        private SerializedProperty m_SourceMode;
+        private SerializedProperty m_Cubemap;
+        private SerializedProperty m_Rotation;
+        private SerializedProperty m_Tint;
+        private SerializedProperty m_DiffuseIntensity;
+        private SerializedProperty m_SpecularIntensity;
+        private SerializedProperty m_OverrideSkyBackground;
+        private SerializedProperty m_BackgroundIntensity;
+        private SerializedProperty m_EnableAerialPerspective;
+        private SerializedProperty m_Priority;
 
-        void OnEnable()
+        private void OnEnable()
         {
             m_SourceMode = serializedObject.FindProperty("sourceMode");
             m_Cubemap = serializedObject.FindProperty("cubemap");

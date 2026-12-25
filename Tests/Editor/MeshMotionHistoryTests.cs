@@ -8,10 +8,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class MeshMotionHistoryTests
     {
-        ResourcePool m_Pool;
-        MeshWorld m_World;
-        readonly MeshMotionHistory m_A = new MeshMotionHistory();
-        readonly MeshMotionHistory m_B = new MeshMotionHistory();
+        private ResourcePool m_Pool;
+        private MeshWorld m_World;
+        private readonly MeshMotionHistory m_A = new MeshMotionHistory();
+        private readonly MeshMotionHistory m_B = new MeshMotionHistory();
 
         [SetUp]
         public void SetUp()
@@ -29,7 +29,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             m_World = null; m_Pool = null;
         }
 
-        MeshEntityId Create(float x)
+        private MeshEntityId Create(float x)
         {
             using (var update = m_World.BeginUpdate())
             {
@@ -38,15 +38,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        void Move(MeshEntityId id, float x)
+        private void Move(MeshEntityId id, float x)
             => m_World.WriteEntityPose(id, float4x4.Translate(new float3(x, 0, 0)), MeshTestUtility.Bound(new float3(x, 0, 0)));
 
-        void Remove(MeshEntityId id)
+        private void Remove(MeshEntityId id)
         {
             using (var update = m_World.BeginUpdate()) { update.RemoveEntity(id); update.Commit(); }
         }
 
-        MeshTransformVersion PrepareReference()
+        private MeshTransformVersion PrepareReference()
         {
             m_World.UpdateResidency();
             // These tests verify reference transactions only. GPU production is covered separately.
@@ -108,6 +108,55 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             Assert.AreEqual(revision, m_World.transformRevision);
             m_World.UpdateResidency(); Assert.AreSame(first, m_World.transformVersions.current);
+        }
+
+        [Test]
+        public void MobilityChange_OfAnUnmovedEntity_PublishesNoVersion()
+        {
+            var id = Create(3); var first = PrepareReference(); ulong revision = m_World.transformRevision;
+            var bounds = new MeshEntityBounds(MeshTestUtility.Bound(float3.zero), 0.0f);
+            var owner = new UnityEngine.GameObject("MeshMotionHistoryTests.Mobility") { hideFlags = UnityEngine.HideFlags.DontSave };
+            try
+            {
+                owner.transform.position = new UnityEngine.Vector3(3, 0, 0);
+                foreach (var dynamicTransform in new[] { owner.transform, null })
+                {
+                    using (var update = m_World.BeginUpdate())
+                    {
+                        update.SetEntityMobility(id, dynamicTransform, bounds);
+                        update.Commit();
+                    }
+                    Assert.AreEqual(dynamicTransform != null, m_World.IsDynamic(id));
+                    m_World.UpdateDynamicPoses();
+                    Assert.AreEqual(revision, m_World.transformRevision, "Neither the pose nor the world box changed.");
+                    Assert.DoesNotThrow(() => m_World.UpdateResidency());
+                    Assert.AreSame(first, m_World.transformVersions.current);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(owner);
+            }
+        }
+
+        // The second residency update folds the pending version into a larger one; the disposed pool makes its allocation fail.
+        [Test]
+        public void FailedVersionAllocation_KeepsThePendingVersion()
+        {
+            Create(1); m_World.UpdateResidency();
+            var pending = m_World.transformVersions.current; ulong revision = pending.revision; int changeCount = pending.changeCount;
+            UnityEngine.GraphicsBuffer matrices = pending.matricesHandle.buffer, generations = pending.generationsHandle.buffer;
+            while (m_World.entityHighWater <= matrices.count) Create(2);
+            m_Pool.Dispose();
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                Assert.Throws<System.ObjectDisposedException>(() => m_World.UpdateResidency(), "A retry must allocate again, not skip the version.");
+                Assert.AreSame(pending, m_World.transformVersions.current);
+                Assert.AreEqual(revision, pending.revision);
+                Assert.AreEqual(changeCount, pending.changeCount);
+                Assert.AreSame(matrices, pending.matricesHandle.buffer);
+                Assert.AreSame(generations, pending.generationsHandle.buffer);
+            }
         }
 
         [Test]

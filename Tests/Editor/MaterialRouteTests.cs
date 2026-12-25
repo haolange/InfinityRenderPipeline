@@ -83,7 +83,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        Material m_Material;
+        private Material m_Material;
 
         [SetUp]
         public void SetUp()
@@ -230,7 +230,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // The Skin preset of InfinityPipeline/Surface: screen-space scattering and the second specular lobe.
-        static Material CreateSkinMaterial()
+        private static Material CreateSkinMaterial()
         {
             Shader surface = Shader.Find("InfinityPipeline/Surface");
             Assert.NotNull(surface);

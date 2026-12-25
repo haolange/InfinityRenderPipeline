@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.Editor
 {
     internal static class PlayerBuildValidation
     {
-        [Serializable] sealed class BuildEvidence
+        [Serializable] private sealed class BuildEvidence
         {
             public string startedUtc;
             public string finishedUtc;
@@ -34,7 +34,7 @@ namespace InfinityTech.Rendering.Editor
         public static void BuildMacOSReleasePlayer() => BuildMacOSPlayer(new[] { "Assets/Scenes/Spazon/Scenes/Scene_Spazon.unity" }, false);
 
         [MenuItem("Window/Infinity/Build macOS Fault Fixture Player")]
-        static void BuildFaultFixturePlayer() => BuildMacOSPlayer(new[] {
+        private static void BuildFaultFixturePlayer() => BuildMacOSPlayer(new[] {
             "Assets/Scenes/Validation/Validation_LocalLights.unity", "Assets/Scenes/Spazon/Scenes/Scene_Spazon.unity" }, true);
 
         internal static string BuildMacOSPlayer(string[] scenes, bool development, string runDirectory = null)

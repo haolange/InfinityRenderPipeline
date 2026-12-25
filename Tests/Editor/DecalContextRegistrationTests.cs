@@ -14,18 +14,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // only inside its transaction.
     public class DecalContextRegistrationTests
     {
-        readonly List<SceneWorld> m_Worlds = new List<SceneWorld>();
-        ComputeShader m_MeshShader;
-        ResourcePool m_Pool;
+        private readonly List<SceneWorld> m_Worlds = new List<SceneWorld>();
+        private ComputeShader m_MeshShader;
+        private ResourcePool m_Pool;
 
-        SceneWorld OwnWorld()
+        private SceneWorld OwnWorld()
         {
             var world = new SceneWorld(m_Pool, m_MeshShader, InfinityMeshPasses.all, InfinityMeshPasses.Shadow);
             m_Worlds.Add(world);
             return world;
         }
 
-        static int Decals(SceneWorld world)
+        private static int Decals(SceneWorld world)
         {
             SceneWorldTestUtility.UpdateOwn(world);
             return world.decals.table.count;

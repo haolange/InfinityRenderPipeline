@@ -11,12 +11,12 @@ namespace InfinityTech.Rendering.Pipeline
     {
         internal static readonly Vector4 LinearHDRDecode = new Vector4(1.0f, 1.0f, 0.0f, 0.0f);
 
-        static readonly int s_Params = Shader.PropertyToID("CubeFilter_Params");
-        static readonly int s_Source = Shader.PropertyToID("CubeFilter_Source");
-        static readonly int s_HDRDecode = Shader.PropertyToID("CubeFilter_HDRDecode");
-        static readonly int s_CubeSource = Shader.PropertyToID("SRV_CubeSource");
-        static readonly int s_ArraySource = Shader.PropertyToID("SRV_CubeArraySource");
-        static readonly int s_Target = Shader.PropertyToID("UAV_CubeArray");
+        private static readonly int s_Params = Shader.PropertyToID("CubeFilter_Params");
+        private static readonly int s_Source = Shader.PropertyToID("CubeFilter_Source");
+        private static readonly int s_HDRDecode = Shader.PropertyToID("CubeFilter_HDRDecode");
+        private static readonly int s_CubeSource = Shader.PropertyToID("SRV_CubeSource");
+        private static readonly int s_ArraySource = Shader.PropertyToID("SRV_CubeArraySource");
+        private static readonly int s_Target = Shader.PropertyToID("UAV_CubeArray");
 
         internal static float MipRoughness(int mip, int mipCount) => mipCount > 1 ? mip / (float)(mipCount - 1) : 0.0f;
 
@@ -46,7 +46,7 @@ namespace InfinityTech.Rendering.Pipeline
             Dispatch(commands, kernel, size, mip);
         }
 
-        static void Dispatch<TCommands>(in TCommands commands, in ComputeKernel kernel, int size, int mip) where TCommands : struct, IComputeCommands
+        private static void Dispatch<TCommands>(in TCommands commands, in ComputeKernel kernel, int size, int mip) where TCommands : struct, IComputeCommands
         {
             int mipSize = Mathf.Max(1, size >> mip);
             commands.DispatchCompute(kernel.shader, kernel.index, kernel.GroupsX(mipSize), kernel.GroupsY(mipSize), 6);

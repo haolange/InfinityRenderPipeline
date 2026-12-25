@@ -13,10 +13,10 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class CreateTemporalValidationScene
     {
-        const string SceneDirectory = "Assets/Scenes/Validation";
-        const string ScenePath = SceneDirectory + "/Validation_Temporal.unity";
-        const string MaterialDirectory = SceneDirectory + "/TemporalMaterials";
-        const string VolumeProfilePath = SceneDirectory + "/Validation_Temporal_Volume.asset";
+        private const string SceneDirectory = "Assets/Scenes/Validation";
+        private const string ScenePath = SceneDirectory + "/Validation_Temporal.unity";
+        private const string MaterialDirectory = SceneDirectory + "/TemporalMaterials";
+        private const string VolumeProfilePath = SceneDirectory + "/Validation_Temporal_Volume.asset";
 
         [MenuItem("Window/Infinity/Create Temporal Fixture", false, 56)]
         public static void Create()
@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] Temporal fixture written: {ScenePath}");
         }
 
-        static Material CreateLitMaterial(string assetPath, Shader litShader, Color baseColor, float roughness, float specular)
+        private static Material CreateLitMaterial(string assetPath, Shader litShader, Color baseColor, float roughness, float specular)
         {
             Material existing = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
             if (existing != null)
@@ -128,7 +128,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             return material;
         }
 
-        static void OverrideAll(VolumeComponent component)
+        private static void OverrideAll(VolumeComponent component)
         {
             component.active = true;
             var parameters = component.parameters;

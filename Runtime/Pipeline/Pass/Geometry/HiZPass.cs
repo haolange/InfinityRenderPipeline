@@ -28,8 +28,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class HiZPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal HiZPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -37,7 +37,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Resources = resources;
         }
 
-        struct HiZPassData
+        private struct HiZPassData
         {
             public int mipCount;
             public int2 fullSize, baseSize;
@@ -96,7 +96,7 @@ namespace InfinityTech.Rendering.Pipeline
             return far;
         }
 
-        void RecordHiZ(RGTextureHandle depthHandle, RGTextureHandle closestHandle, RGTextureHandle furthestHandle, RGTextureHandle historyDepthHandle,
+        private void RecordHiZ(RGTextureHandle depthHandle, RGTextureHandle closestHandle, RGTextureHandle furthestHandle, RGTextureHandle historyDepthHandle,
             int width, int height, bool async, ProfilingSampler sampler)
         {
             ComputeKernel kernel = closestHandle.IsValid() ? m_Resources.kernels.hiZClosest : m_Resources.kernels.hiZFurthest;

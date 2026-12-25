@@ -25,8 +25,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     public sealed class InfinityRayTracingEnvironment : IDisposable, IRGPassQueueObserver
     {
-        const string VisibilityShaderPath = InfinityRenderPipelineGlobalSettings.PackagePath + "/" + InfinityRenderPipelineRayTracingShaders.VisibilityRTAOPath;
-        const string NoInstancesReason = "URT accel has no mesh instances.";
+        private const string VisibilityShaderPath = InfinityRenderPipelineGlobalSettings.PackagePath + "/" + InfinityRenderPipelineRayTracingShaders.VisibilityRTAOPath;
+        private const string NoInstancesReason = "URT accel has no mesh instances.";
 
         internal readonly struct GeometryInstance : IEquatable<GeometryInstance>
         {
@@ -49,7 +49,7 @@ namespace InfinityTech.Rendering.Pipeline
                 && mesh == other.mesh && section == other.section && matrix.Equals(other.matrix);
         }
 
-        readonly struct NativeInstanceKey : IEquatable<NativeInstanceKey>
+        private readonly struct NativeInstanceKey : IEquatable<NativeInstanceKey>
         {
             public readonly ulong rendererId;
             public readonly int subMesh;
@@ -65,7 +65,7 @@ namespace InfinityTech.Rendering.Pipeline
             public override int GetHashCode() => HashCode.Combine(rendererId, subMesh);
         }
 
-        readonly struct CustomInstanceKey : IEquatable<CustomInstanceKey>
+        private readonly struct CustomInstanceKey : IEquatable<CustomInstanceKey>
         {
             public readonly ulong entityHandle;
             public readonly int elementIndex;
@@ -83,7 +83,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // A Unified Ray Tracing instance handle is opaque: the compute backend obfuscates it, so any int value, negative
         // included, can be valid. A custom instance always holds one; a native instance holds one only while active.
-        struct TrackedCustomInstance
+        private struct TrackedCustomInstance
         {
             public int accelHandle;
             public int entityIndex;
@@ -93,7 +93,7 @@ namespace InfinityTech.Rendering.Pipeline
             public Matrix4x4 matrix;
         }
 
-        struct TrackedNativeInstance
+        private struct TrackedNativeInstance
         {
             public int accelHandle;
             public bool active;
@@ -104,7 +104,7 @@ namespace InfinityTech.Rendering.Pipeline
             public Matrix4x4 matrix;
         }
 
-        readonly struct CustomMatrixUpdate
+        private readonly struct CustomMatrixUpdate
         {
             public readonly CustomInstanceKey key;
             public readonly Matrix4x4 matrix;
@@ -116,7 +116,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        readonly struct NativeMatrixUpdate
+        private readonly struct NativeMatrixUpdate
         {
             public readonly NativeInstanceKey key;
             public readonly Matrix4x4 matrix;
@@ -128,48 +128,48 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        readonly ResourcePool m_ResourcePool;
-        RayTracingContext m_Context;
-        RayTracingResources m_Resources;
-        IRayTracingAccelStruct m_Accel;
-        IRayTracingShader m_Shader;
+        private readonly ResourcePool m_ResourcePool;
+        private RayTracingContext m_Context;
+        private RayTracingResources m_Resources;
+        private IRayTracingAccelStruct m_Accel;
+        private IRayTracingShader m_Shader;
 
-        BufferHandle m_BuildScratchBufferHandle;
-        BufferHandle m_TraceScratchBufferHandle;
-        readonly List<BufferHandle> m_RetiredScratchBufferHandles = new List<BufferHandle>(4);
-        GraphicsBuffer m_FallbackBuildScratch;
-        GraphicsBuffer m_FallbackTraceScratch;
+        private BufferHandle m_BuildScratchBufferHandle;
+        private BufferHandle m_TraceScratchBufferHandle;
+        private readonly List<BufferHandle> m_RetiredScratchBufferHandles = new List<BufferHandle>(4);
+        private GraphicsBuffer m_FallbackBuildScratch;
+        private GraphicsBuffer m_FallbackTraceScratch;
 
-        readonly Dictionary<ulong, Mesh> m_MeshCache = new Dictionary<ulong, Mesh>(128);
-        readonly Dictionary<CustomInstanceKey, TrackedCustomInstance> m_CustomInstances = new Dictionary<CustomInstanceKey, TrackedCustomInstance>(128);
-        readonly HashSet<CustomInstanceKey> m_SeenCustomKeys = new HashSet<CustomInstanceKey>();
-        readonly List<CustomInstanceKey> m_RemoveCustomScratch = new List<CustomInstanceKey>(64);
-        readonly List<CustomMatrixUpdate> m_UpdateCustomScratch = new List<CustomMatrixUpdate>(64);
+        private readonly Dictionary<ulong, Mesh> m_MeshCache = new Dictionary<ulong, Mesh>(128);
+        private readonly Dictionary<CustomInstanceKey, TrackedCustomInstance> m_CustomInstances = new Dictionary<CustomInstanceKey, TrackedCustomInstance>(128);
+        private readonly HashSet<CustomInstanceKey> m_SeenCustomKeys = new HashSet<CustomInstanceKey>();
+        private readonly List<CustomInstanceKey> m_RemoveCustomScratch = new List<CustomInstanceKey>(64);
+        private readonly List<CustomMatrixUpdate> m_UpdateCustomScratch = new List<CustomMatrixUpdate>(64);
 
-        readonly Dictionary<NativeInstanceKey, TrackedNativeInstance> m_NativeInstances = new Dictionary<NativeInstanceKey, TrackedNativeInstance>(256);
-        readonly HashSet<NativeInstanceKey> m_SeenNativeKeys = new HashSet<NativeInstanceKey>();
-        readonly List<NativeInstanceKey> m_RemoveNativeScratch = new List<NativeInstanceKey>(64);
-        readonly List<NativeInstanceKey> m_RefreshNativeScratch = new List<NativeInstanceKey>(64);
-        readonly List<NativeMatrixUpdate> m_UpdateNativeScratch = new List<NativeMatrixUpdate>(64);
+        private readonly Dictionary<NativeInstanceKey, TrackedNativeInstance> m_NativeInstances = new Dictionary<NativeInstanceKey, TrackedNativeInstance>(256);
+        private readonly HashSet<NativeInstanceKey> m_SeenNativeKeys = new HashSet<NativeInstanceKey>();
+        private readonly List<NativeInstanceKey> m_RemoveNativeScratch = new List<NativeInstanceKey>(64);
+        private readonly List<NativeInstanceKey> m_RefreshNativeScratch = new List<NativeInstanceKey>(64);
+        private readonly List<NativeMatrixUpdate> m_UpdateNativeScratch = new List<NativeMatrixUpdate>(64);
 
-        readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>(128);
-        readonly List<GameObject> m_Roots = new List<GameObject>(64);
-        readonly List<MeshRenderer> m_Renderers = new List<MeshRenderer>(128);
-        GameObject m_PersistentSceneAnchor;
+        private readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>(128);
+        private readonly List<GameObject> m_Roots = new List<GameObject>(64);
+        private readonly List<MeshRenderer> m_Renderers = new List<MeshRenderer>(128);
+        private GameObject m_PersistentSceneAnchor;
 
-        int m_SyncedStructural = -1;
-        ulong m_SyncedTransform = ulong.MaxValue;
-        int m_SyncedSceneRootCount = -1;
-        int m_NextFakeHandle = 1;
+        private int m_SyncedStructural = -1;
+        private ulong m_SyncedTransform = ulong.MaxValue;
+        private int m_SyncedSceneRootCount = -1;
+        private int m_NextFakeHandle = 1;
 #if UNITY_EDITOR
-        static int s_MeshImportEpoch;
-        int m_SyncedMeshImportEpoch;
+        private static int s_MeshImportEpoch;
+        private int m_SyncedMeshImportEpoch;
 #endif
-        bool m_NativeStructureDirty = true;
-        int m_InstanceCount;
-        bool m_NeedsBuild;
-        bool m_BuildQueued;
-        bool m_Disposed;
+        private bool m_NativeStructureDirty = true;
+        private int m_InstanceCount;
+        private bool m_NeedsBuild;
+        private bool m_BuildQueued;
+        private bool m_Disposed;
 
         internal IReadOnlyList<GeometryInstance> Geometry => m_CollectedGeometry;
         internal bool NeedsBuild => m_NeedsBuild && !m_BuildQueued;
@@ -204,10 +204,10 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         }
 
-        void OnSceneLoaded(Scene scene, LoadSceneMode mode) => m_NativeStructureDirty = true;
-        void OnSceneUnloaded(Scene scene) => m_NativeStructureDirty = true;
+        private void OnSceneLoaded(Scene scene, LoadSceneMode mode) => m_NativeStructureDirty = true;
+        private void OnSceneUnloaded(Scene scene) => m_NativeStructureDirty = true;
 #if UNITY_EDITOR
-        void OnObjectChangesPublished(ref ObjectChangeEventStream stream) => m_NativeStructureDirty = true;
+        private void OnObjectChangesPublished(ref ObjectChangeEventStream stream) => m_NativeStructureDirty = true;
 #endif
 
         internal static CustomSamplerId OcclusionSampler(RayTracingBackend backend) => backend switch
@@ -245,7 +245,7 @@ namespace InfinityTech.Rendering.Pipeline
             CreateContext(backend);
         }
 
-        bool LoadResources()
+        private bool LoadResources()
         {
             m_Resources = new RayTracingResources();
             bool loaded = m_Resources.LoadFromRenderPipelineResources();
@@ -264,7 +264,7 @@ namespace InfinityTech.Rendering.Pipeline
             return loaded;
         }
 
-        void CreateContext(RayTracingBackend backend)
+        private void CreateContext(RayTracingBackend backend)
         {
             BackendKind = backend == RayTracingBackend.Hardware ? ERayTracingBackend.Hardware : ERayTracingBackend.Compute;
             try
@@ -340,7 +340,7 @@ namespace InfinityTech.Rendering.Pipeline
             SyncInternal(world);
         }
 
-        void SyncInternal(MeshWorld world)
+        private void SyncInternal(MeshWorld world)
         {
             IncrementalAddCount = 0;
             IncrementalUpdateCount = 0;
@@ -386,7 +386,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Unity's hardware acceleration structure can remove instances when their Mesh is destroyed and reuse those
         // handles immediately. Retire our corresponding records before either collector adds replacement instances.
-        bool RemoveDestroyedMeshInstances()
+        private bool RemoveDestroyedMeshInstances()
         {
             bool mutated = false;
             m_RemoveCustomScratch.Clear();
@@ -443,7 +443,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        bool ReleaseInstancesAfterMeshImport()
+        private bool ReleaseInstancesAfterMeshImport()
         {
             if (m_CustomInstances.Count == 0 && m_NativeInstances.Count == 0)
             {
@@ -460,7 +460,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 #endif
 
-        bool SyncCustomInstances(MeshWorld world)
+        private bool SyncCustomInstances(MeshWorld world)
         {
             if (world == null)
             {
@@ -611,7 +611,7 @@ namespace InfinityTech.Rendering.Pipeline
             return mutated;
         }
 
-        bool SyncNativeInstances()
+        private bool SyncNativeInstances()
         {
             int rootCount = CountLoadedSceneRoots();
             bool fullScan = m_NativeStructureDirty || Application.isPlaying || rootCount != m_SyncedSceneRootCount;
@@ -753,7 +753,7 @@ namespace InfinityTech.Rendering.Pipeline
             return changed;
         }
 
-        bool CollectNativeSceneIncremental(Scene scene)
+        private bool CollectNativeSceneIncremental(Scene scene)
         {
             if (!scene.IsValid() || !scene.isLoaded)
             {
@@ -873,7 +873,7 @@ namespace InfinityTech.Rendering.Pipeline
             return changed;
         }
 
-        static int CountLoadedSceneRoots()
+        private static int CountLoadedSceneRoots()
         {
             int total = 0;
             for (int i = 0; i < SceneManager.sceneCount; ++i)
@@ -887,7 +887,7 @@ namespace InfinityTech.Rendering.Pipeline
             return total;
         }
 
-        Mesh ResolveCachedMesh(ulong meshUnityId)
+        private Mesh ResolveCachedMesh(ulong meshUnityId)
         {
             if (meshUnityId == 0 || meshUnityId == ulong.MaxValue)
             {
@@ -905,7 +905,7 @@ namespace InfinityTech.Rendering.Pipeline
             return resolved;
         }
 
-        int AddAccelInstance(Mesh mesh, int subMesh, in Matrix4x4 matrix)
+        private int AddAccelInstance(Mesh mesh, int subMesh, in Matrix4x4 matrix)
         {
             if (m_Accel == null)
             {
@@ -920,7 +920,7 @@ namespace InfinityTech.Rendering.Pipeline
             return m_Accel.AddInstance(desc);
         }
 
-        void UpdateAccelTransform(int handle, in Matrix4x4 matrix)
+        private void UpdateAccelTransform(int handle, in Matrix4x4 matrix)
         {
             if (m_Accel != null)
             {
@@ -928,7 +928,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        void RemoveAccelInstance(int handle)
+        private void RemoveAccelInstance(int handle)
         {
             if (m_Accel != null)
             {
@@ -965,7 +965,7 @@ namespace InfinityTech.Rendering.Pipeline
             return AcquireScratchBuffer(ref m_TraceScratchBufferHandle, ref m_FallbackTraceScratch, "URTTraceScratch", bytes);
         }
 
-        GraphicsBuffer AcquireScratchBuffer(ref BufferHandle bufferHandle, ref GraphicsBuffer fallbackBuffer, string bufferName, ulong bytes)
+        private GraphicsBuffer AcquireScratchBuffer(ref BufferHandle bufferHandle, ref GraphicsBuffer fallbackBuffer, string bufferName, ulong bytes)
         {
             int requiredCount = Mathf.Max(1, Mathf.CeilToInt(bytes / 4.0f));
             if (m_ResourcePool != null)
@@ -1043,7 +1043,7 @@ namespace InfinityTech.Rendering.Pipeline
             BlockReason = "URT environment was disposed.";
         }
 
-        void DisposeContextOnly()
+        private void DisposeContextOnly()
         {
             m_Shader = null;
             m_Accel?.Dispose();

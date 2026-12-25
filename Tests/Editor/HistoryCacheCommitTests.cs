@@ -8,8 +8,8 @@ namespace InfinityTech.Rendering.GPUResource.Tests
 {
     public class HistoryCacheCommitTests
     {
-        ResourcePool m_Pool;
-        HistoryCache m_Cache;
+        private ResourcePool m_Pool;
+        private HistoryCache m_Cache;
 
         [SetUp]
         public void SetUp()
@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.GPUResource.Tests
             m_Pool = null;
         }
 
-        static TextureDescriptor MakeDescriptor(int width, int height, string name)
+        private static TextureDescriptor MakeDescriptor(int width, int height, string name)
         {
             return new TextureDescriptor(width, height)
             {

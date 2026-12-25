@@ -58,7 +58,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { Object.DestroyImmediate(cameraObject); Object.DestroyImmediate(lightObject); }
         }
 
-        static void AssertInside(Matrix4x4 matrix, Vector3 point)
+        private static void AssertInside(Matrix4x4 matrix, Vector3 point)
         {
             Vector4 clip = matrix * new Vector4(point.x, point.y, point.z, 1);
             Assert.That(Mathf.Abs(clip.x / clip.w), Is.LessThanOrEqualTo(1.00001f));
@@ -351,13 +351,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static void AssertQueryCounts(ShadowCasterBounds casters, int expectedStatic, int expectedDynamic, string message)
+        private static void AssertQueryCounts(ShadowCasterBounds casters, int expectedStatic, int expectedDynamic, string message)
         {
             Assert.AreEqual(expectedStatic, casters.staticQueryCount, message + " (static half queries)");
             Assert.AreEqual(expectedDynamic, casters.dynamicQueryCount, message + " (dynamic half queries)");
         }
 
-        static MeshEntityId AddCaster(in MeshWorldUpdate update, ulong meshId, ulong materialId, in MeshMaterialState state, float3 center, float3 extents,
+        private static MeshEntityId AddCaster(in MeshWorldUpdate update, ulong meshId, ulong materialId, in MeshMaterialState state, float3 center, float3 extents,
             EMeshEntityFlags flags, int layerMask, uint renderingLayerMask)
         {
             MeshEntityId entity = update.CreateEntity(float4x4.Translate(center), new BoundingBox(center, extents),
@@ -366,7 +366,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return entity;
         }
 
-        static void AssertBoundsMatch(MeshWorld world, ShadowCasterBounds casters, Light light, Camera camera)
+        private static void AssertBoundsMatch(MeshWorld world, ShadowCasterBounds casters, Light light, Camera camera)
         {
             bool actualFound = casters.TryGetBounds(light, camera, out Bounds actual);
             bool expectedFound = ReferenceBounds(world, light, camera, out Bounds expected);
@@ -378,7 +378,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static bool ReferenceBounds(MeshWorld world, Light light, Camera camera, out Bounds bounds)
+        private static bool ReferenceBounds(MeshWorld world, Light light, Camera camera, out Bounds bounds)
         {
             ulong sceneMask = CameraSceneCulling.Mask(camera);
             uint renderingMask = RenderingLayerUtility.Validate(unchecked((uint)light.renderingLayerMask));
@@ -387,7 +387,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return UnionMembers(world, context, out bounds);
         }
 
-        static bool ReferenceLocal(MeshWorld world, Light light, Camera camera, in LightRecord record, int tileResolution, float guardTexels)
+        private static bool ReferenceLocal(MeshWorld world, Light light, Camera camera, in LightRecord record, int tileResolution, float guardTexels)
         {
             ulong sceneMask = CameraSceneCulling.Mask(camera);
             uint renderingMask = RenderingLayerUtility.Validate(unchecked((uint)light.renderingLayerMask));
@@ -412,7 +412,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // Reference, not a second culling authority: the same membership and bounds math as the grid query.
-        static bool UnionMembers(MeshWorld world, in MeshCullingContext context, out Bounds bounds)
+        private static bool UnionMembers(MeshWorld world, in MeshCullingContext context, out Bounds bounds)
         {
             MeshPassCache cache = world.GetPassCache(InfinityMeshPasses.Shadow);
             bool found = false;

@@ -26,8 +26,8 @@ namespace InfinityTech.Component
         internal const string ShadowDistanceTooltip = "Realtime shadow range of this local light (meters): its shadow fades out over the last 10% as the light's nearest point moves this far from the camera. 0 uses the pipeline asset's Shadow Distance; a larger value outranges it.";
         internal const string IESTooltip = "IES profile from an imported .ies file: the Cube texture applies to every local light by direction, the 2D texture to Cone, Pyramid, and Disk + Cone lights. The cookie is the Light's own Cookie.";
 
-        Light m_UnityLight;
-        ulong m_RegisteredLightId;
+        private Light m_UnityLight;
+        private ulong m_RegisteredLightId;
 
         public Light attachedLight => m_UnityLight ? m_UnityLight : (m_UnityLight = GetComponent<Light>());
         public ERenderingLayer lightLayer = ERenderingLayer.LightLayerDefault;
@@ -46,16 +46,16 @@ namespace InfinityTech.Component
 
         // Source shape in Infinity two-dimensional (Emitter x Distribution) form. Authority over the native shape
         // fields (type, shapeRadius, areaSize, shadowAngle) once authored; until then read from the native Light.
-        [SerializeField] bool m_ShapeAuthored;
-        [SerializeField] LightSourceShape m_Shape = LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional);
-        [SerializeField] ELightIntensityEditMode m_IntensityEditMode = ELightIntensityEditMode.PhysicallyBased;
-        [SerializeField] EShadowFilter m_ShadowFilter = EShadowFilter.PCF;
-        [SerializeField] EShadowUpdateMode m_ShadowUpdateMode = EShadowUpdateMode.EveryFrame;
+        [SerializeField] private bool m_ShapeAuthored;
+        [SerializeField] private LightSourceShape m_Shape = LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional);
+        [SerializeField] private ELightIntensityEditMode m_IntensityEditMode = ELightIntensityEditMode.PhysicallyBased;
+        [SerializeField] private EShadowFilter m_ShadowFilter = EShadowFilter.PCF;
+        [SerializeField] private EShadowUpdateMode m_ShadowUpdateMode = EShadowUpdateMode.EveryFrame;
         // Commit a typed distance once so one Undo restores its previous value.
         [Delayed, Tooltip(ShadowDistanceTooltip)]
-        [SerializeField] float m_ShadowDistance;
-        int m_ShadowRequestCount;
-        int m_EnableGeneration;
+        [SerializeField] private float m_ShadowDistance;
+        private int m_ShadowRequestCount;
+        private int m_EnableGeneration;
 
         public bool shapeAuthored => m_ShapeAuthored;
 
@@ -94,14 +94,14 @@ namespace InfinityTech.Component
 
         // A stored value is a distance of the light's own only when positive and finite; anything else (0, or a negative
         // or NaN written past the setter by serialization) follows the asset.
-        static bool IsOwnShadowDistance(float value) => value > 0.0f && !float.IsInfinity(value);
+        private static bool IsOwnShadowDistance(float value) => value > 0.0f && !float.IsInfinity(value);
 
         // The shadow distance a local light uses: its own when set, otherwise the asset's.
         internal static float ResolveShadowDistance(InfinityAdditionalLightData data, float assetShadowDistance)
             => data != null && IsOwnShadowDistance(data.m_ShadowDistance) ? data.m_ShadowDistance : assetShadowDistance;
 
-        static float s_LongestShadowDistance;
-        static bool s_LongestShadowDistanceDirty = true;
+        private static float s_LongestShadowDistance;
+        private static bool s_LongestShadowDistanceDirty = true;
 
         // The longest shadow distance an enabled local light sets, 0 when none sets one. Culling reaches it so a light that
         // outranges the asset's Shadow Distance keeps its casters. Rebuilt only after an enable, disable or edit (a light's
@@ -126,7 +126,7 @@ namespace InfinityTech.Component
 
 #if UNITY_EDITOR
         // Inspector and Undo edits write the serialized field directly.
-        void OnValidate()
+        private void OnValidate()
         {
             s_LongestShadowDistanceDirty = true;
         }
@@ -176,7 +176,7 @@ namespace InfinityTech.Component
         }
 
         // Adopts the native shape when the component is added, so adding it never changes how the light renders.
-        void Reset()
+        private void Reset()
         {
             AdoptNativeShape();
         }

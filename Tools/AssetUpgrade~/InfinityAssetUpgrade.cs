@@ -21,12 +21,12 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
     //                          writes apply-report.json beside the manifest. A second Apply changes nothing.
     internal static class InfinityAssetUpgrade
     {
-        const string MenuRoot = "Tools/Infinity Asset Upgrade/";
-        const string RunRoot = "intermediate/infinity-asset-upgrade";
+        private const string MenuRoot = "Tools/Infinity Asset Upgrade/";
+        private const string RunRoot = "intermediate/infinity-asset-upgrade";
         // The main object of a ScriptedImporter asset added as "MainAsset" (InfinityShaderImporter).
-        const long ComposedShaderFileID = -6465566751694194690;
+        private const long ComposedShaderFileID = -6465566751694194690;
 
-        enum EShaderKind
+        private enum EShaderKind
         {
             Lit,
             Skin,
@@ -36,7 +36,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         // Replaced package shaders: old GUID -> (kind, GUID of the composed shader that replaces it).
-        static readonly Dictionary<string, (EShaderKind kind, string target)> s_ReplacedShaders = new Dictionary<string, (EShaderKind, string)>
+        private static readonly Dictionary<string, (EShaderKind kind, string target)> s_ReplacedShaders = new Dictionary<string, (EShaderKind, string)>
         {
             { "6420b6a33e6ddca4ea1932d4965fe051", (EShaderKind.Lit, "6420b6a33e6ddca4ea1932d4965fe051") },
             { "33c52623e71d4e27b0bc17783b928443", (EShaderKind.Skin, "6420b6a33e6ddca4ea1932d4965fe051") },
@@ -49,19 +49,19 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             // main object keeps the shader importer's identifier.
             { DecalShaderGuid, (EShaderKind.Decal, DecalShaderGuid) },
         };
-        const string DecalShaderGuid = "3e8c1a6b90d24f0aa7d5c2e4b1f60893";
-        const string DecalComponentType = "InfinityTech.Component.DecalComponent";
+        private const string DecalShaderGuid = "3e8c1a6b90d24f0aa7d5c2e4b1f60893";
+        private const string DecalComponentType = "InfinityTech.Component.DecalComponent";
         // Materials Apply creates for the look clustered decals kept on the component.
-        const string GeneratedMaterialFolder = "Assets/InfinityAssetUpgrade";
+        private const string GeneratedMaterialFolder = "Assets/InfinityAssetUpgrade";
 
         // InfinityPipeline/RasterReflection (Shaders/Surface/RasterReflection.shader, the former InfinityRasterReflection):
         // its cube, intensity and blend distance moved from the material to InfinityRasterReflectionVolume.
-        const string RasterReflectionShaderGuid = "c4863904c5864c41ae182a1514c1b236";
-        const string RasterReflectionVolumeType = "InfinityTech.Component.InfinityRasterReflectionVolume";
-        static readonly string[] s_RetiredRasterReflectionProperties = { "_ReflectionCube", "_Intensity", "_ReflectionBlendDistance" };
+        private const string RasterReflectionShaderGuid = "c4863904c5864c41ae182a1514c1b236";
+        private const string RasterReflectionVolumeType = "InfinityTech.Component.InfinityRasterReflectionVolume";
+        private static readonly string[] s_RetiredRasterReflectionProperties = { "_ReflectionCube", "_Intensity", "_ReflectionBlendDistance" };
 
         // Deleted package assets: the offline look-up table baker, its outputs and orphaned materials.
-        static readonly Dictionary<string, string> s_DeletedAssets = new Dictionary<string, string>
+        private static readonly Dictionary<string, string> s_DeletedAssets = new Dictionary<string, string>
         {
             { "e89dca435d9323a4c9caccc3f51a3fbf", "Shaders/Utility/DrawSystemLUT.shader" },
             { "a5a7314cc1c44954ba16e75ca67a2f6a", "Runtime/Resources/Materials/M_SystemLUT.mat" },
@@ -79,7 +79,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         };
 
         // Saved properties no composed shader declares; Apply removes them once their values have moved.
-        static readonly Dictionary<EShaderKind, string[]> s_RetiredProperties = new Dictionary<EShaderKind, string[]>
+        private static readonly Dictionary<EShaderKind, string[]> s_RetiredProperties = new Dictionary<EShaderKind, string[]>
         {
             { EShaderKind.Lit, new[] { "_MainTex", "_NormalTexture", "_BaseColorTile", "_NormalTile", "_Reflectance", "UseBaseColorTex", "Iridescence", "_Iridescence_Distance", "_PixelDepthOffset", "_ZTest", "_ZWrite" } },
             { EShaderKind.Skin, new[] { "_MainTex", "_NormalTexture", "_OcclusionTexture", "_BaseColorTile", "_NormalTile" } },
@@ -88,7 +88,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             { EShaderKind.Decal, new[] { "_MainTex", "_Specular", "_Occlusion" } },
         };
 
-        static readonly Dictionary<EShaderKind, string[]> s_RetiredKeywords = new Dictionary<EShaderKind, string[]>
+        private static readonly Dictionary<EShaderKind, string[]> s_RetiredKeywords = new Dictionary<EShaderKind, string[]>
         {
             { EShaderKind.Lit, new[] { "_UseAlbedoTex", "_Iridescence" } },
             { EShaderKind.Skin, new string[0] },
@@ -99,7 +99,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
 
         // JsonUtility writes a missing reference as an empty object, never null: test it with HasAsset.
         [Serializable]
-        sealed class AssetReference
+        private sealed class AssetReference
         {
             public string guid;
             public long fileID;
@@ -107,7 +107,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         [Serializable]
-        sealed class TextureValue
+        private sealed class TextureValue
         {
             public string name;
             public AssetReference texture;
@@ -116,21 +116,21 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         [Serializable]
-        sealed class FloatValue
+        private sealed class FloatValue
         {
             public string name;
             public float value;
         }
 
         [Serializable]
-        sealed class ColorValue
+        private sealed class ColorValue
         {
             public string name;
             public Color value;
         }
 
         [Serializable]
-        sealed class MaterialRecord
+        private sealed class MaterialRecord
         {
             public string guid;
             public string path;
@@ -143,7 +143,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         [Serializable]
-        sealed class ReferenceRecord
+        private sealed class ReferenceRecord
         {
             public string assetPath;
             public long objectFileID;
@@ -154,7 +154,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // A raster reflection volume as the old package stored it: blend distance as a share of its unit cube, cube and
         // intensity on its material.
         [Serializable]
-        sealed class VolumeRecord
+        private sealed class VolumeRecord
         {
             public string globalObjectId;
             public string path;
@@ -166,7 +166,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
 
         // A clustered decal as the old package stored it: its look on the component (clustered* fields).
         [Serializable]
-        sealed class ClusteredDecalRecord
+        private sealed class ClusteredDecalRecord
         {
             public string globalObjectId;
             public string path;
@@ -182,14 +182,14 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // A RasterReflection material whose cube and intensity Capture copied into the records of its volumes. Apply removes
         // the retired properties of these materials only.
         [Serializable]
-        sealed class RetiredMaterialRecord
+        private sealed class RetiredMaterialRecord
         {
             public string guid;
             public string path;
         }
 
         [Serializable]
-        sealed class Manifest
+        private sealed class Manifest
         {
             public string capturedAt;
             public string unityVersion;
@@ -201,7 +201,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         [Serializable]
-        sealed class AssetChange
+        private sealed class AssetChange
         {
             public string path;
             public List<string> changes = new List<string>();
@@ -209,7 +209,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         [Serializable]
-        sealed class ApplyReport
+        private sealed class ApplyReport
         {
             public string manifest;
             public string appliedAt;
@@ -221,13 +221,13 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // Capture
 
         [MenuItem(MenuRoot + "1. Capture (old package)")]
-        static void CaptureMenu()
+        private static void CaptureMenu()
         {
             string path = Capture();
             EditorUtility.RevealInFinder(path);
         }
 
-        static string Capture()
+        private static string Capture()
         {
             var manifest = new Manifest { capturedAt = DateTime.UtcNow.ToString("o"), unityVersion = Application.unityVersion };
             foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { "Assets" }))
@@ -259,7 +259,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return manifestPath;
         }
 
-        static MaterialRecord CaptureMaterial(Material material, string guid, string path, AssetReference shader)
+        private static MaterialRecord CaptureMaterial(Material material, string guid, string path, AssetReference shader)
         {
             var record = new MaterialRecord { guid = guid, path = path, shader = shader };
             var serialized = new SerializedObject(material);
@@ -300,7 +300,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return record;
         }
 
-        static void CaptureReferences(string path, List<ReferenceRecord> references)
+        private static void CaptureReferences(string path, List<ReferenceRecord> references)
         {
             foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetsAtPath(path))
             {
@@ -328,7 +328,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static readonly string[] s_ValueElementTypes =
+        private static readonly string[] s_ValueElementTypes =
         {
             "float", "double", "int", "bool", "char", "UInt8", "SInt8", "UInt16", "SInt16", "UInt32", "SInt32", "UInt64", "SInt64",
             "Vector2f", "Vector3f", "Vector4f", "ColorRGBA", "Quaternionf", "Matrix4x4f", "string",
@@ -336,7 +336,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
 
         // Volumes and clustered decals of every loaded scene and of every prefab asset. A scene with either must be open:
         // Capture refuses before it records anything, since Apply retires the values those components would need.
-        static void CaptureSceneComponents(Manifest manifest)
+        private static void CaptureSceneComponents(Manifest manifest)
         {
             List<string> unloaded = UnloadedComponentScenes();
             if (unloaded.Count > 0)
@@ -370,7 +370,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // Scene assets that are not loaded and hold a volume or a clustered decal, directly or as an instance of a prefab
         // with a volume or a decal (an instance's text names the prefab, not the script), or are not text so that cannot be
         // told.
-        static List<string> UnloadedComponentScenes()
+        private static List<string> UnloadedComponentScenes()
         {
             var result = new List<string>();
             string volumeGuid = ScriptGuid(RasterReflectionVolumeType);
@@ -407,7 +407,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
 
         // Prefab assets that hold a volume or a decal, nested and variant prefabs included (their components list the
         // inherited ones). Any decal counts: an instance may override its execution mode to clustered.
-        static List<string> ComponentPrefabGuids()
+        private static List<string> ComponentPrefabGuids()
         {
             var guids = new List<string>();
             foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets" }))
@@ -430,13 +430,13 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return guids;
         }
 
-        static string ScriptGuid(string typeName)
+        private static string ScriptGuid(string typeName)
         {
             MonoScript script = MonoImporter.GetAllRuntimeMonoScripts().FirstOrDefault(s => s != null && s.GetClass()?.FullName == typeName);
             return script != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(script, out string guid, out long _) ? guid : null;
         }
 
-        static void CaptureComponents(GameObject root, string path, Manifest manifest)
+        private static void CaptureComponents(GameObject root, string path, Manifest manifest)
         {
             foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
             {
@@ -452,7 +452,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static void CaptureVolume(MonoBehaviour behaviour, string path, Manifest manifest)
+        private static void CaptureVolume(MonoBehaviour behaviour, string path, Manifest manifest)
         {
             Vector3 scale = behaviour.transform.lossyScale;
             Material material = behaviour.TryGetComponent(out MeshRenderer meshRenderer) ? meshRenderer.sharedMaterial : null;
@@ -475,7 +475,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         // Only a clustered decal (execution mode 2) kept its look on the component; a drawn decal's look is its material.
-        static void CaptureClusteredDecal(MonoBehaviour behaviour, string path, Manifest manifest)
+        private static void CaptureClusteredDecal(MonoBehaviour behaviour, string path, Manifest manifest)
         {
             var serialized = new SerializedObject(behaviour);
             SerializedProperty mode = serialized.FindProperty("executionMode");
@@ -498,9 +498,9 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             });
         }
 
-        static bool HasAsset(AssetReference reference) => reference != null && !string.IsNullOrEmpty(reference.guid);
+        private static bool HasAsset(AssetReference reference) => reference != null && !string.IsNullOrEmpty(reference.guid);
 
-        static AssetReference Reference(UnityEngine.Object value)
+        private static AssetReference Reference(UnityEngine.Object value)
         {
             if (value == null || !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(value, out string guid, out long fileID))
             {
@@ -513,13 +513,13 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // Apply
 
         [MenuItem(MenuRoot + "2. Apply (new package)")]
-        static void ApplyMenu()
+        private static void ApplyMenu()
         {
             ApplyReport report = Apply(LatestManifest());
             Debug.Log($"Infinity asset upgrade: {report.changedAssets} asset(s) changed; report beside {report.manifest}.");
         }
 
-        static string LatestManifest()
+        private static string LatestManifest()
         {
             string root = Path.Combine(ProjectRoot(), RunRoot);
             string latest = Directory.Exists(root)
@@ -532,7 +532,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return latest;
         }
 
-        static ApplyReport Apply(string manifestPath)
+        private static ApplyReport Apply(string manifestPath)
         {
             var manifest = JsonUtility.FromJson<Manifest>(File.ReadAllText(manifestPath));
             MethodInfo applyTextureKeywords = UtilityMethod("InfinityTech.Rendering.MaterialPipeline.MaterialKeywordUtility", "ApplyTextureKeywords");
@@ -606,7 +606,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return report;
         }
 
-        static void ApplyMaterial(Material material, MaterialRecord record, AssetChange change, MethodInfo applyTextureKeywords, MethodInfo applyPassState,
+        private static void ApplyMaterial(Material material, MaterialRecord record, AssetChange change, MethodInfo applyTextureKeywords, MethodInfo applyPassState,
             MethodInfo applyDecalPassState)
         {
             (EShaderKind kind, string targetGuid) = s_ReplacedShaders[record.shader.guid];
@@ -673,7 +673,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // InfinityDecal: _MainTex -> _BaseMap, _Specular -> _SpecularLevel; _Occlusion multiplied the base color, so it folds
         // into _BaseColor (in linear, where the shader multiplied). The affect choices keep their defaults (all on), which is
         // what the drawn passes did.
-        static void ApplyDecal(Material material, MaterialRecord record, AssetChange change)
+        private static void ApplyDecal(Material material, MaterialRecord record, AssetChange change)
         {
             SetTexture(material, "_BaseMap", Texture(record, "_MainTex"), change);
             SetFloat(material, "_SpecularLevel", Float(record, "_Specular", 0.5f), change);
@@ -689,7 +689,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // InfinityLit: _MainTex -> _BaseMap tiled uniformly by _BaseColorTile (the old shader sampled _MainTex
         // unconditionally regardless of UseBaseColorTex); the normal map by _NormalTile; _Reflectance was the
         // metallic. Surface tiles every map by _BaseMap_ST.
-        static void ApplyLit(Material material, MaterialRecord record, AssetChange change)
+        private static void ApplyLit(Material material, MaterialRecord record, AssetChange change)
         {
             TextureValue main = Texture(record, "_MainTex");
             TextureValue normal = Texture(record, "_NormalTexture");
@@ -717,7 +717,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
 
         // InfinitySkin: the Skin preset of Surface (screen-space scattering and the second specular lobe). The occlusion map
         // moves from its R channel to the G channel Surface reads.
-        static void ApplySkin(Material material, MaterialRecord record, AssetChange change)
+        private static void ApplySkin(Material material, MaterialRecord record, AssetChange change)
         {
             float baseTile = Float(record, "_BaseColorTile", 1);
             TextureValue normal = Texture(record, "_NormalTexture");
@@ -740,7 +740,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static bool GraphicsFormatHasNoGreen(Texture2D texture)
+        private static bool GraphicsFormatHasNoGreen(Texture2D texture)
         {
             return UnityEngine.Experimental.Rendering.GraphicsFormatUtility.GetComponentCount(texture.graphicsFormat) == 1
                 && !UnityEngine.Experimental.Rendering.GraphicsFormatUtility.IsAlphaOnlyFormat(texture.graphicsFormat);
@@ -750,7 +750,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // cube and intensity move from the volume's material to the component. A prefab instance whose property follows its
         // source and would receive the source's own value is left to inherit it, so Apply adds no override. Changed scenes
         // are saved once.
-        static void ApplyVolumes(List<VolumeRecord> volumes, ApplyReport report)
+        private static void ApplyVolumes(List<VolumeRecord> volumes, ApplyReport report)
         {
             var byId = new Dictionary<string, VolumeRecord>(StringComparer.Ordinal);
             foreach (VolumeRecord record in volumes)
@@ -820,25 +820,25 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static UnityEngine.Object Load(string globalObjectId)
+        private static UnityEngine.Object Load(string globalObjectId)
             => GlobalObjectId.TryParse(globalObjectId, out GlobalObjectId id) ? GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) : null;
 
         // The record of the prefab object this volume instantiates, if Capture recorded it.
-        static VolumeRecord SourceRecord(UnityEngine.Object volume, Dictionary<string, VolumeRecord> byId)
+        private static VolumeRecord SourceRecord(UnityEngine.Object volume, Dictionary<string, VolumeRecord> byId)
         {
             UnityEngine.Object source = PrefabUtility.GetCorrespondingObjectFromSource(volume);
             return source != null && byId.TryGetValue(GlobalObjectId.GetGlobalObjectIdSlow(source).ToString(), out VolumeRecord record) ? record : null;
         }
 
         // True when the property is not overridden and its source converts to the same value: the instance inherits it.
-        static bool Inherits(SerializedProperty property, bool sourceGivesSameValue) => sourceGivesSameValue && !property.prefabOverride;
+        private static bool Inherits(SerializedProperty property, bool sourceGivesSameValue) => sourceGivesSameValue && !property.prefabOverride;
 
-        static float TargetBlend(VolumeRecord record) => record.blendDistance * record.smallestScale;
+        private static float TargetBlend(VolumeRecord record) => record.blendDistance * record.smallestScale;
 
-        static Texture TargetCube(VolumeRecord record)
+        private static Texture TargetCube(VolumeRecord record)
             => HasAsset(record.cubemap) ? AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath(record.cubemap.guid)) : null;
 
-        static void RetireRasterReflectionMaterials(List<RetiredMaterialRecord> materials, ApplyReport report)
+        private static void RetireRasterReflectionMaterials(List<RetiredMaterialRecord> materials, ApplyReport report)
         {
             foreach (RetiredMaterialRecord record in materials)
             {
@@ -862,7 +862,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // A clustered decal takes its look from its material: each distinct captured look becomes one InfinityPipeline/Decal
         // material (named by the look, so a second Apply finds it) that the decal's renderer gets. A prefab instance that
         // follows its prefab and has the prefab's look is left to inherit the material, so Apply adds no override.
-        static void ApplyClusteredDecals(List<ClusteredDecalRecord> decals, MethodInfo applyTextureKeywords, MethodInfo applyDecalPassState, ApplyReport report)
+        private static void ApplyClusteredDecals(List<ClusteredDecalRecord> decals, MethodInfo applyTextureKeywords, MethodInfo applyDecalPassState, ApplyReport report)
         {
             if (decals.Count == 0)
             {
@@ -933,7 +933,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         // The material of one captured look: found by its name, or created.
-        static Material LookMaterial(ClusteredDecalRecord record, Shader shader, MethodInfo applyTextureKeywords, MethodInfo applyDecalPassState, ApplyReport report)
+        private static Material LookMaterial(ClusteredDecalRecord record, Shader shader, MethodInfo applyTextureKeywords, MethodInfo applyDecalPassState, ApplyReport report)
         {
             string path = GeneratedMaterialFolder + "/" + LookName(record) + ".mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -963,7 +963,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         }
 
         // A name that only the look decides (FNV-1a of its values), so equal looks share one material.
-        static string LookName(ClusteredDecalRecord record)
+        private static string LookName(ClusteredDecalRecord record)
         {
             CultureInfo invariant = CultureInfo.InvariantCulture;
             string values = string.Join(" ", record.color.r.ToString("R", invariant), record.color.g.ToString("R", invariant), record.color.b.ToString("R", invariant),
@@ -977,7 +977,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return "ClusteredDecal_" + hash.ToString("x16");
         }
 
-        static bool ApplyReference(ReferenceRecord record, AssetChange change)
+        private static bool ApplyReference(ReferenceRecord record, AssetChange change)
         {
             UnityEngine.Object owner = AssetDatabase.LoadAllAssetsAtPath(record.assetPath).FirstOrDefault(asset =>
                 asset != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(asset, out string _, out long fileID) && fileID == record.objectFileID);
@@ -1010,7 +1010,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return true;
         }
 
-        static void ApplyGlobalSettingsResources(ApplyReport report, HashSet<string> changedPaths)
+        private static void ApplyGlobalSettingsResources(ApplyReport report, HashSet<string> changedPaths)
         {
             Type gsType = Type.GetType("InfinityTech.Rendering.Pipeline.InfinityRenderPipelineGlobalSettings, Unity.RenderPipelines.Infinity.Runtime");
             MethodInfo reload = gsType?.GetMethod("ReloadMissingResourcePaths", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
@@ -1049,15 +1049,15 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // ------------------------------------------------------------------------------------------------------------
         // Material edits: each writes only a value that differs and records it.
 
-        static TextureValue Texture(MaterialRecord record, string name) => record.textures.FirstOrDefault(t => t.name == name);
+        private static TextureValue Texture(MaterialRecord record, string name) => record.textures.FirstOrDefault(t => t.name == name);
 
-        static float Float(MaterialRecord record, string name, float fallback)
+        private static float Float(MaterialRecord record, string name, float fallback)
         {
             FloatValue value = record.floats.FirstOrDefault(f => f.name == name);
             return value != null ? value.value : fallback;
         }
 
-        static void SetTexture(Material material, string name, TextureValue value, AssetChange change)
+        private static void SetTexture(Material material, string name, TextureValue value, AssetChange change)
         {
             Texture texture = HasAsset(value?.texture) ? AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath(value.texture.guid)) : null;
             if (HasAsset(value?.texture) && texture == null)
@@ -1071,7 +1071,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static void SetTextureTransform(Material material, string name, Vector2 scale, Vector2 offset, AssetChange change)
+        private static void SetTextureTransform(Material material, string name, Vector2 scale, Vector2 offset, AssetChange change)
         {
             if (material.GetTextureScale(name) != scale || material.GetTextureOffset(name) != offset)
             {
@@ -1081,7 +1081,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static void SetFloat(Material material, string name, float value, AssetChange change)
+        private static void SetFloat(Material material, string name, float value, AssetChange change)
         {
             if (!material.HasFloat(name) || material.GetFloat(name) != value)
             {
@@ -1090,7 +1090,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static void SetColor(Material material, string name, Color value, AssetChange change)
+        private static void SetColor(Material material, string name, Color value, AssetChange change)
         {
             if (!material.HasColor(name) || material.GetColor(name) != value)
             {
@@ -1099,7 +1099,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static void SetKeyword(Material material, string keyword, AssetChange change)
+        private static void SetKeyword(Material material, string keyword, AssetChange change)
         {
             var local = new UnityEngine.Rendering.LocalKeyword(material.shader, keyword);
             if (!material.IsKeywordEnabled(local))
@@ -1109,7 +1109,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static void RemoveKeyword(Material material, string keyword, AssetChange change)
+        private static void RemoveKeyword(Material material, string keyword, AssetChange change)
         {
             var serialized = new SerializedObject(material);
             bool removed = false;
@@ -1132,7 +1132,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             }
         }
 
-        static void RemoveRetired(Material material, string[] names, AssetChange change)
+        private static void RemoveRetired(Material material, string[] names, AssetChange change)
         {
             var serialized = new SerializedObject(material);
             bool removed = false;
@@ -1159,7 +1159,7 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
         // ------------------------------------------------------------------------------------------------------------
 
         // A public static (Material) method of the new package's runtime, by full type name: the tool names no package type.
-        static MethodInfo UtilityMethod(string typeName, string methodName)
+        private static MethodInfo UtilityMethod(string typeName, string methodName)
         {
             Type type = Type.GetType(typeName + ", Unity.RenderPipelines.Infinity.Runtime");
             MethodInfo method = type?.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(Material) }, null);
@@ -1170,6 +1170,6 @@ namespace InfinityTech.Rendering.Editor.AssetUpgrade
             return method;
         }
 
-        static string ProjectRoot() => Path.GetDirectoryName(Application.dataPath);
+        private static string ProjectRoot() => Path.GetDirectoryName(Application.dataPath);
     }
 }

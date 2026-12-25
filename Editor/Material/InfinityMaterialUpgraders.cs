@@ -16,21 +16,21 @@ namespace InfinityTech.Rendering.Editor
     /// (the wizard reports them). The texture keywords follow the assigned maps (MaterialKeywordUtility).
     /// </summary>
     [SupportedOnRenderPipeline(typeof(InfinityRenderPipelineAsset))]
-    sealed class InfinityMaterialUpgradersProvider : IMaterialUpgradersProvider
+    internal sealed class InfinityMaterialUpgradersProvider : IMaterialUpgradersProvider
     {
         public IEnumerable<MaterialUpgrader> GetUpgraders() => InfinityMaterialUpgraders.All;
     }
 
-    static class InfinityMaterialUpgraders
+    internal static class InfinityMaterialUpgraders
     {
         public const string SurfaceShader = "InfinityPipeline/Surface";
         public const string UnlitShader = "InfinityPipeline/Unlit";
 
-        static List<MaterialUpgrader> s_All;
+        private static List<MaterialUpgrader> s_All;
 
         public static List<MaterialUpgrader> All => s_All ??= Create();
 
-        static List<MaterialUpgrader> Create()
+        private static List<MaterialUpgrader> Create()
         {
             return new List<MaterialUpgrader>
             {
@@ -121,7 +121,7 @@ namespace InfinityTech.Rendering.Editor
         }
     }
 
-    sealed class InfinitySurfaceUpgrader : MaterialUpgrader
+    internal sealed class InfinitySurfaceUpgrader : MaterialUpgrader
     {
         public enum ESource
         {
@@ -133,7 +133,7 @@ namespace InfinityTech.Rendering.Editor
             HighDefinitionLit,
         }
 
-        readonly ESource m_Source;
+        private readonly ESource m_Source;
 
         public InfinitySurfaceUpgrader(ESource source, string oldShader)
         {
@@ -199,7 +199,7 @@ namespace InfinityTech.Rendering.Editor
             destination.SetKeyword(new LocalKeyword(destination.shader, "_ALPHATEST_ON"), InfinityMaterialUpgraders.IsAlphaClipped(source));
         }
 
-        float Smoothness(Material source)
+        private float Smoothness(Material source)
         {
             switch (m_Source)
             {
@@ -214,7 +214,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         // Runs on the upgraded material: the texture keywords and the route pass state.
-        static void Finalize(Material material)
+        private static void Finalize(Material material)
         {
             material.renderQueue = -1;
             MaterialKeywordUtility.ApplyTextureKeywords(material);
@@ -222,7 +222,7 @@ namespace InfinityTech.Rendering.Editor
         }
     }
 
-    sealed class InfinityUnlitUpgrader : MaterialUpgrader
+    internal sealed class InfinityUnlitUpgrader : MaterialUpgrader
     {
         public InfinityUnlitUpgrader(string oldShader, string baseMap, string baseColor)
         {

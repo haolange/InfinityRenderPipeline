@@ -60,7 +60,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
     internal readonly struct RGContextRendererListCreator : IRGRendererListCreator
     {
-        readonly ScriptableRenderContext m_Context;
+        private readonly ScriptableRenderContext m_Context;
 
         internal RGContextRendererListCreator(ScriptableRenderContext context) => m_Context = context;
 
@@ -85,8 +85,8 @@ namespace InfinityTech.Rendering.RenderGraph
         private readonly List<RGRendererListRecord> m_Records = new List<RGRendererListRecord>(16);
         private int m_GraphGeneration = 1;
 
-        readonly Stack<List<int>> m_Consumers = new Stack<List<int>>();
-        List<int> RentConsumers() => m_Consumers.Count > 0 ? m_Consumers.Pop() : new List<int>(4);
+        private readonly Stack<List<int>> m_Consumers = new Stack<List<int>>();
+        private List<int> RentConsumers() => m_Consumers.Count > 0 ? m_Consumers.Pop() : new List<int>(4);
 
         public RGRendererListContext()
         {

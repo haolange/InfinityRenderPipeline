@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // binds its own. Dispose after the last dispatch that reads it.
     internal sealed class UniformBinding<T> : IDisposable where T : unmanaged
     {
-        readonly UniformBuffer<T> m_Buffer = new UniformBuffer<T>();
+        private readonly UniformBuffer<T> m_Buffer = new UniformBuffer<T>();
 
         // Binds now, for shaders dispatched directly.
         internal UniformBinding(in T record)

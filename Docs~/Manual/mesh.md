@@ -2,7 +2,7 @@
 
 `MeshComponent` objects are drawn by the pipeline's own mesh path instead of Unity renderer lists. Native `MeshRenderer`, `SkinnedMeshRenderer`, terrain and particles keep Unity culling and renderer lists, including lightmaps and light probes. The implementation is [ARCHITECTURE.md §7](../../ARCHITECTURE.md#7-mesh-drawing-pipeline).
 
-A pass creates its list from the mesh view it receives and its pass id with `CreateMeshDrawList`, consumes it with `UseMeshDrawList`, and submits it with `SubmitMeshDrawList`; the pipeline culls the camera's views with `CullMeshViews`. The list is `MeshDrawCall`s merged from `MeshDrawInstance`s of cached `MeshDrawCommand`s. The world creates one pass cache per entry of the pipeline's mesh pass table with itself; the desktop pipeline has nine.
+A pass creates its list from the mesh view it receives and its pass id with `CreateMeshDrawList`, consumes it with `UseMeshDrawList`, and submits it with `SubmitMeshDrawList`; the pipeline culls the camera's views with `CullMeshViews`. The list is `MeshDrawCall`s merged from `MeshDrawInstance`s of cached `MeshDrawCommand`s. The world creates one pass cache per entry of the pipeline's mesh pass table with itself; the desktop pipeline has ten.
 
 ## Authoring
 
@@ -34,7 +34,7 @@ Inside the band above a bound, opaque passes (depth, GBuffer, forward, motion an
 
 | Setting | Effect |
 |---|---|
-| Mobility | Dynamic poses are read every frame. Static poses are read when the entity is created (including whenever a pipeline instance is created) and after `NotifyEntityChanged()`. In the Editor they also refresh after an undoable edit of the object or a parent (Scene view handles, the Transform inspector, layer changes), and, in Edit mode, after undo, redo and hierarchy changes such as reparenting or moving between scenes. |
+| Mobility | Dynamic poses are read every frame. Static poses are read when the entity is created (including whenever a pipeline instance is created), when the component turns Static, and after `NotifyEntityChanged()`. In the Editor they also refresh after an undoable edit of the object or a parent (Scene view handles, the Transform inspector, layer changes), and, in Edit mode, after undo, redo and hierarchy changes such as reparenting or moving between scenes. |
 | Cast Shadow | Off by default. Static and Dynamic both join the shadow pass. |
 | Motion Vector | Object motion joins the motion pass, which reads the previous transform. |
 | Rendering Layer | The shared 8-bit mesh and light mask. Lighting reads it from the GBuffer and shadow views cull by it. |
@@ -49,7 +49,7 @@ Mesh components store no lightmap and no per-instance probe data. A material may
 
 - CPU direct uses lock-free chunked count, prefix-sum and scatter Burst jobs for State-key passes (sorting only `TranslucentColor`) and issues one procedural instanced draw per occupied command run.
 - GPU indirect uploads CPU batch visibility once, runs Hi-Z occlusion refinement only on occluded views, precomputes occupied draw metadata on CPU and compacts occupied-only indirect draws via `WriteDrawList`, allocating 0-byte fade buffers when no fading instances exist. With temporal rendering and a valid Hi-Z history, opaque depth is drawn against the previous frame's Hi-Z first, then the remainder: the objects that test hid and the main view, culled against this frame's Hi-Z, sees.
-- Translucent color passes (T0/T1/T2) are sorted back to front and always use the CPU backend. The translucent depth pass sorts front to back on the selected backend.
+- Translucent color passes (T0/T1/T2) are sorted back to front and always use the CPU backend. The translucent depth pass batches by draw state on the selected backend.
 
 The Rendering Debugger's Infinity Mesh panel shows entity, element, pass-cache and command counts, the requested and actual backend, and the reason.
 
@@ -65,7 +65,7 @@ Ordinary material properties need no notification.
 ## Limits
 
 - MeshComponent translucency and native translucent renderers are sorted in two lists. Each list is back to front, but there is no distance order between them.
-- Shader Graph materials have no mesh-instancing path and are not drawn by `MeshComponent`.
+- Shader Graph Unlit and Decal materials have no mesh-instancing path and are not drawn by `MeshComponent`. Lit graphs are.
 - LOD selection works per object. There is no per-submesh or per-cluster LOD.
 - Receive Shadow and Affect Indirect Lighting are stored on the entity, but no pass reads them yet.
 

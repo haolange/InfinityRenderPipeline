@@ -8,10 +8,10 @@ namespace InfinityTech.Rendering.Pipeline
     // per-field diagnostics, shared by runtime pipeline creation, Asset Inspector, build validation and stripping (P1, R8).
     internal static class PipelineConfigurationResolver
     {
-        static readonly TemporalReconstructionSystem s_DefaultTemporalPlanner = new TemporalReconstructionSystem();
+        private static readonly TemporalReconstructionSystem s_DefaultTemporalPlanner = new TemporalReconstructionSystem();
 
-        const string k_TemporalLockedUpscalingReason = "The selected backend supports Upscaling only; effective mode is locked to Upscaling.";
-        const string k_TemporalLockedNativeAAReason = "The selected backend supports NativeAA only; effective mode is locked to NativeAA.";
+        private const string k_TemporalLockedUpscalingReason = "The selected backend supports Upscaling only; effective mode is locked to Upscaling.";
+        private const string k_TemporalLockedNativeAAReason = "The selected backend supports NativeAA only; effective mode is locked to NativeAA.";
 
         internal static EffectivePipelineConfiguration Evaluate(in InfinityRenderPipelineAsset.Settings authored, in DeviceCapabilitySnapshot caps,
             TemporalReconstructionSystem temporalSystem = null)
@@ -152,7 +152,7 @@ namespace InfinityTech.Rendering.Pipeline
                 blockingConflict: blockingConflict);
         }
 
-        static int BitsPerPixel(GraphicsFormat format)
+        private static int BitsPerPixel(GraphicsFormat format)
         {
             switch (format)
             {

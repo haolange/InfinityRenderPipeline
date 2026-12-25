@@ -7,8 +7,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // Slot state of the cached local shadow atlas; no texture is touched.
     public class LocalShadowCacheTests
     {
-        LocalShadowCache m_Cache;
-        ResourcePool m_Pool;
+        private LocalShadowCache m_Cache;
+        private ResourcePool m_Pool;
 
         [SetUp]
         public void SetUp()
@@ -26,9 +26,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             m_Pool.Dispose();
         }
 
-        static readonly ShadowCacheKey A = new ShadowCacheKey(1, 0);
-        static readonly ShadowCacheKey B = new ShadowCacheKey(2, 0);
-        static readonly ShadowCacheKey C = new ShadowCacheKey(3, 0);
+        private static readonly ShadowCacheKey A = new ShadowCacheKey(1, 0);
+        private static readonly ShadowCacheKey B = new ShadowCacheKey(2, 0);
+        private static readonly ShadowCacheKey C = new ShadowCacheKey(3, 0);
 
         [TestCase(EShadowUpdateMode.OnEnable)]
         [TestCase(EShadowUpdateMode.OnDemand)]
@@ -48,7 +48,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsFalse(reusedRender);
         }
 
-        int Frame(ShadowCacheKey key, EShadowUpdateMode mode, int hash, int version, int frame, bool produce, out bool render, int tileResolution = 512)
+        private int Frame(ShadowCacheKey key, EShadowUpdateMode mode, int hash, int version, int frame, bool produce, out bool render, int tileResolution = 512)
         {
             m_Cache.BeginFrame();
             int slot = m_Cache.Acquire(key, mode, tileResolution, hash, version, frame, out render);
@@ -56,7 +56,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return slot;
         }
 
-        static LocalShadowCache.SamplingState State(int face, int count, long production, float x, int tileResolution = 512) =>
+        private static LocalShadowCache.SamplingState State(int face, int count, long production, float x, int tileResolution = 512) =>
             new LocalShadowCache.SamplingState
             {
                 faceCount = count, tileResolution = tileResolution, production = production,
@@ -70,7 +70,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     momentParams = new UnityEngine.Vector4(1 / x, 0, 0, 0), shadowOriginSize = new UnityEngine.Vector4(x, 2, 3, .5f) }
             };
 
-        void ProduceGroup(int count, int version, int frame, long generation, bool queued = true, int tileResolution = 512)
+        private void ProduceGroup(int count, int version, int frame, long generation, bool queued = true, int tileResolution = 512)
         {
             for (int face = 0; face < count; ++face)
             {
@@ -105,7 +105,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // The complete production of light 1, or null when the cache resolves none.
-        LocalShadowCache.SamplingState[] Resolve(int version, int frame)
+        private LocalShadowCache.SamplingState[] Resolve(int version, int frame)
         {
             var faces = new LocalShadowCache.SamplingState[6];
             int count = m_Cache.ResolveSampling(1, ulong.MaxValue, version, frame, faces);

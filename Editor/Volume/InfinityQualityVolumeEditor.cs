@@ -9,9 +9,9 @@ namespace InfinityTech.Rendering.Editor
     // Base editor for Volume components with a quality level. Quality-driven parameters are editable only in Custom;
     // for Low..Ultra the inspector shows the hardcoded preset value read-only, and "Copy Preset To Custom" writes the
     // preset into the parameters so experts can start from it.
-    abstract class InfinityQualityVolumeEditor : VolumeComponentEditor
+    internal abstract class InfinityQualityVolumeEditor : VolumeComponentEditor
     {
-        SerializedDataParameter m_Quality;
+        private SerializedDataParameter m_Quality;
 
         protected void SetQualityParameter(SerializedDataParameter quality) => m_Quality = quality;
 

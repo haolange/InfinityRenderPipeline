@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal struct ContextFrameSubmission : IFrameSubmission
     {
-        readonly ScriptableRenderContext m_Context;
+        private readonly ScriptableRenderContext m_Context;
         public bool NativeSubmitted { get; private set; }
         internal ContextFrameSubmission(ScriptableRenderContext context) { m_Context = context; NativeSubmitted = false; }
         public void Queue(CommandBuffer commands) => m_Context.ExecuteCommandBuffer(commands);

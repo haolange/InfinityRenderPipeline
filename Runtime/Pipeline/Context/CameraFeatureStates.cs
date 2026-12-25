@@ -116,7 +116,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal AtmosphereViewCache atmosphereViewCache;
         internal CombineLutCache combineLutCache;
 
-        AtmosphereCameraState(ResourcePool pool)
+        private AtmosphereCameraState(ResourcePool pool)
         {
             atmosphereViewCache = new AtmosphereViewCache(pool);
             combineLutCache = new CombineLutCache(pool);
@@ -189,7 +189,7 @@ namespace InfinityTech.Rendering.Pipeline
     }
 
     /// <summary>
-    /// Camera-lifetime state for unified Temporal Reconstruction (PRD §9.4 & §10.1): tracks active backend,
+    /// Camera-lifetime state for unified Temporal Reconstruction: tracks active backend,
     /// reconstruction mode, accepted history color view, and backend-switch resets across frames.
     /// </summary>
     internal sealed class TemporalCameraState : ICameraStateExtension

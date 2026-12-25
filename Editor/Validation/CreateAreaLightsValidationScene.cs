@@ -11,7 +11,7 @@ using InfinityTech.Rendering.MaterialPipeline;
 namespace InfinityTech.Rendering.Editor.Validation
 {
     // Every light shape on a glossy and a rough floor: sphere, line, tube, rect with barn doors, disk, pyramid and box
-    // spots, and a sun with a visible disk. Used to check the Karis representative-point highlights (0.5.0 S8).
+    // spots, and a sun with a visible disk. Used to check the Karis representative-point highlights.
     public static class CreateAreaLightsValidationScene
     {
 
@@ -95,7 +95,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] Area lights fixture written: {ScenePath}");
         }
 
-        static Material CreateMaterial(string MaterialDirectory, Shader shader, string name, Color color, float roughness)
+        private static Material CreateMaterial(string MaterialDirectory, Shader shader, string name, Color color, float roughness)
         {
             string path = MaterialDirectory + "/" + name + ".mat";
             if (AssetDatabase.LoadAssetAtPath<Material>(path) != null)
@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             return material;
         }
 
-        static void CreateFloor(string name, Vector3 position, Material material)
+        private static void CreateFloor(string name, Vector3 position, Material material)
         {
             GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
             floor.name = name;
@@ -120,9 +120,9 @@ namespace InfinityTech.Rendering.Editor.Validation
             floor.GetComponent<MeshRenderer>().sharedMaterial = material;
         }
 
-        delegate void ShapeEdit(ref LightSourceShape shape);
+        private delegate void ShapeEdit(ref LightSourceShape shape);
 
-        static Light CreateLight(string name, Vector3 position, Quaternion rotation, LightType type, Color color, float intensity, ShapeEdit edit)
+        private static Light CreateLight(string name, Vector3 position, Quaternion rotation, LightType type, Color color, float intensity, ShapeEdit edit)
         {
             var go = new GameObject(name);
             go.transform.SetPositionAndRotation(position, rotation);

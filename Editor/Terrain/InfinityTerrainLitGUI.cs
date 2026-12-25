@@ -12,10 +12,10 @@ namespace InfinityTech.Rendering.Editor
     /// </summary>
     public sealed class InfinityTerrainLitGUI : ShaderGUI, ITerrainLayerCustomUI
     {
-        const string HeightBlendKeyword = "_TERRAIN_BLEND_HEIGHT";
-        const string PerPixelNormalKeyword = "_TERRAIN_INSTANCED_PERPIXEL_NORMAL";
-        const string NormalMapKeyword = "_NORMALMAP";
-        const string MaskMapKeyword = "_MASKMAP";
+        private const string HeightBlendKeyword = "_TERRAIN_BLEND_HEIGHT";
+        private const string PerPixelNormalKeyword = "_TERRAIN_INSTANCED_PERPIXEL_NORMAL";
+        private const string NormalMapKeyword = "_NORMALMAP";
+        private const string MaskMapKeyword = "_MASKMAP";
 
         public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] properties)
         {
@@ -73,7 +73,7 @@ namespace InfinityTech.Rendering.Editor
             material.SetKeyword(maskKeyword, mask);
         }
 
-        static void KeywordToggle(MaterialEditor materialEditor, Material material, string name, GUIContent label)
+        private static void KeywordToggle(MaterialEditor materialEditor, Material material, string name, GUIContent label)
         {
             var keyword = new LocalKeyword(material.shader, name);
             bool enabled = material.IsKeywordEnabled(keyword);

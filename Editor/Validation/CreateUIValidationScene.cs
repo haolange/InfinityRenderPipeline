@@ -10,7 +10,7 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class CreateUIValidationScene
     {
-        const string ScenePath = "Assets/Scenes/Validation/Validation_UI.unity";
+        private const string ScenePath = "Assets/Scenes/Validation/Validation_UI.unity";
 
         [MenuItem("Window/Infinity/Create UI Fixture", false, 60)]
         public static void Create()
@@ -30,7 +30,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log("[InfinityRP] Validation_UI written to " + ScenePath);
         }
 
-        static TMP_FontAsset RequireSdfFont()
+        private static TMP_FontAsset RequireSdfFont()
         {
             const string InterSdf = "Assets/TextMesh Pro/Resources/Fonts & Materials/Inter-Regular SDF.asset";
             TMP_FontAsset inter = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(InterSdf);
@@ -86,7 +86,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             return created;
         }
 
-        static void DirectoryEnsure()
+        private static void DirectoryEnsure()
         {
             if (!AssetDatabase.IsValidFolder("Assets/Scenes"))
                 AssetDatabase.CreateFolder("Assets", "Scenes");
@@ -94,7 +94,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 AssetDatabase.CreateFolder("Assets/Scenes", "Validation");
         }
 
-        static void CreateOverlay(string name)
+        private static void CreateOverlay(string name)
         {
             var root = new GameObject(name);
             Canvas canvas = root.AddComponent<Canvas>();
@@ -105,7 +105,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             AddImage(root.transform, "Overlay Image", new Vector2(0, 0));
         }
 
-        static void CreateCameraCanvas(string name, Camera camera)
+        private static void CreateCameraCanvas(string name, Camera camera)
         {
             var root = new GameObject(name);
             Canvas canvas = root.AddComponent<Canvas>();
@@ -116,7 +116,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             AddLabel(root.transform, "Camera TMP", new Vector2(0, -80));
         }
 
-        static void CreateWorldCanvas(string name)
+        private static void CreateWorldCanvas(string name)
         {
             var root = new GameObject(name);
             Canvas canvas = root.AddComponent<Canvas>();
@@ -127,7 +127,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             AddLabel(root.transform, "World TMP", Vector2.zero);
         }
 
-        static void AddLabel(Transform parent, string text, Vector2 anchored)
+        private static void AddLabel(Transform parent, string text, Vector2 anchored)
         {
             var go = new GameObject(text);
             go.transform.SetParent(parent, false);
@@ -142,7 +142,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             rect.anchoredPosition = anchored;
         }
 
-        static void AddImage(Transform parent, string name, Vector2 anchored)
+        private static void AddImage(Transform parent, string name, Vector2 anchored)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);

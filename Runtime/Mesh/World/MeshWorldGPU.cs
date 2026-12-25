@@ -39,12 +39,12 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     internal sealed class MeshWorldGPU
     {
-        readonly MeshWorld m_World;
-        readonly ResourcePool m_Pool;
+        private readonly MeshWorld m_World;
+        private readonly ResourcePool m_Pool;
         internal readonly MeshTransformVersionCache transformVersions;
-        int m_Capacity;
-        int m_SetRangeCapacity;
-        ulong m_UploadedSetRangesRevision = ulong.MaxValue;
+        private int m_Capacity;
+        private int m_SetRangeCapacity;
+        private ulong m_UploadedSetRangesRevision = ulong.MaxValue;
 
         internal BufferHandle boundsCenterHandle, boundsExtentHandle, renderingLayersHandle, entityElementSetHandle, elementSetLevelRangesHandle;
         internal int capacity => m_Capacity;
@@ -116,7 +116,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void UpdateSetRanges()
+        private void UpdateSetRanges()
         {
             int needed = math.max(64, m_World.elementSetHighWater * MeshLODChain.MaxLevels);
             bool stale = m_UploadedSetRangesRevision != m_World.setRangesRevision
@@ -156,7 +156,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_UploadedSetRangesRevision = m_World.setRangesRevision;
         }
 
-        void UploadSetRanges()
+        private void UploadSetRanges()
         {
             int highWater = m_World.elementSetHighWater;
             if (highWater <= 0)
@@ -189,7 +189,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             ranges.Dispose();
         }
 
-        void Recreate(int newCapacity)
+        private void Recreate(int newCapacity)
         {
             var old = (boundsCenterHandle, boundsExtentHandle, renderingLayersHandle, entityElementSetHandle);
             BufferHandle centerHandle = default, extent = default, rendering = default, elementSet = default;
@@ -218,7 +218,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_Capacity = newCapacity;
         }
 
-        void Release(BufferHandle bufferHandle)
+        private void Release(BufferHandle bufferHandle)
         {
             if (bufferHandle.buffer != null)
             {
@@ -226,7 +226,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void Upload(int begin, int end)
+        private void Upload(int begin, int end)
         {
             end = math.min(end, m_World.entityHighWater);
             int count = end - begin;

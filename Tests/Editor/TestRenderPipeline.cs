@@ -10,23 +10,23 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // Its mesh pass table is its own: depth, and the shadow caster pass every light context collects casters from.
     internal sealed class TestRenderPipeline : InfinityRenderPipelineBase
     {
-        static readonly MeshPassDesc[] s_MeshPasses =
+        private static readonly MeshPassDesc[] s_MeshPasses =
         {
             new MeshPassDesc("RasterDepthPass", "Depth", 0, 2999),
             new MeshPassDesc("RasterShadowPass", "Shadow", 0, 2999, EMeshEntityFlags.CastShadow)
         };
-        static readonly MeshPassId s_DepthMeshPass = new MeshPassId(0);
-        static readonly MeshPassId s_ShadowMeshPass = new MeshPassId(1);
+        private static readonly MeshPassId s_DepthMeshPass = new MeshPassId(0);
+        private static readonly MeshPassId s_ShadowMeshPass = new MeshPassId(1);
 
-        static readonly PipelineCapabilities s_Capabilities = new PipelineCapabilities(
+        private static readonly PipelineCapabilities s_Capabilities = new PipelineCapabilities(
             new[] { EFrameFeature.Depth, EFrameFeature.Display },
             new[] { EFrameFeature.Depth, EFrameFeature.Display },
             asyncCompute: false, meshPasses: s_MeshPasses, shadowCasterPass: s_ShadowMeshPass);
 
-        readonly DepthPass m_DepthPass;
-        readonly FinalOutputPass m_FinalOutputPass;
-        readonly MeshViewDesc[] m_MainViewDescs = new MeshViewDesc[1];
-        readonly RGMeshViewHandle[] m_MainViewsHandle = new RGMeshViewHandle[1];
+        private readonly DepthPass m_DepthPass;
+        private readonly FinalOutputPass m_FinalOutputPass;
+        private readonly MeshViewDesc[] m_MainViewDescs = new MeshViewDesc[1];
+        private readonly RGMeshViewHandle[] m_MainViewsHandle = new RGMeshViewHandle[1];
 
         internal TestRenderPipeline(InfinityRenderPipelineAsset asset) : base(asset, s_Capabilities)
         {

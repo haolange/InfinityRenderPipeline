@@ -14,11 +14,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class RenderCaptureTests
     {
-        static CameraSetup Setup(Camera camera, CameraFrameState state, EDebugView debugView = EDebugView.None) => new CameraSetup(camera, state,
+        private static CameraSetup Setup(Camera camera, CameraFrameState state, EDebugView debugView = EDebugView.None) => new CameraSetup(camera, state,
             CameraRenderPolicy.For(camera.cameraType), default, default, EHistoryReset.None, true, true, debugView,
             default, default, default, default);
 
-        static RenderCaptureRequest Request(string directory) => new RenderCaptureRequest
+        private static RenderCaptureRequest Request(string directory) => new RenderCaptureRequest
         {
             outputDirectory = directory, fixture = "CaptureLifecycle", scene = "NoMatchingScene",
             camera = "NoMatchingCamera", width = 1, height = 1, roi = new RectInt(0, 0, 1, 1)
@@ -223,7 +223,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        struct AbandonedCaptureData { public RenderCaptureSession.Staging staging; public Exception failure; }
+        private struct AbandonedCaptureData { public RenderCaptureSession.Staging staging; public Exception failure; }
 
         [Test]
         public void AbandonedCaptureCommands_DoNotLatchQueuedOwnership()

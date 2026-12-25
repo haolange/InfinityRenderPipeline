@@ -184,7 +184,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void CountLevel(in MeshElementSet set, int level, int chunkBase, int range)
+        private void CountLevel(in MeshElementSet set, int level, int chunkBase, int range)
         {
             set.GetLevelRange(level, out int offset, out int count);
             for (int i = 0; i < count; ++i)
@@ -417,7 +417,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void WriteLevel(in MeshElementSet set, int level, int entity, int chunkBase, int range, int totalStable, float factor, bool writeFade)
+        private void WriteLevel(in MeshElementSet set, int level, int entity, int chunkBase, int range, int totalStable, float factor, bool writeFade)
         {
             set.GetLevelRange(level, out int offset, out int count);
             for (int i = 0; i < count; ++i)
@@ -494,7 +494,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void EmitLevel(in MeshElementSet set, int level, int entity, ulong sortKey, float factor)
+        private void EmitLevel(in MeshElementSet set, int level, int entity, ulong sortKey, float factor)
         {
             set.GetLevelRange(level, out int offset, out int count);
             for (int i = 0; i < count; ++i)
@@ -590,7 +590,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public int fadeCount => isState ? totalFading : (instanceFade.IsCreated && instanceFade.Length > 0 && items.IsCreated ? items.Length : 0);
         public int fadeBase => isState ? totalStable : 0;
 
-        static void ComputeChunks(int entityCount, int cmdHW, out int chunkCount, out int chunkSize)
+        private static void ComputeChunks(int entityCount, int cmdHW, out int chunkCount, out int chunkSize)
         {
             int maxChunksByMem = math.max(1, (4 * 1024 * 1024) / (math.max(1, cmdHW) * 2 * sizeof(int)));
             int workers = math.max(1, JobsUtility.JobWorkerCount);
@@ -613,7 +613,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             throw new ArgumentOutOfRangeException(nameof(cache.desc.sortKey));
         }
 
-        static MeshDrawListBuild ScheduleStateCPU(MeshPassCache cache, MeshWorld world, NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
+        private static MeshDrawListBuild ScheduleStateCPU(MeshPassCache cache, MeshWorld world, NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
             uint viewBitMask, JobHandle cullingJob)
         {
             int entityCount = world.entityHighWater;
@@ -741,7 +741,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return build;
         }
 
-        static MeshDrawListBuild ScheduleTranslucentCPU(MeshPassCache cache, MeshWorld world, NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
+        private static MeshDrawListBuild ScheduleTranslucentCPU(MeshPassCache cache, MeshWorld world, NativeArray<uint> viewMask, NativeArray<uint> lodSelection,
             uint viewBitMask, float3 origin, JobHandle cullingJob)
         {
             int capacity = math.max(1, cache.maxInstanceCount);

@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Editor
     // the serialized masks directly so multi-object editing and Undo work.
     internal static class InfinityFrameSettingsGUI
     {
-        static readonly GUIContent[] s_Labels =
+        private static readonly GUIContent[] s_Labels =
         {
             new GUIContent("Decals", "DBuffer decals."),
             new GUIContent("Ambient Occlusion", "GTAO (when its Volume is active)."),
@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Editor
             new GUIContent("Light Cookies", "Cookies and IES profiles."),
         };
 
-        static GUIContent Label(EFrameSetting setting) => (int)setting < s_Labels.Length ? s_Labels[(int)setting] : new GUIContent(setting.ToString());
+        private static GUIContent Label(EFrameSetting setting) => (int)setting < s_Labels.Length ? s_Labels[(int)setting] : new GUIContent(setting.ToString());
 
         public static void DrawSettings(SerializedProperty frameSettings)
         {

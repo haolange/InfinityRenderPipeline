@@ -17,8 +17,8 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class InfinityValidationMenus
     {
-        const string MenuRoot = "Window/Infinity/";
-        const string VolumeStackDumpName = "volume-stack-dump.txt";
+        private const string MenuRoot = "Window/Infinity/";
+        private const string VolumeStackDumpName = "volume-stack-dump.txt";
 
         internal static string ProjectLogsDirectory
         {
@@ -81,7 +81,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP] Default Volume Profile is valid: {AssetDatabase.GetAssetPath(profile)}");
         }
 
-        static string FormatCustomDefaultProfileNames()
+        private static string FormatCustomDefaultProfileNames()
         {
             if (!VolumeManager.instance.isInitialized || VolumeManager.instance.customDefaultProfiles == null ||
                 VolumeManager.instance.customDefaultProfiles.Count == 0)
@@ -414,7 +414,7 @@ namespace InfinityTech.Rendering.Editor.Validation
         [MenuItem(MenuRoot + "Dump Frame Debugger", false, 40)]
         public static void DumpFrameDebugger() => FrameDebuggerCapture.Start();
 
-        static void OpenSceneWhenEditMode(string path, string missingMessage)
+        private static void OpenSceneWhenEditMode(string path, string missingMessage)
         {
             if (!File.Exists(path))
             {
@@ -432,7 +432,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             EditorSceneManager.OpenScene(path);
         }
 
-        static void OpenSceneAfterPlayExit(string path)
+        private static void OpenSceneAfterPlayExit(string path)
         {
             if (EditorApplication.isPlaying)
             {
@@ -443,7 +443,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             EditorSceneManager.OpenScene(path);
         }
 
-        static void AppendUniqueCameras(List<Camera> dest, Camera[] source)
+        private static void AppendUniqueCameras(List<Camera> dest, Camera[] source)
         {
             if (source == null)
             {
@@ -462,7 +462,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
         }
 
-        static int CountOverrides(VolumeComponent component)
+        private static int CountOverrides(VolumeComponent component)
         {
             if (component == null || component.parameters == null)
             {
@@ -482,14 +482,14 @@ namespace InfinityTech.Rendering.Editor.Validation
             return count;
         }
 
-        static string EnsureLogsDirectory()
+        private static string EnsureLogsDirectory()
         {
             string logs = ProjectLogsDirectory;
             Directory.CreateDirectory(logs);
             return logs;
         }
 
-        static string UtcStamp()
+        private static string UtcStamp()
         {
             return DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         }

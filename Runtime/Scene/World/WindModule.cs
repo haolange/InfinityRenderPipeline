@@ -56,26 +56,26 @@ namespace InfinityTech.Rendering.SceneModules
         // Shader time wraps so a float keeps millisecond resolution; the wrap is one discontinuity every 68 minutes.
         public const double TimeWrap = 4096.0;
 
-        struct SphereCandidate
+        private struct SphereCandidate
         {
             public InfinityAdditionalWindZoneData data;
             public float strength;
             public ulong entityId;
         }
 
-        static readonly Comparison<SphereCandidate> s_ByStrength = (a, b) =>
+        private static readonly Comparison<SphereCandidate> s_ByStrength = (a, b) =>
         {
             int order = b.strength.CompareTo(a.strength);
             return order != 0 ? order : a.entityId.CompareTo(b.entityId);
         };
 
         public readonly SceneTable<InfinityAdditionalWindZoneData> table = new SceneTable<InfinityAdditionalWindZoneData>();
-        readonly List<SphereCandidate> m_Spheres = new List<SphereCandidate>();
-        WindFrame m_Current;
-        WindFrame m_Previous;
-        WindFrame m_Committed;
-        bool m_HasCommitted;
-        int m_Frame = int.MinValue;
+        private readonly List<SphereCandidate> m_Spheres = new List<SphereCandidate>();
+        private WindFrame m_Current;
+        private WindFrame m_Previous;
+        private WindFrame m_Committed;
+        private bool m_HasCommitted;
+        private int m_Frame = int.MinValue;
 
         public void Prepare() => table.Prepare(InfinityAdditionalWindZoneData.s_Registry);
 
@@ -128,7 +128,7 @@ namespace InfinityTech.Rendering.SceneModules
             };
         }
 
-        WindFrame Build(float time)
+        private WindFrame Build(float time)
         {
             var frame = new WindFrame { parameters = new Vector4(0.0f, 0.0f, 0.0f, time) };
             InfinityAdditionalWindZoneData directional = null;
@@ -183,7 +183,7 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // The record names its four spheres; the shader reads them as arrays.
-        static void SetSphere(ref WindFrame frame, int index, Vector4 sphere, Vector4 parameters)
+        private static void SetSphere(ref WindFrame frame, int index, Vector4 sphere, Vector4 parameters)
         {
             switch (index)
             {
@@ -206,7 +206,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        static float WaveNumber(InfinityAdditionalWindZoneData data) => 2.0f * Mathf.PI / Mathf.Max(data.gustWavelength, 0.5f);
+        private static float WaveNumber(InfinityAdditionalWindZoneData data) => 2.0f * Mathf.PI / Mathf.Max(data.gustWavelength, 0.5f);
 
         public void BeginFrame() { }
 

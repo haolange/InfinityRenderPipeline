@@ -102,7 +102,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] Decal fixture written: {ScenePath}");
         }
 
-        static Material CreateDecal(string MaterialDirectory, string name, Vector3 position, Vector3 scale, Color color, int drawOrder, Shader decalShader)
+        private static Material CreateDecal(string MaterialDirectory, string name, Vector3 position, Vector3 scale, Color color, int drawOrder, Shader decalShader)
         {
             string materialPath = MaterialDirectory + "/" + name + ".mat";
             Material existing = AssetDatabase.LoadAssetAtPath<Material>(materialPath);

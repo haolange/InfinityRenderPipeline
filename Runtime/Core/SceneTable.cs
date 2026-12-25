@@ -10,13 +10,13 @@ namespace InfinityTech.Core
     /// </summary>
     public sealed class SceneTable<T> where T : UnityEngine.Object
     {
-        Dictionary<ulong, T> m_Committed = new Dictionary<ulong, T>(64);
-        Dictionary<ulong, T> m_Staged = new Dictionary<ulong, T>(64);
-        readonly List<ulong> m_RemovedIds = new List<ulong>(32);
-        int m_CommittedVersion = -1;
-        int m_StagedVersion;
-        bool m_HasStaged;
-        bool m_Preparing;
+        private Dictionary<ulong, T> m_Committed = new Dictionary<ulong, T>(64);
+        private Dictionary<ulong, T> m_Staged = new Dictionary<ulong, T>(64);
+        private readonly List<ulong> m_RemovedIds = new List<ulong>(32);
+        private int m_CommittedVersion = -1;
+        private int m_StagedVersion;
+        private bool m_HasStaged;
+        private bool m_Preparing;
 
         /// <summary>Advances once per published change of membership.</summary>
         public int revision { get; private set; }

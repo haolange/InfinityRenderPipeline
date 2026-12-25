@@ -10,9 +10,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class CameraFrameStateTests
     {
-        static Unity.Mathematics.int2 Size(Camera camera) => new Unity.Mathematics.int2(camera.pixelWidth, camera.pixelHeight);
+        private static Unity.Mathematics.int2 Size(Camera camera) => new Unity.Mathematics.int2(camera.pixelWidth, camera.pixelHeight);
 
-        static TemporalFrameRequirements ActiveNativeReq(Unity.Mathematics.int2 size) => new TemporalFrameRequirements(
+        private static TemporalFrameRequirements ActiveNativeReq(Unity.Mathematics.int2 size) => new TemporalFrameRequirements(
             ETemporalBackend.Native, ETemporalBackend.Native, ETemporalProvider.Native,
             ETemporalReconstructionMode.NativeAA, ETemporalQuality.Quality,
             size, size, 1.0f, 0.0f, 0.35f, 8, 1.0f, true, true, true, true, false, false, false);

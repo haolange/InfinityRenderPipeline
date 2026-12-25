@@ -16,7 +16,7 @@ namespace InfinityTech.Core
         // A default instance has no shader and is not valid.
         public bool isValid => shader != null && missingReason == null;
 
-        ComputeKernel(ComputeShader shader, int index, int groupSizeX, int groupSizeY, int groupSizeZ, string missingReason)
+        private ComputeKernel(ComputeShader shader, int index, int groupSizeX, int groupSizeY, int groupSizeZ, string missingReason)
         {
             this.shader = shader;
             this.index = index;

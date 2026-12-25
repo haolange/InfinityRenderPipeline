@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // displacement bound on materials, and the deformation the shaders apply.
     public class WindTests
     {
-        static (GameObject go, WindZone zone) CreateZone(string name, WindZoneMode mode, float strength, Vector3 position)
+        private static (GameObject go, WindZone zone) CreateZone(string name, WindZoneMode mode, float strength, Vector3 position)
         {
             var go = new GameObject(name);
             go.transform.position = position;
@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // The module reads every registered zone: zones of the open scenes would take part in the selection.
-        static void AssumeNoOtherWindZones()
+        private static void AssumeNoOtherWindZones()
         {
             Assume.That(InfinityAdditionalWindZoneData.s_Registry.count, Is.Zero, "Close the scenes that hold wind zones.");
         }

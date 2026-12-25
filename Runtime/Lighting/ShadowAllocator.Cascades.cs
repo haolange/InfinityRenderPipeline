@@ -7,12 +7,12 @@ namespace InfinityTech.Rendering.LightPipeline
 {
     internal sealed partial class ShadowAllocator
     {
-        readonly ShadowCasterBounds m_MeshCasters = new ShadowCasterBounds();
-        readonly Vector3[] m_NearCorners = new Vector3[4];
-        readonly Vector3[] m_FarCorners = new Vector3[4];
-        readonly Vector3[] m_ReceiverCorners = new Vector3[8];
+        private readonly ShadowCasterBounds m_MeshCasters = new ShadowCasterBounds();
+        private readonly Vector3[] m_NearCorners = new Vector3[4];
+        private readonly Vector3[] m_FarCorners = new Vector3[4];
+        private readonly Vector3[] m_ReceiverCorners = new Vector3[8];
 
-        void AllocateCascade(NativeList<LightRecord> records, in CullingResults cullingResults, Camera camera,
+        private void AllocateCascade(NativeList<LightRecord> records, in CullingResults cullingResults, Camera camera,
             in ShadowAllocatorSettings settings, int resolution)
         {
             Vector3 ratios = settings.cascadeRatios;

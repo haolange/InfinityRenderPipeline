@@ -15,14 +15,14 @@ namespace InfinityTech.Rendering.GPUResource
         {
             get;
         }
-        readonly Dictionary<GraphicsBuffer, ResourceUsage> m_BufferUses = new Dictionary<GraphicsBuffer, ResourceUsage>();
-        readonly Dictionary<RTHandle, ResourceUsage> m_TextureUses = new Dictionary<RTHandle, ResourceUsage>();
-        readonly Dictionary<RenderTexture, ResourceUsage> m_TexturePhysicalUses = new Dictionary<RenderTexture, ResourceUsage>();
-        readonly HashSet<ResourceUsage> m_PendingUses = new HashSet<ResourceUsage>();
-        readonly HashSet<int> m_SubmittedAwaitingJoin = new HashSet<int>();
-        int m_RecordingEpoch;
-        bool m_RecordingOpen, m_DisposeRequested, m_DisposalPolling, m_NeedsQueueDrain;
-        readonly List<ResourceUsage> m_CompletedUses = new List<ResourceUsage>();
+        private readonly Dictionary<GraphicsBuffer, ResourceUsage> m_BufferUses = new Dictionary<GraphicsBuffer, ResourceUsage>();
+        private readonly Dictionary<RTHandle, ResourceUsage> m_TextureUses = new Dictionary<RTHandle, ResourceUsage>();
+        private readonly Dictionary<RenderTexture, ResourceUsage> m_TexturePhysicalUses = new Dictionary<RenderTexture, ResourceUsage>();
+        private readonly HashSet<ResourceUsage> m_PendingUses = new HashSet<ResourceUsage>();
+        private readonly HashSet<int> m_SubmittedAwaitingJoin = new HashSet<int>();
+        private int m_RecordingEpoch;
+        private bool m_RecordingOpen, m_DisposeRequested, m_DisposalPolling, m_NeedsQueueDrain;
+        private readonly List<ResourceUsage> m_CompletedUses = new List<ResourceUsage>();
 
         internal int recordingEpoch => m_RecordingEpoch;
         internal bool requiresQueueDrain => m_NeedsQueueDrain;
@@ -260,7 +260,7 @@ namespace InfinityTech.Rendering.GPUResource
             Application.onBeforeRender += PollDisposal;
 #endif
         }
-        void PollDisposal()
+        private void PollDisposal()
         {
             buffers.DisposeCompleted();
             textures.DisposeCompleted();

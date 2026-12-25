@@ -133,7 +133,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly LocalKeyword fogCompositeFog;
         internal readonly LocalKeyword fogCompositeCloud;
 
-        const string Source = "GlobalSettings RuntimeShaders.";
+        private const string Source = "GlobalSettings RuntimeShaders.";
 
         internal PipelineKernels(InfinityRenderPipelineRuntimeShaders shaders)
         {
@@ -290,7 +290,7 @@ namespace InfinityTech.Rendering.Pipeline
             fogCompositeCloud = Keyword(shaders.fogCompositeShader, "FOG_COMPOSITE_CLOUD");
         }
 
-        static LocalKeyword Keyword(ComputeShader shader, string name) => shader != null ? new LocalKeyword(shader, name) : default;
+        private static LocalKeyword Keyword(ComputeShader shader, string name) => shader != null ? new LocalKeyword(shader, name) : default;
 
         // Kernels no feature gates record whenever their pass runs, so a missing one is a broken install.
         internal void RequireUngatedKernels()
@@ -303,7 +303,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         }
 
-        static void Require(params ComputeKernel[] kernels)
+        private static void Require(params ComputeKernel[] kernels)
         {
             foreach (ComputeKernel kernel in kernels)
             {
@@ -341,7 +341,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         }
 
-        static int Find(Material material, string name)
+        private static int Find(Material material, string name)
         {
             int pass = material.FindPass(name);
             if (pass < 0)

@@ -107,9 +107,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         // The compute backend XORs every instance handle with a random value drawn from UnityEngine.Random when the
         // acceleration structure is created, so roughly half of all seeds produce negative handles. Each seed below
         // creates its own structure; the tracked instances and the structure's own instances must agree after every sync.
-        static readonly int[] s_HandleSeeds = { 1, 2, 3, 4, 5, 6, 7, 8 };
+        private static readonly int[] s_HandleSeeds = { 1, 2, 3, 4, 5, 6, 7, 8 };
 
-        static int AccelInstanceCount(InfinityRayTracingEnvironment env, out bool anyNegativeHandle)
+        private static int AccelInstanceCount(InfinityRayTracingEnvironment env, out bool anyNegativeHandle)
         {
             IDictionary instances = AccelDictionary(env, "m_RadeonInstances");
             anyNegativeHandle = false;
@@ -120,14 +120,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return instances.Count;
         }
 
-        static IDictionary AccelDictionary(InfinityRayTracingEnvironment env, string fieldName)
+        private static IDictionary AccelDictionary(InfinityRayTracingEnvironment env, string fieldName)
         {
             FieldInfo field = env.Accel.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
             Assert.IsNotNull(field, "CoreRP ComputeRayTracingAccelStruct no longer has " + fieldName + ".");
             return (IDictionary)field.GetValue(env.Accel);
         }
 
-        static List<object> AccelInstanceValues(InfinityRayTracingEnvironment env, string instanceFieldName)
+        private static List<object> AccelInstanceValues(InfinityRayTracingEnvironment env, string instanceFieldName)
         {
             var values = new List<object>();
             foreach (object instance in AccelDictionary(env, "m_RadeonInstances").Values)
@@ -139,13 +139,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return values;
         }
 
-        static void AssertAccelMatchesTracking(InfinityRayTracingEnvironment env, ref bool sawNegativeHandle, string step)
+        private static void AssertAccelMatchesTracking(InfinityRayTracingEnvironment env, ref bool sawNegativeHandle, string step)
         {
             Assert.AreEqual(env.InstanceCount, AccelInstanceCount(env, out bool anyNegative), step);
             sawNegativeHandle |= anyNegative;
         }
 
-        static InfinityRayTracingEnvironment CreateComputeEnvironment(int seed)
+        private static InfinityRayTracingEnvironment CreateComputeEnvironment(int seed)
         {
             UnityEngine.Random.State previous = UnityEngine.Random.state;
             UnityEngine.Random.InitState(seed);
@@ -161,9 +161,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return env;
         }
 
-        static Mesh CreateTriangle(string name) => new Mesh { name = name, vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
+        private static Mesh CreateTriangle(string name) => new Mesh { name = name, vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
 
-        static GameObject CreateNative(string name, Mesh mesh)
+        private static GameObject CreateNative(string name, Mesh mesh)
         {
             var go = new GameObject(name);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -384,7 +384,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             finally { env.Dispose(); }
         }
 
-        struct RTAOBlueNoisePassData
+        private struct RTAOBlueNoisePassData
         {
             public IRayTracingShader shader;
             public IRayTracingAccelStruct accel;
@@ -400,7 +400,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             public RGTextureHandle hitDistanceHandle;
         }
 
-        static void RecordBlueNoiseRTAOPass(
+        private static void RecordBlueNoiseRTAOPass(
             RGBuilder graph,
             InfinityRayTracingEnvironment env,
             in Matrix4x4 invViewProj,

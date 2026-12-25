@@ -112,7 +112,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void SetPlane(int index, float4 plane)
+        private void SetPlane(int index, float4 plane)
         {
             switch (index)
             {

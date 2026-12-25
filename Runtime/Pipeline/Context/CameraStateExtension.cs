@@ -4,7 +4,7 @@ using InfinityTech.Rendering.GPUResource;
 namespace InfinityTech.Rendering.Pipeline
 {
     /// <summary>
-    /// Typed camera-lifetime state extension participating in camera frame transactions and retirement (PRD §10.1).
+    /// Typed camera-lifetime state extension participating in camera frame transactions and retirement.
     /// Implementations live with their owning rendering feature rather than on <see cref="CameraFrameState"/>.
     /// </summary>
     internal interface ICameraStateExtension : IDisposable
@@ -19,7 +19,7 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal static class CameraExtensionRegistry
     {
-        static int s_NextSlot;
+        private static int s_NextSlot;
 
         internal static int AllocateSlot()
         {
@@ -37,7 +37,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal readonly int slotIndex;
 
-        CameraExtensionKey(int slotIndex)
+        private CameraExtensionKey(int slotIndex)
         {
             this.slotIndex = slotIndex;
         }

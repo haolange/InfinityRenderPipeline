@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
     public class RGRendererListLifetimeTests
     {
         // Counts creations through the same generic loop the graph uses with its context creator.
-        struct CountingCreator : IRGRendererListCreator
+        private struct CountingCreator : IRGRendererListCreator
         {
             public int[] calls;
 
@@ -20,7 +20,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             }
         }
 
-        static CountingCreator Creator() => new CountingCreator { calls = new int[1] };
+        private static CountingCreator Creator() => new CountingCreator { calls = new int[1] };
 
         [Test]
         public void CreateWithoutUse_DoesNotCreateOnSrc()

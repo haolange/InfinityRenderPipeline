@@ -33,20 +33,20 @@ namespace InfinityTech.Component
 
         // The live set of decals by entity id: the authority the scene world's decal table derives from.
         internal static readonly ComponentRegistry<DecalComponent> s_Registry = new ComponentRegistry<DecalComponent>();
-        ulong m_RegistryId;
+        private ulong m_RegistryId;
 
-        static readonly int s_UVScaleBiasID = Shader.PropertyToID("_DecalUVScaleBias");
-        static readonly int s_AngleFadeID = Shader.PropertyToID("_DecalAngleFade");
-        MaterialPropertyBlock m_Block;
-        MeshRenderer m_MeshRenderer;
+        private static readonly int s_UVScaleBiasID = Shader.PropertyToID("_DecalUVScaleBias");
+        private static readonly int s_AngleFadeID = Shader.PropertyToID("_DecalAngleFade");
+        private MaterialPropertyBlock m_Block;
+        private MeshRenderer m_MeshRenderer;
 
-        bool m_Registered;
+        private bool m_Registered;
 
         // The decal's renderer (a required component): a drawn decal draws it; a clustered decal takes the look of its
         // material (InfinityPipeline/Decal).
         internal MeshRenderer DecalRenderer => m_MeshRenderer;
 
-        void OnEnable()
+        private void OnEnable()
         {
             m_MeshRenderer = GetComponent<MeshRenderer>();
             EnsureUnitCube();
@@ -60,7 +60,7 @@ namespace InfinityTech.Component
             }
         }
 
-        void OnDisable()
+        private void OnDisable()
         {
             if (m_Registered)
             {
@@ -69,7 +69,7 @@ namespace InfinityTech.Component
             }
         }
 
-        void OnValidate()
+        private void OnValidate()
         {
             m_MeshRenderer = GetComponent<MeshRenderer>();
             EnsureUnitCube();
@@ -78,19 +78,19 @@ namespace InfinityTech.Component
         }
 
         // A clustered decal is uploaded, not drawn. The material's pass enable is shared by every user of that material.
-        void ApplyClusteredRenderer()
+        private void ApplyClusteredRenderer()
         {
             m_MeshRenderer.enabled = executionMode != EDecalExecutionMode.Clustered;
         }
 
-        void ApplyDrawOrder()
+        private void ApplyDrawOrder()
         {
             m_MeshRenderer.rendererPriority = drawOrder;
             ApplyProjection(m_MeshRenderer);
         }
 
         // Projector parameters (Shaders/Library/DecalProjection.hlsl) on this renderer's property block.
-        void ApplyProjection(MeshRenderer meshRenderer)
+        private void ApplyProjection(MeshRenderer meshRenderer)
         {
             m_Block ??= new MaterialPropertyBlock();
             meshRenderer.GetPropertyBlock(m_Block);
@@ -111,7 +111,7 @@ namespace InfinityTech.Component
             return new Vector4(scale, -cosEnd * scale, 1, 0);
         }
 
-        void EnsureUnitCube()
+        private void EnsureUnitCube()
         {
             MeshFilter meshFilter = GetComponent<MeshFilter>();
             if (meshFilter == null || meshFilter.sharedMesh != null)
@@ -122,7 +122,7 @@ namespace InfinityTech.Component
             meshFilter.sharedMesh = GetUnitCube();
         }
 
-        static Mesh GetUnitCube()
+        private static Mesh GetUnitCube()
         {
             Mesh cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
             if (cube != null)

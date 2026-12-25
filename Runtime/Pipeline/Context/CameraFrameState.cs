@@ -55,8 +55,8 @@ namespace InfinityTech.Rendering.Pipeline
         public bool hasResolvedBackbufferFormat;
         public GraphicsFormat lastResolvedBackbufferFormat;
 
-        ICameraStateExtension[] m_Extensions = new ICameraStateExtension[8];
-        int m_ExtensionHighWater;
+        private ICameraStateExtension[] m_Extensions = new ICameraStateExtension[8];
+        private int m_ExtensionHighWater;
 
         internal T GetOrCreateExtension<T>(CameraExtensionKey<T> key, Func<ResourcePool, T> factory) where T : class, ICameraStateExtension
         {
@@ -192,7 +192,7 @@ namespace InfinityTech.Rendering.Pipeline
             EndFailedFrame();
         }
 
-        void EndFailedFrame()
+        private void EndFailedFrame()
         {
             preparedThisRender = false;
             executeSucceeded = false;

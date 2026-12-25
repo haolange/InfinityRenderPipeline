@@ -17,50 +17,50 @@ namespace InfinityTech.Rendering.Pipeline
             asyncCompute: true, meshPasses: InfinityMeshPasses.all, shadowCasterPass: InfinityMeshPasses.Shadow);
 
         // One instance per pass for the pipeline's lifetime, built from the render context's services at construction (R3).
-        readonly LightUploadPass m_LightUploadPass;
-        readonly LightCookiePass m_LightCookiePass;
-        readonly LightTileMaskPass m_LightTileMaskPass;
-        readonly ReflectionProbePass m_ReflectionProbePass;
-        readonly AnalyticShadowPass m_AnalyticShadowPass;
-        readonly CombineLutPass m_CombineLutPass;
-        readonly AtmosphericLUTPass m_AtmosphericLUTPass;
-        readonly ShadingLookupPass m_ShadingLookupPass;
-        readonly TemporalColorSourcePass m_TemporalColorSourcePass;
-        readonly HiZPass m_HiZPass;
-        readonly MeshOcclusionPass m_MeshOcclusionPass;
-        readonly DepthPass m_DepthPass;
-        readonly DBufferPass m_DBufferPass;
-        readonly GBufferPass m_GBufferPass;
-        readonly MotionPass m_MotionPass;
-        readonly HalfResDownsamplePass m_HalfResDownsamplePass;
+        private readonly LightUploadPass m_LightUploadPass;
+        private readonly LightCookiePass m_LightCookiePass;
+        private readonly LightTileMaskPass m_LightTileMaskPass;
+        private readonly ReflectionProbePass m_ReflectionProbePass;
+        private readonly AnalyticShadowPass m_AnalyticShadowPass;
+        private readonly CombineLutPass m_CombineLutPass;
+        private readonly AtmosphericLUTPass m_AtmosphericLUTPass;
+        private readonly ShadingLookupPass m_ShadingLookupPass;
+        private readonly TemporalColorSourcePass m_TemporalColorSourcePass;
+        private readonly HiZPass m_HiZPass;
+        private readonly MeshOcclusionPass m_MeshOcclusionPass;
+        private readonly DepthPass m_DepthPass;
+        private readonly DBufferPass m_DBufferPass;
+        private readonly GBufferPass m_GBufferPass;
+        private readonly MotionPass m_MotionPass;
+        private readonly HalfResDownsamplePass m_HalfResDownsamplePass;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        readonly RenderCapturePass m_RenderCapturePass;
-        readonly DebugViewPass m_DebugViewPass;
+        private readonly RenderCapturePass m_RenderCapturePass;
+        private readonly DebugViewPass m_DebugViewPass;
 #endif
-        readonly RTAOPass m_RTAOPass;
-        readonly GTAOPass m_GTAOPass;
-        readonly ContactShadowPass m_ContactShadowPass;
-        readonly SSRPass m_SSRPass;
-        readonly SSGIPass m_SSGIPass;
-        readonly ShadowCasterCulling m_ShadowCasterCulling;
-        readonly CascadeShadowPass m_CascadeShadowPass;
-        readonly LocalShadowPass m_LocalShadowPass;
-        readonly ShadowMomentPass m_ShadowMomentPass;
-        readonly DeferredShadingPass m_DeferredShadingPass;
-        readonly EmissivePass m_EmissivePass;
-        readonly ForwardPass m_ForwardPass;
-        readonly SubsurfacePass m_SubsurfacePass;
-        readonly AtmosphericSkyFogPass m_AtmosphericSkyFogPass;
-        readonly TranslucentPass m_TranslucentPass;
-        readonly VolumetricCloudPass m_VolumetricCloudPass;
-        readonly VolumetricFogPass m_VolumetricFogPass;
-        readonly FogCompositePass m_FogCompositePass;
-        readonly ColorPyramidPass m_ColorPyramidPass;
-        readonly TemporalReconstructionPass m_TemporalReconstructionPass;
-        readonly FinalOutputPass m_FinalOutputPass;
-        readonly PostProcessingPass m_PostProcessingPass;
-        readonly UIOverlayPass m_UIOverlayPass;
-        readonly UtilityPass m_UtilityPass;
+        private readonly RTAOPass m_RTAOPass;
+        private readonly GTAOPass m_GTAOPass;
+        private readonly ContactShadowPass m_ContactShadowPass;
+        private readonly SSRPass m_SSRPass;
+        private readonly SSGIPass m_SSGIPass;
+        private readonly ShadowCasterCulling m_ShadowCasterCulling;
+        private readonly CascadeShadowPass m_CascadeShadowPass;
+        private readonly LocalShadowPass m_LocalShadowPass;
+        private readonly ShadowMomentPass m_ShadowMomentPass;
+        private readonly DeferredShadingPass m_DeferredShadingPass;
+        private readonly EmissivePass m_EmissivePass;
+        private readonly ForwardPass m_ForwardPass;
+        private readonly SubsurfacePass m_SubsurfacePass;
+        private readonly AtmosphericSkyFogPass m_AtmosphericSkyFogPass;
+        private readonly TranslucentPass m_TranslucentPass;
+        private readonly VolumetricCloudPass m_VolumetricCloudPass;
+        private readonly VolumetricFogPass m_VolumetricFogPass;
+        private readonly FogCompositePass m_FogCompositePass;
+        private readonly ColorPyramidPass m_ColorPyramidPass;
+        private readonly TemporalReconstructionPass m_TemporalReconstructionPass;
+        private readonly FinalOutputPass m_FinalOutputPass;
+        private readonly PostProcessingPass m_PostProcessingPass;
+        private readonly UIOverlayPass m_UIOverlayPass;
+        private readonly UtilityPass m_UtilityPass;
 
         public InfinityRenderPipeline(InfinityRenderPipelineAsset asset) : base(asset, s_Capabilities)
         {
@@ -308,7 +308,7 @@ namespace InfinityTech.Rendering.Pipeline
             // PHASE 6: previous-color screen-space effects, then deferred and forward shading, then skin scattering.
             // SSR and SSGI read only the GBuffer, depth, motion and history, and deferred and forward shading consume
             // them, so they record after the shadow window and before deferred shading. Recorded ahead of the shadows,
-            // a device without async compute ran them inside the shadow window on the graphics queue (FeatureStatus).
+            // a device without async compute ran them inside the shadow window on the graphics queue.
             using (PipelineCpuMarkers.s_RecordComputeScreenSpaceReflection.Auto())
             {
                 m_SSRPass.ComputeScreenSpaceReflection(context);

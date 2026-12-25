@@ -8,12 +8,12 @@ namespace InfinityTech.Rendering.Editor
 {
     internal static class PostEffectValidationMenus
     {
-        static bool s_ReloadLocked;
+        private static bool s_ReloadLocked;
         [MenuItem("Window/Infinity/Post Effects/Start Controlled Suite")]
-        static void Start() => Start(true);
+        private static void Start() => Start(true);
         [MenuItem("Window/Infinity/Post Effects/Run Automatic Capture Suite")]
-        static void StartAutomatic() => Start(false);
-        static void Start(bool pauseForVisual)
+        private static void StartAutomatic() => Start(false);
+        private static void Start(bool pauseForVisual)
         {
             if (!EditorApplication.isPlaying || EditorApplication.isCompiling)
                 throw new InvalidOperationException("Use an already running Play-mode Game camera.");
@@ -29,7 +29,7 @@ namespace InfinityTech.Rendering.Editor
             Debug.Log("[InfinityRP] Post-effect suite: " + output);
         }
         [MenuItem("Window/Infinity/Post Effects/Advance To Next Phase")]
-        static void Advance()
+        private static void Advance()
         {
             if (PostEffectValidation.current == null)
             {
@@ -38,8 +38,8 @@ namespace InfinityTech.Rendering.Editor
             PostEffectValidation.current.Advance();
         }
         [MenuItem("Window/Infinity/Post Effects/Cancel And Restore")]
-        static void Cancel() => PostEffectValidation.current?.Cancel();
-        static void Pump()
+        private static void Cancel() => PostEffectValidation.current?.Cancel();
+        private static void Pump()
         {
             PostEffectValidation.current?.Pump();
             if (PostEffectValidation.current == null || PostEffectValidation.current.Finished)

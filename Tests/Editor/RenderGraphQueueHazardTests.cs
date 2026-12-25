@@ -11,9 +11,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class RenderGraphQueueHazardTests
     {
-        struct PassData { }
+        private struct PassData { }
 
-        static void Add(RGBuilder graph, string name, RGBufferHandle resourceHandle, bool async, bool write, bool live = true)
+        private static void Add(RGBuilder graph, string name, RGBufferHandle resourceHandle, bool async, bool write, bool live = true)
         {
             {
                 RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler(name));
@@ -25,7 +25,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static string[] Compile(RGBuilder graph)
+        private static string[] Compile(RGBuilder graph)
         {
             typeof(RGBuilder).GetMethod("CompilePass", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(graph, null);
             return graph.DescribeCompiledGraph().Split('\n').Skip(1).Where(line => line.Length > 0).ToArray();

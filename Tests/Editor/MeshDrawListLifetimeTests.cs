@@ -13,13 +13,13 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
 {
     public class MeshDrawListLifetimeTests
     {
-        struct EmptyRasterData { }
-        struct DrawPassData { public RGMeshDrawListHandle meshDrawListHandle; }
+        private struct EmptyRasterData { }
+        private struct DrawPassData { public RGMeshDrawListHandle meshDrawListHandle; }
 
-        static void Compile(RGBuilder graph)
+        private static void Compile(RGBuilder graph)
             => typeof(RGBuilder).GetMethod("CompilePass", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(graph, null);
 
-        static int IndexOfPass(RGBuilder graph, string name)
+        private static int IndexOfPass(RGBuilder graph, string name)
         {
             for (int i = 0; i < graph.passCount; ++i)
             {
@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             return -1;
         }
 
-        static int CountPasses(RGBuilder graph, string samplerName, bool liveOnly)
+        private static int CountPasses(RGBuilder graph, string samplerName, bool liveOnly)
         {
             int count = 0;
             for (int i = 0; i < graph.passCount; ++i)
@@ -45,7 +45,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
         }
 
         // The compiled passes of one sampler as (reads, writes) columns of DescribeCompiledGraph.
-        static System.Collections.Generic.List<(string reads, string writes)> CompiledPasses(RGBuilder graph, string samplerName)
+        private static System.Collections.Generic.List<(string reads, string writes)> CompiledPasses(RGBuilder graph, string samplerName)
         {
             var passes = new System.Collections.Generic.List<(string, string)>();
             string[] lines = graph.DescribeCompiledGraph().Split('\n');
@@ -58,11 +58,11 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
         }
 
         // List producers and view occlusion producers.
-        static System.Collections.Generic.List<(string reads, string writes)> CompiledProducers(RGBuilder graph) => CompiledPasses(graph, "ComputeMeshDrawList");
-        static System.Collections.Generic.List<(string reads, string writes)> CompiledViewProducers(RGBuilder graph) => CompiledPasses(graph, "ComputeMeshView");
+        private static System.Collections.Generic.List<(string reads, string writes)> CompiledProducers(RGBuilder graph) => CompiledPasses(graph, "ComputeMeshDrawList");
+        private static System.Collections.Generic.List<(string reads, string writes)> CompiledViewProducers(RGBuilder graph) => CompiledPasses(graph, "ComputeMeshView");
 
         // The compiled position of the first pass of one sampler whose (reads, writes) columns match, or -1.
-        static int CompiledIndexOf(RGBuilder graph, string samplerName, System.Predicate<(string reads, string writes)> match)
+        private static int CompiledIndexOf(RGBuilder graph, string samplerName, System.Predicate<(string reads, string writes)> match)
         {
             string[] lines = graph.DescribeCompiledGraph().Split('\n');
             for (int i = 1; i < lines.Length; ++i)
@@ -73,18 +73,18 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             return -1;
         }
 
-        static RGBufferHandle OccludedMask(RGBuilder graph, in RGMeshViewHandle viewHandle) => Registry(graph).GetViewCopy(viewHandle.index).occludedMaskHandle;
-        static RGBufferHandle BatchViewMask(RGBuilder graph, in RGMeshViewHandle viewHandle) => Registry(graph).GetBatchCopy(Registry(graph).GetViewCopy(viewHandle.index).batchIndex).viewMaskHandle;
+        private static RGBufferHandle OccludedMask(RGBuilder graph, in RGMeshViewHandle viewHandle) => Registry(graph).GetViewCopy(viewHandle.index).occludedMaskHandle;
+        private static RGBufferHandle BatchViewMask(RGBuilder graph, in RGMeshViewHandle viewHandle) => Registry(graph).GetBatchCopy(Registry(graph).GetViewCopy(viewHandle.index).batchIndex).viewMaskHandle;
 
-        static string Column(RGTextureHandle textureHandle) => "Texture:" + textureHandle.handle.index + ",";
-        static string Column(RGBufferHandle bufferHandle) => "Buffer:" + bufferHandle.handle.index + ",";
+        private static string Column(RGTextureHandle textureHandle) => "Texture:" + textureHandle.handle.index + ",";
+        private static string Column(RGBufferHandle bufferHandle) => "Buffer:" + bufferHandle.handle.index + ",";
 
-        static RGTextureHandle Target(RGBuilder graph)
+        private static RGTextureHandle Target(RGBuilder graph)
             => graph.CreateTexture(new TextureDescriptor(1, 1) { colorFormat = GraphicsFormat.R8G8B8A8_UNorm, dimension = TextureDimension.Tex2D });
 
         // An occluder pyramid stand-in that a compute pass writes. A raster writer would join the consumer's native group,
         // and the producer would then read an attachment written inside that group.
-        static RGTextureHandle WrittenTarget(RGBuilder graph)
+        private static RGTextureHandle WrittenTarget(RGBuilder graph)
         {
             RGTextureHandle textureHandle = Target(graph);
             {
@@ -96,10 +96,10 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             return textureHandle;
         }
 
-        static MeshOccluder Occluder(RGTextureHandle furthestHandle, bool history)
+        private static MeshOccluder Occluder(RGTextureHandle furthestHandle, bool history)
             => new MeshOccluder(furthestHandle, Matrix4x4.identity, new int2(2, 2), 1, history);
 
-        static void AddConsumer(RGBuilder graph, RGTextureHandle targetHandle, CustomSamplerId sampler, RGMeshDrawListHandle drawsHandle, bool keep)
+        private static void AddConsumer(RGBuilder graph, RGTextureHandle targetHandle, CustomSamplerId sampler, RGMeshDrawListHandle drawsHandle, bool keep)
         {
             {
                 RGRasterPassHandle<DrawPassData> passHandle = graph.AddRasterPass<DrawPassData>(ProfilingSampler.Get(sampler));
@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             }
         }
 
-        static MeshEntityId AddMember(MeshWorldFixture fixture)
+        private static MeshEntityId AddMember(MeshWorldFixture fixture)
         {
             Mesh mesh = fixture.Mesh(1);
             Material material = fixture.Material(0, 0);
@@ -125,7 +125,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             return entity;
         }
 
-        static RGBuilder CreateGraph(MeshWorldFixture fixture, string name, EMeshDrawBackendPolicy backend)
+        private static RGBuilder CreateGraph(MeshWorldFixture fixture, string name, EMeshDrawBackendPolicy backend)
         {
             if (backend == EMeshDrawBackendPolicy.GPUIndirect) MeshTestUtility.RequireGPUIndirect(fixture.world);
             fixture.world.requestedBackend = backend;
@@ -135,10 +135,10 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             return graph;
         }
 
-        static MeshViewRegistry Registry(RGBuilder graph) => MeshGraphExtension.Of(graph).registry;
+        private static MeshViewRegistry Registry(RGBuilder graph) => MeshGraphExtension.Of(graph).registry;
 
         // A frustum base view via CullMeshViews.
-        static RGMeshViewHandle View(RGBuilder graph, in MeshCullingContext context, in MeshMotionBinding motion = default)
+        private static RGMeshViewHandle View(RGBuilder graph, in MeshCullingContext context, in MeshMotionBinding motion = default)
         {
             var descs = new[] { new MeshViewDesc(context, motion) };
             var handles = new RGMeshViewHandle[1];
@@ -146,7 +146,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             return handles[0];
         }
 
-        static RGMeshViewHandle[] ViewBatch(RGBuilder graph, params MeshCullingContext[] contexts)
+        private static RGMeshViewHandle[] ViewBatch(RGBuilder graph, params MeshCullingContext[] contexts)
         {
             var descs = new MeshViewDesc[contexts.Length];
             for (int i = 0; i < contexts.Length; ++i) descs[i] = new MeshViewDesc(contexts[i], default);
@@ -156,7 +156,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
         }
 
         // A light-like context that filters rendering layers; index moves its far plane so contexts stay distinct.
-        static MeshCullingContext LightContext(int index)
+        private static MeshCullingContext LightContext(int index)
         {
             Plane[] planes = MeshTestUtility.BoxPlanes();
             planes[5] = new Plane(Vector3.back, 10f + index);

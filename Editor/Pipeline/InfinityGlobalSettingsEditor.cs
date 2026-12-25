@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Editor
     // This drawer preserves the existing serialized field and uses CoreRP's profile editor.
     // The CoreRP default-profile drawer assumes a different schema and completes overrides on assignment.
     [CustomPropertyDrawer(typeof(InfinityDefaultVolumeProfileSettings))]
-    sealed class InfinityDefaultVolumeProfileSettingsDrawer : PropertyDrawer
+    internal sealed class InfinityDefaultVolumeProfileSettingsDrawer : PropertyDrawer
     {
         public override VisualElement CreatePropertyGUI(SerializedProperty property)
         {
@@ -77,13 +77,13 @@ namespace InfinityTech.Rendering.Editor
             return root;
         }
 
-        static void NotifySelectionChanged()
+        private static void NotifySelectionChanged()
         {
             if (GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset asset)
                 asset.RequestEditorRecreation();
         }
 
-        static void CreateProfile(SerializedProperty slot, bool clone)
+        private static void CreateProfile(SerializedProperty slot, bool clone)
         {
             var current = slot.objectReferenceValue as VolumeProfile;
             if (clone && current == null)
@@ -131,7 +131,7 @@ namespace InfinityTech.Rendering.Editor
             Undo.undoRedoPerformed += RefreshEffectiveDefaults;
         }
 
-        static void RefreshEffectiveDefaults()
+        private static void RefreshEffectiveDefaults()
         {
             if (GraphicsSettings.currentRenderPipeline is not InfinityRenderPipelineAsset asset ||
                 !VolumeManager.instance.isInitialized) return;
@@ -203,20 +203,20 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        [Serializable] sealed class ComponentSnapshot
+        [Serializable] private sealed class ComponentSnapshot
         {
             public string guid;
             public long localId;
             public string type;
             public string json;
         }
-        [Serializable] sealed class ProfileSnapshot
+        [Serializable] private sealed class ProfileSnapshot
         {
             public ComponentSnapshot[] components;
         }
 
         [MenuItem("Assets/Create/Rendering/Infinity/Global Settings")]
-        static void CreateGlobalSettings()
+        private static void CreateGlobalSettings()
         {
             string path = EditorUtility.SaveFilePanelInProject("Create Infinity GlobalSettings", "InfinityRenderPipelineGlobalSettings", "asset", "Choose a new settings asset path.");
             if (string.IsNullOrEmpty(path))
@@ -231,7 +231,7 @@ namespace InfinityTech.Rendering.Editor
             Selection.activeObject = created;
         }
 
-        [Serializable] sealed class ResetIntent
+        [Serializable] private sealed class ResetIntent
         {
             public string source;
             public string consumer;

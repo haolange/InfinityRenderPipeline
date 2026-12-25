@@ -12,8 +12,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class FinalOutputPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal FinalOutputPass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {

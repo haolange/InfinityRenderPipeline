@@ -172,7 +172,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
 #if UNITY_EDITOR
-        void OnValidate()
+        private void OnValidate()
         {
             // Inspector, Undo and reimport edits re-sync the components; nothing is saved here.
             MeshComponent.NotifyGeometryChanged(this);
@@ -180,6 +180,6 @@ namespace InfinityTech.Rendering.MeshPipeline
 #endif
 
         // Destroying or unloading the asset re-syncs its components, which then stop drawing it.
-        void OnDisable() => MeshComponent.NotifyGeometryChanged(this);
+        private void OnDisable() => MeshComponent.NotifyGeometryChanged(this);
     }
 }

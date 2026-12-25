@@ -303,14 +303,14 @@ namespace InfinityTech.Rendering.GPUResource
             public long lastUse, bytes;
             internal ResourceUsage usage;
         }
-        struct RetiredEntry
+        private struct RetiredEntry
         {
             public Entry entry;
             public GraphicsFence fence;
         }
         protected readonly Dictionary<int, List<Entry>> m_ResourcePool = new Dictionary<int, List<Entry>>(64);
-        readonly List<RetiredEntry> m_Retired = new List<RetiredEntry>();
-        long m_Epoch;
+        private readonly List<RetiredEntry> m_Retired = new List<RetiredEntry>();
+        private long m_Epoch;
         internal Action<TResource> resourceDestroyed;
         public long estimatedIdleBytes
         {
@@ -337,7 +337,7 @@ namespace InfinityTech.Rendering.GPUResource
             get;
             private set;
         }
-        readonly Stack<List<Entry>> m_EmptyBuckets = new Stack<List<Entry>>();
+        private readonly Stack<List<Entry>> m_EmptyBuckets = new Stack<List<Entry>>();
         public long estimatedAllocatedBytes
         {
             get;
@@ -463,7 +463,7 @@ namespace InfinityTech.Rendering.GPUResource
                 m_Retired.Add(new RetiredEntry { entry = entry, fence = fence });
             }
         }
-        void Destroy(TResource resource)
+        private void Destroy(TResource resource)
         {
             ReleaseInternalResource(resource);
             resourceDestroyed?.Invoke(resource);

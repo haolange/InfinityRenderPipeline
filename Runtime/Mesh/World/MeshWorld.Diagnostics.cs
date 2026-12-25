@@ -73,7 +73,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
     public sealed partial class MeshWorld
     {
-        static long BufferBytes(in BufferHandle handle) => handle.buffer != null ? (long)handle.buffer.count * handle.buffer.stride : 0L;
+        private static long BufferBytes(in BufferHandle handle) => handle.buffer != null ? (long)handle.buffer.count * handle.buffer.stride : 0L;
 
         internal MeshWorldMemorySnapshot ReadMemorySnapshot()
         {

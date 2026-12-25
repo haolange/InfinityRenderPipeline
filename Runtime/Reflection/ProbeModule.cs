@@ -35,7 +35,7 @@ namespace InfinityTech.Rendering.Reflection
         public readonly ReflectionProbeAtlas atlas;
         public readonly ReflectionContext context;
 
-        sealed class VolumeState
+        private sealed class VolumeState
         {
             public MeshRenderer renderer;
             public MaterialPropertyBlock block;
@@ -48,7 +48,7 @@ namespace InfinityTech.Rendering.Reflection
 #endif
         }
 
-        readonly Dictionary<ulong, VolumeState> m_Volumes = new Dictionary<ulong, VolumeState>();
+        private readonly Dictionary<ulong, VolumeState> m_Volumes = new Dictionary<ulong, VolumeState>();
 
         // Volumes with an atlas slot for this camera: the raster reflection pass records only when one exists.
         public int RasterReflectionCount
@@ -139,7 +139,7 @@ namespace InfinityTech.Rendering.Reflection
             RasterReflectionCount = admitted;
         }
 
-        VolumeState CreateVolumeState(ulong id, InfinityRasterReflectionVolume volume)
+        private VolumeState CreateVolumeState(ulong id, InfinityRasterReflectionVolume volume)
         {
             var state = new VolumeState
             {
@@ -151,7 +151,7 @@ namespace InfinityTech.Rendering.Reflection
         }
 
         // The volume no longer draws a reflection: its renderer (if it still exists) gets a record without a slice.
-        void RemoveVolume(ulong id)
+        private void RemoveVolume(ulong id)
         {
             if (!m_Volumes.TryGetValue(id, out VolumeState state))
             {
@@ -166,7 +166,7 @@ namespace InfinityTech.Rendering.Reflection
             m_Volumes.Remove(id);
         }
 
-        static ReflectionProbeRecord VolumeRecord(InfinityRasterReflectionVolume volume, int firstSlice, int mipCount)
+        private static ReflectionProbeRecord VolumeRecord(InfinityRasterReflectionVolume volume, int firstSlice, int mipCount)
         {
             Transform transform = volume.transform;
             Vector3 center = transform.position;
@@ -206,7 +206,7 @@ namespace InfinityTech.Rendering.Reflection
             return ReflectionRecordPack.Build(influence, projection, volume.intensity, firstSlice, mipCount, 0.0f);
         }
 
-        static void WriteRecord(VolumeState state, in ReflectionProbeRecord record)
+        private static void WriteRecord(VolumeState state, in ReflectionProbeRecord record)
         {
             if (state.written && record.Equals(state.record))
             {
@@ -227,7 +227,7 @@ namespace InfinityTech.Rendering.Reflection
 
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         // Once per rejection: a volume with a cube that found no atlas slot draws nothing until a slot frees.
-        static void ReportRejection(InfinityRasterReflectionVolume volume, VolumeState state, bool admitted)
+        private static void ReportRejection(InfinityRasterReflectionVolume volume, VolumeState state, bool admitted)
         {
             if (admitted)
             {

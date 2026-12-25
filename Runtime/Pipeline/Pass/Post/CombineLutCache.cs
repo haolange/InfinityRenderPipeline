@@ -5,11 +5,11 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal sealed class CombineLutCache : IFrameTransaction, IDisposable
     {
-        readonly HistoryCache m_History;
-        CombineLutParameterDescriptor m_Key;
-        CombineLutParameterDescriptor m_PendingKey;
-        bool m_HasKey;
-        bool m_ProducedThisFrame;
+        private readonly HistoryCache m_History;
+        private CombineLutParameterDescriptor m_Key;
+        private CombineLutParameterDescriptor m_PendingKey;
+        private bool m_HasKey;
+        private bool m_ProducedThisFrame;
 
         public CombineLutCache(ResourcePool pool)
         {

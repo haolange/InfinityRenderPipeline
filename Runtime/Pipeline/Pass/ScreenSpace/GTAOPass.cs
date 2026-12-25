@@ -15,10 +15,10 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class GTAOPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        readonly RenderCapturePass m_RenderCapturePass;
+        private readonly RenderCapturePass m_RenderCapturePass;
 #endif
 
         internal GTAOPass(RGBuilder graph, InfinityRenderPipelineResources resources
@@ -34,7 +34,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         }
 
-        struct GTAOPassData
+        private struct GTAOPassData
         {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             public RenderCapturePass.CaptureStageSnapshot traceSnapshot;

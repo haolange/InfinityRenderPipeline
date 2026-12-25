@@ -29,8 +29,8 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class RenderCapturePass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
 
         internal RenderCapturePass(RGBuilder graph, InfinityRenderPipelineResources resources)
         {
@@ -74,7 +74,7 @@ namespace InfinityTech.Rendering.Pipeline
             return new CaptureStageSnapshot { enabled = true, kernel = kernel, width = descriptor.width, height = descriptor.height, textureHandle = passHandle.WriteTexture(snapshot) };
         }
 
-        struct CaptureTransferPassData
+        private struct CaptureTransferPassData
         {
             public RGTextureHandle sourceHandle, destinationHandle;
             public RenderCaptureSession.Staging staging;
@@ -82,10 +82,10 @@ namespace InfinityTech.Rendering.Pipeline
             public int frame, sourceMip;
             public RectInt sourceRegion;
         }
-        static readonly ProfilingSampler s_CaptureLightMaskSampler = new ProfilingSampler("ComputeCaptureLightMask");
-        static readonly ProfilingSampler s_CaptureRadianceSampler = new ProfilingSampler("ComputeCaptureRadiance");
-        static readonly ProfilingSampler s_CaptureDepthSampler = new ProfilingSampler("ComputeCaptureDepth");
-        static readonly ProfilingSampler s_CaptureTransferSampler = new ProfilingSampler("CopyCaptureNormalFrame");
+        private static readonly ProfilingSampler s_CaptureLightMaskSampler = new ProfilingSampler("ComputeCaptureLightMask");
+        private static readonly ProfilingSampler s_CaptureRadianceSampler = new ProfilingSampler("ComputeCaptureRadiance");
+        private static readonly ProfilingSampler s_CaptureDepthSampler = new ProfilingSampler("ComputeCaptureDepth");
+        private static readonly ProfilingSampler s_CaptureTransferSampler = new ProfilingSampler("CopyCaptureNormalFrame");
 
         internal void RecordLightingCapture(in ViewContext context)
         {
@@ -105,7 +105,7 @@ namespace InfinityTech.Rendering.Pipeline
                 RecordCaptureTransfer(context, session, "DeferredLighting", InfinityShaderIDs.LightingBuffer);
         }
 
-        struct CaptureLightMaskPassData
+        private struct CaptureLightMaskPassData
         {
             public RGBufferHandle sourceHandle;
             public RGTextureHandle destinationHandle;
@@ -113,7 +113,7 @@ namespace InfinityTech.Rendering.Pipeline
             public int width, height;
         }
 
-        int RecordLightMaskCapture(in ViewContext context)
+        private int RecordLightMaskCapture(in ViewContext context)
         {
             ComputeKernel kernel = CaptureKernels.Require(m_Resources.captureKernels.bufferUIntBytes);
             var lightContext = context.lights;
@@ -317,14 +317,14 @@ namespace InfinityTech.Rendering.Pipeline
                 RecordCaptureTransfer(context, session, "TAAConfidence", InfinityShaderIDs.TAAConfidenceBuffer);
         }
 
-        struct CaptureDepthPassData
+        private struct CaptureDepthPassData
         {
             public RGTextureHandle sourceHandle, destinationHandle;
             public ComputeKernel kernel;
             public int width, height;
         }
 
-        RGTextureHandle ConvertCaptureDepth(RGTextureHandle sourceHandle, TextureDescriptor descriptor)
+        private RGTextureHandle ConvertCaptureDepth(RGTextureHandle sourceHandle, TextureDescriptor descriptor)
         {
             ComputeKernel kernel = CaptureKernels.Require(m_Resources.captureKernels.depth);
             descriptor.depthStencilFormat = GraphicsFormat.None;
@@ -354,14 +354,14 @@ namespace InfinityTech.Rendering.Pipeline
             return destinationHandle;
         }
 
-        struct CaptureSurfacePassData
+        private struct CaptureSurfacePassData
         {
             public RGTextureHandle sourceHandle, destinationHandle, confidenceHandle;
             public ComputeKernel kernel;
             public int width, height, sourceBinding, sourceMip;
         }
 
-        static int RadianceConfidenceId(string semantic)
+        private static int RadianceConfidenceId(string semantic)
         {
             if (semantic == "SSR") return InfinityShaderIDs.SSRConfidenceBuffer;
             if (semantic == "SSRResolved") return InfinityShaderIDs.SSRResolvedConfidenceBuffer;
@@ -372,7 +372,7 @@ namespace InfinityTech.Rendering.Pipeline
             return 0;
         }
 
-        RGTextureHandle ConvertCaptureSurface(RGTextureHandle sourceHandle, TextureDescriptor descriptor, int sourceMip, bool irradiance, int confidenceId)
+        private RGTextureHandle ConvertCaptureSurface(RGTextureHandle sourceHandle, TextureDescriptor descriptor, int sourceMip, bool irradiance, int confidenceId)
         {
             ComputeKernel kernel = CaptureKernels.Require(irradiance ? m_Resources.captureKernels.irradiance : m_Resources.captureKernels.radiance);
             descriptor.colorFormat = GraphicsFormat.R32G32B32A32_SFloat;
@@ -412,7 +412,7 @@ namespace InfinityTech.Rendering.Pipeline
             return destination;
         }
 
-        void RecordCaptureTransfer(in ViewContext context, RenderCaptureSession session, string semantic, int shaderId, int sourceMip = 0)
+        private void RecordCaptureTransfer(in ViewContext context, RenderCaptureSession session, string semantic, int shaderId, int sourceMip = 0)
         {
             RGTextureHandle sourceHandle = m_RGBuilder.scoper.QueryTexture(shaderId);
             if (!sourceHandle.IsValid())

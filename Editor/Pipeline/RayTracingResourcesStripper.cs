@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 namespace InfinityTech.Rendering.Pipeline.Editor
 {
     // Strips UnifiedRayTracing shader assets from Player builds when no registered or quality RP asset enables ray tracing.
-    sealed class RayTracingResourcesStripper : IRenderPipelineGraphicsSettingsStripper<InfinityRenderPipelineRayTracingShaders>
+    internal sealed class RayTracingResourcesStripper : IRenderPipelineGraphicsSettingsStripper<InfinityRenderPipelineRayTracingShaders>
     {
         public bool active => true;
 

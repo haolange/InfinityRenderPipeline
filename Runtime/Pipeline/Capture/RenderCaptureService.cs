@@ -8,9 +8,9 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class RenderCaptureService
     {
         internal static RenderCaptureSession current;
-        static string s_RequestFile;
-        static DateTime s_LastRequestWrite;
-        static bool s_ArgumentsRead;
+        private static string s_RequestFile;
+        private static DateTime s_LastRequestWrite;
+        private static bool s_ArgumentsRead;
 
         // A capture source is exactly one ECaptureBuffer name.
         internal static bool TryParseBuffer(string name, out ECaptureBuffer buffer)

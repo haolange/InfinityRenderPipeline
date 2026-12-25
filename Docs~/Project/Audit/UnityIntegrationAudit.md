@@ -33,4 +33,4 @@ The earlier local destroyed-lightmap-wrapper repair is superseded by deleting th
 
 ## Verification record
 
-Execution results, scene migration integrity, normal frames, actual bake and platform limits are recorded in [FeatureStatus](../Status/FeatureStatus.md). The task uses one independent full Example mirror and its own APFS Library; no other session's Editor is controlled. No Player build, branch, commit, push or shutdown is authorized by this audit.
+Execution results, scene migration integrity, normal frames, actual bake and platform limits are recorded in the [measurement log](../../Record/History/FeatureStatus-log-2026-12-23.md). The task uses one independent full Example mirror and its own APFS Library; no other session's Editor is controlled. No Player build, branch, commit, push or shutdown is authorized by this audit.

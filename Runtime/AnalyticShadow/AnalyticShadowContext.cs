@@ -72,25 +72,25 @@ namespace InfinityTech.Rendering.AnalyticShadow
 
     /// <summary>
     /// Per-camera analytic shadow and indirect occlusion view layer. Builds two separate 3D spatial cluster indices
-    /// for Indirect Occlusion Influence Bounds and Light-Extruded Direct Shadow Influence Bounds (PRD §8.4).
+    /// for Indirect Occlusion Influence Bounds and Light-Extruded Direct Shadow Influence Bounds.
     /// </summary>
     internal sealed class AnalyticShadowContext : IDisposable
     {
         public const int ClusterTileSize = 64;
         public const int ClusterZSlices = 16;
 
-        static readonly int s_RecordStride = Marshal.SizeOf<AnalyticOccluderRecord>();
+        private static readonly int s_RecordStride = Marshal.SizeOf<AnalyticOccluderRecord>();
 
-        readonly SpatialClusterIndex m_IndirectClusterIndex = new SpatialClusterIndex();
-        readonly SpatialClusterIndex m_DirectClusterIndex = new SpatialClusterIndex();
-        readonly List<AnalyticOccluderRecord> m_Records = new List<AnalyticOccluderRecord>(64);
-        readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
-        AnalyticOccluderRecord[] m_Upload = new AnalyticOccluderRecord[1];
-        GraphicsBuffer m_RecordBuffer;
-        int m_RecordCapacity;
-        bool m_IndirectEnabled;
-        bool m_DirectEnabled;
-        AnalyticShadowStats m_Stats;
+        private readonly SpatialClusterIndex m_IndirectClusterIndex = new SpatialClusterIndex();
+        private readonly SpatialClusterIndex m_DirectClusterIndex = new SpatialClusterIndex();
+        private readonly List<AnalyticOccluderRecord> m_Records = new List<AnalyticOccluderRecord>(64);
+        private readonly List<GraphicsBuffer> m_RetiredBuffers = new List<GraphicsBuffer>();
+        private AnalyticOccluderRecord[] m_Upload = new AnalyticOccluderRecord[1];
+        private GraphicsBuffer m_RecordBuffer;
+        private int m_RecordCapacity;
+        private bool m_IndirectEnabled;
+        private bool m_DirectEnabled;
+        private AnalyticShadowStats m_Stats;
 
         internal AnalyticShadowContext()
         {

@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class HiZGpuTests
     {
-        const float Sentinel = -19;
+        private const float Sentinel = -19;
         [TestCase(64, 64, false, false)]
         [TestCase(127, 65, false, false)]
         [TestCase(127, 65, true, false)]
@@ -98,13 +98,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 UnityEngine.Object.DestroyImmediate(source); UnityEngine.Object.DestroyImmediate(seed);
             }
         }
-        static RenderTexture Target(int width, int height)
+        private static RenderTexture Target(int width, int height)
         {
             var texture = new RenderTexture(width, height, 0, GraphicsFormat.R32_SFloat)
                 { enableRandomWrite = true, useMipMap = true, autoGenerateMips = false };
             Assert.IsTrue(texture.Create()); return texture;
         }
-        static float[] Reduce(float[] source, int sw, int sh, int dw, int dh, bool maximum)
+        private static float[] Reduce(float[] source, int sw, int sh, int dw, int dh, bool maximum)
         {
             var result = new float[dw * dh];
             for (int y = 0; y < dh; ++y) for (int x = 0; x < dw; ++x)
@@ -119,7 +119,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             return result;
         }
-        static void Check(RenderTexture texture, int mip, float[] expected, int width, int height)
+        private static void Check(RenderTexture texture, int mip, float[] expected, int width, int height)
         {
             var read = AsyncGPUReadback.Request(texture, mip, GraphicsFormat.R32_SFloat); read.WaitForCompletion();
             Assert.IsFalse(read.hasError);

@@ -20,8 +20,8 @@ namespace InfinityTech.Component
 
         // The live set of wind zones by WindZone entity id: the authority the scene world's wind table derives from.
         internal static readonly ComponentRegistry<InfinityAdditionalWindZoneData> s_Registry = new ComponentRegistry<InfinityAdditionalWindZoneData>();
-        ulong m_RegisteredId;
-        WindZone m_WindZone;
+        private ulong m_RegisteredId;
+        private WindZone m_WindZone;
 
         // The WindZone this data extends (a required component).
         internal WindZone Zone => m_WindZone;

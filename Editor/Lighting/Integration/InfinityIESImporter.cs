@@ -14,7 +14,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
     // canonical units while keeping the imported display unit) or normalized unity intensity.
     // Runs only while an Infinity asset is the active pipeline, so another SRP's handler owns the prefab otherwise.
     [InitializeOnLoad]
-    static class InfinityIESImporter
+    internal static class InfinityIESImporter
     {
         static InfinityIESImporter()
         {
@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             IESImporter.createRenderPipelinePrefabLight += CreatePrefabLight;
         }
 
-        static void CreatePrefabLight(AssetImportContext ctx, string iesFileName, bool useIESMaximumIntensity,
+        private static void CreatePrefabLight(AssetImportContext ctx, string iesFileName, bool useIESMaximumIntensity,
             string iesMaximumIntensityUnit, float iesMaximumIntensity, Light light, Texture ies)
         {
             if (!(GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset) || light == null)

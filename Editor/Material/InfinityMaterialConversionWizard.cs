@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.Editor
     /// </summary>
     public sealed class InfinityMaterialConversionWizard : EditorWindow
     {
-        sealed class Entry
+        private sealed class Entry
         {
             public Material material;
             public string path;
@@ -22,10 +22,10 @@ namespace InfinityTech.Rendering.Editor
             public bool selected = true;
         }
 
-        readonly List<Entry> m_Entries = new List<Entry>();
-        Vector2 m_Scroll;
-        bool m_Scanned;
-        string m_Status;
+        private readonly List<Entry> m_Entries = new List<Entry>();
+        private Vector2 m_Scroll;
+        private bool m_Scanned;
+        private string m_Status;
 
         [MenuItem("Window/Infinity/Material Conversion Wizard", false, 31)]
         public static void Open()
@@ -68,7 +68,7 @@ namespace InfinityTech.Rendering.Editor
             m_Status = $"{m_Entries.Count} convertible material(s).";
         }
 
-        void ScanProject()
+        private void ScanProject()
         {
             var materials = new List<Material>();
             foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { "Assets" }))
@@ -83,7 +83,7 @@ namespace InfinityTech.Rendering.Editor
             SetEntries(materials);
         }
 
-        void OnGUI()
+        private void OnGUI()
         {
             EditorGUILayout.HelpBox("Converts Built-in Standard / Legacy / Unlit, URP Lit / Simple Lit / Unlit and HDRP Lit / Unlit materials to " +
                 "InfinityPipeline/Surface / Unlit. Smoothness becomes 1 - Roughness, cutout surfaces keep Alpha Clip, transparent surfaces become " +

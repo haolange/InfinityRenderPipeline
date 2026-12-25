@@ -47,10 +47,10 @@ namespace InfinityTech.Component
 
         internal static readonly ComponentRegistry<InfinityRasterReflectionVolume> s_Registry = new ComponentRegistry<InfinityRasterReflectionVolume>();
 
-        ulong m_RegistryId;
-        bool m_Registered;
+        private ulong m_RegistryId;
+        private bool m_Registered;
 
-        void OnEnable()
+        private void OnEnable()
         {
             EnsureUnitCube();
             ApplyDrawOrder();
@@ -62,7 +62,7 @@ namespace InfinityTech.Component
             }
         }
 
-        void OnDisable()
+        private void OnDisable()
         {
             if (m_Registered)
             {
@@ -71,7 +71,7 @@ namespace InfinityTech.Component
             }
         }
 
-        void OnValidate()
+        private void OnValidate()
         {
             EnsureUnitCube();
             ApplyDrawOrder();
@@ -84,7 +84,7 @@ namespace InfinityTech.Component
             return new Vector3(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z)) * 0.5f;
         }
 
-        void ApplyDrawOrder()
+        private void ApplyDrawOrder()
         {
             MeshRenderer meshRenderer = GetComponent<MeshRenderer>();
             if (meshRenderer != null && meshRenderer.rendererPriority != drawOrder)
@@ -93,7 +93,7 @@ namespace InfinityTech.Component
             }
         }
 
-        void EnsureUnitCube()
+        private void EnsureUnitCube()
         {
             MeshFilter meshFilter = GetComponent<MeshFilter>();
             if (meshFilter == null || meshFilter.sharedMesh != null)

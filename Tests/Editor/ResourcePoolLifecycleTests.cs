@@ -13,9 +13,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     {
         // The pipeline requires graphics fences, so a submitted use always carries its completion fence. A fence recorded
         // into a command buffer that is never executed stands for submitted GPU work that has not finished.
-        CommandBuffer m_PendingCommands;
+        private CommandBuffer m_PendingCommands;
 
-        GraphicsFence PendingCompletion()
+        private GraphicsFence PendingCompletion()
         {
             if (!SystemInfo.supportsGraphicsFence) Assert.Ignore("Graphics fences are unavailable on this test backend.");
             if (m_PendingCommands == null) m_PendingCommands = new CommandBuffer { name = "PendingCompletion" };

@@ -13,8 +13,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class CubemapArraySamplingGpuTests
     {
-        const float DirectionStep = 1e-5f;
-        const int CasesPerMip = 110;
+        private const float DirectionStep = 1e-5f;
+        private const int CasesPerMip = 110;
 
         [UnityTest]
         public IEnumerator ArraySampling_PreservesEdgesCornersMipBlendAndProbeAtlasIdentity()
@@ -136,7 +136,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
         }
 
-        static void FaceUv(Vector3 d, out int face, out Vector2 uv)
+        private static void FaceUv(Vector3 d, out int face, out Vector2 uv)
         {
             Vector3 a = new Vector3(Mathf.Abs(d.x), Mathf.Abs(d.y), Mathf.Abs(d.z));
             Vector2 st;
@@ -158,7 +158,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             uv = st * .5f + Vector2.one * .5f;
         }
 
-        static bool HasCornerFootprint(Vector4 sample)
+        private static bool HasCornerFootprint(Vector4 sample)
         {
             FaceUv(new Vector3(sample.x, sample.y, sample.z), out _, out Vector2 uv);
             int low = Mathf.FloorToInt(sample.w), high = Mathf.CeilToInt(sample.w);
@@ -176,7 +176,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return false;
         }
 
-        static Vector3 OneTexelBilinear(Vector4 sample)
+        private static Vector3 OneTexelBilinear(Vector4 sample)
         {
             Vector3 d = new Vector3(sample.x, sample.y, sample.z);
             FaceUv(d, out int face, out Vector2 uv);
@@ -190,7 +190,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 + (a + b + c) / 3 * (u * v);
         }
 
-        static Vector3 CornerMean(Vector3 direction, int mip)
+        private static Vector3 CornerMean(Vector3 direction, int mip)
         {
             int[] faces = { direction.x > 0 ? 0 : 1, direction.y > 0 ? 2 : 3, direction.z > 0 ? 4 : 5 };
             Vector3 result = Vector3.zero;
@@ -215,27 +215,27 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return result / 3;
         }
 
-        static void AssertContinuous(Vector4 a, Vector4 b)
+        private static void AssertContinuous(Vector4 a, Vector4 b)
         {
             for (int channel = 0; channel < 3; ++channel)
                 Assert.AreEqual(a[channel], b[channel], 5e-4f, "Opposite face limits must converge.");
         }
 
         // Queued readback owns every resource until its terminal callback, including on timeout or uncertain submit.
-        sealed class SamplingGpuFixture : IDisposable
+        private sealed class SamplingGpuFixture : IDisposable
         {
-            static readonly HashSet<SamplingGpuFixture> s_Retained = new HashSet<SamplingGpuFixture>();
-            ComputeShader m_Shader, m_FilterShader;
-            RenderTexture m_FilterCube, m_FilterArray;
-            int m_FilterPending;
+            private static readonly HashSet<SamplingGpuFixture> s_Retained = new HashSet<SamplingGpuFixture>();
+            private ComputeShader m_Shader, m_FilterShader;
+            private RenderTexture m_FilterCube, m_FilterArray;
+            private int m_FilterPending;
             public Vector4[] filteredCube { get; private set; }
             public Vector4[] filteredArray { get; private set; }
-            GraphicsBuffer m_Samples, m_Output;
-            Cubemap m_Cube;
-            Texture2DArray m_Array, m_Atlas;
-            readonly int m_Count;
-            bool m_Pending, m_SubmissionAttempted, m_DisposeRequested, m_Released;
-            string m_Error;
+            private GraphicsBuffer m_Samples, m_Output;
+            private Cubemap m_Cube;
+            private Texture2DArray m_Array, m_Atlas;
+            private readonly int m_Count;
+            private bool m_Pending, m_SubmissionAttempted, m_DisposeRequested, m_Released;
+            private string m_Error;
             public Vector4[] values { get; private set; }
 
             public SamplingGpuFixture(Vector4[] samples, bool constant)
@@ -352,7 +352,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(8 * 8 * 6, filteredArray.Length);
             }
 
-            void CompleteFilter(AsyncGPUReadbackRequest request, bool cube)
+            private void CompleteFilter(AsyncGPUReadbackRequest request, bool cube)
             {
                 try
                 {
@@ -380,7 +380,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 TryRelease();
             }
 
-            void TryRelease()
+            private void TryRelease()
             {
                 if (!m_DisposeRequested || m_Pending || m_Released) return;
                 m_Released = true; s_Retained.Remove(this);

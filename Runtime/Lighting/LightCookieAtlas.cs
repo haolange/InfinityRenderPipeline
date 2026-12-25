@@ -69,12 +69,12 @@ namespace InfinityTech.Rendering.LightPipeline
         public static readonly int AtlasID = Shader.PropertyToID("_LightCookieAtlasTexture");
         public const int MinBlockSize = 16;
 
-        struct Entry : IAtlasEntry
+        private struct Entry : IAtlasEntry
         {
             public Vector2Int position;
             public int size;
             public int lastUsedFrame;
-            AtlasContent m_Content;
+            private AtlasContent m_Content;
 
             public AtlasContent Content
             {
@@ -83,11 +83,11 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        readonly HistoryCache m_History;
-        readonly Dictionary<CookieKey, Entry> m_Entries = new Dictionary<CookieKey, Entry>();
-        readonly List<CookieKey> m_Scratch = new List<CookieKey>();
-        readonly AtlasUploadQueue<CookieKey, CookieUpload> m_Uploads = new AtlasUploadQueue<CookieKey, CookieUpload>();
-        AtlasQuadAllocator m_Allocator;
+        private readonly HistoryCache m_History;
+        private readonly Dictionary<CookieKey, Entry> m_Entries = new Dictionary<CookieKey, Entry>();
+        private readonly List<CookieKey> m_Scratch = new List<CookieKey>();
+        private readonly AtlasUploadQueue<CookieKey, CookieUpload> m_Uploads = new AtlasUploadQueue<CookieKey, CookieUpload>();
+        private AtlasQuadAllocator m_Allocator;
 
         public int AtlasSize
         {
@@ -129,7 +129,7 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // Runs only when the atlas size or block size changes: every packed cookie is forgotten with the old layout.
-        void RecreateLayout(int atlasSize, int maxBlockSize)
+        private void RecreateLayout(int atlasSize, int maxBlockSize)
         {
             AtlasSize = atlasSize;
             MaxBlockSize = maxBlockSize;
@@ -216,7 +216,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return true;
         }
 
-        bool TryAllocate(int size, int frame, out Vector2Int position)
+        private bool TryAllocate(int size, int frame, out Vector2Int position)
         {
             while (!m_Allocator.TryAllocate(size, out position))
             {

@@ -30,10 +30,10 @@ namespace InfinityTech.Rendering.Pipeline
     internal sealed class DeferredShadingPass
     {
 
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly InfinityRenderPipelineAsset.Settings m_Settings;
-        readonly Material m_Material;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly InfinityRenderPipelineAsset.Settings m_Settings;
+        private readonly Material m_Material;
 
         internal DeferredShadingPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings)
         {
@@ -48,7 +48,7 @@ namespace InfinityTech.Rendering.Pipeline
             m_Material = CoreUtils.CreateEngineMaterial(shader);
         }
 
-        struct DeferredShadingPassData
+        private struct DeferredShadingPassData
         {
             public RGConstantsHandle parametersHandle;
             public SurfaceLightingInputs lighting;

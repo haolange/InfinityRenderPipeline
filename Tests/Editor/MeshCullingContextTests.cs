@@ -529,7 +529,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
         }
 
-        static void AssertGridMatchesBruteForce(MeshWorld world, in MeshCullingContext context)
+        private static void AssertGridMatchesBruteForce(MeshWorld world, in MeshCullingContext context)
         {
             uint[] actual = MeshTestUtility.CullOnCPU(world, context);
             for (int e = 0; e < world.entityHighWater; ++e)

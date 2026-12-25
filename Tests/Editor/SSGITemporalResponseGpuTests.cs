@@ -15,7 +15,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     // delayed lighting changes, invalid reprojection and filtering across another surface.
     public class SSGITemporalResponseGpuTests
     {
-        enum Signal { Constant, Noise, NoiseScrambled, SlopeNoise, Step, RejectOffscreen, RejectNonFiniteMotion, RejectNormal, DepthEdge, NormalEdge, ZeroConfidence, LowConfidence, InvalidCenter, MatureNoise, NoisyStep, RadianceNoise, NearDepthEdge, FarDepthEdge, RadianceEdge, SpatialNoise, SpatialSlopeConstant, MovingSurface }
+        private enum Signal { Constant, Noise, NoiseScrambled, SlopeNoise, Step, RejectOffscreen, RejectNonFiniteMotion, RejectNormal, DepthEdge, NormalEdge, ZeroConfidence, LowConfidence, InvalidCenter, MatureNoise, NoisyStep, RadianceNoise, NearDepthEdge, FarDepthEdge, RadianceEdge, SpatialNoise, SpatialSlopeConstant, MovingSurface }
 
         [UnityTest]
         public IEnumerator Constant_PreservesPremultipliedEnergy() => Check(Signal.Constant);
@@ -339,7 +339,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static float[] ReadSingleChannel(RenderTexture rt, int expectedCount)
+        private static float[] ReadSingleChannel(RenderTexture rt, int expectedCount)
         {
             var req = AsyncGPUReadback.Request(rt);
             req.WaitForCompletion();
@@ -357,14 +357,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return floats;
         }
 
-        static readonly int[] s_Pattern = { 1, -1, 1, 1, -1, -1, 1, -1, 1, 1, -1, -1, -1, 1, -1, 1 };
-        static int Pattern(int x, int y, int phase) => s_Pattern[((y + phase / 4) % 4) * 4 + (x + phase) % 4];
+        private static readonly int[] s_Pattern = { 1, -1, 1, 1, -1, -1, 1, -1, 1, 1, -1, -1, -1, 1, -1, 1 };
+        private static int Pattern(int x, int y, int phase) => s_Pattern[((y + phase / 4) % 4) * 4 + (x + phase) % 4];
 
-        static bool Spatial(Signal signal) => signal == Signal.SpatialNoise || signal == Signal.SpatialSlopeConstant;
+        private static bool Spatial(Signal signal) => signal == Signal.SpatialNoise || signal == Signal.SpatialSlopeConstant;
 
-        static bool Noisy(Signal signal) => signal == Signal.Noise || signal == Signal.NoiseScrambled || signal == Signal.SlopeNoise;
+        private static bool Noisy(Signal signal) => signal == Signal.Noise || signal == Signal.NoiseScrambled || signal == Signal.SlopeNoise;
 
-        static IEnumerator Check(Signal signal)
+        private static IEnumerator Check(Signal signal)
         {
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback ||
                 SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Compute/readback device required.");
@@ -511,20 +511,20 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        sealed class Run : IDisposable
+        private sealed class Run : IDisposable
         {
             public const int Width = 13, Height = 11;
-            const string ShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_ScreenSpaceIndirectDiffuse.compute";
-            static readonly HashSet<Run> s_InFlight = new HashSet<Run>();
-            readonly List<Object> m_Objects = new List<Object>();
-            readonly CommandBuffer m_Commands = new CommandBuffer();
-            readonly UniformBinding<ViewUniform> m_View;
-            readonly RenderTexture m_Color;
-            bool m_DisposeRequested, m_Released, m_SubmissionAttempted;
-            readonly int m_Frames;
+            private const string ShaderPath = "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_ScreenSpaceIndirectDiffuse.compute";
+            private static readonly HashSet<Run> s_InFlight = new HashSet<Run>();
+            private readonly List<Object> m_Objects = new List<Object>();
+            private readonly CommandBuffer m_Commands = new CommandBuffer();
+            private readonly UniformBinding<ViewUniform> m_View;
+            private readonly RenderTexture m_Color;
+            private bool m_DisposeRequested, m_Released, m_SubmissionAttempted;
+            private readonly int m_Frames;
             public readonly Dictionary<int, float[]> sequence = new Dictionary<int, float[]>();
-            readonly Dictionary<int, float[]> m_ColorSamples = new Dictionary<int, float[]>();
-            readonly Dictionary<int, float[]> m_ConfidenceSamples = new Dictionary<int, float[]>();
+            private readonly Dictionary<int, float[]> m_ColorSamples = new Dictionary<int, float[]>();
+            private readonly Dictionary<int, float[]> m_ConfidenceSamples = new Dictionary<int, float[]>();
             public static int RetainedOwners => s_InFlight.Count;
             public int pending;
             public string error;
@@ -753,7 +753,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 catch { m_DisposeRequested = true; if (pending == 0) Release(); throw; }
             }
 
-            void CompleteColor(AsyncGPUReadbackRequest request, int frame)
+            private void CompleteColor(AsyncGPUReadbackRequest request, int frame)
             {
                 try
                 {
@@ -767,7 +767,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 finally { FinishReadback(); }
             }
 
-            void CompleteConfidence(AsyncGPUReadbackRequest request, int frame)
+            private void CompleteConfidence(AsyncGPUReadbackRequest request, int frame)
             {
                 try
                 {
@@ -781,7 +781,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 finally { FinishReadback(); }
             }
 
-            void TryMergeFrame(int frame)
+            private void TryMergeFrame(int frame)
             {
                 if (!m_ColorSamples.TryGetValue(frame, out float[] rgb) || !m_ConfidenceSamples.TryGetValue(frame, out float[] conf))
                     return;
@@ -793,15 +793,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 if (frame == m_Frames) color = merged;
             }
 
-            void FinishReadback()
+            private void FinishReadback()
             {
                 pending--;
                 if (pending == 0) { s_InFlight.Remove(this); if (m_DisposeRequested) Release(); }
             }
 
-            T Track<T>(T value) where T : Object { value.hideFlags = HideFlags.HideAndDontSave; m_Objects.Add(value); return value; }
-            RenderTexture Target() => Track(ScreenSpaceRadianceTestUtility.Target(Width, Height));
-            RenderTexture TargetFormat(GraphicsFormat format)
+            private T Track<T>(T value) where T : Object { value.hideFlags = HideFlags.HideAndDontSave; m_Objects.Add(value); return value; }
+            private RenderTexture Target() => Track(ScreenSpaceRadianceTestUtility.Target(Width, Height));
+            private RenderTexture TargetFormat(GraphicsFormat format)
             {
                 var texture = Track(new RenderTexture(Width, Height, 0, format)
                     { enableRandomWrite = true, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
@@ -809,7 +809,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return texture;
             }
             public void Dispose() { m_DisposeRequested = true; if (!m_SubmissionAttempted) pending = 0; if (pending == 0) Release(); }
-            void Release()
+            private void Release()
             {
                 if (m_Released) return;
                 m_Released = true; m_Commands.Dispose(); m_View?.Dispose();

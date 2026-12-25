@@ -9,9 +9,9 @@ namespace InfinityTech.Rendering.Pipeline.Editor
     /// ray-tracing environment registers its instances again in the next sync so the acceleration structure rebuilds their
     /// geometry; no asset is changed. Meshes from other importers, or stored as subassets of other assets, are not detected.
     /// </summary>
-    sealed class MeshImportNotifier : AssetPostprocessor
+    internal sealed class MeshImportNotifier : AssetPostprocessor
     {
-        static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths)
+        private static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths)
         {
             foreach (string path in importedAssets)
             {

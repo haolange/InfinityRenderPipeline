@@ -26,18 +26,18 @@ namespace InfinityTech.Rendering.Editor.Validation
             public float maxRmse = 0.01f, maxOutlierFraction = 0.005f;
         }
 
-        [Serializable] sealed class SavedScene
+        [Serializable] private sealed class SavedScene
         {
             public string path;
             public bool loaded, active;
         }
-        [Serializable] sealed class MarkerPose
+        [Serializable] private sealed class MarkerPose
         {
             public string path;
             public Quaternion rotation;
         }
         [Serializable]
-        sealed class State
+        private sealed class State
         {
             public bool record, stop;
             public string runDirectory, baselineDirectory, captureDirectory, persistenceError, phase = "Open", outcome = "Running";
@@ -58,36 +58,36 @@ namespace InfinityTech.Rendering.Editor.Validation
         }
 
         [Serializable]
-        sealed class CaptureBuffer
+        private sealed class CaptureBuffer
         {
             public string semantic, file, format, error, colorSpace, transferEncoding, sha256;
             public int width, height;
         }
         [Serializable]
-        sealed class CaptureEvidence
+        private sealed class CaptureEvidence
         {
             public string status, error;
             public int capturedFrames, outstanding;
             public List<CaptureBuffer> buffers = new List<CaptureBuffer>();
         }
 
-        const string MenuRoot = "Window/Infinity/Image Regression/";
-        const string Semantic = "DisplayColor";
-        const string StateKey = "InfinityRP.ImageRegression.StatePath";
-        const string RecoveryKey = "InfinityRP.ImageRegression.Recovery";
-        const string ReportKey = "InfinityRP.ImageRegression.LastReport";
-        static string StatePath => SessionState.GetString(StateKey, "");
-        static string ProjectRoot => Path.GetDirectoryName(Application.dataPath);
+        private const string MenuRoot = "Window/Infinity/Image Regression/";
+        private const string Semantic = "DisplayColor";
+        private const string StateKey = "InfinityRP.ImageRegression.StatePath";
+        private const string RecoveryKey = "InfinityRP.ImageRegression.Recovery";
+        private const string ReportKey = "InfinityRP.ImageRegression.LastReport";
+        private static string StatePath => SessionState.GetString(StateKey, "");
+        private static string ProjectRoot => Path.GetDirectoryName(Application.dataPath);
         internal static string BaselineDirectory => Path.Combine(ProjectRoot, "ImageBaselines", SystemInfo.graphicsDeviceType.ToString());
-        static readonly string[] s_Names = { "AreaLights", "LocalLights", "Decal", "Translucent", "Shadows", "Cookies", "ReflectionProbes", "ScreenSpace" };
+        private static readonly string[] s_Names = { "AreaLights", "LocalLights", "Decal", "Translucent", "Shadows", "Cookies", "ReflectionProbes", "ScreenSpace" };
         internal static List<Case> DefaultCases() => s_Names.Select(name => new Case
         {
             name = name, scenePath = "Assets/Scenes/Validation/Validation_" + name + ".unity"
         }).ToList();
 
-        static State s_State;
-        static bool s_ReloadLocked;
-        static RenderCaptureSession s_OwnedCapture;
+        private static State s_State;
+        private static bool s_ReloadLocked;
+        private static RenderCaptureSession s_OwnedCapture;
 
         static ImageRegressionRunner()
         {
@@ -112,9 +112,9 @@ namespace InfinityTech.Rendering.Editor.Validation
         }
 
         [MenuItem(MenuRoot + "Record Baselines", false, 80)]
-        static void RecordBaselines() => Start(true);
+        private static void RecordBaselines() => Start(true);
         [MenuItem(MenuRoot + "Run Comparison", false, 81)]
-        static void RunComparison() => Start(false);
+        private static void RunComparison() => Start(false);
         [MenuItem(MenuRoot + "Cancel", false, 82)]
         internal static void Cancel()
         {
@@ -130,13 +130,13 @@ namespace InfinityTech.Rendering.Editor.Validation
             EditorApplication.update += Tick;
         }
         [MenuItem(MenuRoot + "Open Baseline Folder", false, 83)]
-        static void OpenBaselines()
+        private static void OpenBaselines()
         {
             Directory.CreateDirectory(BaselineDirectory);
             EditorUtility.RevealInFinder(BaselineDirectory);
         }
 
-        static void Start(bool record) => Start(record, DefaultCases(),
+        private static void Start(bool record) => Start(record, DefaultCases(),
             Path.Combine(ProjectRoot, "intermediate", "image-regression", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")), BaselineDirectory);
 
         // The same runner serves explicit fixture/output ownership in validation and the normal menu entry points.
@@ -214,8 +214,8 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
         }
 
-        static bool Finite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
-        static string OwnedRunDirectory(string path)
+        private static bool Finite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
+        private static string OwnedRunDirectory(string path)
         {
             if (string.IsNullOrEmpty(path) || !Path.IsPathRooted(path))
             {
@@ -238,7 +238,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             outstanding = OwnedCapture()?.OutstandingCount ?? 0
         };
 
-        static void Tick()
+        private static void Tick()
         {
             if (s_State == null)
             {
@@ -273,7 +273,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
         }
 
-        static void Step()
+        private static void Step()
         {
             if (s_State.phase == "Drain")
             {
@@ -392,7 +392,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
         }
 
-        static void RepaintGame()
+        private static void RepaintGame()
         {
             EditorApplication.QueuePlayerLoopUpdate();
             foreach (EditorWindow window in Resources.FindObjectsOfTypeAll<EditorWindow>())
@@ -401,7 +401,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                     window.Repaint();
                 }
         }
-        static string TransformPath(Transform t) => t.parent == null ? t.GetSiblingIndex().ToString() : TransformPath(t.parent) + "/" + t.GetSiblingIndex();
+        private static string TransformPath(Transform t) => t.parent == null ? t.GetSiblingIndex().ToString() : TransformPath(t.parent) + "/" + t.GetSiblingIndex();
         internal static RenderCaptureRequest MakeCaptureRequest(Case current, string runDirectory) => new RenderCaptureRequest
         {
             outputDirectory = Path.Combine(runDirectory, current.name), fixture = current.name,
@@ -411,7 +411,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             buffers = new[] { Semantic }
         };
 
-        static void Evaluate(Case current)
+        private static void Evaluate(Case current)
         {
             string directory = Path.Combine(s_State.runDirectory, current.name);
             string capturePath = Path.Combine(directory, "capture.json");
@@ -468,25 +468,25 @@ namespace InfinityTech.Rendering.Editor.Validation
             Record(pass ? "Pass" : "Fail", $"rmse {comparison.rmse:F6}, max {comparison.maxError:F6}, outliers {comparison.outlierFraction:P4}; {comparison.reason}", comparison);
         }
 
-        static string Hash(byte[] data)
+        private static string Hash(byte[] data)
         {
             using var hash = SHA256.Create();
             return BitConverter.ToString(hash.ComputeHash(data)).Replace("-", "").ToLowerInvariant();
         }
-        static void Record(string status, string detail, ImageComparisonResult comparison)
+        private static void Record(string status, string detail, ImageComparisonResult comparison)
         {
             string name = s_State.index < s_State.cases.Count ? s_State.cases[s_State.index].name : null;
             s_State.results.Add(new CaseResult { name = name, status = status, detail = detail, comparison = comparison });
             Debug.Log($"[InfinityRP][ImageRegression] {name}: {status} ({detail})");
             Save();
         }
-        static void Phase(string phase)
+        private static void Phase(string phase)
         {
             s_State.phase = phase;
             s_State.phaseStarted = DateTime.UtcNow.Ticks;
             Save();
         }
-        static void UnlockReload()
+        private static void UnlockReload()
         {
             if (!s_ReloadLocked)
             {
@@ -495,7 +495,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             EditorApplication.UnlockReloadAssemblies();
             s_ReloadLocked = false;
         }
-        static void Finish()
+        private static void Finish()
         {
             UnlockReload();
             int failed = s_State.results.Count(r => r.status != "Pass" && r.status != "Recorded");
@@ -518,7 +518,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             s_OwnedCapture = null;
             EditorApplication.update -= Tick;
         }
-        static void AtomicBytes(string path, byte[] data)
+        private static void AtomicBytes(string path, byte[] data)
         {
             string temporary = path + ".tmp";
             File.WriteAllBytes(temporary, data);
@@ -531,8 +531,8 @@ namespace InfinityTech.Rendering.Editor.Validation
                 File.Move(temporary, path);
             }
         }
-        static void AtomicText(string path, string value) => AtomicBytes(path, System.Text.Encoding.UTF8.GetBytes(value));
-        static RenderCaptureSession OwnedCapture()
+        private static void AtomicText(string path, string value) => AtomicBytes(path, System.Text.Encoding.UTF8.GetBytes(value));
+        private static RenderCaptureSession OwnedCapture()
         {
             if (s_OwnedCapture != null)
             {
@@ -544,13 +544,13 @@ namespace InfinityTech.Rendering.Editor.Validation
                 s_OwnedCapture = candidate;
             return s_OwnedCapture;
         }
-        static void SaveRequired()
+        private static void SaveRequired()
         {
             string json = JsonUtility.ToJson(s_State, true);
             SessionState.SetString(RecoveryKey, json);
             AtomicText(StatePath, json);
         }
-        static void Save()
+        private static void Save()
         {
             try
             {

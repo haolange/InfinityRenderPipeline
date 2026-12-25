@@ -29,11 +29,11 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class RTAOPass
     {
-        readonly RGBuilder m_RGBuilder;
-        readonly InfinityRenderPipelineResources m_Resources;
-        readonly InfinityRayTracingEnvironment m_RayTracing;
+        private readonly RGBuilder m_RGBuilder;
+        private readonly InfinityRenderPipelineResources m_Resources;
+        private readonly InfinityRayTracingEnvironment m_RayTracing;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        readonly RenderCapturePass m_RenderCapturePass;
+        private readonly RenderCapturePass m_RenderCapturePass;
 #endif
 
         internal RTAOPass(
@@ -53,7 +53,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         }
 
-        struct RTAOPassData
+        private struct RTAOPassData
         {
             public int2 traceResolution;
             public int2 fullResolution;

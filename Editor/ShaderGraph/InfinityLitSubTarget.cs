@@ -7,9 +7,9 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
     // A Standard surface as a graph: every LightMode of InfinityPipeline/Surface, with the surface route and translucent
     // stage as material properties so MaterialRouteUtility enables the same passes it enables for composed surfaces. The
     // subshader carries the routing tags and the mesh pipeline's instancing tag.
-    sealed class InfinityLitSubTarget : InfinitySubTarget
+    internal sealed class InfinityLitSubTarget : InfinitySubTarget
     {
-        static readonly GUID kSourceCodeGuid = new GUID("2b18117aefbe4a0eacbeab9537b5274d"); // InfinityLitSubTarget.cs
+        private static readonly GUID kSourceCodeGuid = new GUID("2b18117aefbe4a0eacbeab9537b5274d"); // InfinityLitSubTarget.cs
         public const string kMaterialGUI = "InfinityTech.Rendering.Editor.InfinityShaderGraphLitGUI";
 
         public InfinityLitSubTarget()

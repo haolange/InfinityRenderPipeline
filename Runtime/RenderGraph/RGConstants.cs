@@ -37,7 +37,7 @@ namespace InfinityTech.Rendering.RenderGraph
     {
         internal const int Unit = 16;
 
-        NativeList<float4> m_Units = new NativeList<float4>(256, Allocator.Persistent);
+        private NativeList<float4> m_Units = new NativeList<float4>(256, Allocator.Persistent);
 
         internal unsafe int Write<T>(in T constants, out int units) where T : unmanaged
         {
@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.RenderGraph
     }
 
     // The debug name of a constant buffer is its record type, resolved once per type.
-    static class RGConstantsName<T>
+    internal static class RGConstantsName<T>
     {
         internal static readonly string value = typeof(T).Name;
     }

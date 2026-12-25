@@ -7,7 +7,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 {
     public static class MeshPassShaderUtility
     {
-        struct CacheKey : IEquatable<CacheKey>
+        private struct CacheKey : IEquatable<CacheKey>
         {
             public Shader shader;
             public string lightMode;
@@ -17,10 +17,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             public override int GetHashCode() => unchecked(shader.GetHashCode() * 397 ^ StringComparer.Ordinal.GetHashCode(lightMode));
         }
 
-        static readonly ShaderTagId s_LightModeTag = new ShaderTagId("LightMode");
-        static readonly ShaderTagId s_MeshInstancingTag = new ShaderTagId("InfinityMeshInstancing");
-        static readonly ShaderTagId s_True = new ShaderTagId("True");
-        static readonly Dictionary<CacheKey, int> s_Cache = new Dictionary<CacheKey, int>(256);
+        private static readonly ShaderTagId s_LightModeTag = new ShaderTagId("LightMode");
+        private static readonly ShaderTagId s_MeshInstancingTag = new ShaderTagId("InfinityMeshInstancing");
+        private static readonly ShaderTagId s_True = new ShaderTagId("True");
+        private static readonly Dictionary<CacheKey, int> s_Cache = new Dictionary<CacheKey, int>(256);
 
         /// <summary>Advances when shaders are imported; pass caches re-resolve their pass indices before the next record.</summary>
         public static int shaderEpoch

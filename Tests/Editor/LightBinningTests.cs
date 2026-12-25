@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class LightBinningTests
     {
-        static Matrix4x4 GpuProjection(float fov, float aspect, float near, float far) =>
+        private static Matrix4x4 GpuProjection(float fov, float aspect, float near, float far) =>
             GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(fov, aspect, near, far), false);
 
         [TestCase(false)]

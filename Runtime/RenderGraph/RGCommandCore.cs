@@ -9,11 +9,11 @@ namespace InfinityTech.Rendering.RenderGraph
 {
     // The one implementation of every command more than one pass-type encoder offers. A public encoder restricts which
     // commands its pass type may record and forwards each of them here; graph handles resolve only through the graph's own
-    // factory, so a handle from another graph is rejected where it is used.
+    // factory, so a handle kept from an earlier graph is rejected where it is used.
     internal readonly struct RGCommandCore
     {
         internal readonly CommandBuffer commands;
-        readonly RGResourceFactory resources;
+        private readonly RGResourceFactory resources;
 
         internal RGCommandCore(CommandBuffer commands, RGResourceFactory resources)
         {
@@ -22,7 +22,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         #region Graph resources
-        RenderTargetIdentifier Identify(in RGTextureHandle textureHandle)
+        private RenderTargetIdentifier Identify(in RGTextureHandle textureHandle)
         {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             resources.RequireDeclaredBinding(textureHandle.handle);
@@ -52,7 +52,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         // A texture outside the graph has no logical view to publish, so it cannot feed a texture-view property.
-        static void RejectViewProperty(int nameID)
+        private static void RejectViewProperty(int nameID)
         {
             if (TextureViewBindings.TryGetViewID(nameID, out _))
             {

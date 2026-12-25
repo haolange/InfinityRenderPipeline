@@ -13,9 +13,9 @@ namespace InfinityTech.Component
         /// and submesh counts, the union of the level bounds and the element table. A notification marks it stale; the
         /// next reference refresh reads the asset again under a new revision. Arrays are replaced, never edited in place.
         /// </summary>
-        sealed class GeometryState
+        private sealed class GeometryState
         {
-            static uint s_Revision;
+            private static uint s_Revision;
 
             internal MeshAsset asset;
             internal int references;
@@ -95,14 +95,14 @@ namespace InfinityTech.Component
             }
         }
 
-        static readonly Dictionary<MeshAsset, GeometryState> s_Geometry = new Dictionary<MeshAsset, GeometryState>();
+        private static readonly Dictionary<MeshAsset, GeometryState> s_Geometry = new Dictionary<MeshAsset, GeometryState>();
         /// <summary>Live shared geometry states; one per asset that a registered component references.</summary>
         internal static int geometryStateCount => s_Geometry.Count;
-        GeometryState m_Geometry;
-        MeshAsset m_RetainedAsset;
+        private GeometryState m_Geometry;
+        private MeshAsset m_RetainedAsset;
 
         /// <summary>A registered component holds one reference on its asset's geometry state; an unregistered one holds none.</summary>
-        void RefreshGeometryReference()
+        private void RefreshGeometryReference()
         {
             if (!s_Registry.Contains(m_RegistryId))
             {
@@ -129,7 +129,7 @@ namespace InfinityTech.Component
             }
         }
 
-        void ReleaseGeometryReference()
+        private void ReleaseGeometryReference()
         {
             if (m_Geometry != null && --m_Geometry.references == 0)
             {
@@ -139,7 +139,7 @@ namespace InfinityTech.Component
             m_Geometry = null;
         }
 
-        static void InvalidateGeometry(GeometryState state)
+        private static void InvalidateGeometry(GeometryState state)
         {
             state.stale = true;
             foreach (var component in s_Registry.components)

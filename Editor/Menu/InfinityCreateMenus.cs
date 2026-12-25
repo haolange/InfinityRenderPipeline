@@ -14,59 +14,59 @@ namespace InfinityTech.Rendering.Editor
     /// Assets/Create/Rendering/Infinity (volume profile with the default components). Each object is created under the
     /// context object or at the Scene view pivot, selected, and undoable.
     /// </summary>
-    static class InfinityCreateMenus
+    internal static class InfinityCreateMenus
     {
-        const string LightMenu = "GameObject/Light/Infinity/";
-        const string RenderingMenu = "GameObject/Rendering/Infinity/";
-        const int LightPriority = 10;
-        const int RenderingPriority = 10;
+        private const string LightMenu = "GameObject/Light/Infinity/";
+        private const string RenderingMenu = "GameObject/Rendering/Infinity/";
+        private const int LightPriority = 10;
+        private const int RenderingPriority = 10;
         internal const string DefaultDecalMaterialPath = "Assets/InfinityDefaultDecal.mat";
 
-        delegate void ShapeEdit(ref LightSourceShape shape);
+        private delegate void ShapeEdit(ref LightSourceShape shape);
 
         [MenuItem(LightMenu + "Directional Light", false, LightPriority)]
-        static void CreateDirectional(MenuCommand command) =>
+        private static void CreateDirectional(MenuCommand command) =>
             CreateLight(command, "Directional Light", LightSourceShape.DefaultDirectional());
 
         [MenuItem(LightMenu + "Point Light", false, LightPriority + 1)]
-        static void CreatePoint(MenuCommand command) =>
+        private static void CreatePoint(MenuCommand command) =>
             CreateLight(command, "Point Light", LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional));
 
         [MenuItem(LightMenu + "Sphere Light", false, LightPriority + 2)]
-        static void CreateSphere(MenuCommand command) =>
+        private static void CreateSphere(MenuCommand command) =>
             CreateLight(command, "Sphere Light", LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional),
                 (ref LightSourceShape s) => s.sourceRadius = 0.1f);
 
         [MenuItem(LightMenu + "Tube Light", false, LightPriority + 3)]
-        static void CreateTube(MenuCommand command) =>
+        private static void CreateTube(MenuCommand command) =>
             CreateLight(command, "Tube Light", LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional),
                 (ref LightSourceShape s) => { s.sourceLength = 1.0f; s.sourceRadius = 0.05f; });
 
         [MenuItem(LightMenu + "Spot Light (Cone)", false, LightPriority + 4)]
-        static void CreateCone(MenuCommand command) =>
+        private static void CreateCone(MenuCommand command) =>
             CreateLight(command, "Spot Light", LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone));
 
         [MenuItem(LightMenu + "Spot Light (Pyramid)", false, LightPriority + 5)]
-        static void CreatePyramid(MenuCommand command) =>
+        private static void CreatePyramid(MenuCommand command) =>
             CreateLight(command, "Pyramid Light", LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Pyramid));
 
         [MenuItem(LightMenu + "Spot Light (Box)", false, LightPriority + 6)]
-        static void CreateBox(MenuCommand command) =>
+        private static void CreateBox(MenuCommand command) =>
             CreateLight(command, "Box Light", LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.ParallelBox));
 
         [MenuItem(LightMenu + "Rect Light", false, LightPriority + 7)]
-        static void CreateRect(MenuCommand command) =>
+        private static void CreateRect(MenuCommand command) =>
             CreateLight(command, "Rect Light", LightSourceShape.DefaultLocal(ELocalLightEmitter.Rectangle, ELocalLightDistribution.Hemisphere));
 
         [MenuItem(LightMenu + "Disk Light", false, LightPriority + 8)]
-        static void CreateDisk(MenuCommand command) =>
+        private static void CreateDisk(MenuCommand command) =>
             CreateLight(command, "Disk Light", LightSourceShape.DefaultLocal(ELocalLightEmitter.Disk, ELocalLightDistribution.Hemisphere));
 
         [MenuItem(LightMenu + "Spot Light (Disk Cone)", false, LightPriority + 9)]
-        static void CreateDiskCone(MenuCommand command) =>
+        private static void CreateDiskCone(MenuCommand command) =>
             CreateLight(command, "Disk Spot Light", LightSourceShape.DefaultLocal(ELocalLightEmitter.Disk, ELocalLightDistribution.Cone));
 
-        static void CreateLight(MenuCommand command, string name, LightSourceShape shape, ShapeEdit edit = null)
+        private static void CreateLight(MenuCommand command, string name, LightSourceShape shape, ShapeEdit edit = null)
         {
             GameObject go = Place(new GameObject(name), command);
             Light light = go.AddComponent<Light>();
@@ -87,7 +87,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [MenuItem(RenderingMenu + "Global Volume", false, RenderingPriority)]
-        static void CreateGlobalVolume(MenuCommand command)
+        private static void CreateGlobalVolume(MenuCommand command)
         {
             GameObject go = Place(new GameObject("Global Volume"), command);
             UnityEngine.Rendering.Volume volume = go.AddComponent<UnityEngine.Rendering.Volume>();
@@ -96,7 +96,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [MenuItem(RenderingMenu + "Local Volume (Box)", false, RenderingPriority + 1)]
-        static void CreateBoxVolume(MenuCommand command)
+        private static void CreateBoxVolume(MenuCommand command)
         {
             GameObject go = Place(new GameObject("Local Volume"), command);
             BoxCollider box = go.AddComponent<BoxCollider>();
@@ -109,7 +109,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [MenuItem(RenderingMenu + "Decal Projector", false, RenderingPriority + 20)]
-        static void CreateDecal(MenuCommand command)
+        private static void CreateDecal(MenuCommand command)
         {
             GameObject go = Place(new GameObject("Decal Projector"), command);
             go.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
@@ -120,12 +120,12 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [MenuItem(RenderingMenu + "Reflection Probe (Box)", false, RenderingPriority + 40)]
-        static void CreateBoxProbe(MenuCommand command) => CreateProbe(command, "Reflection Probe", false);
+        private static void CreateBoxProbe(MenuCommand command) => CreateProbe(command, "Reflection Probe", false);
 
         [MenuItem(RenderingMenu + "Reflection Probe (Sphere)", false, RenderingPriority + 41)]
-        static void CreateSphereProbe(MenuCommand command) => CreateProbe(command, "Reflection Probe (Sphere)", true);
+        private static void CreateSphereProbe(MenuCommand command) => CreateProbe(command, "Reflection Probe (Sphere)", true);
 
-        static void CreateProbe(MenuCommand command, string name, bool sphere)
+        private static void CreateProbe(MenuCommand command, string name, bool sphere)
         {
             GameObject go = Place(new GameObject(name), command);
             ReflectionProbe probe = go.AddComponent<ReflectionProbe>();
@@ -142,13 +142,13 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [MenuItem(RenderingMenu + "Wind Zone (Directional)", false, RenderingPriority + 60)]
-        static void CreateDirectionalWindZone(MenuCommand command) => CreateWindZone(command, "Wind Zone", WindZoneMode.Directional);
+        private static void CreateDirectionalWindZone(MenuCommand command) => CreateWindZone(command, "Wind Zone", WindZoneMode.Directional);
 
         [MenuItem(RenderingMenu + "Wind Zone (Spherical)", false, RenderingPriority + 61)]
-        static void CreateSphericalWindZone(MenuCommand command) => CreateWindZone(command, "Wind Zone (Spherical)", WindZoneMode.Spherical);
+        private static void CreateSphericalWindZone(MenuCommand command) => CreateWindZone(command, "Wind Zone (Spherical)", WindZoneMode.Spherical);
 
         // A WindZone with the data that registers it with the pipeline's wind.
-        static void CreateWindZone(MenuCommand command, string name, WindZoneMode mode)
+        private static void CreateWindZone(MenuCommand command, string name, WindZoneMode mode)
         {
             GameObject go = Place(new GameObject(name), command);
             WindZone zone = go.AddComponent<WindZone>();
@@ -159,7 +159,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [MenuItem(RenderingMenu + "Light Probe Group", false, RenderingPriority + 42)]
-        static void CreateLightProbeGroup(MenuCommand command)
+        private static void CreateLightProbeGroup(MenuCommand command)
         {
             GameObject go = Place(new GameObject("Light Probe Group"), command);
             go.AddComponent<LightProbeGroup>();
@@ -167,7 +167,7 @@ namespace InfinityTech.Rendering.Editor
         }
 
         [MenuItem("Assets/Create/Rendering/Infinity/Volume Profile (Defaults)", false, 10)]
-        static void CreateVolumeProfile()
+        private static void CreateVolumeProfile()
         {
             string path = EditorUtility.SaveFilePanelInProject("Create Infinity Volume Profile", "New Infinity Volume Profile", "asset", "Choose a new asset path.");
             if (string.IsNullOrEmpty(path)) return;
@@ -194,7 +194,7 @@ namespace InfinityTech.Rendering.Editor
             return material;
         }
 
-        static GameObject Place(GameObject go, MenuCommand command)
+        private static GameObject Place(GameObject go, MenuCommand command)
         {
             var parent = command?.context as GameObject;
             if (parent != null)
@@ -208,7 +208,7 @@ namespace InfinityTech.Rendering.Editor
             return go;
         }
 
-        static void Finish(GameObject go, string undoName)
+        private static void Finish(GameObject go, string undoName)
         {
             GameObjectUtility.EnsureUniqueNameForSibling(go);
             Undo.RegisterCreatedObjectUndo(go, undoName);

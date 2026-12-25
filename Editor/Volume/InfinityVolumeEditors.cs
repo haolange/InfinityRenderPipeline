@@ -7,15 +7,15 @@ using InfinityTech.Rendering.Pipeline;
 namespace InfinityTech.Rendering.Editor
 {
     [CustomEditor(typeof(ColorGrading))]
-    sealed class ColorGradingEditor : VolumeComponentEditor
+    internal sealed class ColorGradingEditor : VolumeComponentEditor
     {
-        SerializedDataParameter m_Temp;
-        SerializedDataParameter m_Tint;
-        SerializedDataParameter m_Sat, m_Contrast, m_Gamma, m_Gain, m_Offset;
-        SerializedDataParameter m_SatS, m_ContrastS, m_GammaS, m_GainS, m_OffsetS, m_ShadowsMax;
-        SerializedDataParameter m_SatM, m_ContrastM, m_GammaM, m_GainM, m_OffsetM;
-        SerializedDataParameter m_SatH, m_ContrastH, m_GammaH, m_GainH, m_OffsetH, m_HighlightsMin, m_HighlightsMax;
-        SerializedDataParameter m_Blue, m_Expand;
+        private SerializedDataParameter m_Temp;
+        private SerializedDataParameter m_Tint;
+        private SerializedDataParameter m_Sat, m_Contrast, m_Gamma, m_Gain, m_Offset;
+        private SerializedDataParameter m_SatS, m_ContrastS, m_GammaS, m_GainS, m_OffsetS, m_ShadowsMax;
+        private SerializedDataParameter m_SatM, m_ContrastM, m_GammaM, m_GainM, m_OffsetM;
+        private SerializedDataParameter m_SatH, m_ContrastH, m_GammaH, m_GainH, m_OffsetH, m_HighlightsMin, m_HighlightsMax;
+        private SerializedDataParameter m_Blue, m_Expand;
 
         public override void OnEnable()
         {
@@ -86,9 +86,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(FilmTonemap))]
-    sealed class FilmTonemapEditor : VolumeComponentEditor
+    internal sealed class FilmTonemapEditor : VolumeComponentEditor
     {
-        SerializedDataParameter m_Mode, m_Slope, m_Toe, m_Shoulder, m_Black, m_White;
+        private SerializedDataParameter m_Mode, m_Slope, m_Toe, m_Shoulder, m_Black, m_White;
 
         public override void OnEnable()
         {
@@ -118,9 +118,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(Exposure))]
-    sealed class ExposureEditor : VolumeComponentEditor
+    internal sealed class ExposureEditor : VolumeComponentEditor
     {
-        SerializedDataParameter m_Mode, m_Ev, m_Adapt, m_Low, m_High;
+        private SerializedDataParameter m_Mode, m_Ev, m_Adapt, m_Low, m_High;
 
         public override void OnEnable()
         {
@@ -146,9 +146,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(SubsurfaceScattering))]
-    sealed class SubsurfaceScatteringEditor : VolumeComponentEditor
+    internal sealed class SubsurfaceScatteringEditor : VolumeComponentEditor
     {
-        SerializedDataParameter m_Enable, m_Samples;
+        private SerializedDataParameter m_Enable, m_Samples;
 
         public override void OnEnable()
         {
@@ -166,9 +166,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(RayTracingAmbientOcclusion))]
-    sealed class RayTracingAmbientOcclusionEditor : InfinityQualityVolumeEditor
+    internal sealed class RayTracingAmbientOcclusionEditor : InfinityQualityVolumeEditor
     {
-        SerializedDataParameter m_Enable, m_Radius, m_Intensity, m_Rays, m_HalfResolution, m_Sharpness, m_TemporalScale, m_TemporalWeight;
+        private SerializedDataParameter m_Enable, m_Radius, m_Intensity, m_Rays, m_HalfResolution, m_Sharpness, m_TemporalScale, m_TemporalWeight;
 
         public override void OnEnable()
         {
@@ -201,7 +201,7 @@ namespace InfinityTech.Rendering.Editor
             PropertyField(m_TemporalWeight);
         }
 
-        static RTAOSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.RTAO, level);
+        private static RTAOSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.RTAO, level);
 
         protected override void CopyPresetToCustom(EQualityLevel level)
         {
@@ -212,9 +212,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(Bloom))]
-    sealed class BloomEditor : VolumeComponentEditor
+    internal sealed class BloomEditor : VolumeComponentEditor
     {
-        SerializedDataParameter m_Threshold, m_Intensity, m_Scatter;
+        private SerializedDataParameter m_Threshold, m_Intensity, m_Scatter;
         public override void OnEnable()
         {
             var o = new PropertyFetcher<Bloom>(serializedObject);
@@ -231,9 +231,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(Vignette))]
-    sealed class VignetteEditor : VolumeComponentEditor
+    internal sealed class VignetteEditor : VolumeComponentEditor
     {
-        SerializedDataParameter m_Intensity, m_Smoothness;
+        private SerializedDataParameter m_Intensity, m_Smoothness;
         public override void OnEnable()
         {
             var o = new PropertyFetcher<Vignette>(serializedObject);
@@ -248,9 +248,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(FilmGrain))]
-    sealed class FilmGrainEditor : VolumeComponentEditor
+    internal sealed class FilmGrainEditor : VolumeComponentEditor
     {
-        SerializedDataParameter m_Intensity, m_Response;
+        private SerializedDataParameter m_Intensity, m_Response;
         public override void OnEnable()
         {
             var o = new PropertyFetcher<FilmGrain>(serializedObject);
@@ -265,11 +265,11 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(ScreenSpaceReflection))]
-    sealed class ScreenSpaceReflectionEditor : InfinityQualityVolumeEditor
+    internal sealed class ScreenSpaceReflectionEditor : InfinityQualityVolumeEditor
     {
-        SerializedDataParameter m_Enable, m_TraceBehind, m_TowardRay, m_MaxRoughness, m_Fade;
-        SerializedDataParameter m_HalfResolution, m_MirrorRoughness, m_LinearRoughness, m_HiZSteps, m_LinearSteps, m_BinarySteps;
-        SerializedDataParameter m_ResolveSamples, m_Samples, m_ResolveRadius, m_BrdfBias, m_TemporalWeight, m_TemporalScale, m_SpatialPasses;
+        private SerializedDataParameter m_Enable, m_TraceBehind, m_TowardRay, m_MaxRoughness, m_Fade;
+        private SerializedDataParameter m_HalfResolution, m_MirrorRoughness, m_LinearRoughness, m_HiZSteps, m_LinearSteps, m_BinarySteps;
+        private SerializedDataParameter m_ResolveSamples, m_Samples, m_ResolveRadius, m_BrdfBias, m_TemporalWeight, m_TemporalScale, m_SpatialPasses;
         public override void OnEnable()
         {
             var o = new PropertyFetcher<ScreenSpaceReflection>(serializedObject);
@@ -316,7 +316,7 @@ namespace InfinityTech.Rendering.Editor
             QualityField(m_TemporalScale, l => Preset(l).temporalClampScale);
             QualityField(m_SpatialPasses, l => Preset(l).spatialPasses);
         }
-        static SSRSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.SSR, level);
+        private static SSRSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.SSR, level);
         protected override void CopyPresetToCustom(EQualityLevel level)
         {
             SSRSettings preset = Preset(level);
@@ -337,10 +337,10 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(ScreenSpaceIndirectDiffuse))]
-    sealed class ScreenSpaceIndirectDiffuseEditor : InfinityQualityVolumeEditor
+    internal sealed class ScreenSpaceIndirectDiffuseEditor : InfinityQualityVolumeEditor
     {
-        SerializedDataParameter m_Enable, m_DenoiseMode, m_TraceBehind, m_TowardRay, m_Intensity;
-        SerializedDataParameter m_HiZSteps, m_Samples, m_TemporalWeight, m_TemporalScale;
+        private SerializedDataParameter m_Enable, m_DenoiseMode, m_TraceBehind, m_TowardRay, m_Intensity;
+        private SerializedDataParameter m_HiZSteps, m_Samples, m_TemporalWeight, m_TemporalScale;
         public override void OnEnable()
         {
             var o = new PropertyFetcher<ScreenSpaceIndirectDiffuse>(serializedObject);
@@ -369,7 +369,7 @@ namespace InfinityTech.Rendering.Editor
             QualityField(m_TemporalWeight, l => Preset(l).temporalWeight);
             QualityField(m_TemporalScale, l => Preset(l).temporalClampScale);
         }
-        static SSGISettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.SSGI, level);
+        private static SSGISettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.SSGI, level);
         protected override void CopyPresetToCustom(EQualityLevel level)
         {
             SSGISettings preset = Preset(level);
@@ -381,9 +381,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(ScreenSpaceAmbientOcclusion))]
-    sealed class ScreenSpaceAmbientOcclusionEditor : InfinityQualityVolumeEditor
+    internal sealed class ScreenSpaceAmbientOcclusionEditor : InfinityQualityVolumeEditor
     {
-        SerializedDataParameter m_Enable, m_Rays, m_Steps, m_Power, m_Radius, m_Intensity, m_Sharpness, m_TemporalScale, m_TemporalWeight;
+        private SerializedDataParameter m_Enable, m_Rays, m_Steps, m_Power, m_Radius, m_Intensity, m_Sharpness, m_TemporalScale, m_TemporalWeight;
         public override void OnEnable()
         {
             var o = new PropertyFetcher<ScreenSpaceAmbientOcclusion>(serializedObject);
@@ -412,7 +412,7 @@ namespace InfinityTech.Rendering.Editor
             QualityField(m_TemporalScale, l => Preset(l).temporalScale);
             QualityField(m_TemporalWeight, l => Preset(l).temporalWeight);
         }
-        static GTAOSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.GTAO, level);
+        private static GTAOSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.GTAO, level);
         protected override void CopyPresetToCustom(EQualityLevel level)
         {
             GTAOSettings preset = Preset(level);
@@ -425,9 +425,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(VolumetricFog))]
-    sealed class VolumetricFogEditor : InfinityQualityVolumeEditor
+    internal sealed class VolumetricFogEditor : InfinityQualityVolumeEditor
     {
-        SerializedDataParameter m_Enable, m_Density, m_Height, m_Falloff, m_Albedo, m_Aniso, m_Ambient, m_Slices, m_Distance, m_Temporal;
+        private SerializedDataParameter m_Enable, m_Density, m_Height, m_Falloff, m_Albedo, m_Aniso, m_Ambient, m_Slices, m_Distance, m_Temporal;
         public override void OnEnable()
         {
             var o = new PropertyFetcher<VolumetricFog>(serializedObject);
@@ -458,7 +458,7 @@ namespace InfinityTech.Rendering.Editor
             QualityField(m_Slices, l => Preset(l).depthSlices);
             QualityField(m_Temporal, l => Preset(l).temporalWeight);
         }
-        static VolumetricFogSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.VolumetricFog, level);
+        private static VolumetricFogSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.VolumetricFog, level);
         protected override void CopyPresetToCustom(EQualityLevel level)
         {
             VolumetricFogSettings preset = Preset(level);
@@ -468,9 +468,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(VolumetricCloud))]
-    sealed class VolumetricCloudEditor : InfinityQualityVolumeEditor
+    internal sealed class VolumetricCloudEditor : InfinityQualityVolumeEditor
     {
-        SerializedDataParameter m_Enable, m_Bottom, m_Thickness, m_Density, m_Shape, m_Erosion, m_Aniso, m_Silver, m_Spread, m_Ambient, m_Primary, m_Light, m_Temporal;
+        private SerializedDataParameter m_Enable, m_Bottom, m_Thickness, m_Density, m_Shape, m_Erosion, m_Aniso, m_Silver, m_Spread, m_Ambient, m_Primary, m_Light, m_Temporal;
         public override void OnEnable()
         {
             var o = new PropertyFetcher<VolumetricCloud>(serializedObject);
@@ -507,7 +507,7 @@ namespace InfinityTech.Rendering.Editor
             QualityField(m_Light, l => Preset(l).numLightSteps);
             QualityField(m_Temporal, l => Preset(l).temporalWeight);
         }
-        static VolumetricCloudSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.VolumetricCloud, level);
+        private static VolumetricCloudSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.VolumetricCloud, level);
         protected override void CopyPresetToCustom(EQualityLevel level)
         {
             VolumetricCloudSettings preset = Preset(level);
@@ -518,9 +518,9 @@ namespace InfinityTech.Rendering.Editor
     }
 
     [CustomEditor(typeof(ContactShadow))]
-    sealed class ContactShadowEditor : InfinityQualityVolumeEditor
+    internal sealed class ContactShadowEditor : InfinityQualityVolumeEditor
     {
-        SerializedDataParameter m_Enable, m_Steps, m_SunSteps, m_Distance, m_Thickness, m_Intensity, m_Fade;
+        private SerializedDataParameter m_Enable, m_Steps, m_SunSteps, m_Distance, m_Thickness, m_Intensity, m_Fade;
         public override void OnEnable()
         {
             var o = new PropertyFetcher<ContactShadow>(serializedObject);
@@ -545,7 +545,7 @@ namespace InfinityTech.Rendering.Editor
             QualityField(m_Steps, l => Preset(l).numSteps);
             QualityField(m_SunSteps, l => Preset(l).sunNumSteps);
         }
-        static ContactShadowSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.ContactShadow, level);
+        private static ContactShadowSettings Preset(EQualityLevel level) => QualityPresets.Select(QualityPresets.ContactShadow, level);
         protected override void CopyPresetToCustom(EQualityLevel level)
         {
             ContactShadowSettings preset = Preset(level);

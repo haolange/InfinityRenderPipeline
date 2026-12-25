@@ -165,7 +165,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        static AtmosphereParameter ValidParameter()
+        private static AtmosphereParameter ValidParameter()
         {
             return new AtmosphereParameter
             {

@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.Editor
     [SupportedOnRenderPipeline(typeof(InfinityRenderPipelineAsset))]
     public sealed class InfinityLightingEnvironmentSection : LightingWindowEnvironmentSection
     {
-        SerializedObject m_Asset;
+        private SerializedObject m_Asset;
 
         public override void OnInspectorGUI()
         {

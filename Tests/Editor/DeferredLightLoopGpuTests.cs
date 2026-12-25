@@ -16,17 +16,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class DeferredLightLoopGpuTests
     {
-        struct ShadowSlice
+        private struct ShadowSlice
         {
             public Vector4 rect, depth, moments, originSize, axisU, axisV;
         }
-        struct ProbeRecord
+        private struct ProbeRecord
         {
             public Vector4 row0, row1, row2, extents, capture, projection, parameters;
         }
         // The production light loop checks aggregate contribution across words; the exact-index probe and normal multi-tile frames complement it.
-        static readonly int[] s_LocalCounts = { 0, 1, 31, 32, 33, 63, 64, 65 };
-        static readonly float[] s_Occlusions = { 1.0f, 0.25f, 0.0f };
+        private static readonly int[] s_LocalCounts = { 0, 1, 31, 32, 33, 63, 64, 65 };
+        private static readonly float[] s_Occlusions = { 1.0f, 0.25f, 0.0f };
 
         [UnityTest]
         public IEnumerator EmissionUsesThePixelStencilEvenWithAStalePassEnable([Values(false, true)] bool deferred, [Values(false, true)] bool mapped)
@@ -303,7 +303,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.Less(ssrBackfaceSpec, 1e-4f, "SSR directional occlusion=1 blocks fallback IBL even when shaded confidence=0");
         }
 
-        static void AssertUniform(Color[] pixels, float expected, float tolerance, string label)
+        private static void AssertUniform(Color[] pixels, float expected, float tolerance, string label)
         {
             foreach (Color pixel in pixels)
             {
@@ -315,7 +315,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // The sideband is RGBA8: the share quantizes once to 1/255; G, B and A pass through untouched.
-        static void AssertUniformRatio(Color[] sideband, float expected, string label)
+        private static void AssertUniformRatio(Color[] sideband, float expected, string label)
         {
             foreach (Color pixel in sideband)
             {
@@ -327,7 +327,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // The production split-sum table, produced by the pipeline's own kernel so the expectations follow the shading model.
-        static RenderTexture ShadingLookup(List<UnityEngine.Object> owned)
+        private static RenderTexture ShadingLookup(List<UnityEngine.Object> owned)
         {
             var compute = AssetDatabase.LoadAssetAtPath<ComputeShader>("Packages/com.infinity.render-pipeline/Shaders/Pass/Lighting/Compute_ShadingLookup.compute");
             Assert.IsNotNull(compute);
@@ -344,7 +344,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         // One deferred dispatch: every pixel shares the same surface, geometry color and sideband.
-        sealed class Fixture
+        private sealed class Fixture
         {
             // Light channel 0 (high nibble), no profile.
             internal const float SidebandAlpha = 16.0f / 255.0f;
@@ -368,7 +368,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             internal uint stencil = 2;
         }
 
-        struct Result
+        private struct Result
         {
             internal Color[][] color;
             internal Color[] sideband;
@@ -376,7 +376,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         // Records one deferred draw per weight case and hands the readbacks to complete. A readback that does not finish
         // in time keeps the fixture's targets alive (they are not destroyed under a pending GPU copy).
-        static IEnumerator Dispatch(Fixture fixture, Action<Result> complete)
+        private static IEnumerator Dispatch(Fixture fixture, Action<Result> complete)
         {
             int localCount = fixture.localCount;
             bool weightCases = fixture.weightCases;

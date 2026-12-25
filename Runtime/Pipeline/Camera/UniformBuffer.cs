@@ -16,11 +16,11 @@ namespace InfinityTech.Rendering.Pipeline
     /// </summary>
     internal sealed class UniformBuffer<T> : IDisposable where T : unmanaged
     {
-        static readonly int s_NameID = Shader.PropertyToID(typeof(T).Name);
-        static readonly int s_Size = UnsafeUtility.SizeOf<T>();
+        private static readonly int s_NameID = Shader.PropertyToID(typeof(T).Name);
+        private static readonly int s_Size = UnsafeUtility.SizeOf<T>();
 
-        readonly GraphicsBuffer m_Buffer;
-        readonly T[] m_Staging = new T[1];
+        private readonly GraphicsBuffer m_Buffer;
+        private readonly T[] m_Staging = new T[1];
 
         internal UniformBuffer()
         {

@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class RenderGraphViewerTests
     {
-        struct ViewerPassData { public RGTextureHandle textureHandle; }
+        private struct ViewerPassData { public RGTextureHandle textureHandle; }
 
         [Test]
         public void CaptureProvenance_DistinguishesPersistentImportFromMissingProducer()
@@ -49,12 +49,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 UnityEngine.Object.DestroyImmediate(texture);
             }
         }
-        const string StopMessage = "Viewer contract stops before GPU submission.";
+        private const string StopMessage = "Viewer contract stops before GPU submission.";
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static void StopBeforeSubmit() => throw new InvalidOperationException(StopMessage);
+        private static void StopBeforeSubmit() => throw new InvalidOperationException(StopMessage);
 
-        static TextureDescriptor Descriptor(string name, int size)
+        private static TextureDescriptor Descriptor(string name, int size)
         {
             return new TextureDescriptor(size, size)
             {

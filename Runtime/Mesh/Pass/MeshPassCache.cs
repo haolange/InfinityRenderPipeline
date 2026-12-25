@@ -66,7 +66,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public int eligibleEntityCount;
     }
 
-    struct PendingEntityTransition
+    internal struct PendingEntityTransition
     {
         public byte oldHasAny;
         public int newSet;
@@ -84,29 +84,29 @@ namespace InfinityTech.Rendering.MeshPipeline
         public readonly MeshPassDesc desc;
         internal readonly ProfilingSampler passSampler;
         internal readonly ProfilerMarker scheduleMarker, completeMarker, uploadMarker, drawMarker;
-        readonly uint m_RouteMask;
-        NativeList<int> m_ElementToCommand;
-        NativeList<PassElementSetInfo> m_SetInfo;
-        NativeList<MeshDrawCommand> m_Commands;
-        NativeList<uint3> m_CommandGeometry;
-        readonly List<MeshDrawCommandBinding> m_Bindings = new List<MeshDrawCommandBinding>(64);
-        NativeParallelHashMap<MeshDrawCommandKey, int> m_Lookup;
-        NativeList<int> m_FreeCommands;
-        NativeList<int> m_RebuildSets;
-        NativeList<PassElementSetInfo> m_RebuildOldInfo;
-        NativeList<PendingEntityTransition> m_EntityTransitions;
-        NativeParallelHashMap<int, int> m_EligibleDelta;
-        NativeParallelHashMap<int, byte> m_SeenRebuildSets;
-        NativeList<int> m_CommandOrder;
-        uint m_CommandOrderRevision = uint.MaxValue;
-        uint m_SetTableRevision;
-        uint m_UploadedSetTableRevision = uint.MaxValue;
-        readonly Dictionary<ShaderState, int> m_StateRanks = new Dictionary<ShaderState, int>(16);
-        readonly Dictionary<MeshDrawCommandKey, MeshDrawCommandBinding> m_Prepared = new Dictionary<MeshDrawCommandKey, MeshDrawCommandBinding>(16);
-        int m_ShaderEpoch;
-        BufferHandle m_ElementToCommandBufferHandle;
-        int m_ElementToCommandCapacity;
-        bool m_Disposed;
+        private readonly uint m_RouteMask;
+        private NativeList<int> m_ElementToCommand;
+        private NativeList<PassElementSetInfo> m_SetInfo;
+        private NativeList<MeshDrawCommand> m_Commands;
+        private NativeList<uint3> m_CommandGeometry;
+        private readonly List<MeshDrawCommandBinding> m_Bindings = new List<MeshDrawCommandBinding>(64);
+        private NativeParallelHashMap<MeshDrawCommandKey, int> m_Lookup;
+        private NativeList<int> m_FreeCommands;
+        private NativeList<int> m_RebuildSets;
+        private NativeList<PassElementSetInfo> m_RebuildOldInfo;
+        private NativeList<PendingEntityTransition> m_EntityTransitions;
+        private NativeParallelHashMap<int, int> m_EligibleDelta;
+        private NativeParallelHashMap<int, byte> m_SeenRebuildSets;
+        private NativeList<int> m_CommandOrder;
+        private uint m_CommandOrderRevision = uint.MaxValue;
+        private uint m_SetTableRevision;
+        private uint m_UploadedSetTableRevision = uint.MaxValue;
+        private readonly Dictionary<ShaderState, int> m_StateRanks = new Dictionary<ShaderState, int>(16);
+        private readonly Dictionary<MeshDrawCommandKey, MeshDrawCommandBinding> m_Prepared = new Dictionary<MeshDrawCommandKey, MeshDrawCommandBinding>(16);
+        private int m_ShaderEpoch;
+        private BufferHandle m_ElementToCommandBufferHandle;
+        private int m_ElementToCommandCapacity;
+        private bool m_Disposed;
 
         public int memberEntityCount
         {
@@ -240,7 +240,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        bool ElementQualifies(MeshWorld world, in MeshElementSetElement element, out MeshDrawCommandKey key)
+        private bool ElementQualifies(MeshWorld world, in MeshElementSetElement element, out MeshDrawCommandKey key)
         {
             key = default;
             if (element.materialIndex < 0)
@@ -309,7 +309,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void AddEligibleDelta(int setIndex, int delta)
+        private void AddEligibleDelta(int setIndex, int delta)
         {
             if (m_EligibleDelta.TryGetValue(setIndex, out int existing))
             {
@@ -323,7 +323,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_EligibleDelta.Add(setIndex, delta);
         }
 
-        void MarkRebuildSet(int setIndex)
+        private void MarkRebuildSet(int setIndex)
         {
             if (m_SeenRebuildSets.Count() >= m_SeenRebuildSets.Capacity)
             {
@@ -333,7 +333,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_RebuildSets.Add(setIndex);
         }
 
-        void PrepareCandidateSet(MeshWorld world, int setIndex, bool explicitlyDirty, ref int newCommands)
+        private void PrepareCandidateSet(MeshWorld world, int setIndex, bool explicitlyDirty, ref int newCommands)
         {
             if (m_SeenRebuildSets.ContainsKey(setIndex))
             {
@@ -373,7 +373,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        void ClearPendingState()
+        private void ClearPendingState()
         {
             m_Prepared.Clear();
             m_RebuildSets.Clear();
@@ -581,7 +581,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
-        int AcquireCommand(in MeshDrawCommandKey key, in MeshDrawCommandBinding binding)
+        private int AcquireCommand(in MeshDrawCommandKey key, in MeshDrawCommandBinding binding)
         {
             int command;
             if (m_Lookup.TryGetValue(key, out command))
@@ -624,7 +624,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             return command;
         }
 
-        void ReleaseCommand(int command)
+        private void ReleaseCommand(int command)
         {
             MeshDrawCommand record = m_Commands[command];
             record.refCount--;
@@ -639,7 +639,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_Commands[command] = record;
         }
 
-        MeshDrawCommandBinding Resolve(MeshWorld world, in MeshDrawCommandKey key)
+        private MeshDrawCommandBinding Resolve(MeshWorld world, in MeshDrawCommandKey key)
         {
             MeshSection section = world.sections[key.section];
             MeshMaterial record = world.materials[key.material];
@@ -671,7 +671,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             };
         }
 
-        ulong StateKey(in MeshDrawCommandBinding binding, in MeshDrawCommandKey key)
+        private ulong StateKey(in MeshDrawCommandBinding binding, in MeshDrawCommandKey key)
         {
             var state = new ShaderState { shader = UnityEntityId.ToUInt64(binding.material.shader), pass = binding.passIndex };
             if (!m_StateRanks.TryGetValue(state, out int rank))
@@ -716,7 +716,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_CommandOrderRevision = uint.MaxValue;
         }
 
-        struct StateKeyOrder : IComparer<int>
+        private struct StateKeyOrder : IComparer<int>
         {
             public NativeArray<MeshDrawCommand> commands;
             public int Compare(int a, int b)
@@ -768,7 +768,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         // A buffer still read by submitted GPU work is replaced, not written.
-        static void Ensure(ResourcePool pool, ref BufferHandle bufferHandle, ref int capacity, int needed, int stride, string name)
+        private static void Ensure(ResourcePool pool, ref BufferHandle bufferHandle, ref int capacity, int needed, int stride, string name)
         {
             if (bufferHandle.buffer != null && capacity >= needed && pool.CanWriteBuffer(bufferHandle))
             {

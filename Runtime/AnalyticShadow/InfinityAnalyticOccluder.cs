@@ -17,30 +17,30 @@ namespace InfinityTech.Rendering.AnalyticShadow
         internal static readonly ComponentRegistry<InfinityAnalyticOccluder> s_Registry =
             new ComponentRegistry<InfinityAnalyticOccluder>();
 
-        [SerializeField] ESpatialVolumeKind m_Shape = ESpatialVolumeKind.Sphere;
-        [SerializeField] Vector3 m_CenterOffset = Vector3.zero;
-        [SerializeField] Vector3 m_HalfExtents = new Vector3(0.5f, 1.0f, 0.5f);
+        [SerializeField] private ESpatialVolumeKind m_Shape = ESpatialVolumeKind.Sphere;
+        [SerializeField] private Vector3 m_CenterOffset = Vector3.zero;
+        [SerializeField] private Vector3 m_HalfExtents = new Vector3(0.5f, 1.0f, 0.5f);
         [Min(0.01f)]
-        [SerializeField] float m_Radius = 0.5f;
+        [SerializeField] private float m_Radius = 0.5f;
 
-        [SerializeField] bool m_CastIndirectOcclusion = true;
+        [SerializeField] private bool m_CastIndirectOcclusion = true;
         [Range(0.0f, 1.0f)]
-        [SerializeField] float m_IndirectStrength = 1.0f;
+        [SerializeField] private float m_IndirectStrength = 1.0f;
         [Min(0.05f)]
-        [SerializeField] float m_IndirectFalloffDistance = 3.0f;
+        [SerializeField] private float m_IndirectFalloffDistance = 3.0f;
 
-        [SerializeField] bool m_CastDirectShadow = true;
+        [SerializeField] private bool m_CastDirectShadow = true;
         [Range(0.0f, 1.0f)]
-        [SerializeField] float m_DirectStrength = 1.0f;
+        [SerializeField] private float m_DirectStrength = 1.0f;
         [Range(0.01f, 1.0f)]
-        [SerializeField] float m_DirectSoftness = 0.2f;
+        [SerializeField] private float m_DirectSoftness = 0.2f;
         [Min(0.1f)]
-        [SerializeField] float m_DirectMaxDistance = 12.0f;
+        [SerializeField] private float m_DirectMaxDistance = 12.0f;
 
-        [SerializeField] ERenderingLayer m_RenderingLayerMask = ERenderingLayer.Everything;
+        [SerializeField] private ERenderingLayer m_RenderingLayerMask = ERenderingLayer.Everything;
 
-        ulong m_RegistryId;
-        bool m_Registered;
+        private ulong m_RegistryId;
+        private bool m_Registered;
 
         public ESpatialVolumeKind shape
         {
@@ -114,7 +114,7 @@ namespace InfinityTech.Rendering.AnalyticShadow
             set => m_RenderingLayerMask = value;
         }
 
-        void OnEnable()
+        private void OnEnable()
         {
             if (!m_Registered)
             {
@@ -124,7 +124,7 @@ namespace InfinityTech.Rendering.AnalyticShadow
             }
         }
 
-        void OnDisable()
+        private void OnDisable()
         {
             if (m_Registered)
             {
@@ -133,7 +133,7 @@ namespace InfinityTech.Rendering.AnalyticShadow
             }
         }
 
-        void OnValidate()
+        private void OnValidate()
         {
             m_Radius = Mathf.Max(m_Radius, 0.01f);
             m_HalfExtents = Vector3.Max(m_HalfExtents, new Vector3(0.01f, 0.01f, 0.01f));
@@ -193,7 +193,7 @@ namespace InfinityTech.Rendering.AnalyticShadow
 
         /// <summary>
         /// Computes the world-space shadow-receiver influence bounds extruded away from a light source.
-        /// Direct shadow influence extends far beyond geometry bounds along the light ray (PRD §8.4).
+        /// Direct shadow influence extends far beyond geometry bounds along the light ray.
         /// </summary>
         internal static SpatialBounds ComputeDirectShadowBounds(in SpatialBounds geometryBounds, float3 toLightDirectionWS,
             float softness, float maxShadowDistance)
@@ -230,7 +230,7 @@ namespace InfinityTech.Rendering.AnalyticShadow
         }
 
 #if UNITY_EDITOR
-        void OnDrawGizmosSelected()
+        private void OnDrawGizmosSelected()
         {
             SpatialBounds geom = ComputeGeometryBounds();
             Gizmos.color = new Color(0.25f, 0.85f, 0.95f, 0.8f);

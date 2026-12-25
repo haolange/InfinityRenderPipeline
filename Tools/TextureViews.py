@@ -24,7 +24,7 @@ namespace InfinityTech.Rendering.RenderGraph
 {
     internal static partial class TextureViewBindings
     {
-        static readonly Dictionary<int,int> s_ViewIDs = new Dictionary<int,int>
+        private static readonly Dictionary<int,int> s_ViewIDs = new Dictionary<int,int>
         {
 '''
     cs += ''.join('            { Shader.PropertyToID("'+n+'"), Shader.PropertyToID("'+n+'_InfinityView") },\n' for n in names)

@@ -14,7 +14,8 @@
 // Screen-space Burley diffusion of skin. Only pixels with the subsurface stencil bit run; the sideband's low nibble names
 // their profile (1..15) and its R the diffuse share of Scene Color. RasterSubsurfaceExtract writes D = SceneColor · R to
 // the irradiance target; RasterSubsurfaceScatter blurs D within one profile and blends Out = t·blur(D) + Dst·(1 − t·R),
-// so the diffuse it removes is exactly the diffuse it blurred. Specular and emission stay where they are.
+// so what it removes is exactly what it blurred. R is a luminance share, so D also holds that share of the pixel's
+// specular and emission.
 
 Texture2D<float> SRV_DepthTexture;
 Texture2D SRV_GBufferTextureB;

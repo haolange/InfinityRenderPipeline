@@ -6,9 +6,9 @@ namespace InfinityTech.Rendering.Editor
 {
     public static class InfinityInspectorGUI
     {
-        const float MinCascadeSplitGap = 0.01f;
+        private const float MinCascadeSplitGap = 0.01f;
 
-        static readonly Color[] s_CascadeColors =
+        private static readonly Color[] s_CascadeColors =
         {
             new Color(0.24f, 0.56f, 0.90f, 0.85f),
             new Color(0.26f, 0.72f, 0.52f, 0.85f),
@@ -16,11 +16,11 @@ namespace InfinityTech.Rendering.Editor
             new Color(0.82f, 0.36f, 0.36f, 0.85f)
         };
 
-        static readonly int s_CascadeSplitControlHash = "InfinityCascadeSplitBar".GetHashCode();
-        static int s_ActiveCascadeHandle = -1;
-        static GUIStyle s_CenteredWhiteMiniLabel;
+        private static readonly int s_CascadeSplitControlHash = "InfinityCascadeSplitBar".GetHashCode();
+        private static int s_ActiveCascadeHandle = -1;
+        private static GUIStyle s_CenteredWhiteMiniLabel;
 
-        static GUIStyle CenteredWhiteMiniLabel
+        private static GUIStyle CenteredWhiteMiniLabel
         {
             get
             {
@@ -284,7 +284,7 @@ namespace InfinityTech.Rendering.Editor
             return ratios.x > 0.0f && ratios.y > ratios.x && ratios.z > ratios.y && ratios.z < 1.0f;
         }
 
-        static void SetCascadeSplitRatio(ref Vector3 ratios, int index, int cascadeCount, float rawValue)
+        private static void SetCascadeSplitRatio(ref Vector3 ratios, int index, int cascadeCount, float rawValue)
         {
             float min = index == 0 ? MinCascadeSplitGap : ratios[index - 1] + MinCascadeSplitGap;
             float max = 1.0f - (3 - index) * MinCascadeSplitGap;

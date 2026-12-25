@@ -155,8 +155,8 @@ namespace InfinityTech.Rendering.LightPipeline
         public int LocalTileCount256 { get; private set; }
         public int LocalTileCount128OrSmaller { get; private set; }
 
-        readonly ShadowAtlasLayout m_FrameLayout = new ShadowAtlasLayout();
-        readonly ShadowResolutionHistory m_ResolutionHistory = new ShadowResolutionHistory();
+        private readonly ShadowAtlasLayout m_FrameLayout = new ShadowAtlasLayout();
+        private readonly ShadowResolutionHistory m_ResolutionHistory = new ShadowResolutionHistory();
         public LocalShadowSlice[] LocalSlices = Array.Empty<LocalShadowSlice>();
         public Matrix4x4[] LocalMatrices = Array.Empty<Matrix4x4>();
         public LocalShadowSliceGPU[] LocalGPU = Array.Empty<LocalShadowSliceGPU>();
@@ -258,10 +258,10 @@ namespace InfinityTech.Rendering.LightPipeline
         // minTileResolution tile while the light count and the atlas area allow, so a light is dropped only when even the
         // smallest tiles do not fit. Then upgrades: each admitted light takes the largest power-of-two tier up to its
         // desired one whose extra area still fits; a light that cannot reach its tier does not stop later ones.
-        readonly struct ShadowBudgetComparer : System.Collections.Generic.IComparer<int>
+        private readonly struct ShadowBudgetComparer : System.Collections.Generic.IComparer<int>
         {
-            readonly NativeArray<float> m_Scores;
-            readonly NativeArray<int> m_Records;
+            private readonly NativeArray<float> m_Scores;
+            private readonly NativeArray<int> m_Records;
             internal ShadowBudgetComparer(NativeArray<float> scores, NativeArray<int> records)
             {
                 m_Scores = scores;
@@ -274,10 +274,10 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        readonly struct ShadowTierPackComparer : System.Collections.Generic.IComparer<int>
+        private readonly struct ShadowTierPackComparer : System.Collections.Generic.IComparer<int>
         {
-            readonly NativeArray<int> m_Resolutions;
-            readonly NativeArray<int> m_Indices;
+            private readonly NativeArray<int> m_Resolutions;
+            private readonly NativeArray<int> m_Indices;
             internal ShadowTierPackComparer(NativeArray<int> resolutions, NativeArray<int> indices)
             {
                 m_Resolutions = resolutions;
@@ -369,7 +369,7 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // cos(45°): the half angle past which a spot's reference plane stops approaching the light.
-        const float ReferenceCosine = 0.70710678f;
+        private const float ReferenceCosine = 0.70710678f;
 
         // The world-space half extent a local shadow tile must resolve. A spot's perspective tile spans 2·h·tan(half angle) at
         // axial distance h, so the reference plane sits at range·cos(half angle) up to 45° (the cone's end cap, where the
@@ -403,7 +403,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return range;
         }
 
-        static float ComputeProjectedPixels(in LightRecord record, Camera camera, float distance, int minTileResolution, int localRes)
+        private static float ComputeProjectedPixels(in LightRecord record, Camera camera, float distance, int minTileResolution, int localRes)
         {
             float extent = ProjectedExtent(record);
             float screenHeight = camera != null ? math.max(1f, camera.pixelHeight) : 1080f;
@@ -426,9 +426,9 @@ namespace InfinityTech.Rendering.LightPipeline
             return math.clamp(coverage * screenHeight, minTileResolution, localRes);
         }
 
-        static readonly Plane[] s_CullingPlanes = new Plane[6];
+        private static readonly Plane[] s_CullingPlanes = new Plane[6];
 
-        void AllocateLocal(
+        private void AllocateLocal(
             NativeList<LightRecord> records,
             in CullingResults cullingResults,
             InfinityAdditionalLightData[] additionalData,
@@ -735,9 +735,9 @@ namespace InfinityTech.Rendering.LightPipeline
             cachedSampling.Dispose();
         }
 
-        const int MaxLocalFaces = 6;
+        private const int MaxLocalFaces = 6;
 
-        static int FaceCount(int cachedFaceCount, in LightRecord record)
+        private static int FaceCount(int cachedFaceCount, in LightRecord record)
             => cachedFaceCount != 0 ? cachedFaceCount : LightRecordPack.LocalShadowSliceCount(record);
 
         internal static bool IsPackedBelowDesiredTier(int packedResolution, int desiredResolution)
@@ -758,7 +758,7 @@ namespace InfinityTech.Rendering.LightPipeline
             return math.saturate((shadowDistance - nearest) / (0.1f * shadowDistance));
         }
 
-        bool IsLocalShadowCandidate(in LightRecord record, in CullingResults cullingResults, Camera camera, int tileResolution, float guardTexels)
+        private bool IsLocalShadowCandidate(in LightRecord record, in CullingResults cullingResults, Camera camera, int tileResolution, float guardTexels)
         {
             if (record.IsDirectional || record.visibleLightIndex < 0 || LightRecordPack.LocalShadowSliceCount(record) <= 0)
             {
@@ -835,8 +835,8 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // Cube faces in SelectPointShadowFace order: +X, -X, +Y, -Y, +Z, -Z.
-        static readonly Vector3[] s_FaceForward = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
-        static readonly Vector3[] s_FaceUp = { Vector3.up, Vector3.up, Vector3.back, Vector3.forward, Vector3.up, Vector3.up };
+        private static readonly Vector3[] s_FaceForward = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
+        private static readonly Vector3[] s_FaceUp = { Vector3.up, Vector3.up, Vector3.back, Vector3.forward, Vector3.up, Vector3.up };
 
         // The view and projection of one local shadow tile, built from the record's shape flags.
         internal static LocalShadowViewProjection LocalShadowFrustum(in LightRecord record, Light light, int face, int tileResolution, float guardTexels)
@@ -914,13 +914,13 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // Unity view space looks down -Z.
-        static Matrix4x4 WorldToView(Vector3 position, Vector3 forward, Vector3 up)
+        private static Matrix4x4 WorldToView(Vector3 position, Vector3 forward, Vector3 up)
         {
             Matrix4x4 lookAt = Matrix4x4.TRS(position, Quaternion.LookRotation(forward, up), new Vector3(1, 1, -1));
             return lookAt.inverse;
         }
 
-        static ShadowSplitData CullingSplit(Matrix4x4 cullingMatrix, float near)
+        private static ShadowSplitData CullingSplit(Matrix4x4 cullingMatrix, float near)
         {
             var split = new ShadowSplitData();
             Plane[] planes = s_CullingPlanes;
@@ -935,9 +935,9 @@ namespace InfinityTech.Rendering.LightPipeline
             return split;
         }
 
-        static Matrix4x4 MakeShadowMatrix(Matrix4x4 projection, Matrix4x4 view) => GL.GetGPUProjectionMatrix(projection, true) * view;
+        private static Matrix4x4 MakeShadowMatrix(Matrix4x4 projection, Matrix4x4 view) => GL.GetGPUProjectionMatrix(projection, true) * view;
 
-        void EnsureLocalCapacity(int sliceCount)
+        private void EnsureLocalCapacity(int sliceCount)
         {
             if (LocalSlices.Length < sliceCount)
             {

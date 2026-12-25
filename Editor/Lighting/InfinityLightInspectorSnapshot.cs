@@ -7,12 +7,12 @@ namespace InfinityTech.Component.Editor
     internal sealed class InfinityLightInspectorSnapshot : ScriptableObject
     {
         internal const float UnlimitedDistance = 0f;
-        [SerializeField] LightSourceShape m_Shape;
-        [SerializeField] EShadowFilter m_ShadowFilter;
-        [SerializeField] EShadowUpdateMode m_ShadowUpdateMode;
+        [SerializeField] private LightSourceShape m_Shape;
+        [SerializeField] private EShadowFilter m_ShadowFilter;
+        [SerializeField] private EShadowUpdateMode m_ShadowUpdateMode;
         [Tooltip(InfinityAdditionalLightData.ShadowDistanceTooltip)]
-        [SerializeField] float m_ShadowDistance;
-        [SerializeField] ELightIntensityEditMode m_IntensityEditMode = ELightIntensityEditMode.PhysicallyBased;
+        [SerializeField] private float m_ShadowDistance;
+        [SerializeField] private ELightIntensityEditMode m_IntensityEditMode = ELightIntensityEditMode.PhysicallyBased;
 
         public ERenderingLayer lightLayer;
         public float diffuse;
