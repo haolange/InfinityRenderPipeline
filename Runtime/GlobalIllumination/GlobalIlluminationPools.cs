@@ -117,22 +117,34 @@ namespace InfinityTech.Rendering.GlobalIllumination
         }
 
         /// <summary>
-        /// The formats of the field: RGBA16 float, B10G11R11, RGBA8 (UNorm and SNorm) in 3D and 2D, RG8, R8 and R32_UInt, each
-        /// sampled and written by compute on every graphics API. Null when all are supported, else the first missing one.
+        /// The formats of the field and the usage each needs on every graphics API. Null when all are supported, else the
+        /// first missing one.
         /// </summary>
         public static string ResolveUnsupportedFormat()
         {
             GraphicsFormat[] formats =
             {
-                GraphicsFormat.R16G16B16A16_SFloat, GraphicsFormat.B10G11R11_UFloatPack32, GraphicsFormat.R8G8B8A8_UNorm, GraphicsFormat.R8G8B8A8_SNorm,
-                GraphicsFormat.R8G8_UNorm, GraphicsFormat.R8_UNorm, GraphicsFormat.R32_UInt,
+                GraphicsFormat.R16G16B16A16_SFloat, GraphicsFormat.R8G8B8A8_UNorm, GraphicsFormat.R8G8B8A8_SNorm,
+                GraphicsFormat.R8G8_UNorm, GraphicsFormat.R8_UNorm,
             };
             foreach (GraphicsFormat format in formats)
             {
-                if (!SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.LoadStore) || !SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.Sample))
+                if (!SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.LoadStore | GraphicsFormatUsage.Sample))
                 {
                     return format.ToString();
                 }
+            }
+            // Match the pipeline's Scene Color capability: Unity can report Sample false for B10G11R11 even when it samples.
+            const GraphicsFormat hdr = GraphicsFormat.B10G11R11_UFloatPack32;
+            if (!SystemInfo.IsFormatSupported(hdr, GraphicsFormatUsage.Render | GraphicsFormatUsage.LoadStore))
+            {
+                return hdr.ToString();
+            }
+            // Page-table reads use integer Load, not a texture sampler.
+            const GraphicsFormat pageTable = GraphicsFormat.R32_UInt;
+            if (!SystemInfo.IsFormatSupported(pageTable, GraphicsFormatUsage.LoadStore))
+            {
+                return pageTable.ToString();
             }
             return null;
         }
