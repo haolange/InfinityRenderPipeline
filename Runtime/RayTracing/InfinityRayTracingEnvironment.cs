@@ -390,7 +390,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        public void SyncGeometry(MeshWorld world, NativeRendererTable natives)
+        internal void SyncGeometry(MeshWorld world, NativeRendererTable natives)
         {
             if (!IsReady)
             {
