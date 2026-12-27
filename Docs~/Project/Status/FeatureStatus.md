@@ -54,7 +54,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Decals: DBuffer, GBuffer and clustered | Image 2026-12-09 `a27ddee4` | Image 2026-12-06 | |
 | Light shapes, units and Inspector | Image 2026-11-25 | Tests, two failures | HDRP window comparison. Prefab partial Apply and Revert, reentrant Undo rollback, Undo of the first Scene handle edit. Half-ULP decoding of `RG16F` normals |
 | `InfinityAdditionalLightData` as the only light | Static | Static | The image of each light type is unchanged. `Tools/AssetUpgrade~` on the Example project, a second Apply without changes. `Tests/Editor/Fixtures/LightInspector.prefab` still holds the old fields |
-| Global Illumination: bake, solver, visibility, runtime transport, reflections | Tests 2026-12-28 `2697b6f5`, ShadowMap；本机资源迁移已验证 | Static | Furnace 有暗斑；画面验收和 GI log 中其余检查未完成。既有项目 Graphics Settings 需显式迁移；旧烘焙需重做 |
+| Global Illumination: bake, solver, visibility, runtime transport, reflections | Tests 2026-12-28 `02e4ebb5`, ShadowMap（208/208）；本机资源迁移及 Metal 原生合批遮挡对照 | Static | Furnace 有暗斑；RT cooked owner 尚未映射；GI log 其余检查未完成。既有项目需显式迁移资源并重烘焙 |
 | Lightmapper delegate | Image 2026-10-23 | — | |
 | Light cookies and IES | Image 2026-11-15 `10d2360` | Tests | |
 | Clustered light list | Image 2026-11-17 | Tests | |
