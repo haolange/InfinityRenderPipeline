@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Core;
+using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.RenderGraph;
 
 namespace InfinityTech.Rendering.Pipeline
@@ -34,7 +35,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static void FilterArrayToArray<TCommands>(in TCommands commands, in ComputeKernel kernel, Texture source,
             RGTextureHandle targetHandle, int size, int mip, float roughness, int baseSlice, int samples) where TCommands : struct, IComputeCommands
         {
-            commands.SetComputeTextureParam(kernel.shader, kernel.index, s_ArraySource, source);
+            commands.SetComputeTextureParam(kernel.shader, kernel.index, s_ArraySource, source, TextureView.Whole(source));
             FilterArray(commands, kernel, source.width, targetHandle, size, mip, roughness, baseSlice, samples);
         }
 
