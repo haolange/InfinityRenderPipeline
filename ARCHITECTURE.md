@@ -381,7 +381,7 @@ Readers do not subscribe to changes; they compare revisions:
 
 ### Pass
 
-The pass table is pipeline data (R1): `PipelineCapabilities.meshPasses` reaches the world at construction, and a `MeshPassId` is an index into it. The mesh code never names a pass; the desktop table is `InfinityMeshPasses`. Lighting learns which entry holds the casters from `PipelineCapabilities.shadowCasterPass`.
+The pass table is pipeline data (R1): `PipelineCapabilities.meshPasses` reaches the world at construction, and a `MeshPassId` is an index into it. The mesh code never names a pass; the desktop table is `InfinityMeshPasses`. Lighting learns which entry holds the casters from `PipelineCapabilities.shadowCasterPass`. 每个表项的 profiling token 唯一；不同筛选条件的表项可以共用同一个 shader LightMode。
 
 An entity is in a pass when it has the flags the pass requires and its element set has an element that pass draws. That is evaluated from the entity and the set, and no per-entity result is stored, so spawning an entity whose set the pass already draws changes no command and uploads no pass table.
 
