@@ -409,9 +409,7 @@ uint BrickSlotOfTexel(uint3 texel)
 int ShadingPageSlot(int3 coord)
 {
     int slot = PageSlotOf(SRV_GlobalIlluminationPageTable[PageTableTexel(coord)], coord);
-    uint pageCapacity, pageStride;
-    SRV_GlobalIlluminationPages.GetDimensions(pageCapacity, pageStride);
-    if (slot < 0 || (uint)slot >= pageCapacity)
+    if (slot < 0 || (uint)slot >= frameParams.y)
     {
         return -1;
     }

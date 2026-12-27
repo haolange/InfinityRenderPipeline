@@ -421,9 +421,7 @@ void DebugViewGlobalIllumination(uint3 id : SV_DispatchThreadID)
     {
         int3 coord = PageCoordOf(positionWS);
         int slot = PageSlotOf(SRV_GlobalIlluminationPageTable[PageTableTexel(coord)], coord);
-        uint pageCapacity, pageStride;
-        SRV_GlobalIlluminationPages.GetDimensions(pageCapacity, pageStride);
-        if (slot >= 0 && (uint)slot < pageCapacity && SRV_GlobalIlluminationPages[slot].coordPacked == PackPageCoord(coord))
+        if (slot >= 0 && (uint)slot < frameParams.y && SRV_GlobalIlluminationPages[slot].coordPacked == PackPageCoord(coord))
         {
             uint flags = SRV_GlobalIlluminationPages[slot].flags;
             color = (flags & PROBE_PAGE_SHADING_RESIDENT) != 0u ? float3(0.1, 0.8, 0.2) : float3(0.15, 0.35, 0.9);

@@ -77,9 +77,7 @@ bool SampleGlobalIllumination(float3 positionWS, float3 normalWS, float3 viewDir
     int slot = PageSlotOf(SRV_GlobalIlluminationPageTable[PageTableTexel(coord)], coord);
     // A table texel no upload has written holds whatever the texture was created with: its slot may lie outside the
     // page records, and the record check below rejects every other stale entry.
-    uint pageCapacity, pageStride;
-    SRV_GlobalIlluminationPages.GetDimensions(pageCapacity, pageStride);
-    if (slot < 0 || (uint)slot >= pageCapacity)
+    if (slot < 0 || (uint)slot >= frameParams.y)
     {
         return false;
     }

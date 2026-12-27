@@ -10,6 +10,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     public class GlobalIlluminationModuleTests
     {
         [Test]
+        public void Uniform_PageRecordCapacityFollowsTheResidentAllocation()
+        {
+            GlobalIlluminationProfile profile = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.High);
+            GlobalIlluminationCapacity capacity = GlobalIlluminationCapacity.Of(profile, Array.Empty<ResidencyPage>());
+            GlobalIlluminationUniform uniform = GlobalIlluminationUniform.Create(profile, capacity, true, 17);
+
+            Assert.AreEqual(1, capacity.transportPages);
+            Assert.AreEqual((uint)capacity.transportPages, uniform.frameParams.y);
+            Assert.AreEqual(17u, uniform.frameParams.x);
+        }
+
+        [Test]
         public void VisibilityBackend_AutomaticFollowsTheEnvironment_ExplicitRayWithoutItIsAnError()
         {
             Assert.AreEqual(EVisibilityBackend.Ray, GlobalIlluminationModule.ResolveVisibilityBackend(EVisibilityBackend.Automatic, true));

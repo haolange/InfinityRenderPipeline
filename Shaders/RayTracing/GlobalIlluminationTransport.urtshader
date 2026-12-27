@@ -279,9 +279,7 @@ uint TraceSource(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAcce
     }
     // A table texel no upload wrote holds whatever the texture was created with: its slot may lie outside the records.
     int hitSlot = PageSlotOf(SRV_GlobalIlluminationPageTable[PageTableTexel(hitCoord)], hitCoord);
-    uint pageCapacity, pageStride;
-    SRV_GlobalIlluminationPages.GetDimensions(pageCapacity, pageStride);
-    if (hitSlot < 0 || (uint)hitSlot >= pageCapacity)
+    if (hitSlot < 0 || (uint)hitSlot >= frameParams.y)
     {
         return PROBE_SOURCE_ABSORB;
     }
