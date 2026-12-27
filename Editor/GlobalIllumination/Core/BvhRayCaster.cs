@@ -10,6 +10,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     public sealed class BvhRayCaster : IRayCaster
     {
+        private const float IntersectionTolerance = 1e-6f;
+
         private struct Node
         {
             public Vector3 min, max;
@@ -170,7 +172,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
             enter = MathF.Max(enter, t0);
             exit = MathF.Min(exit, t1);
-            return enter <= exit;
+            // A ray crossing a shared edge can round the two slab distances to opposite sides of the same point.
+            return enter <= exit + IntersectionTolerance * MathF.Max(1.0f, MathF.Abs(enter));
         }
 
         private bool Intersect(int triangle, Vector3 origin, Vector3 direction, float maxDistance, out float t, out Vector3 normal)
@@ -188,13 +191,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             float inverse = 1.0f / determinant;
             Vector3 s = origin - a;
             float u = Vector3.Dot(s, p) * inverse;
-            if (u < 0.0f || u > 1.0f)
+            if (u < -IntersectionTolerance || u > 1.0f + IntersectionTolerance)
             {
                 return false;
             }
             Vector3 q = Vector3.Cross(s, e1);
             float v = Vector3.Dot(direction, q) * inverse;
-            if (v < 0.0f || u + v > 1.0f)
+            if (v < -IntersectionTolerance || u + v > 1.0f + IntersectionTolerance)
             {
                 return false;
             }

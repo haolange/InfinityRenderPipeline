@@ -44,6 +44,20 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         [Test]
+        public void Bvh_RayThroughRoomEdge_HitsTheSharedWalls()
+        {
+            var caster = new BvhRayCaster(BakeTestScenes.ClosedBox(0.8f, 0.1f));
+            Vector3 origin = new Vector3(3.36f, 3.36f, 0.35f);
+            Vector3 target = new Vector3(4.0f, 4.0f, 1.0f);
+            Vector3 delta = target - origin;
+            Vector3 direction = Vector3.Normalize(delta);
+
+            Assert.IsTrue(caster.TraceClosest(origin, direction, delta.Length(), out RayHit hit));
+            Assert.AreEqual(0.592f, hit.distance, 0.001f);
+            Assert.IsFalse(caster.TraceAny(origin, direction, 0.4f), "A segment ending before the walls stays clear.");
+        }
+
+        [Test]
         public void ClipTriangle_KeepsTheAreaInsideTheBox_AndTheWinding()
         {
             Span<Vector3> polygon = stackalloc Vector3[BakeGeometry.MaxClippedVertices];
