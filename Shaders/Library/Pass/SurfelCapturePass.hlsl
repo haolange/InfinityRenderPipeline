@@ -27,6 +27,7 @@ struct SurfelCaptureAttributes
 struct SurfelCaptureVaryings
 {
     float4 positionCS : SV_POSITION;
+    float pointSize : PSIZE;
     nointerpolation uint capturePoint : TEXCOORD0;
 };
 
@@ -41,6 +42,7 @@ SurfelCaptureVaryings SurfelCaptureVertex(SurfelCaptureAttributes input)
 #endif
     SurfelCaptureVaryings output;
     output.positionCS = float4(ndc, 0.5, 1.0);
+    output.pointSize = 1.0;
     output.capturePoint = capturePoint;
     return output;
 }
