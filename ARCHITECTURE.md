@@ -1084,6 +1084,8 @@ lights · visibility + probe feedback + sky  →  surfel radiance  →  probe mo
 | light visibility | one run per (page, light), at most 64 per page: a weight per surfel, valid for one `ResolveVisibilityHash` |
 | surfel material | diffuse reflectance and emission, evaluated by the surface shader itself (`RasterSurfelCapturePass`), in the bake and after a material change |
 
+烘焙时，一个 surfel 只包含同一 capture owner（renderer 与 submesh）的表面；相邻 owner 分开生成，确保 capture 读取的材质与 surfel 所代表的表面一致。
+
 The profile (`EGlobalIlluminationProfile`) fixes probe spacing, directions and the largest pools. `GlobalIlluminationCapacity` lowers them to what the volumes in the directory can need.
 
 ### Page life

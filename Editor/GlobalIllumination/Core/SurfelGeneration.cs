@@ -9,10 +9,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// bin: six axis bins, so a floor and the walls that stand on it never share a surfel. Only the surface inside the
     /// cooked pages is sampled (each triangle is clipped to them first: a ground plane of a kilometre costs what its part
     /// inside the volume costs), at a quarter of the spacing; samples gather into fragments (sub-voxel cell, triangle). A
-    /// bin's fragments split into clusters by visibility from the largest remaining fragment, so the coplanar floors of two
-    /// rooms that share a voxel across a thin wall stay two surfels. A surfel takes the area-weighted centroid projected on
-    /// the triangle of the majority owner's fragment nearest to it, the area-weighted normal, albedo and emission, the majority
-    /// owner and the radius of a disc of its area. Its capture record (what a material evaluator reads) is that triangle's
+    /// bin's fragments split by material-capture owner and by visibility from the largest remaining fragment, so surfaces
+    /// with different capture materials or across a thin wall stay separate. A surfel takes the area-weighted centroid projected
+    /// on its owner's nearest triangle, the area-weighted normal, albedo and emission, the owner and the radius of a disc of its
+    /// area. Its capture record (what a material evaluator reads) is that triangle's
     /// texture coordinate and vertex color interpolated at the surfel's position, with the triangle's texture coordinate
     /// units per meter.
     /// </summary>
@@ -72,7 +72,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     fragments.RemoveAt(0);
                     for (int i = 0; i < fragments.Count; ++i)
                     {
-                        if (Visible(scene, caster, seed, fragments[i]))
+                        if (scene.surfaces[seed.triangle].owner == scene.surfaces[fragments[i].triangle].owner &&
+                            Visible(scene, caster, seed, fragments[i]))
                         {
                             cluster.Add(fragments[i]);
                             fragments.RemoveAt(i--);
@@ -165,7 +166,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         {
             double area = 0.0;
             Vector3 centroid = Vector3.Zero, normal = Vector3.Zero, albedo = Vector3.Zero, emission = Vector3.Zero;
-            var owners = new Dictionary<uint, double>();
+            uint owner = scene.surfaces[cluster[0].triangle].owner;
             foreach (Fragment fragment in cluster)
             {
                 float weight = (float)fragment.area;
@@ -175,28 +176,16 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 normal += scene.TriangleNormal(fragment.triangle) * weight;
                 albedo += surface.albedo * weight;
                 emission += surface.emission * weight;
-                owners.TryGetValue(surface.owner, out double ownerArea);
-                owners[surface.owner] = ownerArea + fragment.area;
             }
             float totalArea = (float)area;
             centroid /= totalArea;
-            uint owner = 0;
-            double best = -1.0;
-            foreach (KeyValuePair<uint, double> candidate in owners)
-            {
-                if (candidate.Value > best || (candidate.Value == best && candidate.Key < owner))
-                {
-                    best = candidate.Value;
-                    owner = candidate.Key;
-                }
-            }
             // The capture evaluates the owner's material, so the surfel sits on one of the owner's own triangles.
             int nearestTriangle = -1;
             float nearestDistance = float.MaxValue;
             foreach (Fragment fragment in cluster)
             {
                 float distance = Vector3.DistanceSquared(fragment.Centroid(), centroid);
-                if (scene.surfaces[fragment.triangle].owner == owner && distance < nearestDistance)
+                if (distance < nearestDistance)
                 {
                     nearestDistance = distance;
                     nearestTriangle = fragment.triangle;

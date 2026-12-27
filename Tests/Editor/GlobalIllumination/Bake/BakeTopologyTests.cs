@@ -442,20 +442,31 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             }
         }
 
-        // One voxel holds a 0.7 m wide strip of one owner and a 0.3 m wide strip of another: the capture is the larger owner's.
+        // Each coplanar strip keeps the capture coordinates of its own renderer and submesh.
         [TestCase(5u, 9u)]
         [TestCase(9u, 5u)]
-        public void Surfel_TakesTheMajorityOwnerAndItsCaptureUv(uint largeOwner, uint smallOwner)
+        public void Surfels_KeepEachOwnersCaptureUv(uint largeOwner, uint smallOwner)
         {
             var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(32.0f) };
             // Large owner: uv in [0, 1]; small owner: uv in [100, 101].
             AddStrip(scene, 2.0f, 2.7f, new Vector2(0.0f, 0.0f), largeOwner);
             AddStrip(scene, 2.7f, 3.0f, new Vector2(100.0f, 100.0f), smallOwner);
             List<BakeSurfel> surfels = SurfelGeneration.Generate(scene, new BvhRayCaster(scene), 1.0f);
-            Assert.AreEqual(1, surfels.Count, "The strips are coplanar and mutually visible: one surfel.");
-            Assert.AreEqual(largeOwner, surfels[0].owner);
-            Assert.Less(surfels[0].uv.X, 10.0f, "The capture uv comes from the larger owner's triangle.");
-            Assert.Less(surfels[0].uv.Y, 10.0f);
+            Assert.AreEqual(2, surfels.Count);
+            foreach (BakeSurfel surfel in surfels)
+            {
+                if (surfel.owner == largeOwner)
+                {
+                    Assert.Less(surfel.uv.X, 10.0f);
+                    Assert.Less(surfel.uv.Y, 10.0f);
+                }
+                else
+                {
+                    Assert.AreEqual(smallOwner, surfel.owner);
+                    Assert.Greater(surfel.uv.X, 90.0f);
+                    Assert.Greater(surfel.uv.Y, 90.0f);
+                }
+            }
         }
 
         // An upward strip over x0..x1, z 2..3 at y 0.5 with uv = base + (x - 2, z - 2).

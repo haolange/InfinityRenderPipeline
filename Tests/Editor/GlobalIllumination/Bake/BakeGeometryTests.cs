@@ -106,6 +106,28 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             }
         }
 
+        [Test]
+        public void Surfels_OfAdjacentCaptureOwners_PreserveBothMaterialsAndAreas()
+        {
+            var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(32.0f) };
+            scene.AddQuad(new Vector3(0, 0.3f, 0), new Vector3(0, 0.3f, 1), new Vector3(0.75f, 0.3f, 1), new Vector3(0.75f, 0.3f, 0),
+                new BakeSurface { albedo = new Vector3(0.5f), owner = 1 });
+            scene.AddQuad(new Vector3(0.75f, 0.3f, 0), new Vector3(0.75f, 0.3f, 1), new Vector3(1, 0.3f, 1), new Vector3(1, 0.3f, 0),
+                new BakeSurface { emission = new Vector3(4), owner = 2 });
+
+            List<BakeSurfel> surfels = SurfelGeneration.Generate(scene, new BvhRayCaster(scene), 1.0f);
+            double[] area = new double[3];
+            foreach (BakeSurfel surfel in surfels)
+            {
+                Assert.That(surfel.owner, Is.InRange(1u, 2u));
+                area[surfel.owner] += MathF.PI * surfel.radius * surfel.radius;
+                Assert.AreEqual(surfel.owner == 1 ? 0.5f : 0.0f, surfel.albedo.X, 1e-5f);
+                Assert.AreEqual(surfel.owner == 2 ? 4.0f : 0.0f, surfel.emission.X, 1e-5f);
+            }
+            Assert.AreEqual(0.75, area[1], 0.01);
+            Assert.AreEqual(0.25, area[2], 0.01);
+        }
+
         // One small quad in a corner of a Standard-size page makes deep refinement next to coarse space: face neighbours stay
         // within one level, and every seam stores exactly its probe's position on the coarser brick.
         [Test]
