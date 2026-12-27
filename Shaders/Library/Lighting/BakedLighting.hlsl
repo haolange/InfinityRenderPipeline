@@ -104,8 +104,9 @@ BakedLighting FetchBakedLighting(float2 lightmapUV, float3 positionWS, float3 no
     if (SampleGlobalIllumination(positionWS, normalWS, viewDir, baked.globalIllumination))
     {
         baked.source = BAKED_SOURCE_GLOBAL_ILLUMINATION;
-        return baked;
     }
+    else
+    {
 #endif
 #if !defined(UNITY_PROCEDURAL_INSTANCING_ENABLED)
     if (unity_ProbeVolumeParams.x == 1.0)
@@ -118,6 +119,9 @@ BakedLighting FetchBakedLighting(float2 lightmapUV, float3 positionWS, float3 no
     {
         baked.source = BAKED_SOURCE_LIGHT_PROBES;
         baked.shadowmask = unity_ProbesOcclusion;
+    }
+#endif
+#if defined(INFINITY_BAKED_GLOBAL_ILLUMINATION)
     }
 #endif
 #endif
