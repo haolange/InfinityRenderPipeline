@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -93,7 +94,7 @@ foreach (Diagnostic d in compilation.GetDiagnostics().Where(d => d.Severity == D
 {
     string file = d.Location.SourceTree?.FilePath ?? "";
     if (file == "<stubs>") continue;
-    string message = d.GetMessage();
+    string message = d.GetMessage(CultureInfo.InvariantCulture);
     bool keep = false;
     if (typeCodes.Contains(d.Id))
     {
