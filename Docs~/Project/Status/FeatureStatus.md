@@ -20,7 +20,7 @@ This page states how far each feature is verified today. It is the only document
 
 | API | Machine | Date | Commit | Passed | Failed | Skipped |
 |---|---|---|---|---:|---:|---:|
-| Metal | Apple M3 Max | 2026-12-28 | `ab821bb9` | 1,471 | 3 | 2 |
+| Metal | Apple M3 Max | 2026-12-28 | `a3dfd36d` | 1,473 | 3 | 2 |
 | Direct3D 12 | RTX 5090 | 2026-12-11 | not recorded | 1,233 | 3 | 0 |
 | Vulkan | — | — | — | — | — | — |
 
@@ -54,7 +54,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Decals: DBuffer, GBuffer and clustered | Image 2026-12-09 `a27ddee4` | Image 2026-12-06 | |
 | Light shapes, units and Inspector | Image 2026-11-25 | Tests, two failures | HDRP window comparison. Prefab partial Apply and Revert, reentrant Undo rollback, Undo of the first Scene handle edit. Half-ULP decoding of `RG16F` normals |
 | `InfinityAdditionalLightData` as the only light | Static | Static | The image of each light type is unchanged. `Tools/AssetUpgrade~` on the Example project, a second Apply without changes. `Tests/Editor/Fixtures/LightInspector.prefab` still holds the old fields |
-| Global Illumination: bake, solver, visibility, runtime transport, reflections | Tests 2026-12-28 `ab821bb9`, ShadowMap | Static | Furnace 有暗斑；画面验收和 GI log 中其余检查未完成。Graphics Settings 资源需要迁移；旧烘焙需重做 |
+| Global Illumination: bake, solver, visibility, runtime transport, reflections | Tests 2026-12-28 `a3dfd36d`, ShadowMap | Static | Furnace 有暗斑；画面验收和 GI log 中其余检查未完成。Graphics Settings 资源需要迁移；旧烘焙需重做 |
 | Lightmapper delegate | Image 2026-10-23 | — | |
 | Light cookies and IES | Image 2026-11-15 `10d2360` | Tests | |
 | Clustered light list | Image 2026-11-17 | Tests | |
