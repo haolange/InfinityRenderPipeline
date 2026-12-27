@@ -20,11 +20,11 @@ This page states how far each feature is verified today. It is the only document
 
 | API | Machine | Date | Commit | Passed | Failed | Skipped |
 |---|---|---|---|---:|---:|---:|
-| Metal | Apple M3 Max | 2026-12-10 | `9a13e95` | 1,234 | 0 | 1 |
+| Metal | Apple M3 Max | 2026-12-28 | `ab821bb9` | 1,471 | 3 | 2 |
 | Direct3D 12 | RTX 5090 | 2026-12-11 | not recorded | 1,233 | 3 | 0 |
 | Vulkan | — | — | — | — | — | — |
 
-- The Metal skip is `RenderGraphQueueGpuTests.CrossQueueHazardsAndPhysicalReuse_PreserveValues`: that device exposes no async compute.
+- Metal：三项 `ValidationFixtureSaveTests` 因无关 Addressables 资产被标脏而失败；确认内容不变并临时清除标记后，单独运行的 fixture 测试通过。跳过项：无 UnifiedRayTracing 硬件后端或 async compute。
 - The Direct3D 12 failures are numeric and fail in every run there: `ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite` (1.791156 for 1.79119 ± 3e-5) and both cases of `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` (0.56934 for 0.5625).
 - GPU tests that wait for a readback can time out while the Windows Editor is in the background; they pass when its views repaint.
 
@@ -54,7 +54,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Decals: DBuffer, GBuffer and clustered | Image 2026-12-09 `a27ddee4` | Image 2026-12-06 | |
 | Light shapes, units and Inspector | Image 2026-11-25 | Tests, two failures | HDRP window comparison. Prefab partial Apply and Revert, reentrant Undo rollback, Undo of the first Scene handle edit. Half-ULP decoding of `RG16F` normals |
 | `InfinityAdditionalLightData` as the only light | Static | Static | The image of each light type is unchanged. `Tools/AssetUpgrade~` on the Example project, a second Apply without changes. `Tests/Editor/Fixtures/LightInspector.prefab` still holds the old fields |
-| Global Illumination: bake, solver, visibility, runtime transport, reflections | Static | Static | Everything a run shows: the checks named in the global illumination log, first a baked volume, then Synthesize Pages. Existing bakes need a new bake |
+| Global Illumination: bake, solver, visibility, runtime transport, reflections | Tests 2026-12-28 `ab821bb9`, ShadowMap | Static | Furnace 有暗斑；画面验收和 GI log 中其余检查未完成。Graphics Settings 资源需要迁移；旧烘焙需重做 |
 | Lightmapper delegate | Image 2026-10-23 | — | |
 | Light cookies and IES | Image 2026-11-15 `10d2360` | Tests | |
 | Clustered light list | Image 2026-11-17 | Tests | |
@@ -111,8 +111,7 @@ No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRec
 
 ## Open across features
 
-- The merge of the global illumination branch, 2026-12-25: nothing of it was compiled in an Editor.
-- Everything since the last full runs, in particular 2026-12-23: Editor compile and domain reload after the access modifiers (`b25664e`), a full EditMode run, `unity command global` against the changed CLI descriptions and `infinity_reload_status`. The mobility and transform-version fixes of 2026-12-24 and their tests, `MeshMotionHistoryTests.MobilityChange_OfAnUnmovedEntity_PublishesNoVersion`, `MeshMotionHistoryTests.FailedVersionAllocation_KeepsThePendingVersion` and `MeshComponentRegistrationTests.TurningStatic_TakesThePoseOfTheSameFrame`, have not been compiled. Neither has the static caster fix of 2026-12-25 with `NativeLightingContractTests.StaticShadowsComeFromTheBakeOnlyWithABakedVisibilitySlot`. Its image check, in Quality > Shadowmask mode with a baked Mixed point light: a renderer marked Static Shadow Caster casts its shadow, and so does a lightmapped renderer without that mark; if the second does not, Unity's culling drops it (`Light.lightShadowCasterMode`).
+- Static caster 画面检查：Quality > Shadowmask 与烘焙 Mixed point light 下，Static Shadow Caster 和未标记的 lightmapped renderer 都应投影；若后者没有，检查 Unity culling（`Light.lightShadowCasterMode`）。
 - DXC, FXC and Vulkan shader compile checks. The last DXC run is 2026-12-06.
 - `test_static_check.py` on Windows: five path-separator and symlink failures on 2026-12-06, not run there since.
 - Windows: single-event payloads in the Frame Debugger export, and a capture of the Editor window.
