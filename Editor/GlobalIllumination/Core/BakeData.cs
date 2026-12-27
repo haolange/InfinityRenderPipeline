@@ -12,8 +12,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public Vector3 albedo;
         public Vector3 emission;
         public uint owner;
-        // What the material capture evaluates (SurfelCaptureRecord): the dominant owner's area-weighted texture coordinate,
-        // its texture coordinate units per meter and RGBA8 vertex color.
+        // What the material capture evaluates (SurfelCaptureRecord): the owner's interpolated texture coordinate,
+        // its texture coordinate units per meter and RGBA8 vertex color at the surfel position.
         public Vector2 uv;
         public float uvDensity;
         public uint vertexColor;

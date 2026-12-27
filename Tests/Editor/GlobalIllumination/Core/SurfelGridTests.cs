@@ -54,19 +54,19 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         [Test]
-        public void OwnerMatch_WinsOverACloserForeignSurfel_WithinTheScale()
+        public void OwnerMatch_WinsOverACloserForeignSurfel_AndMissingOwnerAbsorbs()
         {
             var surfels = new List<SurfelPoint>
             {
-                new SurfelPoint { position = new Vector3(5.1f, 5, 5), normal = Vector3.UnitY, owner = 7 },
-                new SurfelPoint { position = new Vector3(5.15f, 5, 5), normal = Vector3.UnitY, owner = 3 },
+                new SurfelPoint { position = new Vector3(5.05f, 5, 5), normal = Vector3.UnitY, owner = 7 },
+                new SurfelPoint { position = new Vector3(5.30f, 5, 5), normal = Vector3.UnitY, owner = 3 },
             };
             uint[] ranges = Ranges(surfels);
             SurfelPoint[] array = surfels.ToArray();
             int chosen = SurfelGrid.Select(new Vector3(5.0f, 5, 5), -Vector3.UnitY, 3, ranges, array, Spacing, CellSize, Resolution);
-            Assert.AreEqual(3u, array[chosen].owner, "0.15^2 beats 4 x 0.1^2.");
+            Assert.AreEqual(3u, array[chosen].owner, "A closer foreign material cannot represent the hit owner.");
             chosen = SurfelGrid.Select(new Vector3(5.0f, 5, 5), -Vector3.UnitY, 9, ranges, array, Spacing, CellSize, Resolution);
-            Assert.AreEqual(7u, array[chosen].owner, "Without an owner match the nearest wins.");
+            Assert.AreEqual(SurfelGrid.NoSurfel, chosen, "A missing owner absorbs instead of borrowing another material.");
         }
 
         [Test]

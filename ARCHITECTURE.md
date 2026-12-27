@@ -1015,6 +1015,7 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 - The Shadow Map backend refreshes one light per frame, so many moving lights take turns. A native occluder whose `ShadowCaster` pass does not project with `_ShadowCasterViewProj` is drawn at the wrong place in its views.
 - Every level of a native `LODGroup` occludes and is traced at run time; the bake keeps the finest level only.
 - The material capture covers the composed Surface and LayeredSurface shaders. Any other material keeps its color constants on its surfels. A map is filtered over the surfel's footprint in uv0 units, before the material's own scale and offset.
+- 运行时 transport 选择 cooked surfel 时尚未映射 volume 内的 capture owner，邻近材质可能被误选；此路径需要 owner 映射并完成硬件 RT 验证。
 - Runtime surfels bounce direct light and sky only: they take no probe feedback, and their color is the material's constant. Two instances whose IDs share their low 7 bits merge their surfels in a cell.
 - A cooked page traces at run time only into the pages its bake reads. A cooked brick that was traced again keeps its baked validity, relocation and cell classes.
 - Synthesized pages have one brick level, no seams and no reflection captures. Refinement and seams do not cross from one volume to another.
@@ -1084,7 +1085,7 @@ lights · visibility + probe feedback + sky  →  surfel radiance  →  probe mo
 | light visibility | one run per (page, light), at most 64 per page: a weight per surfel, valid for one `ResolveVisibilityHash` |
 | surfel material | diffuse reflectance and emission, evaluated by the surface shader itself (`RasterSurfelCapturePass`), in the bake and after a material change |
 
-烘焙时，一个 surfel 只包含同一 capture owner（renderer 与 submesh）的表面；相邻 owner 分开生成，确保 capture 读取的材质与 surfel 所代表的表面一致。
+烘焙时，一个 surfel 只包含同一 capture owner（renderer 与 submesh）的表面；相邻 owner 分开生成。射线命中只查找同一 owner 的 surfel，附近没有匹配时吸收，避免将其他材质当成命中表面。
 
 The profile (`EGlobalIlluminationProfile`) fixes probe spacing, directions and the largest pools. `GlobalIlluminationCapacity` lowers them to what the volumes in the directory can need.
 

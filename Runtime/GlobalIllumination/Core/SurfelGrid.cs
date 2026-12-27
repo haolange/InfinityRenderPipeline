@@ -7,8 +7,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// Maps a transport ray's hit to the surfel that relights it. Surfels of a page are sorted by the page's finest-brick index
     /// cell (edge 4 s0), and a cell range is first (bits 0-19) and count (bits 20-31). The candidates are the surfels of the hit
     /// cell and of the neighbours within half a cell of the hit on each axis (the search radius is 2 surfel spacings = half a
-    /// cell), facing the ray (n.(-d) > 0) and within 2 spacings; the best has the least squared distance, scaled by 4 when its
-    /// owner is not the hit instance's surfel owner. No candidate absorbs the ray.
+    /// cell), facing the ray (n.(-d) > 0), within 2 spacings and belonging to the hit's capture owner. The closest matching
+    /// candidate wins; no candidate absorbs the ray.
     /// </summary>
     public static class SurfelGrid
     {
@@ -58,7 +58,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 for (int i = first; i < end; ++i)
                 {
                     SurfelPoint surfel = surfels[i];
-                    if (Vector3.Dot(surfel.normal, -rayDirection) <= 0.0f)
+                    if (surfel.owner != hitSurfelOwner || Vector3.Dot(surfel.normal, -rayDirection) <= 0.0f)
                     {
                         continue;
                     }
@@ -67,10 +67,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
                     {
                         continue;
                     }
-                    float score = distanceSquared * (surfel.owner == hitSurfelOwner ? 1.0f : 4.0f);
-                    if (score < bestScore)
+                    if (distanceSquared < bestScore)
                     {
-                        bestScore = score;
+                        bestScore = distanceSquared;
                         best = i;
                     }
                 }

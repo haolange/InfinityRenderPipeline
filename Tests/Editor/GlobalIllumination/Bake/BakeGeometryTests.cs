@@ -126,6 +126,18 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             }
             Assert.AreEqual(0.75, area[1], 0.01);
             Assert.AreEqual(0.25, area[2], 0.01);
+
+            var caster = new BvhRayCaster(scene);
+            Vector3 direction = -Vector3.UnitY;
+            Assert.IsTrue(caster.TraceClosest(new Vector3(0.749f, 1.0f, 0.5f), direction, 2.0f, out RayHit hit));
+            Assert.AreEqual(1u, hit.owner);
+            GlobalIlluminationProfile profile = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Standard);
+            List<BakePage> pages = ProbePlacement.Place(scene, surfels, profile);
+            PageCoord hitPage = SurfelLookup.PageOf(hit);
+            int selected = new SurfelLookup(pages, profile).Select(hitPage, hit, direction);
+            Assert.AreNotEqual(SurfelGrid.NoSurfel, selected);
+            Assert.AreEqual(hit.owner, pages.Find(page => page.coord.Equals(hitPage)).surfels[selected].owner,
+                "The baked ray must retain its material owner even when the neighbouring surfel is closer.");
         }
 
         // One small quad in a corner of a Standard-size page makes deep refinement next to coarse space: face neighbours stay

@@ -5,8 +5,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
     /// <summary>
     /// The cooked surfel a ray's hit reads (SurfelGrid): the hit moves along its surface's normal by PageAddress.SurfaceBias as
-    /// a surfel does, its page is the one it then lies in, and the surfel the page's nearest one facing the ray. The runtime
-    /// transport shader maps its hits by the same rule.
+    /// a surfel does, its page is the one it then lies in, and the surfel is the nearest one facing the ray with the hit's
+    /// capture owner. A hit without a matching surfel absorbs.
     /// </summary>
     internal sealed class SurfelLookup
     {
