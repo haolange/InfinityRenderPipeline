@@ -20,7 +20,7 @@ This page states how far each feature is verified today. It is the only document
 
 | API | Machine | Date | Commit | Passed | Failed | Skipped |
 |---|---|---|---|---:|---:|---:|
-| Metal | Apple M3 Max | 2026-12-28 | `2697b6f5` | 1,474 | 3 | 2 |
+| Metal | Apple M3 Max | 2026-12-28 | `c4c8f76` | 1,506 | 3 | 2 |
 | Direct3D 12 | RTX 5090 | 2026-12-11 | not recorded | 1,233 | 3 | 0 |
 | Vulkan | — | — | — | — | — | — |
 
@@ -54,7 +54,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Decals: DBuffer, GBuffer and clustered | Image 2026-12-09 `a27ddee4` | Image 2026-12-06 | |
 | Light shapes, units and Inspector | Image 2026-11-25 | Tests, two failures | HDRP window comparison. Prefab partial Apply and Revert, reentrant Undo rollback, Undo of the first Scene handle edit. Half-ULP decoding of `RG16F` normals |
 | `InfinityAdditionalLightData` as the only light | Static | Static | The image of each light type is unchanged. `Tools/AssetUpgrade~` on the Example project, a second Apply without changes. `Tests/Editor/Fixtures/LightInspector.prefab` still holds the old fields |
-| Global Illumination: bake, solver, visibility, runtime transport, reflections | Tests 2026-12-28 `02e4ebb5`, Shadow Map backend (208/208), resource migration and native batch occluders; the fixes after it: Static | Static | The furnace fixes in an Editor: payload 4 needs a new bake, then the images of the five fixtures. Runtime transport and its owner match on hardware ray tracing. The other checks of the global illumination log. An existing project migrates its Graphics Settings resources explicitly |
+| Global Illumination: bake, solver, visibility, runtime transport, reflections | Tests 2026-12-28 `c4c8f76`: GI 239/239, Shadow Map; five Standard payload 4 bakes | Static | Furnace panel black; ThinWall bright wall edges; DynamicOccluder Play floor remains black after moving. Sky downward faces, hardware RT transport and owner matching, other checks in the GI log, explicit Graphics Settings migration |
 | Lightmapper delegate | Image 2026-10-23 | — | |
 | Light cookies and IES | Image 2026-11-15 `10d2360` | Tests | |
 | Clustered light list | Image 2026-11-17 | Tests | |
