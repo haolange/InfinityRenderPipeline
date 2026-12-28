@@ -77,7 +77,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 int best = -1, most = 0;
                 for (int k = 0; k < planeCount; ++k)
                 {
-                    int count = BitOperations.PopCount(keeps[k] & remaining);
+                    int count = CountSetBits(keeps[k] & remaining);
                     if (count > most)
                     {
                         most = count;
@@ -128,6 +128,17 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 walls.SetReadable(readable);
             }
             return blocked;
+        }
+
+        private static int CountSetBits(uint value)
+        {
+            int count = 0;
+            while (value != 0u)
+            {
+                value &= value - 1u;
+                ++count;
+            }
+            return count;
         }
 
         private static void AddPlane(Span<(Vector3 normal, float offset)> planes, ref int count, in RayHit hit, float spacing)
