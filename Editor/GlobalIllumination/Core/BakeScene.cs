@@ -94,7 +94,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         // ConstantMaterialEvaluator's value, which a material evaluator that reads textures replaces per surfel.
         public Vector3 albedo;
         public Vector3 emission;
-        // The owner (one renderer's submesh, numbered from 1 by the adapter); surfels and ray tracing instances carry it.
+        // The owner (one renderer's submesh, numbered from 1 by the adapter); surfels carry it.
         public uint owner;
         // A double-sided surface has front faces both ways (no absorbing back face): a ray hits either of its two coincident
         // triangles, and both count as front.

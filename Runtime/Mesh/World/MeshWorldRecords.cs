@@ -23,11 +23,13 @@ namespace InfinityTech.Rendering.MeshPipeline
         public ulong sceneCullingMask;
         public uint renderingLayerMask;
         public EMeshEntityFlags flags;
+        /// <summary>The entity ID of the object the entity draws; 0 for an entity no object owns.</summary>
+        public ulong ownerId;
 
         public bool Equals(MeshEntityDesc other) => layerMask == other.layerMask && sceneCullingMask == other.sceneCullingMask
-            && renderingLayerMask == other.renderingLayerMask && flags == other.flags;
+            && renderingLayerMask == other.renderingLayerMask && flags == other.flags && ownerId == other.ownerId;
         public override bool Equals(object obj) => obj is MeshEntityDesc other && Equals(other);
-        public override int GetHashCode() => unchecked((layerMask * 397) ^ sceneCullingMask.GetHashCode() ^ ((int)renderingLayerMask << 8) ^ (int)flags);
+        public override int GetHashCode() => unchecked((layerMask * 397) ^ sceneCullingMask.GetHashCode() ^ ((int)renderingLayerMask << 8) ^ (int)flags ^ ownerId.GetHashCode());
     }
 
     /// <summary>

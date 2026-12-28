@@ -1,14 +1,15 @@
 #pragma only_renderers dx12 vulkan metal
 
 // The runtime transport producer of the global illumination field (GlobalIlluminationModule.Transport.cs): for every probe
-// of a traced brick, the gather sources along the probe's rotated Fibonacci directions up to the reach (the rays a bake
-// traces, TransportBake), the probe's depth moments from the same hits, and for a synthesized brick its validity. A miss
-// sees the sky unless transport geometry stands farther along the ray; a back face of a one-sided material, a hit beyond the
-// first ring of pages or in a page the probe's page does not read absorbs. A hit on cooked geometry in a page with cooked
-// surfels takes the nearest cooked surfel facing the ray (SurfelGrid; none absorbs, as in the bake). Any other hit finds or
-// allocates a runtime surfel in the hit page's runtime slots by a hash of its cell, facing axis and instance. A new surfel
-// takes the hit's geometric normal, the instance's material constants and a traced sky transfer; the first hit of a frame on
-// one that exists writes the material and the sky transfer again, so a surfel is as current as the bricks that read it.
+// of a traced brick, the gather sources along the probe's rotated Fibonacci directions up to the reach, from the rays a bake
+// traces and by its rules (GatherSamples, TransportBake), the probe's depth moments from the same hits, and for a synthesized
+// brick its validity. A miss sees the sky unless transport geometry stands farther along the ray; a back face of a one-sided
+// material, a hit beyond the first ring of pages or in a page the probe's page does not read absorbs. A hit on cooked geometry
+// in a page with cooked surfels takes the nearest cooked surfel of its owner facing the ray (SurfelGrid; none absorbs, as in
+// the bake). Any other hit finds or allocates a runtime surfel in the hit page's runtime slots by a hash of its cell, facing
+// axis and instance. A new surfel takes the hit's geometric normal, the instance's material constants and a traced sky
+// transfer; the first hit of a frame on one that exists writes the material and the sky transfer again, so a surfel is as
+// current as the bricks that read it.
 
 #define UNIFIED_RT_GROUP_SIZE_X 64
 #define UNIFIED_RT_GROUP_SIZE_Y 1
@@ -31,6 +32,9 @@ StructuredBuffer<uint> SRV_GlobalIlluminationCellRanges;
 StructuredBuffer<uint4> SRV_GlobalIlluminationTransportWork;
 // Per traced probe (entry * 125 + probe): the cooked statics word of a cooked brick (its relocation is kept).
 StructuredBuffer<uint> SRV_GlobalIlluminationTransportStatics;
+// GatherSamples.CreateRayTable: per ray its index among all rays (bits 0-15) and its gather direction (bits 16-31), grouped by
+// direction, the ray nearest to the direction first.
+StructuredBuffer<uint> SRV_GlobalIlluminationTransportRays;
 RWStructuredBuffer<SurfelRecord> UAV_GlobalIlluminationSurfels;
 // Per surfel: its runtime slot (RUNTIME_SURFEL_* in GlobalIlluminationRecords.hlsl).
 RWStructuredBuffer<uint2> UAV_GlobalIlluminationSurfelRuntime;
@@ -57,11 +61,6 @@ uint UNorm16(float value) { return (uint)round(saturate(value) * 65535.0); }
 uint SNorm16Bits(float value) { return (uint)((int)round(clamp(value, -1.0, 1.0) * 32767.0)) & 0xFFFFu; }
 uint SNorm8Bits(float value) { return (uint)((int)round(clamp(value, -1.0, 1.0) * 127.0)) & 0xFFu; }
 
-uint MakeSurfelSource(uint surfel, uint dependency, uint generation)
-{
-    return (surfel & 0xFFFFFu) | (dependency << 20) | (generation << 25);
-}
-
 // The dependency slot the probe's page reads the hit page through (0: the page itself), or none.
 uint ResolveDependency(ProbePageRecord page, uint hitSlot)
 {
@@ -75,10 +74,15 @@ uint ResolveDependency(ProbePageRecord page, uint hitSlot)
     return TRANSPORT_NO_DEPENDENCY;
 }
 
-// SurfelGrid.Select over the target page's cooked surfels without an owner preference: the nearest facing the ray within two
-// spacings, in the hit cell and the neighbours within that reach; -1 when none.
-int SelectCookedSurfel(ProbePageRecord target, int3 targetCoord, float3 local, float3 direction)
+// SurfelGrid.Select over the target page's cooked surfels: the nearest of the owner facing the ray within two spacings, in the
+// hit cell and the neighbours within that reach. Without one, the nearest whose owner the volume could not reference (a renderer
+// of another scene the bake read), else -1.
+int SelectCookedSurfel(ProbePageRecord target, int3 targetCoord, float3 local, float3 direction, uint owner)
 {
+    if (owner == RAY_TRACING_NO_SURFEL_OWNER)
+    {
+        return -1;
+    }
     float spacing = GlobalIlluminationTransportParams.x;
     float maxDistance = 2.0 * spacing;
     float cellSize = pageParams.z;
@@ -91,7 +95,9 @@ int SelectCookedSurfel(ProbePageRecord target, int3 targetCoord, float3 local, f
                      fraction.y < reach ? -1 : (fraction.y > 1.0 - reach ? 1 : 0),
                      fraction.z < reach ? -1 : (fraction.z > 1.0 - reach ? 1 : 0));
     int best = -1;
+    int bestUnknown = -1;
     float bestDistance = maxDistance * maxDistance;
+    float bestUnknownDistance = bestDistance;
     for (int dz = 0; dz <= (step.z != 0 ? 1 : 0); ++dz)
     for (int dy = 0; dy <= (step.y != 0 ? 1 : 0); ++dy)
     for (int dx = 0; dx <= (step.x != 0 ? 1 : 0); ++dx)
@@ -107,20 +113,27 @@ int SelectCookedSurfel(ProbePageRecord target, int3 targetCoord, float3 local, f
         for (uint i = first; i < end; ++i)
         {
             SurfelRecord surfel = UAV_GlobalIlluminationSurfels[target.surfelBase + i];
-            if (dot(SurfelNormal(surfel), -direction) <= 0.0)
+            uint surfelOwner = surfel.ownerFlags & SURFEL_OWNER_MASK;
+            bool unknown = surfelOwner == RAY_TRACING_NO_SURFEL_OWNER;
+            if ((surfelOwner != owner && !unknown) || dot(SurfelNormal(surfel), -direction) <= 0.0)
             {
                 continue;
             }
             float3 offset = SurfelPosition(surfel, targetCoord) - PageOrigin(targetCoord) - local;
             float distanceSquared = dot(offset, offset);
-            if (distanceSquared <= bestDistance)
+            if (unknown && distanceSquared <= bestUnknownDistance)
+            {
+                bestUnknownDistance = distanceSquared;
+                bestUnknown = (int)i;
+            }
+            else if (!unknown && distanceSquared <= bestDistance)
             {
                 bestDistance = distanceSquared;
                 best = (int)i;
             }
         }
     }
-    return best;
+    return best >= 0 ? best : bestUnknown;
 }
 
 // E / pi of the open sky at a new runtime surfel, as SkyTransferBake cooks it: cosine-weighted rays, band 0 and 1 SH.
@@ -156,7 +169,7 @@ uint TraceSkyTransfer(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracin
 // (record, material, no incoming light yet). The frame's first hit on an existing one writes the instance's material constants
 // and the sky transfer again, and moves the record to the hit when its surface moved: the instance may move, or the stored
 // point no longer lies on the hit's plane (an edited static surface); its incoming light and visibility stay. local is the
-// hit on its front side in the page (TraceSource), which names the cell; position is the hit itself.
+// hit on its front side in the page (ResolveSource), which names the cell; position is the hit itself.
 bool FindOrAllocateRuntimeSurfel(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAccelStruct accel, ProbePageRecord target,
     float3 local, float3 position, float3 normal, uint instanceID, out uint slot, out uint generation)
 {
@@ -180,7 +193,7 @@ bool FindOrAllocateRuntimeSurfel(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT
         {
             continue;
         }
-        // A freed slot keeps its generation; a slot never used has none and starts at 1 (0 names cooked surfels).
+        // A freed slot keeps its generation; a slot never used has none and starts at 1.
         generation = max(UAV_GlobalIlluminationSurfelRuntime[index].y >> RUNTIME_SURFEL_GENERATION_SHIFT, 1u);
         slot = pageSurfel;
         uint lastUsed;
@@ -199,7 +212,7 @@ bool FindOrAllocateRuntimeSurfel(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT
         record.positionXY = UNorm16(quantized.x) | (UNorm16(quantized.y) << 16);
         record.positionZRadius = UNorm16(quantized.z) | (UNorm16(0.7071 * spacing / SURFEL_RADIUS_RANGE) << 16);
         record.normalOct = SNorm16Bits(octahedral.x) | (SNorm16Bits(octahedral.y) << 16);
-        record.ownerFlags = 0xFFFFFFu;
+        record.ownerFlags = RAY_TRACING_NO_SURFEL_OWNER;
         record.skyTransfer = TraceSkyTransfer(dispatchInfo, accel, position, normal, index);
         uint2 stateTexel = SurfelStateTexel(index);
         UAV_SurfelAlbedo[stateTexel] = float4(EncodeSurfelAlbedo(InstanceAlbedo(instanceID)), 1.0);
@@ -236,19 +249,34 @@ bool FindOrAllocateRuntimeSurfel(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT
     return false;
 }
 
-// One gather direction of a probe: its source, and the hit distance and facing for the probe's depth moments and validity.
-uint TraceSource(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAccelStruct accel, ProbePageRecord page, float3 origin, float3 direction,
-    float reach, out float hitDistance, out bool backFace)
+// What a transport ray met.
+struct TransportRay
 {
-    hitDistance = reach;
-    backFace = false;
+    UnifiedRT::Hit hit;
+    float3 origin;
+    float3 direction;
+    // The hit distance, the reach without a hit.
+    float distance;
+    bool sky;
+    bool backFace;
+    // A front face: ResolveSource names its surfel. Emissive when the hit section's material emits.
+    bool surface;
+    bool emissive;
+};
+
+TransportRay TraceTransportRay(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAccelStruct accel, float3 origin, float3 direction, float reach)
+{
+    TransportRay result = (TransportRay)0;
+    result.origin = origin;
+    result.direction = direction;
+    result.distance = reach;
     UnifiedRT::Ray ray;
     ray.origin = origin;
     ray.direction = direction;
     ray.tMin = 0.0;
     ray.tMax = reach;
-    UnifiedRT::Hit hit = UnifiedRT::TraceRayClosestHit(dispatchInfo, accel, RAY_TRACING_MASK_TRANSPORT, ray, 0u);
-    if (!hit.IsValid())
+    result.hit = UnifiedRT::TraceRayClosestHit(dispatchInfo, accel, RAY_TRACING_MASK_TRANSPORT, ray, 0u);
+    if (!result.hit.IsValid())
     {
         // Out of reach: the sky only when nothing stands farther along the ray.
         UnifiedRT::Ray far;
@@ -256,19 +284,25 @@ uint TraceSource(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAcce
         far.direction = direction;
         far.tMin = 0.0;
         far.tMax = TRANSPORT_FAR_DISTANCE;
-        return UnifiedRT::TraceRayAnyHit(dispatchInfo, accel, RAY_TRACING_MASK_TRANSPORT, far, 0u) ? PROBE_SOURCE_ABSORB : PROBE_SOURCE_SKY;
+        result.sky = !UnifiedRT::TraceRayAnyHit(dispatchInfo, accel, RAY_TRACING_MASK_TRANSPORT, far, 0u);
+        return result;
     }
-    hitDistance = hit.hitDistance;
-    if (!hit.isFrontFace && !InstanceIsTwoSided(hit.instanceID))
-    {
-        backFace = true;
-        return PROBE_SOURCE_ABSORB;
-    }
-    float3 position = origin + direction * hit.hitDistance;
+    result.distance = result.hit.hitDistance;
+    result.backFace = !result.hit.isFrontFace && !InstanceIsTwoSided(result.hit.instanceID);
+    result.surface = !result.backFace;
+    result.emissive = result.surface && any(InstanceEmission(result.hit.instanceID) > 0.0);
+    return result;
+}
+
+// The surfel source of a ray that met a surface, or absorbed.
+uint ResolveSource(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAccelStruct accel, ProbePageRecord page, TransportRay ray)
+{
+    UnifiedRT::Hit hit = ray.hit;
+    float3 position = ray.origin + ray.direction * hit.hitDistance;
     // Either side that passed as front faces the ray. A section without geometry has no normal but the ray's.
     float3 p0, p1, p2;
     bool hasTriangle = TryFetchHitTriangleWS(hit.instanceID, hit.primitiveIndex, p0, p1, p2);
-    float3 normal = hasTriangle ? HitGeometricNormalWS(p0, p1, p2, true, direction) : -direction;
+    float3 normal = hasTriangle ? HitGeometricNormalWS(p0, p1, p2, true, ray.direction) : -ray.direction;
     // The page and cell of the hit's front side, which are its surfel's (GI_SURFACE_BIAS).
     float3 frontSide = position + normal * GI_SURFACE_BIAS;
     int3 hitCoord = PageCoordOf(frontSide);
@@ -292,8 +326,8 @@ uint TraceSource(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAcce
     float3 local = frontSide - PageOrigin(hitCoord);
     if (InstanceIsCookedGeometry(hit.instanceID) && target.runtimeSurfelFirst > 0u)
     {
-        int surfel = SelectCookedSurfel(target, hitCoord, local, direction);
-        return surfel >= 0 ? MakeSurfelSource((uint)surfel, dependency, 0u) : PROBE_SOURCE_ABSORB;
+        int surfel = SelectCookedSurfel(target, hitCoord, local, ray.direction, InstanceSurfelOwner(hit.instanceID));
+        return surfel >= 0 ? MakeCookedSource((uint)surfel, dependency) : PROBE_SOURCE_ABSORB;
     }
     if (target.runtimeSurfelFirst >= target.surfelCount || !hasTriangle)
     {
@@ -304,7 +338,7 @@ uint TraceSource(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAcce
     {
         return PROBE_SOURCE_ABSORB;
     }
-    return MakeSurfelSource(slot, dependency, generation);
+    return MakeRuntimeSource(slot - target.runtimeSurfelFirst, dependency, generation);
 }
 
 // One thread per probe (x, 125 per brick) of one traced brick (y).
@@ -344,6 +378,7 @@ void TransportTrace(UnifiedRT::DispatchInfo dispatchInfo)
     UnifiedRT::RayTracingAccelStruct accel = UNIFIED_RT_GET_ACCEL_STRUCT(g_SceneAccelStruct);
 
     uint count = (uint)atlasParams.w;
+    uint rayCount = count * GI_RAYS_PER_DIRECTION;
     float depthRange = 2.0 * 1.7320508 * spacing;
     float2 depthSums[16];
     uint depthCounts[16];
@@ -353,18 +388,47 @@ void TransportTrace(UnifiedRT::DispatchInfo dispatchInfo)
         depthSums[t] = 0;
         depthCounts[t] = 0;
     }
-    uint backFaces = 0;
+    uint backFaces = 0u;
+    uint next = 0u;
     for (uint i = 0; i < count; ++i)
     {
-        float3 direction = RotateGatherDirection(FibonacciDirection(i, count), rotation);
-        float hitDistance;
-        bool backFace;
-        UAV_GlobalIlluminationSources[brick.sourceBase + probe * count + i] = TraceSource(dispatchInfo, accel, page, origin, direction, probeReach, hitDistance, backFace);
-        backFaces += backFace ? 1u : 0u;
-        uint2 texel = min((uint2)(EncodeProbeOctahedral(direction) * 4.0), 3u);
-        float distance = min(hitDistance, depthRange) / depthRange;
-        depthSums[texel.y * 4u + texel.x] += float2(distance, distance * distance);
-        depthCounts[texel.y * 4u + texel.x] += 1u;
+        uint first = next;
+        uint skyCount = 0u;
+        uint emissiveCount = 0u;
+        uint emissiveSource = PROBE_SOURCE_ABSORB;
+        uint otherSource = PROBE_SOURCE_ABSORB;
+        while (next < rayCount)
+        {
+            uint tableEntry = SRV_GlobalIlluminationTransportRays[next];
+            if ((tableEntry >> 16) != i)
+            {
+                break;
+            }
+            ++next;
+            float3 direction = RotateGatherDirection(FibonacciDirection(tableEntry & 0xFFFFu, rayCount), rotation);
+            TransportRay ray = TraceTransportRay(dispatchInfo, accel, origin, direction, probeReach);
+            backFaces += ray.backFace ? 1u : 0u;
+            uint2 texel = min((uint2)(EncodeProbeOctahedral(direction) * 4.0), 3u);
+            float distance = min(ray.distance, depthRange) / depthRange;
+            depthSums[texel.y * 4u + texel.x] += float2(distance, distance * distance);
+            depthCounts[texel.y * 4u + texel.x] += 1u;
+            skyCount += ray.sky ? 1u : 0u;
+            emissiveCount += ray.emissive ? 1u : 0u;
+            // Only a surfel the direction may name is resolved: the first of an emissive and the first of any other surface.
+            if (ray.surface && !IsSurfelSource(ray.emissive ? emissiveSource : otherSource))
+            {
+                uint source = ResolveSource(dispatchInfo, accel, page, ray);
+                if (ray.emissive)
+                {
+                    emissiveSource = source;
+                }
+                else
+                {
+                    otherSource = source;
+                }
+            }
+        }
+        UAV_GlobalIlluminationSources[brick.sourceBase + probe * count + i] = SelectGatherSource(next - first, skyCount, emissiveCount, emissiveSource, otherSource);
     }
 
     // 4 x 4 octahedral depth moments per probe, probes in rows of 1024; a texel no direction fell in reads as open.
@@ -378,6 +442,6 @@ void TransportTrace(UnifiedRT::DispatchInfo dispatchInfo)
     if (synthesized)
     {
         // Valid unless a quarter of its rays met back faces (the bake's rule): no relocation.
-        UAV_ProbeStatic[BrickAtlasOrigin(brickSlot) + local] = float4(0.0, 0.0, 0.0, backFaces * 4u <= count ? 1.0 : 0.0);
+        UAV_ProbeStatic[BrickAtlasOrigin(brickSlot) + local] = float4(0.0, 0.0, 0.0, backFaces * 4u <= rayCount ? 1.0 : 0.0);
     }
 }

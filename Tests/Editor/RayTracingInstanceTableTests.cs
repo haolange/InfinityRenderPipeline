@@ -4,6 +4,7 @@ using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Core;
+using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.MeshPipeline.Tests;
@@ -100,7 +101,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     MeshWorld world = fixture.world;
                     using (MeshWorldUpdate update = world.BeginUpdate())
                     {
-                        MeshEntityId caster = MeshTestUtility.CreateEntity(update, new float3(0, 0, 0), EMeshEntityFlags.Visible | EMeshEntityFlags.AffectIndirect | EMeshEntityFlags.CastShadow, 1 << 3, 0x2);
+                        MeshEntityDesc casterDesc = MeshTestUtility.Desc(EMeshEntityFlags.Visible | EMeshEntityFlags.AffectIndirect | EMeshEntityFlags.CastShadow, 1 << 3, 0x2);
+                        casterDesc.ownerId = 4711ul;
+                        MeshEntityId caster = update.CreateEntity(float4x4.identity, MeshTestUtility.Bound(float3.zero), casterDesc);
                         MeshTestUtility.SetSingleElement(update, caster, UnityEntityId.ToUInt64(mesh), 0, 0, default);
                         MeshEntityId receiver = MeshTestUtility.CreateEntity(update, new float3(1, 0, 0), EMeshEntityFlags.Visible);
                         MeshTestUtility.SetSingleElement(update, receiver, UnityEntityId.ToUInt64(mesh), 0, 0, default);
@@ -115,7 +118,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     RayTracingInstanceRecord casterRecord = env.InstanceRecords[casterNative.slot];
                     Assert.AreEqual(4u, casterRecord.layer);
                     Assert.AreEqual(0x4u, casterRecord.renderingLayerMask);
-                    Assert.AreEqual(RayTracingInstanceRecord.NoSurfelOwner, casterRecord.surfelOwner);
+                    Assert.AreEqual(SurfelOwner.Of(UnityEntityId.ToUInt64(casterRenderer), 0), casterRecord.surfelOwner);
                     Assert.AreEqual(RayTracingInstanceRecord.AllInstancesMask | RayTracingInstanceRecord.DynamicOccluderMask,
                         env.Geometry.Single(x => x.native && x.owner == UnityEntityId.ToUInt64(nativeDynamic.GetComponent<MeshRenderer>())).mask,
                         "A shadow-casting renderer that is not a static shadow caster is a dynamic occluder only.");
@@ -126,6 +129,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Assert.AreEqual(3u, env.InstanceRecords[custom[0].slot].layer, "The record's layer is the entity layer mask's bit.");
                     Assert.AreEqual(0x2u, env.InstanceRecords[custom[0].slot].renderingLayerMask);
                     Assert.AreEqual(RayTracingInstanceRecord.AllInstancesMask, custom[1].mask);
+                    Assert.AreEqual(SurfelOwner.Of(4711ul, 0), env.InstanceRecords[custom[0].slot].surfelOwner, "The record names the entity's object, as its surfels do.");
+                    Assert.AreEqual(SurfelOwner.None, env.InstanceRecords[custom[1].slot].surfelOwner, "An entity no object owns finds no cooked surfel.");
 
                     Assert.AreEqual(staticOccluder, RayTracingInstanceRecord.InstanceMask(true, true, false));
                     Assert.AreEqual(RayTracingInstanceRecord.AllInstancesMask | RayTracingInstanceRecord.DynamicOccluderMask | RayTracingInstanceRecord.TransportMask,

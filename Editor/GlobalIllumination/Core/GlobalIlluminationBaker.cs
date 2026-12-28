@@ -33,7 +33,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             List<BakeSurfel> surfels = SurfelGeneration.Generate(scene, caster, profile.surfelSpacing);
             List<BakePage> pages = ProbePlacement.Place(scene, surfels, profile);
             ProbeStaticBake.Bake(pages, caster, profile, settings);
-            TransportBake.Bake(pages, caster, profile, settings, report);
+            TransportBake.Bake(scene, pages, caster, profile, settings, report);
             SurfelBinding.Bind(pages, caster, profile);
             SkyTransferBake.Bake(pages, caster, settings.skyTransferRayCount);
             VisibilityBake.Bake(scene, pages, caster, settings);

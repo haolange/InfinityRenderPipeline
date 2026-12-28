@@ -132,7 +132,7 @@ namespace InfinityTech.Rendering.SceneModules
                 bool took = false;
                 for (; cursor < surfels.Length && left > 0; ++cursor)
                 {
-                    uint owner = surfels[cursor].ownerFlags & 0xFFFFFFu;
+                    uint owner = surfels[cursor].ownerFlags & SurfelRecord.OwnerMask;
                     if (!m_ChangedOwners.TryGetValue((origin.source, owner), out (int revision, Material material) change) || change.revision <= since)
                     {
                         continue;

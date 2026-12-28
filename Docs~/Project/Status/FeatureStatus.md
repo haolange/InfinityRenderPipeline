@@ -24,7 +24,7 @@ This page states how far each feature is verified today. It is the only document
 | Direct3D 12 | RTX 5090 | 2026-12-11 | not recorded | 1,233 | 3 | 0 |
 | Vulkan | — | — | — | — | — | — |
 
-- Metal：三项 `ValidationFixtureSaveTests` 因无关 Addressables 资产被标脏而失败；确认内容不变并临时清除标记后，单独运行的 fixture 测试通过。跳过项：无 UnifiedRayTracing 硬件后端或 async compute。
+- Metal: three `ValidationFixtureSaveTests` fail because an unrelated Addressables asset is marked dirty; with its content confirmed unchanged and the mark cleared, they pass on their own. The skips have no hardware backend for Unified Ray Tracing or no async compute.
 - The Direct3D 12 failures are numeric and fail in every run there: `ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite` (1.791156 for 1.79119 ± 3e-5) and both cases of `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` (0.56934 for 0.5625).
 - GPU tests that wait for a readback can time out while the Windows Editor is in the background; they pass when its views repaint.
 
@@ -54,7 +54,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Decals: DBuffer, GBuffer and clustered | Image 2026-12-09 `a27ddee4` | Image 2026-12-06 | |
 | Light shapes, units and Inspector | Image 2026-11-25 | Tests, two failures | HDRP window comparison. Prefab partial Apply and Revert, reentrant Undo rollback, Undo of the first Scene handle edit. Half-ULP decoding of `RG16F` normals |
 | `InfinityAdditionalLightData` as the only light | Static | Static | The image of each light type is unchanged. `Tools/AssetUpgrade~` on the Example project, a second Apply without changes. `Tests/Editor/Fixtures/LightInspector.prefab` still holds the old fields |
-| Global Illumination: bake, solver, visibility, runtime transport, reflections | Tests 2026-12-28 `02e4ebb5`, ShadowMap（208/208）；本机资源迁移及 Metal 原生合批遮挡对照 | Static | Furnace 有暗斑；RT cooked owner 尚未映射；GI log 其余检查未完成。既有项目需显式迁移资源并重烘焙 |
+| Global Illumination: bake, solver, visibility, runtime transport, reflections | Tests 2026-12-28 `02e4ebb5`, Shadow Map backend (208/208), resource migration and native batch occluders; the fixes after it: Static | Static | The furnace fixes in an Editor: payload 4 needs a new bake, then the images of the five fixtures. Runtime transport and its owner match on hardware ray tracing. The other checks of the global illumination log. An existing project migrates its Graphics Settings resources explicitly |
 | Lightmapper delegate | Image 2026-10-23 | — | |
 | Light cookies and IES | Image 2026-11-15 `10d2360` | Tests | |
 | Clustered light list | Image 2026-11-17 | Tests | |
@@ -111,7 +111,7 @@ No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRec
 
 ## Open across features
 
-- Static caster 画面检查：Quality > Shadowmask 与烘焙 Mixed point light 下，Static Shadow Caster 和未标记的 lightmapped renderer 都应投影；若后者没有，检查 Unity culling（`Light.lightShadowCasterMode`）。
+- Static caster image check, in Quality > Shadowmask with a baked Mixed point light: a renderer marked Static Shadow Caster casts its shadow, and so does a lightmapped renderer without that mark; if the second does not, Unity's culling drops it (`Light.lightShadowCasterMode`).
 - DXC, FXC and Vulkan shader compile checks. The last DXC run is 2026-12-06.
 - `test_static_check.py` on Windows: five path-separator and symlink failures on 2026-12-06, not run there since.
 - Windows: single-event payloads in the Frame Debugger export, and a capture of the Editor window.

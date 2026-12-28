@@ -37,10 +37,14 @@ namespace InfinityTech.Rendering.SceneModules
         private bool[] m_RuntimeSurfelsTouched = Array.Empty<bool>();
         // The changed boxes of transport geometry since bricks were last restaled (mesh entities that affect indirect lighting,
         // native static shadow casters; moved, changed or with another material), merged like the occluder boxes; and those
-        // of cooked geometry whose material changed, which only synthesized pages read from the instance (a cooked page reads
-        // its cooked surfels, which the material capture evaluates again).
+        // of cooked geometry whose color changed, which only synthesized pages read from the instance (a cooked page reads its
+        // cooked surfels, which the material capture evaluates again). Emission turned on or off is a change to every page: its
+        // sources name emissive surfaces apart (GatherSamples).
         private readonly List<(NVector3 min, NVector3 max)> m_ChangedTransport = new List<(NVector3, NVector3)>(MaxChangedOccluders);
         private readonly List<(NVector3 min, NVector3 max)> m_ChangedCookedMaterials = new List<(NVector3, NVector3)>(MaxChangedOccluders);
+        // Cooked geometry whose material changed its kind of source since the module began: a page that starts shading uploads the
+        // sources the bake traced, which know nothing of it.
+        private readonly List<(NVector3 min, NVector3 max)> m_EditedSources = new List<(NVector3, NVector3)>(MaxChangedOccluders);
         private readonly List<(NVector3 min, NVector3 max)> m_DynamicTransportBoxes = new List<(NVector3, NVector3)>(64);
         private int m_SeenStaticGridRevision = -1;
         // This frame's shading pages in transport priority (nearest viewer first) and their keys.
@@ -53,6 +57,8 @@ namespace InfinityTech.Rendering.SceneModules
         private NativeList<uint4> m_TransportWork;
         // Per traced probe (entry * 125 + probe): a cooked brick's statics words (its relocation stays), zero for a synthesized one.
         private NativeList<uint> m_TransportStatics;
+        // GatherSamples' rays, uploaded with the frames that trace.
+        private NativeArray<uint> m_TransportRays;
         private NativeList<uint4> m_SweepWork;
         private NativeList<uint> m_CellRangeUploads;
         private NativeList<GlobalIlluminationUploadRange> m_CellRangeRanges, m_RuntimeSlotRanges;
@@ -62,6 +68,7 @@ namespace InfinityTech.Rendering.SceneModules
         // One entry per traced brick: brick slot, reach (float bits), flags (bit 0: synthesized, its statics are traced too).
         public NativeArray<uint4> transportWork => m_TransportWork.AsArray();
         public NativeArray<uint> transportStatics => m_TransportStatics.AsArray();
+        public NativeArray<uint> transportRays => m_TransportRays;
         // One entry per swept page: page slot, least age of a freed surfel, frame.
         public NativeArray<uint4> sweepWork => m_SweepWork.AsArray();
         public NativeArray<uint> cellRangeUploads => m_CellRangeUploads.AsArray();
@@ -74,6 +81,7 @@ namespace InfinityTech.Rendering.SceneModules
         {
             m_TransportWork = new NativeList<uint4>(64, Allocator.Persistent);
             m_TransportStatics = new NativeList<uint>(64 * BrickLayout.ProbesPerBrick, Allocator.Persistent);
+            m_TransportRays = new NativeArray<uint>(GatherSamples.CreateRayTable(profile.gatherDirectionCount), Allocator.Persistent);
             m_SweepWork = new NativeList<uint4>(SweepPagesPerFrame, Allocator.Persistent);
             m_CellRangeUploads = new NativeList<uint>(4096, Allocator.Persistent);
             m_CellRangeRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
@@ -85,6 +93,7 @@ namespace InfinityTech.Rendering.SceneModules
         {
             m_TransportWork.Dispose();
             m_TransportStatics.Dispose();
+            m_TransportRays.Dispose();
             m_SweepWork.Dispose();
             m_CellRangeUploads.Dispose();
             m_CellRangeRanges.Dispose();
@@ -216,16 +225,22 @@ namespace InfinityTech.Rendering.SceneModules
         }
 
         // The transport instances whose material constants changed this frame wait for the next frame that restales bricks.
-        private void CollectMaterialEdits(List<(BoundingBox box, bool cookedGeometry)> edits)
+        private void CollectMaterialEdits(List<(BoundingBox box, bool cookedGeometry, bool changesSources)> edits)
         {
             if (!m_RuntimeTransport)
             {
                 return;
             }
-            foreach ((BoundingBox box, bool cookedGeometry) in edits)
+            foreach ((BoundingBox box, bool cookedGeometry, bool changesSources) in edits)
             {
-                (cookedGeometry ? m_ChangedCookedMaterials : m_ChangedTransport).Add((ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents)));
+                (NVector3 min, NVector3 max) edit = (ToNumerics(box.center - box.extents), ToNumerics(box.center + box.extents));
+                (cookedGeometry && !changesSources ? m_ChangedCookedMaterials : m_ChangedTransport).Add(edit);
+                if (cookedGeometry && changesSources && !m_EditedSources.Contains(edit))
+                {
+                    m_EditedSources.Add(edit);
+                }
             }
+            MergeBoxes(m_EditedSources);
             MergeBoxes(m_ChangedTransport);
             MergeBoxes(m_ChangedCookedMaterials);
         }

@@ -77,6 +77,9 @@ float3 InstanceEmission(uint instanceID)
     return float3(f16tof32(record.emissionRG), f16tof32(record.emissionRG >> 16), f16tof32(record.emissionB));
 }
 
+// The renderer and submesh of the hit instance, as the surfels on it name it; RAY_TRACING_NO_SURFEL_OWNER when unknown.
+uint InstanceSurfelOwner(uint instanceID) { return SRV_RayTracingInstances[instanceID].surfelOwner; }
+
 // True when the hit instance's geometry is what a global illumination bake cooks as transport geometry.
 bool InstanceIsCookedGeometry(uint instanceID)
 {

@@ -5,10 +5,11 @@ namespace InfinityTech.Rendering.GlobalIllumination
 {
     /// <summary>
     /// The probe radiance basis. Zero order L0 = (1/4pi) integral L; first order L1 = (1/4pi) integral L w (a three-vector per
-    /// color channel), so radiance L(w) ~ L0 + 3 L1.w and irradiance over pi E(n)/pi = L0 + 2 L1.n. The optional second order
-    /// stores a_m = (1/4pi) integral L p_m with p = {2xy, 2yz, (3z^2 - 1)/2, 2xz, x^2 - y^2}; it adds
-    /// 3.75 (a0 p0 + a1 p1 + a3 p3 + a4 p4) + 5 a2 p2 to radiance and a quarter of that to irradiance over pi.
-    /// Estimates from N directions of equal solid angle average their samples.
+    /// color channel), so radiance L(w) ~ L0 + 3 L1.w and irradiance over pi E(n)/pi ~ L0 + 2 L1.n. Those two bands alone turn
+    /// negative behind a strong light (|L1| above L0 / 2), so the evaluation adds the zonal second order such an L1 implies.
+    /// The optional stored second order is a_m = (1/4pi) integral L p_m with p = {2xy, 2yz, (3z^2 - 1)/2, 2xz, x^2 - y^2}; it
+    /// adds 3.75 (a0 p0 + a1 p1 + a3 p3 + a4 p4) + 5 a2 p2 to radiance and a quarter of that to irradiance over pi. Estimates
+    /// from N directions of equal solid angle average their samples.
     /// </summary>
     public static class SphericalBasis
     {
@@ -26,11 +27,26 @@ namespace InfinityTech.Rendering.GlobalIllumination
         // Radiance coefficient weights of the second order (projection over the basis' squared norm, times 4pi).
         private static float SecondOrderWeight(int m) => m == 2 ? 5.0f : 3.75f;
 
-        // E(n)/pi of one channel from its first-order coefficients.
-        public static float IrradianceOverPi(float zeroOrder, Vector3 firstOrder, Vector3 normal)
-            => zeroOrder + 2.0f * Vector3.Dot(firstOrder, normal);
+        // The second order a first order implies ("ZH3: Quadratic Zonal Harmonics", Roughton et al. 2024): zonal about L1, of
+        // size L0 (0.08 q + 0.6 q^2) with q = sqrt3 |L1| / L0, here in this basis' units (times 1.25 / sqrt5).
+        private const float ImpliedZonalLinear = 0.0774597f;
+        private const float ImpliedZonalQuadratic = 1.0062306f;
+        private const float SmallestMoment = 1e-12f;
 
-        // E(n)/pi of one channel including the second order.
+        /// <summary>
+        /// E(n)/pi of one channel from its zero and first order, with the zonal second order the first implies. The caller
+        /// clamps at zero: only a light in an all but black surrounding still evaluates slightly below it, beside its terminator.
+        /// </summary>
+        public static float IrradianceOverPi(float zeroOrder, Vector3 firstOrder, Vector3 normal)
+        {
+            float along = Vector3.Dot(firstOrder, normal);
+            float lengthSquared = firstOrder.LengthSquared();
+            float length = MathF.Max(MathF.Sqrt(lengthSquared), SmallestMoment);
+            float zonal = ImpliedZonalLinear / length + ImpliedZonalQuadratic / MathF.Max(zeroOrder, length);
+            return zeroOrder + 2.0f * along + zonal * (1.5f * along * along - 0.5f * lengthSquared);
+        }
+
+        // E(n)/pi of one channel with a stored second order in place of the implied one.
         public static float IrradianceOverPi(float zeroOrder, Vector3 firstOrder, ReadOnlySpan<float> secondOrder, Vector3 normal)
         {
             Span<float> p = stackalloc float[SecondOrderCount];

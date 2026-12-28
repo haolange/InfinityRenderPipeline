@@ -101,95 +101,109 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
         }
 
         [TestCase(0, 0, 0)]
-        [TestCase((1 << 20) - 1, 31, 63)]
-        [TestCase(0, 31, 0)]
-        [TestCase((1 << 20) - 1, 0, 63)]
-        [TestCase(12345, 7, 21)]
-        public void SourceReference_RoundTripsFields(int index, int dependency, int generation)
+        [TestCase((1 << 20) - 1, 31, 15)]
+        [TestCase(0, 31, 1)]
+        [TestCase((1 << 20) - 1, 0, 0)]
+        [TestCase(12345, 7, 8)]
+        public void SourceReference_CookedSurfelRoundTripsFields(int index, int dependency, int skyParts)
         {
-            uint reference = ProbeSourceReference.Surfel(index, dependency, generation);
+            uint reference = ProbeSourceReference.WithSky(ProbeSourceReference.Surfel(index, dependency), skyParts);
             Assert.IsTrue(ProbeSourceReference.IsSurfel(reference));
+            Assert.IsFalse(ProbeSourceReference.IsRuntimeSurfel(reference));
             Assert.AreEqual(index, ProbeSourceReference.SurfelIndex(reference));
             Assert.AreEqual(dependency, ProbeSourceReference.Dependency(reference));
+            Assert.AreEqual(skyParts, ProbeSourceReference.SkyParts(reference));
+            Assert.AreEqual(0, ProbeSourceReference.EmissiveParts(reference));
+        }
+
+        [TestCase(0, 1, 0, 1)]
+        [TestCase((1 << 12) - 1, 63, 31, 16)]
+        [TestCase(77, 42, 5, 9)]
+        public void SourceReference_EmissiveRuntimeSurfelRoundTripsFields(int slot, int generation, int dependency, int parts)
+        {
+            uint reference = ProbeSourceReference.WithEmissive(ProbeSourceReference.RuntimeSurfel(slot, generation, dependency), parts);
+            Assert.IsTrue(ProbeSourceReference.IsSurfel(reference));
+            Assert.IsTrue(ProbeSourceReference.IsRuntimeSurfel(reference));
+            Assert.AreEqual(slot, ProbeSourceReference.RuntimeSlot(reference));
             Assert.AreEqual(generation, ProbeSourceReference.Generation(reference));
+            Assert.AreEqual(dependency, ProbeSourceReference.Dependency(reference));
+            Assert.AreEqual(parts, ProbeSourceReference.EmissiveParts(reference));
+            Assert.AreEqual(0, ProbeSourceReference.SkyParts(reference));
         }
 
         [Test]
-        public void SourceReference_GenerationWrapsAt64()
+        public void SourceReference_ReplacesTheDependencyAndKeepsTheOtherFields()
         {
-            uint reference = ProbeSourceReference.Surfel(5, 3, 64);
-            Assert.AreEqual(0, ProbeSourceReference.Generation(reference));
-            Assert.AreEqual(5, ProbeSourceReference.SurfelIndex(reference));
-            Assert.AreEqual(3, ProbeSourceReference.Dependency(reference));
-            Assert.AreEqual(1, ProbeSourceReference.Generation(ProbeSourceReference.Surfel(5, 3, 65)));
-        }
-
-        [Test]
-        public void SourceReference_TwoArgumentOverload_UsesGenerationZero()
-        {
-            Assert.AreEqual(ProbeSourceReference.Surfel(9, 2, 0), ProbeSourceReference.Surfel(9, 2));
+            uint reference = ProbeSourceReference.WithSky(ProbeSourceReference.Surfel(4711, 3), 9);
+            Assert.AreEqual(ProbeSourceReference.WithSky(ProbeSourceReference.Surfel(4711, 30), 9), ProbeSourceReference.WithDependency(reference, 30));
         }
 
         [Test]
         public void SourceReference_SkyAndAbsorb_AreNotSurfels()
         {
             Assert.IsFalse(ProbeSourceReference.IsSurfel(ProbeSourceReference.Sky));
-            Assert.IsFalse(ProbeSourceReference.IsSurfel(ProbeSourceReference.Absorb));
+            Assert.AreEqual(ProbeSourceReference.PartCount, ProbeSourceReference.SkyParts(ProbeSourceReference.Sky));
+            uint partlyOpen = ProbeSourceReference.WithSky(ProbeSourceReference.Absorb, 15);
+            Assert.IsFalse(ProbeSourceReference.IsSurfel(partlyOpen));
+            Assert.AreEqual(15, ProbeSourceReference.SkyParts(partlyOpen));
+            Assert.AreEqual(0, ProbeSourceReference.SkyParts(ProbeSourceReference.Absorb));
+            Assert.AreEqual(0, ProbeSourceReference.EmissiveParts(ProbeSourceReference.Absorb));
         }
 
+        // The GPU masks the slot to its field, so the largest profile's slots must fit it.
         [Test]
-        public void SourceReference_LargestSurfel_IsSurfelAndDistinctFromSentinels()
+        public void SourceReference_HoldsEveryProfilesRuntimeSlots()
         {
-            uint largest = ProbeSourceReference.Surfel((1 << 20) - 1, 31, 63);
-            Assert.IsTrue(ProbeSourceReference.IsSurfel(largest));
-            Assert.AreNotEqual(ProbeSourceReference.Sky, largest);
-            Assert.AreNotEqual(ProbeSourceReference.Absorb, largest);
-            Assert.AreEqual(0x7FFFFFFFu, largest);
+            foreach (EGlobalIlluminationProfile profile in Enum.GetValues(typeof(EGlobalIlluminationProfile)))
+            {
+                Assert.LessOrEqual(GlobalIlluminationProfile.Create(profile).runtimeSurfelsPerPage, ProbeSourceReference.MaxRuntimeSlots, profile.ToString());
+            }
         }
 
         [Test]
         public void SourceReference_OutOfRange_Throws()
         {
-            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.Surfel(1 << 20, 0, 0));
-            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.Surfel(-1, 0, 0));
-            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.Surfel(0, 32, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.Surfel(1 << 20, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.Surfel(-1, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.Surfel(0, 32));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.WithSky(0u, 16), "A direction all sky is Sky.");
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.WithEmissive(0u, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.WithEmissive(0u, 17));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.RuntimeSurfel(1 << 12, 1, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.RuntimeSurfel(0, 64, 0));
         }
 
+        // Filtering two probes' moments gives the moments of the average radiance, whatever the evaluation does with them.
         [Test]
-        public void LinearMoments_InterpolateToAverageOfProbeIrradiance()
+        public void LinearMoments_InterpolateToTheMomentsOfTheAverageRadiance()
+        {
+            var a = new SphericalAccumulator();
+            var b = new SphericalAccumulator();
+            var average = new SphericalAccumulator();
+            const int Count = 256;
+            for (int i = 0; i < Count; ++i)
+            {
+                Vector3 w = ProbeDirections.Fibonacci(i, Count);
+                float left = 10.0f * MathF.Max(0.0f, w.X), right = MathF.Max(0.0f, -w.X) + 0.3f * w.Y * w.Y;
+                a.Add(new Vector3(left), w, 1.0f);
+                b.Add(new Vector3(right), w, 1.0f);
+                average.Add(new Vector3(0.5f * (left + right)), w, 1.0f);
+            }
+            ProbeCoefficients blended = ProbeInterpolation.Lerp(a.Resolve(Count), b.Resolve(Count), 0.5f);
+            ProbeCoefficients expected = average.Resolve(Count);
+            Assert.AreEqual(expected.zeroOrder.X, blended.zeroOrder.X, 1e-5f);
+            Assert.Less(Vector3.Distance(expected.firstOrderRed, blended.firstOrderRed), 1e-5f);
+        }
+
+        // Storing L1 / L0 and filtering both separately loses the brighter probe's lobe.
+        [Test]
+        public void RatioInterpolation_LosesTheBrighterProbesDirection()
         {
             ProbeCoefficients a = Uniform(10.0f, 5.0f);
             ProbeCoefficients b = Uniform(1.0f, -0.5f);
-            Vector3 normal = Vector3.UnitX;
-
-            Vector3 blended = ProbeInterpolation.Lerp(a, b, 0.5f).EvaluateIrradianceOverPi(normal);
-            Vector3 average = 0.5f * (a.EvaluateIrradianceOverPi(normal) + b.EvaluateIrradianceOverPi(normal));
-
-            // A: 10 + 2 * 5 = 20, B: 1 - 1 = 0, average 10.
-            Assert.AreEqual(10.0f, average.X, 1e-5f);
-            Assert.AreEqual(average.X, blended.X, 1e-5f);
-            Assert.AreEqual(average.Y, blended.Y, 1e-5f);
-            Assert.AreEqual(average.Z, blended.Z, 1e-5f);
-        }
-
-        [Test]
-        public void RatioInterpolation_DoesNotMatchTrueAverage()
-        {
-            ProbeCoefficients a = Uniform(10.0f, 5.0f);
-            ProbeCoefficients b = Uniform(1.0f, -0.5f);
-            Vector3 normal = Vector3.UnitX;
-
-            // The old representation stored L0 and the ratio L1 / L0 and interpolated both separately.
-            float zeroOrder = 0.5f * (a.zeroOrder.X + b.zeroOrder.X);
             float ratio = 0.5f * (a.firstOrderRed.X / a.zeroOrder.X + b.firstOrderRed.X / b.zeroOrder.X);
-            float ratioIrradiance = SphericalBasis.IrradianceOverPi(zeroOrder, new Vector3(ratio * zeroOrder, 0.0f, 0.0f), normal);
-
-            float trueAverage = 0.5f * (a.EvaluateIrradianceOverPi(normal).X + b.EvaluateIrradianceOverPi(normal).X);
-
-            // Ratios are 0.5 and -0.5, so the interpolated ratio is 0 and the lobe vanishes: 5.5 against the true 10.
-            Assert.AreEqual(5.5f, ratioIrradiance, 1e-5f);
-            Assert.AreEqual(10.0f, trueAverage, 1e-5f);
-            Assert.Greater(MathF.Abs(trueAverage - ratioIrradiance), 1.0f);
+            Assert.AreEqual(0.0f, ratio * 0.5f * (a.zeroOrder.X + b.zeroOrder.X), 1e-5f, "Ratios 0.5 and -0.5 cancel.");
+            Assert.AreEqual(2.25f, ProbeInterpolation.Lerp(a, b, 0.5f).firstOrderRed.X, 1e-5f);
         }
 
         [Test]

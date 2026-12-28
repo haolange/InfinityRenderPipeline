@@ -19,7 +19,8 @@ struct RayTracingInstanceRecord
     uint emissionB;
 };
 
-#define RAY_TRACING_NO_SURFEL_OWNER 0xFFFFFFFFu
+// surfelOwner: the renderer and submesh the instance draws, as global illumination surfels name theirs (SurfelOwner, 24 bits).
+#define RAY_TRACING_NO_SURFEL_OWNER 0xFFFFFFu
 #define RAY_TRACING_NO_GEOMETRY 0xFFFFFFFFu
 // flags: the instance's geometry is what a global illumination bake cooks as transport geometry.
 #define RAY_TRACING_INSTANCE_COOKED_GEOMETRY 0x01u

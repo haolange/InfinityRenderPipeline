@@ -2,6 +2,7 @@ using System;
 using NUnit.Framework;
 using UnityEngine;
 using InfinityTech.Component;
+using InfinityTech.Core;
 using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.SceneModules;
 
@@ -72,6 +73,37 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 UnityEngine.Object.DestroyImmediate(go);
                 module.Dispose();
+            }
+        }
+
+        // Two volumes number the same renderer differently; resident, its surfels carry one owner, which is its instances' too.
+        [Test]
+        public void SurfelOwners_OfOneRendererAgreeAcrossVolumes()
+        {
+            var left = new GameObject("Owner test left");
+            var right = new GameObject("Owner test right");
+            try
+            {
+                MeshRenderer leftRenderer = left.AddComponent<MeshRenderer>(), rightRenderer = right.AddComponent<MeshRenderer>();
+                uint[] first = GlobalIlluminationDirectory.CreateSurfelOwners(new[]
+                {
+                    new GlobalIlluminationComponent.CookedOwner { renderer = leftRenderer },
+                    new GlobalIlluminationComponent.CookedOwner { renderer = rightRenderer, submesh = 1 },
+                });
+                uint[] second = GlobalIlluminationDirectory.CreateSurfelOwners(new[]
+                {
+                    new GlobalIlluminationComponent.CookedOwner { renderer = rightRenderer, submesh = 1 },
+                    new GlobalIlluminationComponent.CookedOwner(),
+                });
+                Assert.AreEqual(first[1], second[0]);
+                Assert.AreNotEqual(first[0], first[1]);
+                Assert.AreEqual(SurfelOwner.Of(UnityEntityId.ToUInt64(rightRenderer), 1), second[0]);
+                Assert.AreEqual(SurfelOwner.None, second[1], "A missing renderer has no instance.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(left);
+                UnityEngine.Object.DestroyImmediate(right);
             }
         }
     }

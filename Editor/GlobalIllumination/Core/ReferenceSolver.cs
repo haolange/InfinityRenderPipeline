@@ -7,10 +7,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// <summary>
     /// The CPU reference of the runtime solver on cooked pages. One iteration is the GPU's relight then gather:
     /// relight: surfel incoming E/pi = sum of lights (E/pi x cooked visibility) + the probe feedback (sum of bound probes'
-    /// max(0, L0 + 2 L1.n), when the pages shade) + the sky transfer times the binding weight no probe covers (all of it when
+    /// E/pi, never negative, when the pages shade) + the sky transfer times the binding weight no probe covers (all of it when
     /// the pages do not shade); outgoing radiance =
-    /// albedo x incoming + emission. gather: probe L0, L1 = averages of the radiance along its sources (the sky, nothing, or a
-    /// surfel's outgoing). Each mode counts the sky once. Quantized mode stores surfel incoming as B10G11R11 and the probe
+    /// albedo x incoming + emission. gather: probe L0, L1 from the radiance of its sources (a surfel's outgoing, the sky,
+    /// nothing), weighed as <see cref="ProbeGather"/> does. Each mode counts the sky once. Quantized mode stores surfel incoming as B10G11R11 and the probe
     /// moments as half floats, as the GPU does.
     /// </summary>
     public sealed class ReferenceSolver
@@ -186,13 +186,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     for (int probe = 0; probe < BrickLayout.ProbesPerBrick; ++probe)
                     {
                         int rotation = TransportBake.LatticeRotation(brick.probePositions[probe], m_Profile.finestSpacing);
-                        var accumulator = new SphericalAccumulator();
+                        var gather = new ProbeGather();
                         for (int i = 0; i < count; ++i)
                         {
                             uint source = brick.sources[probe * count + i];
-                            accumulator.Add(SourceRadiance(page, source), ProbeDirections.Direction(i, count, rotation));
+                            gather.Add(source, SurfelRadiance(page, source), m_Scene.skyRadiance, ProbeDirections.Direction(i, count, rotation));
                         }
-                        ProbeCoefficients coefficients = accumulator.Resolve();
+                        ProbeCoefficients coefficients = gather.Resolve();
                         int global = b * BrickLayout.ProbesPerBrick + probe;
                         m_Probes[p][global] = m_Quantized ? ProbeCoefficientEncoding.Quantize(coefficients) : coefficients;
                     }
@@ -200,13 +200,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        private Vector3 SourceRadiance(BakePage page, uint source)
+        private Vector3 SurfelRadiance(BakePage page, uint source)
         {
-            if (source == ProbeSourceReference.Sky)
-            {
-                return m_Scene.skyRadiance;
-            }
-            if (source == ProbeSourceReference.Absorb)
+            if (!ProbeSourceReference.IsSurfel(source))
             {
                 return Vector3.Zero;
             }

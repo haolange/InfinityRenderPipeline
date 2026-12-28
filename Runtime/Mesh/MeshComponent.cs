@@ -465,7 +465,8 @@ namespace InfinityTech.Component
                 layerMask = 1 << gameObject.layer,
                 sceneCullingMask = SceneCullingMask,
                 renderingLayerMask = (uint)renderingLayer,
-                flags = flags
+                flags = flags,
+                ownerId = UnityEntityId.ToUInt64(this)
             };
         }
 

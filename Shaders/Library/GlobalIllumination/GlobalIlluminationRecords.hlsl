@@ -89,7 +89,10 @@ struct GlobalIlluminationShadowView
 #define RUNTIME_SURFEL_FRAME_MASK 0x3FFFFFFu
 #define VISIBILITY_RUN_WEIGHT (1u << 20)
 #define VISIBILITY_RUN_CONSTANT (1u << 21)
-#define PROBE_SOURCE_SKY 0xFFFFFFFFu
-#define PROBE_SOURCE_ABSORB 0xFFFFFFFEu
+// ProbeSourceReference.Sky and Absorb.
+#define PROBE_SOURCE_SKY 0x80000001u
+#define PROBE_SOURCE_ABSORB 0x80000000u
+// SurfelRecord.ownerFlags bits 0-23: SurfelOwner of the renderer and submesh the surfel lies on.
+#define SURFEL_OWNER_MASK 0xFFFFFFu
 
 #endif

@@ -381,7 +381,7 @@ Readers do not subscribe to changes; they compare revisions:
 
 ### Pass
 
-The pass table is pipeline data (R1): `PipelineCapabilities.meshPasses` reaches the world at construction, and a `MeshPassId` is an index into it. The mesh code never names a pass; the desktop table is `InfinityMeshPasses`. Lighting learns which entry holds the casters from `PipelineCapabilities.shadowCasterPass`. 每个表项的 profiling token 唯一；不同筛选条件的表项可以共用同一个 shader LightMode。
+The pass table is pipeline data (R1): `PipelineCapabilities.meshPasses` reaches the world at construction, and a `MeshPassId` is an index into it. The mesh code never names a pass; the desktop table is `InfinityMeshPasses`. Lighting learns which entry holds the casters from `PipelineCapabilities.shadowCasterPass`. Each entry has its own profiling token; entries with different filters may share a shader LightMode.
 
 An entity is in a pass when it has the flags the pass requires and its element set has an element that pass draws. That is evaluated from the entity and the set, and no per-entity result is stored, so spawning an entity whose set the pass already draws changes no command and uploads no pass table.
 
@@ -1015,7 +1015,8 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 - The Shadow Map backend refreshes one light per frame, so many moving lights take turns. A native occluder whose `ShadowCaster` pass does not project with `_ShadowCasterViewProj` is drawn at the wrong place in its views.
 - Every level of a native `LODGroup` occludes and is traced at run time; the bake keeps the finest level only.
 - The material capture covers the composed Surface and LayeredSurface shaders. Any other material keeps its color constants on its surfels. A map is filtered over the surfel's footprint in uv0 units, before the material's own scale and offset.
-- 运行时 transport 选择 cooked surfel 时尚未映射 volume 内的 capture owner，邻近材质可能被误选；此路径需要 owner 映射并完成硬件 RT 验证。
+- A small patch of strong direct light, such as sun through a window, is no emissive surface: probes far from it still catch it with whole gather directions, with some noise. So does a surface whose emission was turned on after the bake, unless runtime transport traces around it again.
+- L1 does not tell a lamp from half a sky. The second order it is taken to imply fits a lamp, so a surface facing away from an open sky reads up to 0.3 of the probe's mean radiance too much.
 - Runtime surfels bounce direct light and sky only: they take no probe feedback, and their color is the material's constant. Two instances whose IDs share their low 7 bits merge their surfels in a cell.
 - A cooked page traces at run time only into the pages its bake reads. A cooked brick that was traced again keeps its baked validity, relocation and cell classes.
 - Synthesized pages have one brick level, no seams and no reflection captures. Refinement and seams do not cross from one volume to another.
@@ -1079,13 +1080,17 @@ lights · visibility + probe feedback + sky  →  surfel radiance  →  probe mo
 
 | Fact | Stored as |
 |---|---|
-| probe radiance | linear moments (L0, L1) per color channel, `R16G16B16A16_SFloat`. Every filter works on the moments, so hardware may interpolate them |
+| probe radiance | linear moments (L0, L1) per color channel, `R16G16B16A16_SFloat`. Every filter works on the moments, so hardware may interpolate them; the evaluation then adds the zonal second order L1 implies, since two bands turn negative behind a strong light (`EvaluateProbeMoments`) |
 | probe depth | mean and mean square of the hit distance, 4×4 octahedral `R8G8_UNorm` |
-| transport | per probe and direction, a `ProbeSourceReference`: a surfel, the sky or nothing. A runtime surfel is named with its slot's generation, and a source of another generation absorbs |
+| transport | per probe and direction, a `ProbeSourceReference`: a surfel or nothing with the part of the direction that is sky, or an emissive surfel with the part it covers. A runtime surfel is named with its slot's generation, and a source of another generation absorbs |
 | light visibility | one run per (page, light), at most 64 per page: a weight per surfel, valid for one `ResolveVisibilityHash` |
 | surfel material | diffuse reflectance and emission, evaluated by the surface shader itself (`RasterSurfelCapturePass`), in the bake and after a material change |
 
-烘焙时，一个 surfel 只包含同一 capture owner（renderer 与 submesh）的表面；相邻 owner 分开生成。射线命中只查找同一 owner 的 surfel，附近没有匹配时吸收，避免将其他材质当成命中表面。
+A gather direction stands for the solid angle around it, traced with 16 rays (`GatherSamples`). One ray would see all of a direction or nothing, so a lamp or a window smaller than a direction would show as blotches; its part of the rays counts instead. What emissive sources leave of their directions takes the average of the others (`ProbeGather`).
+
+A surfel holds the surface of one owner, a renderer's submesh, and a hit reads only surfels of its owner; without one nearby it absorbs. The payload numbers owners within its volume. Resident surfels and ray tracing instances name them by `SurfelOwner`, computed from the renderer's entity ID, so any volume and the ray tracing scene agree.
+
+A probe whose lattice point lies on or in geometry moves at most 0.45 spacing, off the surface or out through the nearest wall, else it is invalid (`ProbeStaticBake`). Grid-snapped levels put many probes on walls.
 
 The profile (`EGlobalIlluminationProfile`) fixes probe spacing, directions and the largest pools. `GlobalIlluminationCapacity` lowers them to what the volumes in the directory can need.
 
@@ -1115,9 +1120,9 @@ A moved light, an edited static entity or a changed occluder (`VisibilityDirty`,
 
 ### Runtime transport
 
-With a transport budget, hardware ray tracing traces the gather sources of changed bricks again (`GlobalIlluminationTransport.urtshader`), along the rays the bake traces. `BrickTransportTable` holds a brick as Valid, Stale (transport geometry changed within its reach) or Unproduced. Unproduced bricks go first; stale ones take turns, the longest waiting page first, so constant motion starves no brick.
+With a transport budget, hardware ray tracing traces the gather sources of changed bricks again (`GlobalIlluminationTransport.urtshader`), along the rays the bake traces. `BrickTransportTable` holds a brick as Valid, Stale (transport geometry changed within its reach, or a material there began or ceased to emit) or Unproduced. Unproduced bricks go first; stale ones take turns, the longest waiting page first, so constant motion starves no brick.
 
-- A hit on cooked geometry in a cooked page takes the nearest cooked surfel facing the ray. Any other hit finds or allocates a runtime surfel, keyed by cell, facing axis and instance, whose constants the first hit of a frame writes again. A slot unused for long enough is freed and its generation advances.
+- A hit on cooked geometry in a cooked page takes the nearest cooked surfel of its owner facing the ray, else one of an owner the volume cannot reference (another scene's renderer). Any other hit finds or allocates a runtime surfel, keyed by cell, facing axis and instance, whose constants the first hit of a frame writes again. A slot unused for long enough is freed and its generation advances.
 - A surface point's page and cell are chosen in front of the surface (`PageAddress.SurfaceBias`, `GI_SURFACE_BIAS`), for surfels and hits, in the bake and the shader. Otherwise a floor on a page face would lose its hits to the page below.
 - With Synthesize Pages, `PageSynthesis` adds the pages within two pages of a viewer that no volume cooks, and drops one half a page farther out. All their surfels are runtime surfels. They publish only after every brick was traced and gathered.
 

@@ -57,6 +57,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     "An enable queued before disable cannot resurrect an inactive renderer.");
                 Assert.AreEqual(reenable ? mesh.subMeshCount : 0, world.setElementCount);
                 Assert.AreEqual(reenable, world.IsAlive(component.entityId));
+                if (reenable) Assert.AreEqual(MeshTestUtility.Id(component), world.entities[(int)component.entityId.Index].desc.ownerId, "The entity names the component it draws.");
                 Assert.AreEqual(reenable && component.Mobility == EMeshMobility.Dynamic ? 1 : 0, world.dynamicEntityCount);
                 Assert.AreEqual(reenable && component.Mobility == EMeshMobility.Dynamic, world.IsDynamic(component.entityId));
                 if (reenable) Assert.Greater(world.GetPassCache(InfinityMeshPasses.Shadow).memberEntityCount, 0, "A shadow-casting component joins the Shadow pass.");

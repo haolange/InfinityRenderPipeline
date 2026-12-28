@@ -2,8 +2,7 @@ using System.Numerics;
 
 namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
-    // Closest-hit and any-hit queries against the bake scene's casters. The CPU BVH and the Editor's Unified Ray Tracing
-    // adapter answer them alike.
+    // Closest-hit and any-hit queries against the bake scene's casters. The bake's stages ask from several threads at once.
     public interface IRayCaster
     {
         bool TraceClosest(Vector3 origin, Vector3 direction, float maxDistance, out RayHit hit);

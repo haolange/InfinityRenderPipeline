@@ -59,6 +59,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int SRV_CellRangesID = Shader.PropertyToID("SRV_GlobalIlluminationCellRanges");
         internal static readonly int SRV_TransportWorkID = Shader.PropertyToID("SRV_GlobalIlluminationTransportWork");
         internal static readonly int SRV_TransportStaticsID = Shader.PropertyToID("SRV_GlobalIlluminationTransportStatics");
+        internal static readonly int SRV_TransportRaysID = Shader.PropertyToID("SRV_GlobalIlluminationTransportRays");
         internal static readonly int UAV_SourcesID = Shader.PropertyToID("UAV_GlobalIlluminationSources");
         internal static readonly int TransportParamsID = Shader.PropertyToID("GlobalIlluminationTransportParams");
         // Cosine-weighted rays of a new runtime surfel's sky transfer.
@@ -105,7 +106,7 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly InfinityRenderPipelineResources m_Resources;
         private readonly InfinityRayTracingEnvironment m_RayTracing;
         // What the module reads when the asset has ray tracing off.
-        private readonly List<(BoundingBox box, bool cookedGeometry)> m_NoMaterialEdits = new List<(BoundingBox, bool)>(0);
+        private readonly List<(BoundingBox box, bool cookedGeometry, bool changesSources)> m_NoMaterialEdits = new List<(BoundingBox, bool, bool)>(0);
         private readonly AtmosphereSharedCache m_Atmosphere;
         private readonly MeshPassId m_OccluderPass;
         // The ShadowMap producer's per-frame scratch: the mesh views of its light views and the native occluders it draws.
@@ -163,7 +164,7 @@ namespace InfinityTech.Rendering.Pipeline
             public GraphicsBuffer uploadPairs, uploadWords, uploadQuads, uploadSurfelQuads, uploadVisibilityQuads, uploadBrickSlots;
             public GraphicsBuffer workChunks, workBricks, workSeams, visibilityWork, shadowWork, shadowViews, capturePoints;
             public GraphicsBuffer reflectionBindings, reflectionWork;
-            public GraphicsBuffer cellRanges, surfelRuntime, transportWork, transportStatics, sweepWork;
+            public GraphicsBuffer cellRanges, surfelRuntime, transportWork, transportStatics, transportRays, sweepWork;
         }
 
         private struct GlobalIlluminationComputePassData
@@ -306,6 +307,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGBufferHandle reflectionWorkHandle = ImportSized(EGlobalIlluminationBuffer.ReflectionWork, module.reflectionWork.Length, 16, out GraphicsBuffer reflectionWork);
             RGBufferHandle transportWorkHandle = ImportSized(EGlobalIlluminationBuffer.TransportWork, module.transportWork.Length, 16, out GraphicsBuffer transportWork);
             RGBufferHandle transportStaticsHandle = ImportSized(EGlobalIlluminationBuffer.TransportStatics, module.transportStatics.Length, 4, out GraphicsBuffer transportStatics);
+            RGBufferHandle transportRaysHandle = ImportSized(EGlobalIlluminationBuffer.TransportRays, module.transportRays.Length, 4, out GraphicsBuffer transportRays);
             RGBufferHandle sweepWorkHandle = ImportSized(EGlobalIlluminationBuffer.SweepWork, module.sweepWork.Length, 16, out GraphicsBuffer sweepWork);
             RGBufferHandle seamValuesHandle = ImportSized(EGlobalIlluminationBuffer.SeamValues, module.seamIndices.Length * 3, 16, out _);
             RGBufferHandle skyHandle = m_RGBuilder.ImportBuffer(skyBufferHandle);
@@ -332,7 +334,8 @@ namespace InfinityTech.Rendering.Pipeline
                     uploadVisibilityQuads = uploadVisibilityQuads, uploadBrickSlots = uploadBrickSlots, workChunks = workChunks, workBricks = workBricks,
                     workSeams = workSeams, visibilityWork = visibilityWork, shadowWork = shadowWork, shadowViews = shadowViews, capturePoints = capturePoints,
                     reflectionBindings = reflectionBindings, reflectionWork = reflectionWork,
-                    cellRanges = cellRanges, surfelRuntime = surfelRuntime, transportWork = transportWork, transportStatics = transportStatics, sweepWork = sweepWork,
+                    cellRanges = cellRanges, surfelRuntime = surfelRuntime, transportWork = transportWork, transportStatics = transportStatics,
+                    transportRays = transportRays, sweepWork = sweepWork,
                 };
                 pagesHandle = passHandle.WriteBuffer(pagesHandle);
                 indexHandle = passHandle.WriteBuffer(indexHandle);
@@ -362,6 +365,7 @@ namespace InfinityTech.Rendering.Pipeline
                 surfelRuntimeHandle = passHandle.WriteBuffer(surfelRuntimeHandle);
                 transportWorkHandle = passHandle.WriteBuffer(transportWorkHandle);
                 transportStaticsHandle = passHandle.WriteBuffer(transportStaticsHandle);
+                transportRaysHandle = passHandle.WriteBuffer(transportRaysHandle);
                 sweepWorkHandle = passHandle.WriteBuffer(sweepWorkHandle);
                 passHandle.EnablePassCulling(false);
                 passHandle.SetExecuteFunc((in GlobalIlluminationUploadPassData data, in RGTransferEncoder commands) =>
@@ -396,6 +400,10 @@ namespace InfinityTech.Rendering.Pipeline
                     SetRanges(commands, data.surfelRuntime, source.runtimeSlotZeros, source.runtimeSlotRanges);
                     SetIfAny(commands, data.transportWork, source.transportWork);
                     SetIfAny(commands, data.transportStatics, source.transportStatics);
+                    if (source.transportWork.Length > 0)
+                    {
+                        commands.SetBufferData(data.transportRays, source.transportRays);
+                    }
                     SetIfAny(commands, data.sweepWork, source.sweepWork);
                 });
             }
@@ -489,7 +497,7 @@ namespace InfinityTech.Rendering.Pipeline
             // their hits find or allocate, before the visibility refresh and the relight that read those surfels.
             if (module.transportWork.Length > 0)
             {
-                RecordTransport(context, module, environment, uniform, transportWorkHandle, transportStaticsHandle, pagesHandle, bricksHandle, dependenciesHandle,
+                RecordTransport(context, module, environment, uniform, transportWorkHandle, transportStaticsHandle, transportRaysHandle, pagesHandle, bricksHandle, dependenciesHandle,
                     cellRangesHandle, runsHandle, pageTableHandle, ref sourcesHandle, ref surfelsHandle, ref surfelRuntimeHandle, ref probeStaticHandle, ref probeDepthHandle,
                     ref surfelAlbedoHandle, ref surfelEmissiveHandle, ref surfelIncomingHandle, ref visibilityCacheHandle);
             }
@@ -659,14 +667,14 @@ namespace InfinityTech.Rendering.Pipeline
             public RGConstantsHandle uniformHandle;
             public int count, frameIndex;
             public Vector4 parameters;
-            public RGBufferHandle workHandle, staticsHandle, pagesHandle, bricksHandle, dependenciesHandle, cellRangesHandle, runsHandle;
+            public RGBufferHandle workHandle, staticsHandle, raysHandle, pagesHandle, bricksHandle, dependenciesHandle, cellRangesHandle, runsHandle;
             public RGBufferHandle instancesHandle, positionsHandle, indicesHandle, transformsHandle;
             public RGBufferHandle sourcesHandle, surfelsHandle, surfelRuntimeHandle;
             public RGTextureHandle pageTableHandle, probeStaticHandle, probeDepthHandle, surfelAlbedoHandle, surfelEmissiveHandle, surfelIncomingHandle, visibilityCacheHandle;
         }
 
         private void RecordTransport(in FrameScopeContext context, GlobalIlluminationModule module, InfinityRayTracingEnvironment environment, in GlobalIlluminationUniform uniform,
-            RGBufferHandle workHandle, RGBufferHandle staticsHandle, RGBufferHandle pagesHandle, RGBufferHandle bricksHandle, RGBufferHandle dependenciesHandle,
+            RGBufferHandle workHandle, RGBufferHandle staticsHandle, RGBufferHandle raysHandle, RGBufferHandle pagesHandle, RGBufferHandle bricksHandle, RGBufferHandle dependenciesHandle,
             RGBufferHandle cellRangesHandle, RGBufferHandle runsHandle, RGTextureHandle pageTableHandle, ref RGBufferHandle sourcesHandle, ref RGBufferHandle surfelsHandle,
             ref RGBufferHandle surfelRuntimeHandle, ref RGTextureHandle probeStaticHandle, ref RGTextureHandle probeDepthHandle, ref RGTextureHandle surfelAlbedoHandle,
             ref RGTextureHandle surfelEmissiveHandle, ref RGTextureHandle surfelIncomingHandle, ref RGTextureHandle visibilityCacheHandle)
@@ -682,6 +690,7 @@ namespace InfinityTech.Rendering.Pipeline
             passData.uniformHandle = passHandle.WriteConstants(uniform);
             passData.workHandle = passHandle.ReadBuffer(workHandle);
             passData.staticsHandle = passHandle.ReadBuffer(staticsHandle);
+            passData.raysHandle = passHandle.ReadBuffer(raysHandle);
             passData.pagesHandle = passHandle.ReadBuffer(pagesHandle);
             passData.bricksHandle = passHandle.ReadBuffer(bricksHandle);
             passData.dependenciesHandle = passHandle.ReadBuffer(dependenciesHandle);
@@ -711,6 +720,7 @@ namespace InfinityTech.Rendering.Pipeline
                 commands.SetUnifiedVector(shader, GlobalIlluminationPassUtilityData.TransportParamsID, data.parameters);
                 commands.SetUnifiedBuffer(shader, GlobalIlluminationPassUtilityData.SRV_TransportWorkID, data.workHandle);
                 commands.SetUnifiedBuffer(shader, GlobalIlluminationPassUtilityData.SRV_TransportStaticsID, data.staticsHandle);
+                commands.SetUnifiedBuffer(shader, GlobalIlluminationPassUtilityData.SRV_TransportRaysID, data.raysHandle);
                 commands.SetUnifiedBuffer(shader, GlobalIlluminationPassUtilityData.SRV_PagesID, data.pagesHandle);
                 commands.SetUnifiedBuffer(shader, GlobalIlluminationPassUtilityData.SRV_BricksID, data.bricksHandle);
                 commands.SetUnifiedBuffer(shader, GlobalIlluminationPassUtilityData.SRV_DependenciesID, data.dependenciesHandle);

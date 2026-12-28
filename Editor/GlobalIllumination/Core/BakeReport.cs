@@ -10,10 +10,11 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public int surfelCount;
         public int seamCount;
         public int reflectionCaptureCount;
+        // Of the transport rays (GatherSamples), how many found nothing that relights, by reason.
         public long backFaceAbsorptions;
         public long noSurfelAbsorptions;
         public long outsideVolumeAbsorptions;
-        // Gather rays that left the transport distance but hit a caster farther away: absorbed, not counted as sky.
+        // Rays that left the transport distance but hit a caster farther away: absorbed, not counted as sky.
         public long farOcclusionAbsorptions;
         public int payloadBytes;
     }

@@ -52,7 +52,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
     /// A surfel: page-local position (UNorm16 of 32 m) and disc radius (UNorm16 of 4 m), octahedral normal (2 x SNorm16),
     /// owner (24 bits) and flags (8 bits: bit 0 disabled), four probe references with weights (UNorm8, sum 255) and the sky
     /// transfer (4 x SNorm8, T_i / 0.3257). In the payload a probe reference is the page-local probe (brick * 125 + probe);
-    /// resident, it is the probe's atlas texel (3 x 10 bits) with bit 31 set.
+    /// resident, it is the probe's atlas texel (3 x 10 bits) with bit 31 set. The payload's owner is an index into its volume's
+    /// cooked owners, from 1; resident, it is the owner's identity in the scene (SurfelOwner).
     /// </summary>
     // GPU-RECORD: SurfelRecord Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
     [StructLayout(LayoutKind.Sequential)]
@@ -69,6 +70,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public uint probeWeights;
         public uint skyTransfer;
 
+        public const uint OwnerMask = 0xFFFFFFu;
         public const uint DisabledFlag = 1u << 24;
         public const uint ResidentProbeRef = 1u << 31;
         public const float SkyTransferScale = 0.3257f;

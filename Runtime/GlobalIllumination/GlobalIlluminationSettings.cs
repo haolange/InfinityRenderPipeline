@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         [Min(64)] public int relightSurfelsPerFrame;
         [Tooltip("Bricks gathered per frame (the solver's own work, at least one); entering pages first, then the longest ungathered.")]
         [Min(1)] public int gatherBricksPerFrame;
-        [Tooltip("Probes whose gather sources are traced again per frame after geometry changed, or traced for synthesized pages. Above 0 it needs hardware ray tracing.")]
+        [Tooltip("Probes whose gather sources are traced again per frame after geometry changed, or traced for synthesized pages; each probe takes 16 rays per gather direction. Above 0 it needs hardware ray tracing.")]
         [Min(0)] public int transportProbesPerFrame;
         [Tooltip("Surfels whose material is captured again per frame after a material changed.")]
         [Min(0)] public int captureSurfelsPerFrame;

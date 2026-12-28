@@ -152,7 +152,7 @@ namespace InfinityTech.Rendering.SceneModules
         /// <param name="materialEdits">The transport instances whose material constants that scene's sync changed this frame.</param>
         /// <param name="natives">The scene's native renderers (synced this frame): their occluders' changes restale runs.</param>
         public void StageFrame(int frame, List<ViewInterestPoint> views, LightModule lights, MeshWorld meshes, NativeRendererTable natives, bool skyCommitted,
-            bool hardwareRayTracingReady, bool raySceneBuilt, List<(BoundingBox box, bool cookedGeometry)> materialEdits)
+            bool hardwareRayTracingReady, bool raySceneBuilt, List<(BoundingBox box, bool cookedGeometry, bool changesSources)> materialEdits)
         {
             if (!enabled)
             {

@@ -153,7 +153,7 @@ bool SampleGlobalIllumination(float3 positionWS, float3 normalWS, float3 viewDir
     return true;
 }
 
-// E / pi for a normal: L0 + 2 L1.n per channel, never negative.
+// E / pi for a normal, never negative (EvaluateProbeMoments).
 float3 EvaluateGlobalIllumination(GlobalIlluminationSample sample, float3 normalWS)
 {
     return EvaluateProbeMoments(sample.moments, normalWS);

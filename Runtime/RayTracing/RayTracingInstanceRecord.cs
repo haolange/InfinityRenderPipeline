@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.MeshPipeline;
 
 namespace InfinityTech.Rendering.Pipeline
@@ -20,7 +21,7 @@ namespace InfinityTech.Rendering.Pipeline
         public uint layer;
         // The owner's rendering layers (a light's caster layers filter them).
         public uint renderingLayerMask;
-        // The owner index of this instance's surfels in the global illumination data; NoSurfelOwner when it has none.
+        // The renderer and submesh the instance draws (SurfelOwner), which the surfels a bake placed on it name too.
         public uint surfelOwner;
         // CookedGeometryFlag, TwoSidedFlag.
         public uint flags;
@@ -36,7 +37,6 @@ namespace InfinityTech.Rendering.Pipeline
         public uint emissionRG;
         public uint emissionB;
 
-        public const uint NoSurfelOwner = 0xFFFFFFFFu;
         public const uint NoGeometry = 0xFFFFFFFFu;
         // The instance's geometry is what a global illumination bake cooks as transport geometry
         // (GlobalIlluminationSceneExtraction): a static mesh entity flagged AffectIndirect, or a native renderer that is a static
@@ -58,17 +58,18 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 layer = (uint)layer & 31u,
                 renderingLayerMask = renderingLayerMask,
-                surfelOwner = NoSurfelOwner,
+                surfelOwner = SurfelOwner.None,
                 flags = cookedGeometry ? CookedGeometryFlag : 0u,
                 geometryVertexBase = NoGeometry,
                 geometryIndexBase = NoGeometry,
             };
         }
 
-        /// <summary>One section's record: the owner's record with the section's geometry ranges and material constants.</summary>
-        public RayTracingInstanceRecord WithSection(uint vertexBase, uint indexBase, in RayTracingMaterialConstants material)
+        /// <summary>One section's record: the owner's record with the section's surfel owner, geometry ranges and material constants.</summary>
+        public RayTracingInstanceRecord WithSection(uint surfelOwner, uint vertexBase, uint indexBase, in RayTracingMaterialConstants material)
         {
             RayTracingInstanceRecord record = this;
+            record.surfelOwner = surfelOwner;
             record.geometryVertexBase = vertexBase;
             record.geometryIndexBase = indexBase;
             record.albedo = material.albedo;
@@ -90,6 +91,13 @@ namespace InfinityTech.Rendering.Pipeline
 
         /// <summary>A mesh entity is cooked geometry when it is static and affects indirect lighting.</summary>
         public static bool IsCookedGeometry(EMeshEntityFlags flags, bool dynamic) => !dynamic && (flags & EMeshEntityFlags.AffectIndirect) != 0;
+
+        /// <summary>
+        /// A transport ray reads both records alike: emissive or not, and with one front face or two. Which surfel a gather source
+        /// names, and with which part of its direction, depends on nothing else of the material.
+        /// </summary>
+        public bool ReadsAsSourceLike(in RayTracingInstanceRecord other)
+            => (emissionRG | emissionB) != 0u == ((other.emissionRG | other.emissionB) != 0u) && ((flags ^ other.flags) & TwoSidedFlag) == 0;
 
         /// <summary>The two records' sections carry the same material constants.</summary>
         public bool HasMaterialOf(in RayTracingInstanceRecord other)

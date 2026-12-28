@@ -12,9 +12,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             for (int i = 0; i < count; ++i)
             {
                 Vector3 w = ProbeDirections.Fibonacci(i, count);
-                accumulator.Add(new Vector3(radiance(w)), w);
+                accumulator.Add(new Vector3(radiance(w)), w, 1.0f);
             }
-            return accumulator.Resolve();
+            return accumulator.Resolve(count);
         }
 
         [Test]
@@ -74,15 +74,46 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.AreEqual(2.5f, coefficients.EvaluateIrradianceOverPi(Vector3.UnitY).X, 0.05f, "E/pi of a uniform sky is its radiance.");
         }
 
-        // A clamped-cosine radiance lobe max(0, w.z): exact E(n)/pi = 1/4 + n.z/3 at band 1 (L0 = 1/4, L1 = z/6).
+        // A clamped-cosine radiance lobe max(0, w.z): L0 = 1/4, L1 = z/6, and E(z)/pi = 2/3 exactly. Two bands give 7/12 there and
+        // -1/12 behind; the implied second order brings the lit side within 7 % and the dark side to a small positive value.
         [Test]
-        public void CosineLobe_IrradianceWithinOnePercent()
+        public void CosineLobe_ImpliedSecondOrderHoldsBothSides()
         {
             ProbeCoefficients coefficients = Project(w => Math.Max(0.0f, w.Z), 256);
             Assert.AreEqual(0.25f, coefficients.zeroOrder.X, 0.0025f);
             Assert.AreEqual(1.0f / 6.0f, coefficients.firstOrderRed.Z, 0.0017f);
             Vector3 up = Vector3.UnitZ;
-            Assert.AreEqual(0.25f + 1.0f / 3.0f, coefficients.EvaluateIrradianceOverPi(up).X, 0.01f * (0.25f + 1.0f / 3.0f));
+            Assert.AreEqual(2.0f / 3.0f, coefficients.EvaluateIrradianceOverPi(up).X, 0.07f * 2.0f / 3.0f);
+            Assert.That(coefficients.EvaluateIrradianceOverPi(-up).X, Is.InRange(0.0f, 0.06f));
+        }
+
+        // A disc light of radiance 1 and half angle `angle` in surroundings of radiance `ambient`: the surface that faces away
+        // receives half the ambient or more, and must not evaluate to black. Two bands clamp it to zero.
+        [TestCase(25.0f, 0.02f)]
+        [TestCase(45.0f, 0.02f)]
+        [TestCase(45.0f, 0.05f)]
+        [TestCase(60.0f, 0.05f)]
+        public void StrongLight_LeavesTheSurfaceFacingAwayItsAmbient(float angle, float ambient)
+        {
+            float cosine = MathF.Cos(angle * MathF.PI / 180.0f);
+            ProbeCoefficients coefficients = Project(w => w.Z >= cosine ? 1.0f : ambient, 4096);
+            Assert.Greater(coefficients.firstOrderRed.Length(), 0.5f * coefficients.zeroOrder.X, "The case needs an L1 that two bands turn negative.");
+            float error = 0.0f;
+            for (int degrees = 0; degrees <= 180; degrees += 15)
+            {
+                float radians = degrees * MathF.PI / 180.0f;
+                var normal = new Vector3(MathF.Sin(radians), 0.0f, MathF.Cos(radians));
+                float exact = 0.0f;
+                for (int i = 0; i < 4096; ++i)
+                {
+                    Vector3 w = ProbeDirections.Fibonacci(i, 4096);
+                    exact += (w.Z >= cosine ? 1.0f : ambient) * MathF.Max(0.0f, Vector3.Dot(w, normal)) * 4.0f / 4096.0f;
+                }
+                float actual = coefficients.EvaluateIrradianceOverPi(normal).X;
+                Assert.Greater(actual, 0.0f, $"{degrees} degrees from the light");
+                error = MathF.Max(error, MathF.Abs(actual - exact));
+            }
+            Assert.Less(error, 0.25f * coefficients.zeroOrder.X);
         }
 
         // The second order of a z-zonal radiance 3z^2 - 1 projects onto p2 only: a2 = (1/4pi) int (3z^2 - 1)(3z^2 - 1)/2 = 2/5.

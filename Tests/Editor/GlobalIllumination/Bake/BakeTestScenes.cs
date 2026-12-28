@@ -3,14 +3,15 @@ using InfinityTech.Rendering.GlobalIllumination.Editor;
 
 namespace InfinityTech.Rendering.GlobalIllumination.Tests
 {
-    // Scenes built in code for the baker tests. Walls sit off the 1 m probe lattice so no probe lies on a surface.
+    // Scenes built in code for the baker tests. The rooms' walls sit off the 1 m probe lattice so no probe lies on a surface;
+    // Furnace is the validation scene's room, whose walls lie on the lattice as grid-snapped geometry does.
     internal static class BakeTestScenes
     {
         // An axis-aligned room whose six walls face inward, each wall its own owner (firstOwner .. firstOwner + 5).
-        public static void AddRoom(BakeScene scene, Vector3 min, Vector3 max, Vector3 albedo, Vector3 emission, uint firstOwner)
+        public static void AddRoom(BakeScene scene, Vector3 min, Vector3 max, Vector3 albedo, Vector3 emission, uint firstOwner, bool doubleSided = false)
         {
             Vector3 a = min, b = max;
-            BakeSurface Surface(uint owner) => new BakeSurface { albedo = albedo, emission = emission, owner = owner };
+            BakeSurface Surface(uint owner) => new BakeSurface { albedo = albedo, emission = emission, owner = owner, doubleSided = doubleSided };
             // Floor (+y), ceiling (-y), and the four side walls, counter-clockwise seen from inside.
             scene.AddQuad(new Vector3(a.X, a.Y, a.Z), new Vector3(a.X, a.Y, b.Z), new Vector3(b.X, a.Y, b.Z), new Vector3(b.X, a.Y, a.Z), Surface(firstOwner));
             scene.AddQuad(new Vector3(a.X, b.Y, a.Z), new Vector3(b.X, b.Y, a.Z), new Vector3(b.X, b.Y, b.Z), new Vector3(a.X, b.Y, b.Z), Surface(firstOwner + 1));
@@ -42,6 +43,66 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             var scene = new BakeScene { volumeMin = Vector3.Zero, volumeMax = new Vector3(32.0f), skyRadiance = new Vector3(sky) };
             scene.AddQuad(new Vector3(0.0f, 0.37f, 0.0f), new Vector3(0.0f, 0.37f, 32.0f), new Vector3(32.0f, 0.37f, 32.0f), new Vector3(32.0f, 0.37f, 0.0f),
                 new BakeSurface { albedo = new Vector3(albedo), owner = 1 });
+            return scene;
+        }
+
+        // A solid box, its six faces outward, of one owner (one renderer).
+        public static void AddBox(BakeScene scene, Vector3 center, Vector3 size, Vector3 albedo, Vector3 emission, uint owner)
+        {
+            var surface = new BakeSurface { albedo = albedo, emission = emission, owner = owner };
+            Vector3 h = 0.5f * size;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    Vector3 normal = sign * (axis == 0 ? Vector3.UnitX : axis == 1 ? Vector3.UnitY : Vector3.UnitZ);
+                    Vector3 u = axis == 0 ? Vector3.UnitY : axis == 1 ? Vector3.UnitZ : Vector3.UnitX;
+                    Vector3 v = Vector3.Cross(normal, u);
+                    Vector3 face = center + normal * h, du = u * h, dv = v * h;
+                    scene.AddQuad(face - du - dv, face + du - dv, face + du + dv, face - du + dv, surface);
+                }
+            }
+        }
+
+        public const float FurnaceAlbedo = 0.214f;
+        public const uint FurnacePanelOwner = 7;
+
+        // CreateGlobalIlluminationValidationScene's furnace: a closed grey room 10 x 4 x 10 m of boxes, 0.2 m thick there (owners 1-6: floor,
+        // ceiling, x-, x+, z+, z-), lit only by a 3 x 3 m panel of radiance 4 (owner 7) that hangs 2.5 cm below the ceiling.
+        public static BakeScene Furnace(Vector3 origin, float wall = 0.2f)
+        {
+            float T = wall;
+            var scene = new BakeScene { volumeMin = origin + new Vector3(-5.5f, -0.5f, -5.5f), volumeMax = origin + new Vector3(5.5f, 4.5f, 5.5f) };
+            var grey = new Vector3(FurnaceAlbedo);
+            AddBox(scene, origin + new Vector3(0, -T / 2, 0), new Vector3(10 + 2 * T, T, 10 + 2 * T), grey, Vector3.Zero, 1);
+            AddBox(scene, origin + new Vector3(0, 4 + T / 2, 0), new Vector3(10 + 2 * T, T, 10 + 2 * T), grey, Vector3.Zero, 2);
+            AddBox(scene, origin + new Vector3(-(5 + T / 2), 2, 0), new Vector3(T, 4, 10), grey, Vector3.Zero, 3);
+            AddBox(scene, origin + new Vector3(5 + T / 2, 2, 0), new Vector3(T, 4, 10), grey, Vector3.Zero, 4);
+            AddBox(scene, origin + new Vector3(0, 2, 5 + T / 2), new Vector3(10 + 2 * T, 4, T), grey, Vector3.Zero, 5);
+            AddBox(scene, origin + new Vector3(0, 2, -(5 + T / 2)), new Vector3(10 + 2 * T, 4, T), grey, Vector3.Zero, 6);
+            AddBox(scene, origin + new Vector3(0, 3.95f, 0), new Vector3(3, 0.05f, 3), Vector3.Zero, new Vector3(4.0f), FurnacePanelOwner);
+            return scene;
+        }
+
+        // A closed room 6 x 4 x 6 m of boxes with one window of `window` m squared in its x- wall, sky radiance 10 outside. No
+        // wall reflects, so the room holds the sky's own light only.
+        public static BakeScene WindowRoom(float window)
+        {
+            const float T = 0.2f;
+            Vector3 o = new Vector3(8.4f, 8.4f, 8.4f), s = new Vector3(6.0f, 4.0f, 6.0f);
+            var scene = new BakeScene { volumeMin = o - new Vector3(0.5f), volumeMax = o + s + new Vector3(0.5f), skyRadiance = new Vector3(10.0f) };
+            uint owner = 1;
+            void Box(Vector3 min, Vector3 max) => AddBox(scene, 0.5f * (min + max), max - min, Vector3.Zero, Vector3.Zero, owner++);
+            Box(o + new Vector3(-T, -T, -T), o + new Vector3(s.X + T, 0, s.Z + T));
+            Box(o + new Vector3(-T, s.Y, -T), o + new Vector3(s.X + T, s.Y + T, s.Z + T));
+            Box(o + new Vector3(s.X, 0, -T), o + new Vector3(s.X + T, s.Y, s.Z + T));
+            Box(o + new Vector3(0, 0, s.Z), o + new Vector3(s.X, s.Y, s.Z + T));
+            Box(o + new Vector3(0, 0, -T), o + new Vector3(s.X, s.Y, 0));
+            float low = 0.5f * (s.Y - window), side = 0.5f * (s.Z - window);
+            Box(o + new Vector3(-T, 0, -T), o + new Vector3(0, low, s.Z + T));
+            Box(o + new Vector3(-T, low + window, -T), o + new Vector3(0, s.Y, s.Z + T));
+            Box(o + new Vector3(-T, low, -T), o + new Vector3(0, low + window, side));
+            Box(o + new Vector3(-T, low, side + window), o + new Vector3(0, low + window, s.Z + T));
             return scene;
         }
 

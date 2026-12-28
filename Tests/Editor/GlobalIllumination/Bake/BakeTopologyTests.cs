@@ -147,7 +147,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
                         for (int i = 0; i < count; ++i)
                         {
                             uint source = brick.sources[p * count + i];
-                            Assert.AreNotEqual(ProbeSourceReference.Sky, source, $"probe {position} direction {i} sees the sky through a closed hall");
+                            Assert.AreEqual(0, ProbeSourceReference.SkyParts(source), $"probe {position} direction {i} sees the sky through a closed hall");
                             surfelSources += ProbeSourceReference.IsSurfel(source) ? 1 : 0;
                         }
                     }
@@ -171,7 +171,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             var report = new BakeReport();
             pages = ProbePlacement.Place(scene, SurfelGeneration.Generate(scene, caster, s_Profile.surfelSpacing), s_Profile);
             ProbeStaticBake.Bake(pages, caster, s_Profile, settings);
-            TransportBake.Bake(pages, caster, s_Profile, settings, report);
+            TransportBake.Bake(scene, pages, caster, s_Profile, settings, report);
             return report;
         }
 
@@ -392,7 +392,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
                         }
                         for (int i = 0; i < count; ++i)
                         {
-                            skySources += brick.sources[p * count + i] == ProbeSourceReference.Sky ? 1 : 0;
+                            skySources += ProbeSourceReference.SkyParts(brick.sources[p * count + i]) > 0 ? 1 : 0;
                         }
                     }
                 }

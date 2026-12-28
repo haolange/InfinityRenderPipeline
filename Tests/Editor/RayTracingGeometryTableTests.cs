@@ -7,6 +7,7 @@ using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using InfinityTech.Core;
 using InfinityTech.Core.Geometry;
+using InfinityTech.Rendering.MaterialPipeline;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.MeshPipeline.Tests;
 using InfinityTech.Rendering.RenderGraph;
@@ -211,10 +212,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     Assert.Greater(env.DirtyTransformCount, 0);
                     Assert.AreEqual(1, env.MaterialEdits.Count, "Only the first submesh changed its material: global illumination traces again around it.");
                     Assert.IsTrue(env.MaterialEdits[0].cookedGeometry);
+                    Assert.IsFalse(env.MaterialEdits[0].changesSources, "Another color is the material capture's: the gather sources still name the same surfels.");
                     Assert.AreEqual(((BoundingBox)renderer.bounds).center.x, env.MaterialEdits[0].box.center.x, 1e-4f, "The edit is where the renderer is now.");
                     natives.Sync();
                     env.CollectGeometry(fixture.world, natives);
                     Assert.AreEqual(0, env.MaterialEdits.Count, "A sync that changes no material has no edits.");
+
+                    // A lamp turned on: sources name emissive surfaces apart, so every page traces again around it.
+                    blue.SetColor("_EmissionColor", new Color(2, 2, 2));
+                    MaterialChanges.Notify(blue);
+                    env.CollectGeometry(fixture.world, natives);
+                    Assert.AreEqual(2, env.MaterialEdits.Count);
+                    Assert.IsTrue(env.MaterialEdits.All(edit => edit.cookedGeometry && edit.changesSources));
 
                     renderer.staticShadowCaster = false;
                     natives.Sync();

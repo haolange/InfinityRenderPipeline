@@ -10,6 +10,7 @@ using UnityEngine.SceneManagement;
 using InfinityTech.Rendering.MaterialPipeline;
 using InfinityTech.Core;
 using InfinityTech.Core.Geometry;
+using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.RenderGraph;
@@ -185,9 +186,9 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly Dictionary<ulong, RayTracingMaterialConstants> m_MaterialConstants = new Dictionary<ulong, RayTracingMaterialConstants>(64);
         // This environment's cursor into MaterialChanges: a later change rebuilds every record.
         private int m_MaterialChangeCursor;
-        // The world boxes of the transport instances whose material constants the last sync changed in place, and whether each
-        // is cooked geometry; an instance that is new or left is not a material edit.
-        private readonly List<(BoundingBox box, bool cookedGeometry)> m_MaterialEdits = new List<(BoundingBox, bool)>(16);
+        // The world boxes of the transport instances whose material constants the last sync changed in place, whether each is
+        // cooked geometry, and whether a ray now reads it as another kind of source; an instance that is new or left is not a material edit.
+        private readonly List<(BoundingBox box, bool cookedGeometry, bool changesSources)> m_MaterialEdits = new List<(BoundingBox, bool, bool)>(16);
 
         private readonly List<GeometryInstance> m_CollectedGeometry = new List<GeometryInstance>(128);
 
@@ -213,7 +214,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal int DirtyTransformCount => m_DirtyTransformEnd > m_DirtyTransformFirst ? m_DirtyTransformEnd - m_DirtyTransformFirst : 0;
         internal RayTracingGeometryTable GeometryTable => m_GeometryTable;
         // The last sync's material edits of transport geometry.
-        internal List<(BoundingBox box, bool cookedGeometry)> MaterialEdits => m_MaterialEdits;
+        internal List<(BoundingBox box, bool cookedGeometry, bool changesSources)> MaterialEdits => m_MaterialEdits;
         internal bool NeedsBuild => m_NeedsBuild && !m_BuildQueued;
         public ERayTracingBackend BackendKind { get; private set; } = ERayTracingBackend.Unavailable;
         public string BlockReason { get; private set; } = "URT context is not created.";
@@ -604,6 +605,7 @@ namespace InfinityTech.Rendering.Pipeline
 
                         var key = new CustomInstanceKey(entityHandle, elemIndex);
                         m_SeenCustomKeys.Add(key);
+                        uint surfelOwner = SurfelOwner.Of(entityRecord.desc.ownerId, section.submesh);
                         RayTracingMaterialConstants material = ResolveMaterialConstants(element.materialIndex >= 0 ? materials[element.materialIndex].materialId : 0ul, null);
 
                         if (m_CustomInstances.TryGetValue(key, out TrackedCustomInstance existing))
@@ -611,7 +613,7 @@ namespace InfinityTech.Rendering.Pipeline
                             if (existing.meshId == section.meshId && existing.section == section.submesh && ReferenceEquals(existing.mesh, mesh))
                             {
                                 existing.entityIndex = entity;
-                                RayTracingInstanceRecord record = SectionRecord(ownerRecord, existing.geometry, material);
+                                RayTracingInstanceRecord record = SectionRecord(ownerRecord, surfelOwner, existing.geometry, material);
                                 if (existing.mask != mask || !existing.record.Equals(record))
                                 {
                                     // The structure holds the mask only: a changed record alone is an upload, not a build.
@@ -636,7 +638,7 @@ namespace InfinityTech.Rendering.Pipeline
                                 RemoveAccelInstance(existing.accelHandle, existing.slot, existing.geometry);
                                 IncrementalRemoveCount++;
                                 int replacementGeometry = m_GeometryTable.Acquire(mesh, section.submesh);
-                                RayTracingInstanceRecord record = SectionRecord(ownerRecord, replacementGeometry, material);
+                                RayTracingInstanceRecord record = SectionRecord(ownerRecord, surfelOwner, replacementGeometry, material);
                                 int replacementHandle = AddAccelInstance(mesh, section.submesh, in matrix, mask, in record, out int replacementSlot);
                                 IncrementalAddCount++;
                                 mutated = true;
@@ -658,7 +660,7 @@ namespace InfinityTech.Rendering.Pipeline
                         else
                         {
                             int newGeometry = m_GeometryTable.Acquire(mesh, section.submesh);
-                            RayTracingInstanceRecord record = SectionRecord(ownerRecord, newGeometry, material);
+                            RayTracingInstanceRecord record = SectionRecord(ownerRecord, surfelOwner, newGeometry, material);
                             int newHandle = AddAccelInstance(mesh, section.submesh, in matrix, mask, in record, out int newSlot);
                             IncrementalAddCount++;
                             mutated = true;
@@ -757,7 +759,7 @@ namespace InfinityTech.Rendering.Pipeline
                     for (int subMesh = 0; subMesh < entry.mesh.subMeshCount; ++subMesh)
                     {
                         int geometry = m_GeometryTable.Acquire(entry.mesh, subMesh);
-                        RayTracingInstanceRecord record = SectionRecord(ownerRecord, geometry, NativeSectionMaterial(entry, subMesh));
+                        RayTracingInstanceRecord record = SectionRecord(ownerRecord, SurfelOwner.Of(entry.id, subMesh), geometry, NativeSectionMaterial(entry, subMesh));
                         int handle = AddAccelInstance(entry.mesh, subMesh, in tracked.matrix, tracked.mask, in record, out int instanceSlot);
                         tracked.sections.Add(new TrackedNativeSection { subMesh = subMesh, accelHandle = handle, slot = instanceSlot, geometry = geometry, record = record });
                         IncrementalAddCount++;
@@ -777,7 +779,7 @@ namespace InfinityTech.Rendering.Pipeline
                         for (int i = 0; i < tracked.sections.Count; ++i)
                         {
                             TrackedNativeSection section = tracked.sections[i];
-                            RayTracingInstanceRecord record = SectionRecord(ownerRecord, section.geometry, NativeSectionMaterial(entry, section.subMesh));
+                            RayTracingInstanceRecord record = SectionRecord(ownerRecord, section.record.surfelOwner, section.geometry, NativeSectionMaterial(entry, section.subMesh));
                             if (maskChanged || !record.Equals(section.record))
                             {
                                 CollectMaterialEdit(section.record, record, mask, entry.mesh, entry.localToWorld);
@@ -811,7 +813,8 @@ namespace InfinityTech.Rendering.Pipeline
         {
             if ((mask & RayTracingInstanceRecord.TransportMask) != 0 && !current.HasMaterialOf(previous))
             {
-                m_MaterialEdits.Add((BoundingBox.Transform(mesh.bounds, localToWorld), (current.flags & RayTracingInstanceRecord.CookedGeometryFlag) != 0));
+                m_MaterialEdits.Add((BoundingBox.Transform(mesh.bounds, localToWorld), (current.flags & RayTracingInstanceRecord.CookedGeometryFlag) != 0,
+                    !current.ReadsAsSourceLike(previous)));
             }
         }
 
@@ -849,11 +852,11 @@ namespace InfinityTech.Rendering.Pipeline
             return constants;
         }
 
-        // One section's record: its owner's record with the section's geometry ranges and material constants.
-        private RayTracingInstanceRecord SectionRecord(in RayTracingInstanceRecord ownerRecord, int geometry, in RayTracingMaterialConstants material)
+        // One section's record: its owner's record with the section's surfel owner, geometry ranges and material constants.
+        private RayTracingInstanceRecord SectionRecord(in RayTracingInstanceRecord ownerRecord, uint surfelOwner, int geometry, in RayTracingMaterialConstants material)
         {
             m_GeometryTable.GetBases(geometry, out uint vertexBase, out uint indexBase);
-            return ownerRecord.WithSection(vertexBase, indexBase, material);
+            return ownerRecord.WithSection(surfelOwner, vertexBase, indexBase, material);
         }
 
         private Mesh ResolveCachedMesh(ulong meshUnityId)

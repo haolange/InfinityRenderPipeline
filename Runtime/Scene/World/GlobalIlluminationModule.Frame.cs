@@ -272,12 +272,14 @@ namespace InfinityTech.Rendering.SceneModules
                     m_GatherSchedule.Enter(page, entry.brickCount);
                     if (m_RuntimeTransport)
                     {
-                        // A cooked page's bricks hold their cooked transport, except within the reach of moving transport
-                        // geometry the bake did not see; a synthesized page's are traced first.
+                        // A cooked page's bricks hold their cooked transport, except within the reach of what the bake did not
+                        // see: moving transport geometry and materials that emit since, or no longer; a synthesized page's are
+                        // traced first.
                         m_Transport.Enter(page, entry.brickCount, !synthesized, m_SolveIndex);
                         if (!synthesized)
                         {
                             RestaleBricksNearDynamicTransport(page);
+                            RestaleBricksNear(page, m_EditedSources);
                         }
                     }
                 }
@@ -507,7 +509,7 @@ namespace InfinityTech.Rendering.SceneModules
             PayloadPage payloadPage = m_Directory.payloadPages[page];
             // Surfel records carry the probe references, which change when the page starts shading; the surfel state (cooked
             // albedo and emission, no incoming light) is written only when the page enters transport.
-            UploadSurfels(reader, payloadPage, allocation, shading, enteredTransport);
+            UploadSurfels(reader, payloadPage, m_Directory.sources[origin.source].surfelOwners, allocation, shading, enteredTransport);
             if (enteredShading)
             {
                 UploadShading(reader, payloadPage, allocation, indexCells);
@@ -538,7 +540,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
-        private void UploadSurfels(PayloadReader reader, in PayloadPage payloadPage, in PageAllocation allocation, bool shading, bool uploadState)
+        private void UploadSurfels(PayloadReader reader, in PayloadPage payloadPage, uint[] surfelOwners, in PageAllocation allocation, bool shading, bool uploadState)
         {
             ReadOnlySpan<SurfelRecord> surfels = reader.Read<SurfelRecord>(EPayloadSection.Surfels).Slice((int)payloadPage.surfelFirst, (int)payloadPage.surfelCount);
             ReadOnlySpan<uint> albedo = reader.Read<uint>(EPayloadSection.SurfelAlbedo).Slice((int)payloadPage.surfelFirst, (int)payloadPage.surfelCount);
@@ -547,6 +549,9 @@ namespace InfinityTech.Rendering.SceneModules
             for (int i = 0; i < surfels.Length; ++i)
             {
                 SurfelRecord surfel = surfels[i];
+                uint cookedOwner = surfel.ownerFlags & SurfelRecord.OwnerMask;
+                uint owner = cookedOwner > 0u && cookedOwner <= surfelOwners.Length ? surfelOwners[cookedOwner - 1u] : SurfelOwner.None;
+                surfel.ownerFlags = (surfel.ownerFlags & ~SurfelRecord.OwnerMask) | owner;
                 if (shading)
                 {
                     surfel.probeRef0 = ResidentProbeReference(surfel.probeRef0, allocation.brickBase);

@@ -14,6 +14,9 @@
 #define GI_PROBES_PER_AXIS 5u
 #define GI_PROBES_PER_BRICK 125u
 #define GI_ROTATION_COUNT 8u
+// GatherSamples.RaysPerDirection and ProbeSourceReference.PartCount.
+#define GI_RAYS_PER_DIRECTION 16u
+#define GI_SOURCE_PARTS 16u
 #define GI_GOLDEN_ANGLE 2.39996322972865332
 #define GI_INV_PI 0.31830988618379067154
 #define GI_SURFEL_STATE_WIDTH 4096u
@@ -138,11 +141,16 @@ struct ProbeMoments
     float4 blue;
 };
 
-// E / pi for a normal: L0 + 2 L1.n per channel, never negative.
+// E / pi for a normal: per channel L0 + 2 L1.n and the zonal second order that L1 implies, without which a surface that faces
+// away from a strong light evaluates below zero (SphericalBasis.IrradianceOverPi, ZH3).
 float3 EvaluateProbeMoments(ProbeMoments moments, float3 normal)
 {
-    float4 basis = float4(1.0, 2.0 * normal);
-    return max(float3(dot(moments.red, basis), dot(moments.green, basis), dot(moments.blue, basis)), 0.0);
+    float3 zeroOrder = float3(moments.red.x, moments.green.x, moments.blue.x);
+    float3 along = float3(dot(moments.red.yzw, normal), dot(moments.green.yzw, normal), dot(moments.blue.yzw, normal));
+    float3 lengthSquared = float3(dot(moments.red.yzw, moments.red.yzw), dot(moments.green.yzw, moments.green.yzw), dot(moments.blue.yzw, moments.blue.yzw));
+    float3 magnitude = max(sqrt(lengthSquared), 1e-12);
+    float3 zonal = 0.0774597 / magnitude + 1.0062306 / max(zeroOrder, magnitude);
+    return max(zeroOrder + 2.0 * along + zonal * (1.5 * along * along - 0.5 * lengthSquared), 0.0);
 }
 
 void AccumulateProbeMoments(inout ProbeMoments sum, ProbeMoments moments, float weight)
@@ -211,10 +219,37 @@ float3 DecodePackedRadiance(uint bits)
 
 // ---- Probe sources ------------------------------------------------------------------------------------------------------
 
-// ProbeSourceReference: a surfel reference has bit 31 clear.
+// ProbeSourceReference's fields. A cooked surfel is named by its index in its page, a runtime surfel by its slot after the
+// page's cooked surfels and the slot's generation.
 bool IsSurfelSource(uint source) { return (source & 0x80000000u) == 0u; }
+bool IsRuntimeSurfelSource(uint source) { return (source & 0xC0000000u) == 0x40000000u; }
+bool IsEmissiveSource(uint source) { return (source & 0xA0000000u) == 0x20000000u; }
 uint SourceSurfel(uint source) { return source & 0xFFFFFu; }
+uint SourceRuntimeSlot(uint source) { return source & 0xFFFu; }
+uint SourceGeneration(uint source) { return (source >> 12) & 0x3Fu; }
 uint SourceDependency(uint source) { return (source >> 20) & 0x1Fu; }
-uint SourceGeneration(uint source) { return (source >> 25) & 0x3Fu; }
+// Of a direction's GI_SOURCE_PARTS: how many are sky, and how many an emissive surfel covers.
+uint SourceSkyParts(uint source) { return source == PROBE_SOURCE_SKY ? GI_SOURCE_PARTS : (IsEmissiveSource(source) ? 0u : (source >> 25) & 0xFu); }
+uint SourceEmissiveParts(uint source) { return IsEmissiveSource(source) ? ((source >> 25) & 0xFu) + 1u : 0u; }
+
+uint MakeCookedSource(uint surfel, uint dependency) { return (surfel & 0xFFFFFu) | (dependency << 20); }
+
+uint MakeRuntimeSource(uint slot, uint dependency, uint generation)
+{
+    return 0x40000000u | (slot & 0xFFFu) | (generation << 12) | (dependency << 20);
+}
+
+// count of rayCount in GI_SOURCE_PARTS, rounded.
+uint SourceParts(uint count, uint rayCount) { return (2u * GI_SOURCE_PARTS * count + rayCount) / (2u * rayCount); }
+
+// GatherSamples.Select: a direction's source from its rays.
+uint SelectGatherSource(uint rayCount, uint skyCount, uint emissiveCount, uint emissiveSource, uint otherSource)
+{
+    if (emissiveCount > 0u && IsSurfelSource(emissiveSource))
+    {
+        return emissiveSource | 0x20000000u | ((max(SourceParts(emissiveCount, rayCount), 1u) - 1u) << 25);
+    }
+    return skyCount == rayCount ? PROBE_SOURCE_SKY : otherSource | (min(SourceParts(skyCount, rayCount), GI_SOURCE_PARTS - 1u) << 25);
+}
 
 #endif

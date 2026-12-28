@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
 using InfinityTech.Component;
+using InfinityTech.Core;
 
 namespace InfinityTech.Rendering.GlobalIllumination
 {
@@ -25,9 +26,13 @@ namespace InfinityTech.Rendering.GlobalIllumination
             public readonly NativeArray<byte> payload;
             // The reach its gather sources were traced to (PayloadHeader.transportDistance).
             public readonly float transportDistance;
+            // Per cooked owner (surfel owner o is entry o - 1) the identity ray tracing instances carry for it
+            // (SurfelOwner): a cooked owner counts within its volume only.
+            public readonly uint[] surfelOwners;
 
-            public Source(GlobalIlluminationComponent component, GlobalIlluminationAsset asset, NativeArray<byte> payload, float transportDistance)
+            public Source(GlobalIlluminationComponent component, GlobalIlluminationAsset asset, NativeArray<byte> payload, float transportDistance, uint[] surfelOwners)
             {
+                this.surfelOwners = surfelOwners;
                 this.component = component;
                 this.asset = asset;
                 this.payload = payload;
@@ -116,7 +121,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                     continue;
                 }
                 int source = directory.sources.Count;
-                directory.sources.Add(new Source(component, asset, payload, transportDistance));
+                directory.sources.Add(new Source(component, asset, payload, transportDistance, CreateSurfelOwners(component.ResolveCookedOwners(profile.profile))));
                 for (int payloadPage = 0; payloadPage < payloadPages.Length; ++payloadPage)
                 {
                     PayloadPage entry = payloadPages[payloadPage];
@@ -237,6 +242,18 @@ namespace InfinityTech.Rendering.GlobalIllumination
             }
             directory.dependencies = dependencyList.ToArray();
             return directory;
+        }
+
+        // An owner whose renderer cannot be referenced, deleted or in another scene, has no identity here (SurfelOwner.None): the
+        // hit of an instance without surfels of its own still takes its surfels (GlobalIlluminationTransport.urtshader).
+        internal static uint[] CreateSurfelOwners(GlobalIlluminationComponent.CookedOwner[] owners)
+        {
+            var surfelOwners = new uint[owners.Length];
+            for (int i = 0; i < owners.Length; ++i)
+            {
+                surfelOwners[i] = SurfelOwner.Of(owners[i].renderer != null ? UnityEntityId.ToUInt64(owners[i].renderer) : 0ul, owners[i].submesh);
+            }
+            return surfelOwners;
         }
 
         // The cooked pages' dependencies come first in the list.

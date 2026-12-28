@@ -74,7 +74,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             for (int i = 0; i < count; ++i)
             {
                 uint source = brick.sources[probe * count + i];
-                Assert.AreNotEqual(ProbeSourceReference.Sky, source, "A closed room has no sky.");
+                Assert.AreEqual(0, ProbeSourceReference.SkyParts(source), "A closed room has no sky.");
                 surfelSources += ProbeSourceReference.IsSurfel(source) ? 1 : 0;
             }
             Assert.Greater(surfelSources, count * 0.95, "Nearly every ray finds a surfel.");
