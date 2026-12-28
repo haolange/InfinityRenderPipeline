@@ -15,6 +15,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public const int CellsPerAxis = 4;
         public const int ProbesPerAxis = 5;
         public const int ProbesPerBrick = ProbesPerAxis * ProbesPerAxis * ProbesPerAxis;
+        public const int CellsPerBrick = CellsPerAxis * CellsPerAxis * CellsPerAxis;
         public const uint AllFastBit = 1u << 23;
         public const int MaxBrickSlot = (1 << 20) - 2;
 

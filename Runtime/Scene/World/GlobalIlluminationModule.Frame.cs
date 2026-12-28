@@ -31,9 +31,11 @@ namespace InfinityTech.Rendering.SceneModules
         private NativeList<SurfelRecord> m_SurfelUploads;
         private NativeList<uint> m_IndexUploads;
         private NativeList<ProbeBrickRecord> m_BrickUploads;
-        private NativeList<uint> m_SourceUploads;
+        private NativeList<ProbeSourceRecord> m_SourceUploads;
+        private NativeList<CellWallRecord> m_CellWallUploads;
+        private NativeList<SurfelClusterRecord> m_ClusterUploads;
         private NativeList<ProbeSeamRecord> m_SeamUploads;
-        private NativeList<GlobalIlluminationUploadRange> m_SurfelRanges, m_IndexRanges, m_BrickRanges, m_SourceRanges, m_SeamRanges;
+        private NativeList<GlobalIlluminationUploadRange> m_SurfelRanges, m_IndexRanges, m_BrickRanges, m_SourceRanges, m_CellWallRanges, m_ClusterRanges, m_SeamRanges;
 
         private NativeList<uint2> m_PageTablePairs;
         private NativeList<uint> m_BrickUploadSlots;
@@ -44,6 +46,8 @@ namespace InfinityTech.Rendering.SceneModules
 
         // Relight work: one entry per 64-surfel chunk, page slot in bits 0-11 and chunk in bits 12-31.
         private NativeList<uint> m_RelightChunks;
+        // The clusters of the pages with a relit chunk: one entry per 64 clusters, packed alike.
+        private NativeList<uint> m_ClusterChunks;
         private NativeList<uint> m_GatherBricks;
         private NativeList<uint> m_SeamIndices;
         private NativeList<uint4> m_VisibilityWork;
@@ -56,6 +60,7 @@ namespace InfinityTech.Rendering.SceneModules
         private int[] m_ShadingPages = Array.Empty<int>(), m_ShadingBrickCounts = Array.Empty<int>();
         private int m_ScheduledCount, m_ShadingCount;
         private readonly List<(int page, int unit)> m_ScheduledWork = new List<(int, int)>(4096);
+        private readonly HashSet<int> m_RelitPagesThisFrame = new HashSet<int>();
         private readonly HashSet<int> m_SeamPagesThisFrame = new HashSet<int>();
         private int m_MaxVisibilitySurfels, m_VisibilitySurfelsUsed, m_RefreshCursor;
         // The number of the frame being staged, which every schedule, stamp and version of the module compares: it advances with
@@ -72,12 +77,16 @@ namespace InfinityTech.Rendering.SceneModules
         public NativeArray<SurfelRecord> surfelUploads => m_SurfelUploads.AsArray();
         public NativeArray<uint> indexUploads => m_IndexUploads.AsArray();
         public NativeArray<ProbeBrickRecord> brickUploads => m_BrickUploads.AsArray();
-        public NativeArray<uint> sourceUploads => m_SourceUploads.AsArray();
+        public NativeArray<ProbeSourceRecord> sourceUploads => m_SourceUploads.AsArray();
+        public NativeArray<CellWallRecord> cellWallUploads => m_CellWallUploads.AsArray();
+        public NativeArray<SurfelClusterRecord> clusterUploads => m_ClusterUploads.AsArray();
         public NativeArray<ProbeSeamRecord> seamUploads => m_SeamUploads.AsArray();
         public NativeArray<GlobalIlluminationUploadRange> surfelRanges => m_SurfelRanges.AsArray();
         public NativeArray<GlobalIlluminationUploadRange> indexRanges => m_IndexRanges.AsArray();
         public NativeArray<GlobalIlluminationUploadRange> brickRanges => m_BrickRanges.AsArray();
         public NativeArray<GlobalIlluminationUploadRange> sourceRanges => m_SourceRanges.AsArray();
+        public NativeArray<GlobalIlluminationUploadRange> cellWallRanges => m_CellWallRanges.AsArray();
+        public NativeArray<GlobalIlluminationUploadRange> clusterRanges => m_ClusterRanges.AsArray();
         public NativeArray<GlobalIlluminationUploadRange> seamRanges => m_SeamRanges.AsArray();
         public NativeArray<uint2> pageTablePairs => m_PageTablePairs.AsArray();
         public NativeArray<uint> brickUploadSlots => m_BrickUploadSlots.AsArray();
@@ -86,6 +95,7 @@ namespace InfinityTech.Rendering.SceneModules
         public NativeArray<uint4> surfelStateQuads => m_SurfelStateQuads.AsArray();
         public NativeArray<uint4> visibilityQuads => m_VisibilityQuads.AsArray();
         public NativeArray<uint> relightChunks => m_RelightChunks.AsArray();
+        public NativeArray<uint> clusterChunks => m_ClusterChunks.AsArray();
         public NativeArray<uint> gatherBricks => m_GatherBricks.AsArray();
         public NativeArray<uint> seamIndices => m_SeamIndices.AsArray();
         public NativeArray<uint4> visibilityWork => m_VisibilityWork.AsArray();
@@ -101,12 +111,16 @@ namespace InfinityTech.Rendering.SceneModules
             m_SurfelUploads = new NativeList<SurfelRecord>(1024, Allocator.Persistent);
             m_IndexUploads = new NativeList<uint>(1024, Allocator.Persistent);
             m_BrickUploads = new NativeList<ProbeBrickRecord>(256, Allocator.Persistent);
-            m_SourceUploads = new NativeList<uint>(4096, Allocator.Persistent);
+            m_SourceUploads = new NativeList<ProbeSourceRecord>(4096, Allocator.Persistent);
+            m_CellWallUploads = new NativeList<CellWallRecord>(1024, Allocator.Persistent);
+            m_ClusterUploads = new NativeList<SurfelClusterRecord>(1024, Allocator.Persistent);
             m_SeamUploads = new NativeList<ProbeSeamRecord>(256, Allocator.Persistent);
             m_SurfelRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
             m_IndexRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
             m_BrickRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
             m_SourceRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
+            m_CellWallRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
+            m_ClusterRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
             m_SeamRanges = new NativeList<GlobalIlluminationUploadRange>(16, Allocator.Persistent);
             m_PageTablePairs = new NativeList<uint2>(64, Allocator.Persistent);
             m_BrickUploadSlots = new NativeList<uint>(256, Allocator.Persistent);
@@ -115,6 +129,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_SurfelStateQuads = new NativeList<uint4>(1024, Allocator.Persistent);
             m_VisibilityQuads = new NativeList<uint4>(1024, Allocator.Persistent);
             m_RelightChunks = new NativeList<uint>(4096, Allocator.Persistent);
+            m_ClusterChunks = new NativeList<uint>(1024, Allocator.Persistent);
             m_GatherBricks = new NativeList<uint>(1024, Allocator.Persistent);
             m_SeamIndices = new NativeList<uint>(1024, Allocator.Persistent);
             m_VisibilityWork = new NativeList<uint4>(256, Allocator.Persistent);
@@ -138,11 +153,15 @@ namespace InfinityTech.Rendering.SceneModules
             m_IndexUploads.Dispose();
             m_BrickUploads.Dispose();
             m_SourceUploads.Dispose();
+            m_CellWallUploads.Dispose();
+            m_ClusterUploads.Dispose();
             m_SeamUploads.Dispose();
             m_SurfelRanges.Dispose();
             m_IndexRanges.Dispose();
             m_BrickRanges.Dispose();
             m_SourceRanges.Dispose();
+            m_CellWallRanges.Dispose();
+            m_ClusterRanges.Dispose();
             m_SeamRanges.Dispose();
             m_PageTablePairs.Dispose();
             m_BrickUploadSlots.Dispose();
@@ -151,6 +170,7 @@ namespace InfinityTech.Rendering.SceneModules
             m_SurfelStateQuads.Dispose();
             m_VisibilityQuads.Dispose();
             m_RelightChunks.Dispose();
+            m_ClusterChunks.Dispose();
             m_GatherBricks.Dispose();
             m_SeamIndices.Dispose();
             m_VisibilityWork.Dispose();
@@ -167,11 +187,15 @@ namespace InfinityTech.Rendering.SceneModules
             m_IndexUploads.Clear();
             m_BrickUploads.Clear();
             m_SourceUploads.Clear();
+            m_CellWallUploads.Clear();
+            m_ClusterUploads.Clear();
             m_SeamUploads.Clear();
             m_SurfelRanges.Clear();
             m_IndexRanges.Clear();
             m_BrickRanges.Clear();
             m_SourceRanges.Clear();
+            m_CellWallRanges.Clear();
+            m_ClusterRanges.Clear();
             m_SeamRanges.Clear();
             m_PageTablePairs.Clear();
             m_BrickUploadSlots.Clear();
@@ -180,12 +204,14 @@ namespace InfinityTech.Rendering.SceneModules
             m_SurfelStateQuads.Clear();
             m_VisibilityQuads.Clear();
             m_RelightChunks.Clear();
+            m_ClusterChunks.Clear();
             m_GatherBricks.Clear();
             m_SeamIndices.Clear();
             m_VisibilityWork.Clear();
             m_ScheduledCount = 0;
             m_ShadingCount = 0;
             m_SeamPagesThisFrame.Clear();
+            m_RelitPagesThisFrame.Clear();
             m_CookedThisFrame.Clear();
             m_MaxVisibilitySurfels = 0;
             m_VisibilitySurfelsUsed = 0;
@@ -303,6 +329,7 @@ namespace InfinityTech.Rendering.SceneModules
                     brickBase = shading ? (uint)allocation.brickBase : 0u,
                     flags = ProbePageRecord.TransportResident | (published ? ProbePageRecord.ShadingResident : 0u),
                     runtimeSurfelFirst = RuntimeSurfelFirst(page),
+                    clusterCount = (uint)entry.clusterCount,
                 };
                 int dependencyBase = allocation.slot * (PayloadFormat.MaxDependencies + 1);
                 m_DependencySlots[dependencyBase] = (uint)allocation.slot;
@@ -367,7 +394,16 @@ namespace InfinityTech.Rendering.SceneModules
                 Math.Max(1, settings.relightSurfelsPerFrame / RelightChunkSize), m_SolveIndex, m_ScheduledWork);
             foreach ((int page, int chunk) in m_ScheduledWork)
             {
-                m_RelightChunks.Add((uint)m_Residency.StagedAllocation(page).slot | (uint)chunk << 12);
+                uint slot = (uint)m_Residency.StagedAllocation(page).slot;
+                m_RelightChunks.Add(slot | (uint)chunk << 12);
+                if (!m_RelitPagesThisFrame.Add(page))
+                {
+                    continue;
+                }
+                for (int first = 0; first < m_Directory.pages[page].clusterCount; first += ClusterChunkSize)
+                {
+                    m_ClusterChunks.Add(slot | (uint)(first / ClusterChunkSize) << 12);
+                }
             }
 
             // Gather: bricks within the budget, and the seams of every page a gathered brick belongs to.
@@ -406,6 +442,7 @@ namespace InfinityTech.Rendering.SceneModules
             && (!m_Directory.IsSynthesized(page) || (m_Transport.IsProduced(page) && m_GatherSchedule.LastCompleted(page) > m_Transport.ProducedFrame(page)));
 
         private const int RelightChunkSize = 64;
+        private const int ClusterChunkSize = 64;
 
         private static int RelightChunks(int surfelCount) => (surfelCount + RelightChunkSize - 1) / RelightChunkSize;
 
@@ -510,6 +547,10 @@ namespace InfinityTech.Rendering.SceneModules
             // Surfel records carry the probe references, which change when the page starts shading; the surfel state (cooked
             // albedo and emission, no incoming light) is written only when the page enters transport.
             UploadSurfels(reader, payloadPage, m_Directory.sources[origin.source].surfelOwners, allocation, shading, enteredTransport);
+            if (enteredTransport)
+            {
+                UploadClusters(reader, payloadPage, allocation, m_Directory.pages[page].surfelCount);
+            }
             if (enteredShading)
             {
                 UploadShading(reader, payloadPage, allocation, indexCells);
@@ -526,7 +567,7 @@ namespace InfinityTech.Rendering.SceneModules
                 BrickLayout.TryDecodeIndexEntry(entry, out int brick, out int level, out bool allFast);
                 m_IndexUploads.Add(BrickLayout.IndexEntry(allocation.brickBase + brick, level, allFast));
             }
-            int probesPerBrickSources = BrickLayout.ProbesPerBrick * profile.gatherDirectionCount;
+            int probesPerBrickSources = BrickLayout.ProbesPerBrick * profile.sourcesPerProbe;
             m_BrickRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_BrickUploads.Length, destinationStart = allocation.brickBase, count = m_SynthesizedBricks.Length });
             for (int b = 0; b < m_SynthesizedBricks.Length; ++b)
             {
@@ -567,6 +608,20 @@ namespace InfinityTech.Rendering.SceneModules
             }
         }
 
+        // The page's cluster records: its cooked surfels' beside them, its clusters' after its runtime slots. A cluster's radiance
+        // starts black, as the surfels' incoming light does.
+        private void UploadClusters(PayloadReader reader, in PayloadPage payloadPage, in PageAllocation allocation, int surfelCount)
+        {
+            int cooked = (int)payloadPage.surfelCount, clusters = (int)payloadPage.clusterCount;
+            ReadOnlySpan<SurfelClusterRecord> records = reader.Read<SurfelClusterRecord>(EPayloadSection.SurfelClusters).Slice((int)payloadPage.clusterFirst, cooked + clusters);
+            m_ClusterRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_ClusterUploads.Length, destinationStart = allocation.surfelBase, count = cooked });
+            m_ClusterRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_ClusterUploads.Length + cooked, destinationStart = allocation.surfelBase + surfelCount, count = clusters });
+            foreach (SurfelClusterRecord record in records)
+            {
+                m_ClusterUploads.Add(record);
+            }
+        }
+
         // A payload probe reference (page-local brick * 125 + probe) as the probe's atlas texel with the resident bit.
         private uint ResidentProbeReference(uint payloadReference, int brickBase)
         {
@@ -588,7 +643,7 @@ namespace InfinityTech.Rendering.SceneModules
             }
 
             int brickCount = (int)payloadPage.brickCount;
-            int probesPerBrickSources = BrickLayout.ProbesPerBrick * profile.gatherDirectionCount;
+            int probesPerBrickSources = BrickLayout.ProbesPerBrick * profile.sourcesPerProbe;
             ReadOnlySpan<PayloadBrick> bricks = reader.Read<PayloadBrick>(EPayloadSection.Bricks).Slice((int)payloadPage.brickFirst, brickCount);
             m_BrickRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_BrickUploads.Length, destinationStart = allocation.brickBase, count = brickCount });
             for (int b = 0; b < brickCount; ++b)
@@ -603,11 +658,18 @@ namespace InfinityTech.Rendering.SceneModules
                 m_BrickUploadSlots.Add((uint)(allocation.brickBase + b));
             }
 
-            ReadOnlySpan<uint> sources = reader.Read<uint>(EPayloadSection.ProbeSources).Slice((int)payloadPage.brickFirst * probesPerBrickSources, brickCount * probesPerBrickSources);
+            ReadOnlySpan<ProbeSourceRecord> sources = reader.Read<ProbeSourceRecord>(EPayloadSection.ProbeSources).Slice((int)payloadPage.brickFirst * probesPerBrickSources, brickCount * probesPerBrickSources);
             m_SourceRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_SourceUploads.Length, destinationStart = allocation.brickBase * probesPerBrickSources, count = sources.Length });
-            foreach (uint source in sources)
+            foreach (ProbeSourceRecord source in sources)
             {
                 m_SourceUploads.Add(source);
+            }
+
+            ReadOnlySpan<CellWallRecord> walls = reader.Read<CellWallRecord>(EPayloadSection.CellWalls).Slice((int)payloadPage.brickFirst * BrickLayout.CellsPerBrick, brickCount * BrickLayout.CellsPerBrick);
+            m_CellWallRanges.Add(new GlobalIlluminationUploadRange { sourceStart = m_CellWallUploads.Length, destinationStart = allocation.brickBase * BrickLayout.CellsPerBrick, count = walls.Length });
+            foreach (CellWallRecord wall in walls)
+            {
+                m_CellWallUploads.Add(wall);
             }
 
             int probeFirst = (int)payloadPage.brickFirst * BrickLayout.ProbesPerBrick;

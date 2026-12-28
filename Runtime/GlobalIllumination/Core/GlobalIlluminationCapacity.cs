@@ -47,7 +47,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             // A directory rebuild is cold: one array serves the three sorts.
             var values = new int[pages.Length];
 
-            for (int i = 0; i < pages.Length; ++i) values[i] = pages[i].surfelCount;
+            for (int i = 0; i < pages.Length; ++i) values[i] = pages[i].poolSurfelCount;
             // Clamped before the rounding, so the sum can never wrap (the profile capacity is a whole number of rows).
             int surfels = Math.Min(SumLargest(values, transportPages), profile.surfelCapacity);
             surfels = RoundUp(Math.Max(surfels, 1), GlobalIlluminationProfile.SurfelStateWidth);

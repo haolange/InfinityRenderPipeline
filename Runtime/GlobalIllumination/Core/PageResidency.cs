@@ -17,12 +17,16 @@ namespace InfinityTech.Rendering.GlobalIllumination
     public struct ResidencyPage
     {
         public PageCoord coord;
+        // The surfels that relight, cooked and runtime, and the clusters of the cooked ones: one range of the surfel pool.
         public int surfelCount;
+        public int clusterCount;
         public int brickCount;
         public int seamCount;
         // Into the directory's dependency list: directory page indices, or -1 for a page outside the directory.
         public int dependencyFirst;
         public int dependencyCount;
+
+        public int poolSurfelCount => surfelCount + clusterCount;
     }
 
     /// <summary>Where a resident page's data sits: page slot (with its generation), surfel range, brick slots and seams.</summary>
@@ -177,7 +181,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                     continue;
                 }
                 ResidencyPage before = m_Pages[previous], after = pages[page];
-                if (before.surfelCount != after.surfelCount || before.brickCount != after.brickCount || before.seamCount != after.seamCount)
+                if (before.surfelCount != after.surfelCount || before.clusterCount != after.clusterCount || before.brickCount != after.brickCount || before.seamCount != after.seamCount)
                 {
                     throw new InvalidOperationException($"Directory page {page} keeps page {previous} with other counts.");
                 }
@@ -288,10 +292,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
             for (int rank = 0; rank < m_PageCount && transportCount < m_TransportCapacity; ++rank)
             {
                 int page = m_Order[rank];
-                if (m_Staged[page] == EPageResidency.None && surfelSum + m_Pages[page].surfelCount <= m_Surfels.capacity)
+                if (m_Staged[page] == EPageResidency.None && surfelSum + m_Pages[page].poolSurfelCount <= m_Surfels.capacity)
                 {
                     m_Staged[page] = EPageResidency.Transport;
-                    surfelSum += m_Pages[page].surfelCount;
+                    surfelSum += m_Pages[page].poolSurfelCount;
                     ++transportCount;
                 }
             }
@@ -427,7 +431,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                     return true;
                 }
                 countRef += 1;
-                surfelRef += m_Pages[candidate].surfelCount;
+                surfelRef += m_Pages[candidate].poolSurfelCount;
                 return countRef <= m_TransportCapacity && surfelRef <= m_Surfels.capacity;
             }
             // Duplicates in a dependency list would count twice; the baker writes each page once.
@@ -462,14 +466,14 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
         private bool AllocateTransport(int page)
         {
-            if (m_FreeSlots.Count == 0 || !m_Surfels.TryAllocate(m_Pages[page].surfelCount, out int surfelBase))
+            if (m_FreeSlots.Count == 0 || !m_Surfels.TryAllocate(m_Pages[page].poolSurfelCount, out int surfelBase))
             {
                 return false;
             }
             int slot = m_FreeSlots.Pop();
             ++m_SlotGenerations[slot];
             m_StagedNew.Add((EAllocation.Slot, slot, 1));
-            m_StagedNew.Add((EAllocation.Surfels, surfelBase, m_Pages[page].surfelCount));
+            m_StagedNew.Add((EAllocation.Surfels, surfelBase, m_Pages[page].poolSurfelCount));
             m_StagedAllocations[page] = new PageAllocation { slot = slot, generation = m_SlotGenerations[slot], surfelBase = surfelBase, brickBase = -1, seamBase = -1 };
             m_Entered.Add(page);
             return true;
@@ -505,7 +509,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             if (to == EPageResidency.None)
             {
                 batch.Add((EAllocation.Slot, allocation.slot, 1));
-                batch.Add((EAllocation.Surfels, allocation.surfelBase, m_Pages[page].surfelCount));
+                batch.Add((EAllocation.Surfels, allocation.surfelBase, m_Pages[page].poolSurfelCount));
             }
         }
 

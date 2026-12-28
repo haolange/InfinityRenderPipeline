@@ -30,6 +30,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel globalIlluminationUploadSurfelState;
         internal readonly ComputeKernel globalIlluminationUploadVisibility;
         internal readonly ComputeKernel globalIlluminationSurfelRelight;
+        internal readonly ComputeKernel globalIlluminationAverageClusters;
         internal readonly ComputeKernel globalIlluminationProbeGather;
         internal readonly ComputeKernel globalIlluminationSeamResolve;
         internal readonly ComputeKernel globalIlluminationSeamApply;
@@ -177,6 +178,7 @@ namespace InfinityTech.Rendering.Pipeline
             globalIlluminationUploadSurfelState = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "UploadSurfelState");
             globalIlluminationUploadVisibility = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "UploadVisibility");
             globalIlluminationSurfelRelight = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "SurfelRelight");
+            globalIlluminationAverageClusters = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "AverageClusters");
             globalIlluminationProbeGather = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "ProbeGather");
             globalIlluminationSeamResolve = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "SeamResolve");
             globalIlluminationSeamApply = ComputeKernel.Resolve(shaders.globalIlluminationSolveShader, solve, "SeamApply");

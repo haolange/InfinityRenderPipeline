@@ -44,6 +44,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void CellWallRecord_MatchesHlslByteSize()
+        {
+            // CellWallRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(32, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.CellWallRecord>());
+        }
+
+        [Test]
         public void GlobalIlluminationShadowView_MatchesHlslByteSize()
         {
             // GlobalIlluminationShadowView in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
@@ -68,7 +75,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void ProbePageRecord_MatchesHlslByteSize()
         {
             // ProbePageRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
-            Assert.AreEqual(52, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ProbePageRecord>());
+            Assert.AreEqual(56, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ProbePageRecord>());
         }
 
         [Test]
@@ -76,6 +83,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             // ProbeSeamRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
             Assert.AreEqual(8, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ProbeSeamRecord>());
+        }
+
+        [Test]
+        public void ProbeSourceRecord_MatchesHlslByteSize()
+        {
+            // ProbeSourceRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(8, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ProbeSourceRecord>());
         }
 
         [Test]
@@ -90,6 +104,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             // SurfelCaptureRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
             Assert.AreEqual(16, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.SurfelCaptureRecord>());
+        }
+
+        [Test]
+        public void SurfelClusterRecord_MatchesHlslByteSize()
+        {
+            // SurfelClusterRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(12, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.SurfelClusterRecord>());
         }
 
         [Test]

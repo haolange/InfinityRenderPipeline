@@ -9,9 +9,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// relight: surfel incoming E/pi = sum of lights (E/pi x cooked visibility) + the probe feedback (sum of bound probes'
     /// E/pi, never negative, when the pages shade) + the sky transfer times the binding weight no probe covers (all of it when
     /// the pages do not shade); outgoing radiance =
-    /// albedo x incoming + emission. gather: probe L0, L1 from the radiance of its sources (a surfel's outgoing, the sky,
-    /// nothing), weighed as <see cref="ProbeGather"/> does. Each mode counts the sky once. Quantized mode stores surfel incoming as B10G11R11 and the probe
-    /// moments as half floats, as the GPU does.
+    /// albedo x incoming + emission, and a cluster's is its members' mean. gather: probe L0, L1 from the radiance of its sources
+    /// (a surfel's or cluster's outgoing, the sky), weighed as <see cref="ProbeGather"/> does. Each mode counts the sky once.
+    /// Quantized mode stores surfel incoming and cluster radiance as B10G11R11 and the probe moments as half floats, as the
+    /// GPU does.
     /// </summary>
     public sealed class ReferenceSolver
     {
@@ -22,6 +23,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         private readonly Dictionary<PageCoord, int> m_PageIndex = new Dictionary<PageCoord, int>();
         private readonly Vector3[][] m_Incoming;
         private readonly Vector3[][] m_Outgoing;
+        private readonly Vector3[][] m_Clusters;
         private readonly ProbeCoefficients[][] m_Probes;
         private float m_EmissionScale = 1.0f;
         private float m_LightScale = 1.0f;
@@ -37,12 +39,14 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             m_Quantized = quantized;
             m_Incoming = new Vector3[pages.Count][];
             m_Outgoing = new Vector3[pages.Count][];
+            m_Clusters = new Vector3[pages.Count][];
             m_Probes = new ProbeCoefficients[pages.Count][];
             for (int i = 0; i < pages.Count; ++i)
             {
                 m_PageIndex.Add(pages[i].coord, i);
                 m_Incoming[i] = new Vector3[pages[i].surfels.Count];
                 m_Outgoing[i] = new Vector3[pages[i].surfels.Count];
+                m_Clusters[i] = new Vector3[pages[i].clusterCount];
                 m_Probes[i] = new ProbeCoefficients[pages[i].bricks.Count * BrickLayout.ProbesPerBrick];
             }
         }
@@ -75,6 +79,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             for (int i = 0; i < count; ++i)
             {
                 Relight();
+                AverageClusters();
                 Gather();
             }
         }
@@ -102,6 +107,31 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     }
                     m_Incoming[p][s] = incoming;
                     m_Outgoing[p][s] = surfel.albedo * incoming + surfel.emission * m_EmissionScale;
+                }
+            }
+        }
+
+        // Each cluster's outgoing radiance: its members' averaged by area.
+        private void AverageClusters()
+        {
+            for (int p = 0; p < m_Pages.Count; ++p)
+            {
+                BakePage page = m_Pages[p];
+                for (int c = 0; c < page.clusterCount; ++c)
+                {
+                    uint members = page.clusters[page.surfels.Count + c].members;
+                    int first = SurfelClusterRecord.First(members), end = first + SurfelClusterRecord.Count(members);
+                    Vector3 sum = Vector3.Zero;
+                    float area = 0.0f;
+                    for (int i = first; i < end; ++i)
+                    {
+                        int surfel = (int)page.clusters[i].members;
+                        float weight = page.surfels[surfel].radius * page.surfels[surfel].radius;
+                        sum += weight * m_Outgoing[p][surfel];
+                        area += weight;
+                    }
+                    Vector3 mean = sum / area;
+                    m_Clusters[p][c] = m_Quantized ? PackedRadiance.Quantize(mean) : mean;
                 }
             }
         }
@@ -176,7 +206,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
         private void Gather()
         {
-            int count = m_Profile.gatherDirectionCount;
+            int count = m_Profile.sourcesPerProbe;
             for (int p = 0; p < m_Pages.Count; ++p)
             {
                 BakePage page = m_Pages[p];
@@ -185,14 +215,13 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     BakeBrick brick = page.bricks[b];
                     for (int probe = 0; probe < BrickLayout.ProbesPerBrick; ++probe)
                     {
-                        int rotation = TransportBake.LatticeRotation(brick.probePositions[probe], m_Profile.finestSpacing);
                         var gather = new ProbeGather();
                         for (int i = 0; i < count; ++i)
                         {
-                            uint source = brick.sources[probe * count + i];
-                            gather.Add(source, SurfelRadiance(page, source), m_Scene.skyRadiance, ProbeDirections.Direction(i, count, rotation));
+                            ProbeSourceRecord source = brick.sources[probe * count + i];
+                            gather.Add(source, SourceRadiance(page, source.reference));
                         }
-                        ProbeCoefficients coefficients = gather.Resolve();
+                        ProbeCoefficients coefficients = gather.Resolve(GatherSamples.RayCount(count));
                         int global = b * BrickLayout.ProbesPerBrick + probe;
                         m_Probes[p][global] = m_Quantized ? ProbeCoefficientEncoding.Quantize(coefficients) : coefficients;
                     }
@@ -200,15 +229,15 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             }
         }
 
-        private Vector3 SurfelRadiance(BakePage page, uint source)
+        private Vector3 SourceRadiance(BakePage page, uint source)
         {
-            if (!ProbeSourceReference.IsSurfel(source))
+            if (!ProbeSourceReference.IsSurface(source))
             {
-                return Vector3.Zero;
+                return source == ProbeSourceReference.Sky ? m_Scene.skyRadiance : Vector3.Zero;
             }
             int dependency = ProbeSourceReference.Dependency(source);
-            PageCoord coord = dependency == 0 ? page.coord : page.dependencies[dependency - 1];
-            return m_Outgoing[m_PageIndex[coord]][ProbeSourceReference.SurfelIndex(source)];
+            int sourcePage = m_PageIndex[dependency == 0 ? page.coord : page.dependencies[dependency - 1]];
+            return (ProbeSourceReference.IsCluster(source) ? m_Clusters : m_Outgoing)[sourcePage][ProbeSourceReference.Index(source)];
         }
     }
 }

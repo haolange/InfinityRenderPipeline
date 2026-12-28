@@ -18,6 +18,32 @@ struct ProbePageRecord
     uint brickBase;
     uint flags;
     uint runtimeSurfelFirst;
+    uint clusterCount;
+};
+
+struct ProbeSourceRecord
+{
+    uint reference;
+    uint rays;
+};
+
+struct SurfelClusterRecord
+{
+    uint members;
+    uint parent;
+    uint radiance;
+};
+
+struct CellWallRecord
+{
+    uint normal0;
+    uint offset0;
+    uint normal1;
+    uint offset1;
+    uint normal2;
+    uint offset2;
+    uint readableLow;
+    uint readableHigh;
 };
 
 struct ProbeBrickRecord
@@ -79,6 +105,8 @@ struct GlobalIlluminationShadowView
 
 #define PROBE_PAGE_SHADING_RESIDENT 1u
 #define PROBE_PAGE_TRANSPORT_RESIDENT 2u
+#define PROBE_BRICK_WALLS (1u << 30)
+#define CELL_WALL_OFFSET_BIAS 16.0
 #define SURFEL_DISABLED (1u << 24)
 #define SURFEL_RESIDENT_PROBE_REF (1u << 31)
 #define SURFEL_SKY_TRANSFER_SCALE 0.3257

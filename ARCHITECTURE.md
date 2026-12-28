@@ -1015,7 +1015,8 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 - The Shadow Map backend refreshes one light per frame, so many moving lights take turns. A native occluder whose `ShadowCaster` pass does not project with `_ShadowCasterViewProj` is drawn at the wrong place in its views.
 - Every level of a native `LODGroup` occludes and is traced at run time; the bake keeps the finest level only.
 - The material capture covers the composed Surface and LayeredSurface shaders. Any other material keeps its color constants on its surfels. A map is filtered over the surfel's footprint in uv0 units, before the material's own scale and offset.
-- A small patch of strong direct light, such as sun through a window, is no emissive surface: probes far from it still catch it with whole gather directions, with some noise. So does a surface whose emission was turned on after the bake, unless runtime transport traces around it again.
+- A probe reads distant surfaces as the mean of a cluster of 2 to 8 surfel spacings: a small patch of strong direct light is as bright as it should be but spread over its cluster, and a lamp turned on after the bake is spread over the surface around it until the next bake or runtime trace. Mobile's lists of 32 sources, and scenes with far more surfaces around a probe than its list holds, spread it farther.
+- Up to three walls keep a probe cell's light apart; beside a jog in a thin wall and in corners sharper than about 45° some light can still pass or lack, a riser of open stairs can lose its last probe and read black, and synthesized pages have only the probes' 4×4 depth moments, which leak beside thin walls.
 - L1 does not tell a lamp from half a sky. The second order it is taken to imply fits a lamp, so a surface facing away from an open sky reads up to 0.3 of the probe's mean radiance too much.
 - Runtime surfels bounce direct light and sky only: they take no probe feedback, and their color is the material's constant. Two instances whose IDs share their low 7 bits merge their surfels in a cell.
 - A cooked page traces at run time only into the pages its bake reads. A cooked brick that was traced again keeps its baked validity, relocation and cell classes.
@@ -1075,24 +1076,26 @@ A cooked volume holds pages of 32 m on a world-aligned grid. A page holds bricks
 
 ```text
 lights · visibility + probe feedback + sky  →  surfel radiance  →  probe moments  →  receivers
-                       relight                            gather
+                       relight, cluster means             gather
 ```
 
 | Fact | Stored as |
 |---|---|
 | probe radiance | linear moments (L0, L1) per color channel, `R16G16B16A16_SFloat`. Every filter works on the moments, so hardware may interpolate them; the evaluation then adds the zonal second order L1 implies, since two bands turn negative behind a strong light (`EvaluateProbeMoments`) |
 | probe depth | mean and mean square of the hit distance, 4×4 octahedral `R8G8_UNorm` |
-| transport | per probe and direction, a `ProbeSourceReference`: a surfel or nothing with the part of the direction that is sky, or an emissive surfel with the part it covers. A runtime surfel is named with its slot's generation, and a source of another generation absorbs |
+| cell walls | per probe cell, up to three planes of surfaces that keep its probes from seeing each other, and for each part they cut the cell into the probes to read there (`CellWallBake`, `CellWallRecord`): the depth moments of a probe beside a thin wall cannot tell its sides |
+| transport | per probe, a list of `ProbeSourceRecord`: a surfel, a cluster or the sky with the number and the mean direction of the rays that met it. A runtime surfel is named with its slot's generation, and a source of another generation absorbs |
+| surfel cluster | the mean radiance of surfels of one facing that see each other, in voxels of 2, 4 and 8 surfel spacings, averaged after each relight. Lamps cluster apart |
 | light visibility | one run per (page, light), at most 64 per page: a weight per surfel, valid for one `ResolveVisibilityHash` |
 | surfel material | diffuse reflectance and emission, evaluated by the surface shader itself (`RasterSurfelCapturePass`), in the bake and after a material change |
 
-A gather direction stands for the solid angle around it, traced with 16 rays (`GatherSamples`). One ray would see all of a direction or nothing, so a lamp or a window smaller than a direction would show as blotches; its part of the rays counts instead. What emissive sources leave of their directions takes the average of the others (`ProbeGather`).
+A probe's transport is traced with 16 rays per entry of its list (`GatherSamples`). All rays that meet the same thing make one source, so every surface weighs its exact solid angle: a source per direction instead would miss a small bright patch or multiply it. A ray names a surfel or, with distance, a cluster about as large as one source's share of the sphere. When a list is full, the clusters that fewest rays meet replace what they hold; lamps and the sky keep their place (`ProbeSourceMerge`).
 
 A surfel holds the surface of one owner, a renderer's submesh, and a hit reads only surfels of its owner; without one nearby it absorbs. The payload numbers owners within its volume. Resident surfels and ray tracing instances name them by `SurfelOwner`, computed from the renderer's entity ID, so any volume and the ray tracing scene agree.
 
 A probe whose lattice point lies on or in geometry moves at most 0.45 spacing, off the surface or out through the nearest wall, else it is invalid (`ProbeStaticBake`). Grid-snapped levels put many probes on walls.
 
-The profile (`EGlobalIlluminationProfile`) fixes probe spacing, directions and the largest pools. `GlobalIlluminationCapacity` lowers them to what the volumes in the directory can need.
+The profile (`EGlobalIlluminationProfile`) fixes probe spacing, sources per probe and the largest pools. `GlobalIlluminationCapacity` lowers them to what the volumes in the directory can need.
 
 ### Page life
 
@@ -1122,13 +1125,13 @@ A moved light, an edited static entity or a changed occluder (`VisibilityDirty`,
 
 With a transport budget, hardware ray tracing traces the gather sources of changed bricks again (`GlobalIlluminationTransport.urtshader`), along the rays the bake traces. `BrickTransportTable` holds a brick as Valid, Stale (transport geometry changed within its reach, or a material there began or ceased to emit) or Unproduced. Unproduced bricks go first; stale ones take turns, the longest waiting page first, so constant motion starves no brick.
 
-- A hit on cooked geometry in a cooked page takes the nearest cooked surfel of its owner facing the ray, else one of an owner the volume cannot reference (another scene's renderer). Any other hit finds or allocates a runtime surfel, keyed by cell, facing axis and instance, whose constants the first hit of a frame writes again. A slot unused for long enough is freed and its generation advances.
+- A hit on cooked geometry in a cooked page takes the nearest cooked surfel of its owner on the hit's side of the object, else one of an owner the volume cannot reference (another scene's renderer). Any other hit finds or allocates a runtime surfel, keyed by cell, facing axis and instance, whose constants the first hit of a frame writes again. A slot unused for long enough is freed and its generation advances.
 - A surface point's page and cell are chosen in front of the surface (`PageAddress.SurfaceBias`, `GI_SURFACE_BIAS`), for surfels and hits, in the bake and the shader. Otherwise a floor on a page face would lose its hits to the page below.
 - With Synthesize Pages, `PageSynthesis` adds the pages within two pages of a viewer that no volume cooks, and drops one half a page farther out. All their surfels are runtime surfels. They publish only after every brick was traced and gathered.
 
 ### Readers
 
-- **Surfaces** sample it in `FetchBakedLighting` under `GLOBAL_ILLUMINATION_L1`, in the place of the probe volumes, from the first committed frame on (`fieldPublished`). A Fast cell is one hardware sample. A Boundary cell weights its corners by validity, depth moments and facing (`ProbeInterpolation` is the reference), and yields nothing when no corner may be seen. A position outside the published pages goes on to the light probes and the sky.
+- **Surfaces** sample it in `FetchBakedLighting` under `GLOBAL_ILLUMINATION_L1`, in the place of the probe volumes, from the first committed frame on (`fieldPublished`). A Fast cell is one hardware sample. A Boundary cell weights its corners by validity, the cell's walls, depth moments and facing (`ProbeInterpolation` is the reference), and yields nothing when no corner may be seen. A position outside the published pages goes on to the light probes and the sky.
 - **Reflections**: the bake places captures and binds each texel to a surfel. Up to 32 near the viewers are relit from the surfel radiance the gather reads, and enter the probe atlas as `ReflectionCubeSource`s below every authored probe.
 
 ### Contracts

@@ -84,6 +84,53 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             return scene;
         }
 
+        // The validation scenes' closed grey room of 0.2 m thick boxes, 4 m high and 10 m deep.
+        public static BakeScene ClosedRoom(float width, Vector3 albedo, Vector3 floorAlbedo)
+        {
+            const float T = 0.2f;
+            var scene = new BakeScene { volumeMin = new Vector3(-0.5f * width - 0.5f, -0.5f, -5.5f), volumeMax = new Vector3(0.5f * width + 0.5f, 4.5f, 5.5f) };
+            AddBox(scene, new Vector3(0, -T / 2, 0), new Vector3(width + 2 * T, T, 10 + 2 * T), floorAlbedo, Vector3.Zero, 1);
+            AddBox(scene, new Vector3(0, 4 + T / 2, 0), new Vector3(width + 2 * T, T, 10 + 2 * T), albedo, Vector3.Zero, 2);
+            AddBox(scene, new Vector3(-0.5f * (width + T), 2, 0), new Vector3(T, 4, 10), albedo, Vector3.Zero, 3);
+            AddBox(scene, new Vector3(0.5f * (width + T), 2, 0), new Vector3(T, 4, 10), albedo, Vector3.Zero, 4);
+            AddBox(scene, new Vector3(0, 2, 5 + T / 2), new Vector3(width + 2 * T, 4, T), albedo, Vector3.Zero, 5);
+            AddBox(scene, new Vector3(0, 2, -(5 + T / 2)), new Vector3(width + 2 * T, 4, T), albedo, Vector3.Zero, 6);
+            return scene;
+        }
+
+        // The thin wall validation scene: a room 12 m wide split by a wall at x = center, lit by one lamp. The
+        // doorway is 2 x 2.5 m around z = 0.
+        public static BakeScene DividedRoom(float center, float thickness, bool doorway, float lampX = -3.0f)
+        {
+            BakeScene scene = ClosedRoom(12.0f, new Vector3(0.32f), new Vector3(0.32f));
+            var wall = new Vector3(0.45f);
+            if (doorway)
+            {
+                AddBox(scene, new Vector3(center, 2, -3), new Vector3(thickness, 4, 4), wall, Vector3.Zero, 7);
+                AddBox(scene, new Vector3(center, 2, 3), new Vector3(thickness, 4, 4), wall, Vector3.Zero, 8);
+                AddBox(scene, new Vector3(center, 3.25f, 0), new Vector3(thickness, 1.5f, 2), wall, Vector3.Zero, 9);
+            }
+            else
+            {
+                AddBox(scene, new Vector3(center, 2, 0), new Vector3(thickness, 4, 10), wall, Vector3.Zero, 7);
+            }
+            AddBox(scene, new Vector3(lampX, 2.5f, 0), new Vector3(1.0f), Vector3.Zero, new Vector3(5.0f), 10);
+            return scene;
+        }
+
+        public const float LitPatchAlbedo = 0.38f;
+        public const uint LitPatchOwner = 7;
+
+        // A closed room 10 m wide in which a 1.8 m square of the floor alone reflects a directional light from above (E / pi = 1;
+        // nothing casts a shadow): the light a spot makes on a floor.
+        public static BakeScene LitPatchRoom(float offset)
+        {
+            BakeScene scene = ClosedRoom(10.0f, new Vector3(LitPatchAlbedo), Vector3.Zero);
+            AddBox(scene, new Vector3(offset, 0.01f, offset), new Vector3(1.8f, 0.02f, 1.8f), new Vector3(LitPatchAlbedo), Vector3.Zero, LitPatchOwner);
+            scene.lights.Add(new BakeLight { kind = EBakeLightKind.Directional, direction = -Vector3.UnitY, right = Vector3.UnitX, intensity = Vector3.One });
+            return scene;
+        }
+
         // A closed room 6 x 4 x 6 m of boxes with one window of `window` m squared in its x- wall, sky radiance 10 outside. No
         // wall reflects, so the room holds the sky's own light only.
         public static BakeScene WindowRoom(float window)

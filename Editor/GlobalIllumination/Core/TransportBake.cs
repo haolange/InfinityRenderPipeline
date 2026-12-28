@@ -11,8 +11,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// turned by its lattice rotation, up to the transport distance. A ray that leaves the transport distance sees the sky only
     /// when nothing occludes it farther away (a hall larger than the transport distance is not open to the sky); a back-face
     /// hit, a hit beyond the reach, or a hit with no surfel of its owner within two spacings in the hit's page absorbs;
-    /// otherwise the hit's surfel (SurfelLookup) is the ray's source, referenced through the probe page's dependency list when
-    /// it lies in another page. The runtime's transport refresh traces the same rays.
+    /// otherwise the ray names the hit's surfel (SurfelLookup) or, farther away, a cluster around it, through the probe page's
+    /// dependency list when it lies in another page. <see cref="ProbeSourceMerge"/> makes the probe's sources of them. The
+    /// runtime's transport refresh traces the same rays.
     /// </summary>
     public static class TransportBake
     {
@@ -31,15 +32,15 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public static void Bake(BakeScene scene, List<BakePage> pages, IRayCaster caster, in GlobalIlluminationProfile profile, in BakeSettings settings, BakeReport report)
         {
             var surfels = new SurfelLookup(pages, profile);
-            int count = profile.gatherDirectionCount;
+            int count = profile.sourcesPerProbe;
             float finestSpacing = profile.finestSpacing, transportDistance = settings.transportDistance;
-            uint[] rays = GatherSamples.CreateRayTable(count);
+            float clusterDistance = GatherSamples.ClusterDistance(profile.surfelSpacing, count);
             foreach (BakePage page in pages)
             {
-                Parallel.For(0, page.bricks.Count, b =>
+                Parallel.For(0, page.bricks.Count, () => new ProbeSourceMerge(), (b, _, merge) =>
                 {
                     BakeBrick brick = page.bricks[b];
-                    brick.sources = new uint[BrickLayout.ProbesPerBrick * count];
+                    brick.sources = new ProbeSourceRecord[BrickLayout.ProbesPerBrick * count];
                     var absorptions = new Absorptions();
                     for (int p = 0; p < BrickLayout.ProbesPerBrick; ++p)
                     {
@@ -47,50 +48,42 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                         // of pages, which is what a resident page's dependency slots hold.
                         float reach = MathF.Max(transportDistance - brick.virtualOffsets[p].Length(), 0.0f);
                         TraceProbe(scene, page, brick.probePositions[p] + brick.virtualOffsets[p], LatticeRotation(brick.probePositions[p], finestSpacing),
-                            rays, caster, surfels, reach, brick.sources.AsSpan(p * count, count), ref absorptions);
+                            caster, surfels, reach, clusterDistance, merge, brick.sources.AsSpan(p * count, count), ref absorptions);
                     }
                     Interlocked.Add(ref report.backFaceAbsorptions, absorptions.backFace);
                     Interlocked.Add(ref report.noSurfelAbsorptions, absorptions.noSurfel);
                     Interlocked.Add(ref report.outsideVolumeAbsorptions, absorptions.outsideVolume);
                     Interlocked.Add(ref report.farOcclusionAbsorptions, absorptions.farOcclusion);
-                });
+                    return merge;
+                }, _ => { });
                 ResolveDependencies(page);
-                ProbeStaticBake.RepairInvalidProbes(page, count, finestSpacing);
+                ProbeStaticBake.RepairInvalidProbes(page, count);
             }
         }
 
-        // One probe's sources by the rules of GatherSamples.
-        private static void TraceProbe(BakeScene scene, BakePage page, Vector3 origin, int rotation, uint[] rays, IRayCaster caster, SurfelLookup surfels, float reach,
-            Span<uint> sources, ref Absorptions absorptions)
+        // One probe's sources by the rules of GatherSamples and ProbeSourceMerge.
+        private static void TraceProbe(BakeScene scene, BakePage page, Vector3 origin, int rotation, IRayCaster caster, SurfelLookup surfels, float reach,
+            float clusterDistance, ProbeSourceMerge merge, Span<ProbeSourceRecord> sources, ref Absorptions absorptions)
         {
-            int entry = 0;
-            for (int i = 0; i < sources.Length; ++i)
+            merge.Begin(reference => ParentOf(page, surfels, reference));
+            int rayCount = GatherSamples.RayCount(sources.Length);
+            for (int i = 0; i < rayCount; ++i)
             {
-                uint emissiveSource = ProbeSourceReference.Absorb, otherSource = ProbeSourceReference.Absorb;
-                int first = entry, emissiveCount = 0, skyCount = 0;
-                for (; entry < rays.Length && GatherSamples.Direction(rays[entry]) == i; ++entry)
+                Vector3 direction = ProbeDirections.Direction(GatherSamples.Ray(i, rayCount), rayCount, rotation);
+                uint source = Trace(scene, page, origin, direction, caster, surfels, reach, clusterDistance, ref absorptions, out bool emissive);
+                if (source == ProbeSourceReference.Sky)
                 {
-                    Vector3 direction = ProbeDirections.Direction(GatherSamples.Ray(rays[entry]), rays.Length, rotation);
-                    uint source = Trace(scene, page, origin, direction, caster, surfels, reach, ref absorptions, out bool emissive);
-                    if (source == ProbeSourceReference.Sky)
-                    {
-                        skyCount++;
-                    }
-                    else if (emissive)
-                    {
-                        emissiveCount++;
-                        emissiveSource = ProbeSourceReference.IsSurfel(emissiveSource) ? emissiveSource : source;
-                    }
-                    else if (!ProbeSourceReference.IsSurfel(otherSource))
-                    {
-                        otherSource = source;
-                    }
+                    merge.AddSky(direction);
                 }
-                sources[i] = GatherSamples.Select(entry - first, skyCount, emissiveCount, emissiveSource, otherSource);
+                else if (source != ProbeSourceReference.Absorb)
+                {
+                    merge.AddSurface(source, emissive, direction);
+                }
             }
+            merge.Resolve(sources);
         }
 
-        // Names every surfel source's page by the page's dependency list instead of its place around the page.
+        // Names every surface source's page by the page's dependency list instead of its place around the page.
         private static void ResolveDependencies(BakePage page)
         {
             Span<int> dependencies = stackalloc int[NeighbourCount];
@@ -99,17 +92,17 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             {
                 for (int i = 0; i < brick.sources.Length; ++i)
                 {
-                    uint source = brick.sources[i];
-                    if (!ProbeSourceReference.IsSurfel(source))
+                    uint source = brick.sources[i].reference;
+                    if (!ProbeSourceReference.IsSurface(source))
                     {
                         continue;
                     }
                     int neighbour = ProbeSourceReference.Dependency(source);
                     if (dependencies[neighbour] < 0)
                     {
-                        dependencies[neighbour] = page.ResolveDependency(new PageCoord(page.coord.x + neighbour % 3 - 1, page.coord.y + neighbour / 3 % 3 - 1, page.coord.z + neighbour / 9 - 1));
+                        dependencies[neighbour] = page.ResolveDependency(NeighbourPage(page, neighbour));
                     }
-                    brick.sources[i] = ProbeSourceReference.WithDependency(source, dependencies[neighbour]);
+                    brick.sources[i].reference = ProbeSourceReference.WithDependency(source, dependencies[neighbour]);
                 }
             }
         }
@@ -124,10 +117,10 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         internal static bool OccludedBeyond(IRayCaster caster, Vector3 origin, Vector3 direction, float distance)
             => caster.TraceAny(origin + direction * distance, direction, FarDistance);
 
-        // One ray's source, its dependency the hit page's place around the page; emissive when the ray met the
+        // What one ray names, its dependency the hit page's place around the page; emissive when the ray met the
         // front of a surface whose material emits.
         private static uint Trace(BakeScene scene, BakePage page, Vector3 origin, Vector3 direction, IRayCaster caster, SurfelLookup surfels, float reach,
-            ref Absorptions absorptions, out bool emissive)
+            float clusterDistance, ref Absorptions absorptions, out bool emissive)
         {
             emissive = false;
             if (!caster.TraceClosest(origin, direction, reach, out RayHit hit))
@@ -154,7 +147,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 absorptions.farOcclusion++;
                 return ProbeSourceReference.Absorb;
             }
-            if (!surfels.TryGetPage(hitPage, out _))
+            if (!surfels.TryGetPage(hitPage, out BakePage target))
             {
                 absorptions.outsideVolume++;
                 return ProbeSourceReference.Absorb;
@@ -165,7 +158,34 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 absorptions.noSurfel++;
                 return ProbeSourceReference.Absorb;
             }
-            return ProbeSourceReference.Surfel(surfel, (dz + 1) * 9 + (dy + 1) * 3 + dx + 1);
+            int neighbour = (dz + 1) * 9 + (dy + 1) * 3 + dx + 1;
+            int cluster = ClusterOf(target, surfel, GatherSamples.ClusterLevel(hit.distance, clusterDistance));
+            return cluster >= 0 ? ProbeSourceReference.Cluster(cluster, neighbour) : ProbeSourceReference.Surfel(surfel, neighbour);
+        }
+
+        // The next larger cluster around a source, whose dependency is still the hit page's place around the page.
+        private static uint ParentOf(BakePage page, SurfelLookup surfels, uint reference)
+        {
+            int neighbour = ProbeSourceReference.Dependency(reference);
+            surfels.TryGetPage(NeighbourPage(page, neighbour), out BakePage target);
+            uint parent = target.clusters[(ProbeSourceReference.IsCluster(reference) ? target.surfels.Count : 0) + ProbeSourceReference.Index(reference)].parent;
+            return parent != 0u ? ProbeSourceReference.Cluster(SurfelClusterRecord.ParentCluster(parent), neighbour) : ProbeSourceReference.Absorb;
+        }
+
+        private static PageCoord NeighbourPage(BakePage page, int neighbour)
+            => new PageCoord(page.coord.x + neighbour % 3 - 1, page.coord.y + neighbour / 3 % 3 - 1, page.coord.z + neighbour / 9 - 1);
+
+        // The largest cluster around a surfel at most at the level, -1 for none.
+        private static int ClusterOf(BakePage page, int surfel, int level)
+        {
+            int cluster = -1;
+            uint parent = page.clusters[surfel].parent;
+            while (parent != 0u && SurfelClusterRecord.ParentLevel(parent) <= level)
+            {
+                cluster = SurfelClusterRecord.ParentCluster(parent);
+                parent = page.clusters[page.surfels.Count + cluster].parent;
+            }
+            return cluster;
         }
     }
 }

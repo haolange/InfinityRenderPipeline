@@ -41,7 +41,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Material grey = fixture.Lit("Grey", new Color(0.5f, 0.5f, 0.5f), 1.0f);
             Material panel = fixture.Lit("Emissive Panel", Color.black, 1.0f, 0, new Color(4, 4, 4));
 
-            Room(fixture, "Room", Vector3.zero, new Vector3(10, 4, 10), grey);
+            Room(fixture, "Room", Vector3.zero, new Vector3(10, 4, 10), grey, grey, grey);
             StaticBox(fixture, "Emissive Panel", new Vector3(0, 3.95f, 0), new Vector3(3, 0.05f, 3), panel);
 
             Volume(new Vector3(0, 2, 0), new Vector3(11, 5, 11));
@@ -59,7 +59,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Material wall = fixture.Lit("Thin Wall", new Color(0.7f, 0.2f, 0.15f), 1.0f);
 
             // One shell 12 m wide (x -6..6), 4 m high, 10 m deep, split by a 5 cm wall at x = 0.
-            Room(fixture, "Shell", Vector3.zero, new Vector3(12, 4, 10), grey);
+            Room(fixture, "Shell", Vector3.zero, new Vector3(12, 4, 10), grey, grey, grey);
             StaticBox(fixture, "Thin Wall (5 cm)", new Vector3(0, 2, 0), new Vector3(0.05f, 4, 10), wall);
 
             Light lamp = fixture.Light("Lamp (left room)", new Vector3(-3, 2.5f, 0), Vector3.zero,
@@ -82,9 +82,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Material red = fixture.Lit("Red", new Color(0.75f, 0.08f, 0.06f), 1.0f);
             Material green = fixture.Lit("Green", new Color(0.08f, 0.7f, 0.1f), 1.0f);
 
-            Room(fixture, "Room", Vector3.zero, new Vector3(10, 4, 10), white);
-            StaticBox(fixture, "Wall Red", new Vector3(-5.1f, 2, 0), new Vector3(0.05f, 3.9f, 9.9f), red);
-            StaticBox(fixture, "Wall Green", new Vector3(5.1f, 2, 0), new Vector3(0.05f, 3.9f, 9.9f), green);
+            Room(fixture, "Room", Vector3.zero, new Vector3(10, 4, 10), white, red, green);
             StaticBox(fixture, "Center Box", new Vector3(0, 0.75f, 1.5f), new Vector3(1.5f, 1.5f, 1.5f), white);
 
             Light bulb = fixture.Light("Moving Point Light", new Vector3(0, 2.2f, 0), Vector3.zero,
@@ -118,6 +116,8 @@ namespace InfinityTech.Rendering.Editor.Validation
             StaticBox(fixture, "Wall Left (red)", new Vector3(-8.1f, 4, 0), new Vector3(k_WallThickness, 8, 16.4f), red);
             StaticBox(fixture, "Wall Right (blue)", new Vector3(8.1f, 4, 0), new Vector3(k_WallThickness, 8, 16.4f), blue);
             StaticBox(fixture, "Pillar", new Vector3(0, 2, 2), new Vector3(1.5f, 4, 1.5f), white);
+            // Its underside, which the camera sees from below, faces away from the sky.
+            StaticBox(fixture, "Canopy", new Vector3(-4.5f, 5, 3), new Vector3(4, k_WallThickness, 4), white);
 
             // The pipeline has no sky and no sky ambient without a directional light, so a sun exists, but it stands low
             // behind the back wall: the wall shades the courtyard, so the floor and walls are lit by the sky alone.
@@ -131,6 +131,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Volume(new Vector3(0, 4, 0), new Vector3(17, 9, 17));
             Notes("Sky only: open courtyard, no local light; the Sun is hidden behind the back wall, so the Sky Light is the only light on the floor.",
                 "Expected: soft sky light on the floor and the inner wall faces, darker toward the walls' feet and under the pillar's sides; red and blue bounce onto the floor next to their walls.",
+                "Expected: the canopy's underside receives the bounce of the floor and the walls only: darker than the floor beside its shade, and not of the sky's color.",
                 "Expected: Sky Light Diffuse Intensity and Tint scale the whole courtyard together. Yaw: assign a Cubemap, set Source Mode to Cubemap and turn Rotation; the lit side of the courtyard turns with it (the Atmosphere source has no yaw).");
             fixture.Camera(new Vector3(0, 3.5f, -9), new Vector3(0, 1.5f, 3), new Color(0.05f, 0.05f, 0.06f));
             fixture.Save();
@@ -142,7 +143,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Material grey = fixture.Lit("Grey", new Color(0.65f, 0.65f, 0.65f), 1.0f);
             Material blocker = fixture.Lit("Occluder", new Color(0.9f, 0.55f, 0.2f), 1.0f);
 
-            Room(fixture, "Room", Vector3.zero, new Vector3(10, 4, 10), grey);
+            Room(fixture, "Room", Vector3.zero, new Vector3(10, 4, 10), grey, grey, grey);
             Light spot = fixture.Light("Spot (ceiling)", new Vector3(0, 3.8f, 0), new Vector3(90, 0, 0),
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone),
                 new Color(1, 0.95f, 0.85f), 80, 10, (ref LightSourceShape s) => s.sourceRadius = 0.05f);
@@ -178,16 +179,17 @@ namespace InfinityTech.Rendering.Editor.Validation
             fixture.Save();
         }
 
-        // A closed room: floor, ceiling and four walls around an interior of the given size, bottom face at center.y.
-        private static void Room(ValidationFixture fixture, string name, Vector3 center, Vector3 interior, Material material)
+        // A closed room: floor, ceiling and four walls around an interior of the given size, bottom face at center.y; the walls at
+        // -x and +x have materials of their own.
+        private static void Room(ValidationFixture fixture, string name, Vector3 center, Vector3 interior, Material material, Material left, Material right)
         {
             float t = k_WallThickness;
             float halfT = t * 0.5f;
             Vector3 mid = center + new Vector3(0, interior.y * 0.5f, 0);
             StaticBox(fixture, name + " Floor", center + new Vector3(0, -halfT, 0), new Vector3(interior.x + 2 * t, t, interior.z + 2 * t), material);
             StaticBox(fixture, name + " Ceiling", center + new Vector3(0, interior.y + halfT, 0), new Vector3(interior.x + 2 * t, t, interior.z + 2 * t), material);
-            StaticBox(fixture, name + " Wall Left", mid + new Vector3(-(interior.x * 0.5f + halfT), 0, 0), new Vector3(t, interior.y, interior.z), material);
-            StaticBox(fixture, name + " Wall Right", mid + new Vector3(interior.x * 0.5f + halfT, 0, 0), new Vector3(t, interior.y, interior.z), material);
+            StaticBox(fixture, name + " Wall Left", mid + new Vector3(-(interior.x * 0.5f + halfT), 0, 0), new Vector3(t, interior.y, interior.z), left);
+            StaticBox(fixture, name + " Wall Right", mid + new Vector3(interior.x * 0.5f + halfT, 0, 0), new Vector3(t, interior.y, interior.z), right);
             StaticBox(fixture, name + " Wall Back", mid + new Vector3(0, 0, interior.z * 0.5f + halfT), new Vector3(interior.x + 2 * t, interior.y, t), material);
             StaticBox(fixture, name + " Wall Front", mid + new Vector3(0, 0, -(interior.z * 0.5f + halfT)), new Vector3(interior.x + 2 * t, interior.y, t), material);
         }

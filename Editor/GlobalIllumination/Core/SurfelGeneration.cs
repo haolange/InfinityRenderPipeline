@@ -73,7 +73,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     for (int i = 0; i < fragments.Count; ++i)
                     {
                         if (scene.surfaces[seed.triangle].owner == scene.surfaces[fragments[i].triangle].owner &&
-                            Visible(scene, caster, seed, fragments[i]))
+                            Visible(caster, seed.Centroid(), scene.TriangleNormal(seed.triangle), fragments[i].Centroid(), scene.TriangleNormal(fragments[i].triangle)))
                         {
                             cluster.Add(fragments[i]);
                             fragments.RemoveAt(i--);
@@ -89,7 +89,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         }
 
         // +X, -X, +Y, -Y, +Z, -Z by the largest component of the normal.
-        private static int DominantAxis(Vector3 normal)
+        internal static int DominantAxis(Vector3 normal)
         {
             float x = MathF.Abs(normal.X), y = MathF.Abs(normal.Y), z = MathF.Abs(normal.Z);
             if (x >= y && x >= z)
@@ -146,17 +146,16 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 
         // Both ends lift along their normals by a quarter of their distance: a convex surface of radius above half that
         // distance still sees itself, while a wall standing between the two pieces blocks the segment.
-        private static bool Visible(BakeScene scene, IRayCaster caster, in Fragment from, in Fragment to)
+        internal static bool Visible(IRayCaster caster, Vector3 p, Vector3 pNormal, Vector3 q, Vector3 qNormal)
         {
-            Vector3 p = from.Centroid(), q = to.Centroid();
             float distance = Vector3.Distance(p, q);
             if (distance < 1e-5f)
             {
                 return true;
             }
             float lift = 0.25f * distance + 1e-4f;
-            Vector3 origin = p + scene.TriangleNormal(from.triangle) * lift;
-            Vector3 target = q + scene.TriangleNormal(to.triangle) * lift;
+            Vector3 origin = p + pNormal * lift;
+            Vector3 target = q + qNormal * lift;
             Vector3 segment = target - origin;
             float length = segment.Length();
             return length < 1e-5f || !caster.TraceAny(origin, segment / length, length);

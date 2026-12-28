@@ -5,8 +5,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
     /// <summary>
     /// The cooked surfel a ray's hit reads (SurfelGrid): the hit moves along its surface's normal by PageAddress.SurfaceBias as
-    /// a surfel does, its page is the one it then lies in, and the surfel is the nearest one facing the ray with the hit's
-    /// capture owner. A hit without a matching surfel absorbs.
+    /// a surfel does, its page is the one it then lies in, and the surfel is the nearest one on the hit's side of the
+    /// hit's capture owner. A hit without a matching surfel absorbs.
     /// </summary>
     internal sealed class SurfelLookup
     {
@@ -41,7 +41,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         // The hit's surfel in its page, a cooked one, or SurfelGrid.NoSurfel.
         public int Select(PageCoord hitPage, in RayHit hit, Vector3 direction)
         {
-            return SurfelGrid.Select(FrontSide(hit) - PageAddress.OriginOf(hitPage), direction, hit.owner, m_Pages[hitPage].cellRanges,
+            return SurfelGrid.Select(FrontSide(hit) - PageAddress.OriginOf(hitPage), hit.normal, direction, hit.owner, m_Pages[hitPage].cellRanges,
                 m_Points[hitPage], m_Profile.surfelSpacing, m_Profile.finestBrickSize, m_Profile.indexResolution);
         }
     }

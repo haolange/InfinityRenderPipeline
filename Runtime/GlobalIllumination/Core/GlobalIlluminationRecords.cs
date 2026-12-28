@@ -1,3 +1,5 @@
+using System;
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace InfinityTech.Rendering.GlobalIllumination
@@ -26,6 +28,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
         // The first runtime surfel (page-local): the cooked surfels come first, the runtime slots fill [runtimeSurfelFirst,
         // surfelCount).
         public uint runtimeSurfelFirst;
+        // The page's clusters, whose records follow its surfels in the pool (surfelBase + surfelCount on).
+        public uint clusterCount;
 
         public const uint ShadingResident = 1u;
         public const uint TransportResident = 2u;
@@ -36,16 +40,146 @@ namespace InfinityTech.Rendering.GlobalIllumination
     [StructLayout(LayoutKind.Sequential)]
     public struct ProbeBrickRecord
     {
-        // First ProbeSources entry: probe p, direction i at sourceBase + p * N + i.
+        // First ProbeSources entry: probe p, source i at sourceBase + p * N + i.
         public uint sourceBase;
-        // Bits 0-11 page slot, 12-14 level, 15-29 origin index cell (3 x 5 bits).
+        // Bits 0-11 page slot, 12-14 level, 15-29 origin index cell (3 x 5 bits), 30 set when a cell has a wall (CellWallRecord).
         public uint packed;
         // Bit c of (boundaryHigh:boundaryLow) set: cell c (BrickLayout cell order) is Boundary.
         public uint boundaryLow;
         public uint boundaryHigh;
 
+        public const uint WallsBit = 1u << 30;
+
         public static uint Pack(int pageSlot, int level, int originX, int originY, int originZ)
             => (uint)pageSlot & 0xFFFu | ((uint)level & 7u) << 12 | ((uint)originX & 31u) << 15 | ((uint)originY & 31u) << 20 | ((uint)originZ & 31u) << 25;
+    }
+
+    /// <summary>
+    /// One gather source of a probe: what it reads (ProbeSourceReference) and the rays it stands for, their count (bits 0-9,
+    /// less one) and their mean direction as an octahedral unit vector (bits 10-25) and its length (bits 26-31), which is below
+    /// one when the rays spread. The rays' radiance moments are then count x radiance x (1, mean direction).
+    /// </summary>
+    // GPU-RECORD: ProbeSourceRecord Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ProbeSourceRecord
+    {
+        public uint reference;
+        public uint rays;
+
+        /// <param name="directionSum">The sum of the rays' unit directions.</param>
+        public static ProbeSourceRecord Create(uint reference, int rayCount, Vector3 directionSum)
+        {
+            float length = directionSum.Length();
+            Vector2 octahedral = length > 1e-6f ? Octahedral.Encode(directionSum / length) : Vector2.Zero;
+            uint UNorm8(float value) => (uint)Math.Clamp((int)MathF.Round((value * 0.5f + 0.5f) * 255.0f), 0, 255);
+            uint spread = (uint)Math.Clamp((int)MathF.Round(length / rayCount * 63.0f), 0, 63);
+            return new ProbeSourceRecord
+            {
+                reference = reference,
+                rays = (uint)Math.Clamp(rayCount - 1, 0, 1023) | UNorm8(octahedral.X) << 10 | UNorm8(octahedral.Y) << 18 | spread << 26,
+            };
+        }
+
+        public int RayCount() => (int)(rays & 1023u) + 1;
+
+        public Vector3 Direction() => Octahedral.Decode(new Vector2(((rays >> 10) & 255u) / 255.0f, ((rays >> 18) & 255u) / 255.0f) * 2.0f - Vector2.One);
+
+        public Vector3 MeanDirection() => Direction() * ((rays >> 26) / 63.0f);
+    }
+
+    /// <summary>
+    /// The clusters of a page's surfels: coplanar neighbours that see each other, at one of a few sizes (GatherSamples), read by
+    /// sources too far away to tell them apart. A page has one record per surfel and, after its runtime slots, one per cluster.
+    /// The page's cooked surfels in cluster order form a list, record i holding its entry i, in which every cluster is one
+    /// range. The relight averages a cluster's members by area into its radiance.
+    /// </summary>
+    // GPU-RECORD: SurfelClusterRecord Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SurfelClusterRecord
+    {
+        // A surfel's record: entry i of the page's list, a page-local surfel. A cluster's: its range of the list, first (bits
+        // 0-19) and count (bits 20-31).
+        public uint members;
+        // The next larger cluster around the surfel or cluster: its index among the page's clusters plus one (bits 0-19, 0: none)
+        // and its level (bits 20-21).
+        public uint parent;
+        // A cluster's mean outgoing radiance (PackedRadiance), written on the GPU.
+        public uint radiance;
+
+        public const int MaxMembers = 4095;
+
+        public static uint Range(int first, int count) => (uint)first | (uint)count << 20;
+        public static uint Parent(int cluster, int level) => (uint)(cluster + 1) | (uint)level << 20;
+        public static int First(uint members) => (int)(members & 0xFFFFFu);
+        public static int Count(uint members) => (int)(members >> 20);
+        // -1 for none.
+        public static int ParentCluster(uint parent) => (int)(parent & 0xFFFFFu) - 1;
+        public static int ParentLevel(uint parent) => (int)(parent >> 20);
+    }
+
+    /// <summary>
+    /// The walls that keep the probes of a cell apart: up to three planes, which cut the cell into parts, and for each part the
+    /// probes a receiver in it may read. The depth moments of a probe close to a thin wall cannot tell its two sides.
+    /// </summary>
+    // GPU-RECORD: CellWallRecord Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CellWallRecord
+    {
+        // Each plane's octahedral normal (2 x SNorm16) and its distance along the normal from the brick's origin in the brick's
+        // probe spacings, as the bits of the float distance + OffsetBias; 0 for an unused plane. The first is used in a cell
+        // with walls.
+        public uint normal0, offset0;
+        public uint normal1, offset1;
+        public uint normal2, offset2;
+        // Eight bits per part, one per corner of the cell: parts 0-3 and 4-7. A part's bit k is set in front of plane k.
+        public uint readableLow, readableHigh;
+
+        public const int MaxPlanes = 3;
+        // Above the largest distance within a brick, so a plane's offset is never 0.
+        public const float OffsetBias = 16.0f;
+
+        public bool isEmpty => offset0 == 0u;
+
+        /// <param name="offset">The plane's distance along the normal from the brick's origin, in probe spacings.</param>
+        public void SetPlane(int index, Vector3 normal, float offset)
+        {
+            Vector2 octahedral = Octahedral.Encode(normal);
+            uint SNorm16(float value) => (uint)(short)Math.Clamp((int)MathF.Round(value * 32767.0f), -32767, 32767) & 0xFFFFu;
+            uint packedNormal = SNorm16(octahedral.X) | SNorm16(octahedral.Y) << 16;
+            uint packedOffset = (uint)BitConverter.SingleToInt32Bits(offset + OffsetBias);
+            switch (index)
+            {
+                case 0: (normal0, offset0) = (packedNormal, packedOffset); break;
+                case 1: (normal1, offset1) = (packedNormal, packedOffset); break;
+                case 2: (normal2, offset2) = (packedNormal, packedOffset); break;
+                default: throw new ArgumentOutOfRangeException(nameof(index));
+            }
+        }
+
+        public void SetReadable(ulong readable) => (readableLow, readableHigh) = ((uint)readable, (uint)(readable >> 32));
+
+        /// <summary>
+        /// The corners (bit x + 2 y + 4 z) a receiver may read, at a position in probe spacings from the brick's origin.
+        /// </summary>
+        public uint Readable(Vector3 position)
+        {
+            if (isEmpty)
+            {
+                return 0xFFu;
+            }
+            int part = Front(normal0, offset0, position) + 2 * Front(normal1, offset1, position) + 4 * Front(normal2, offset2, position);
+            return ((part < 4 ? readableLow : readableHigh) >> (8 * (part & 3))) & 0xFFu;
+        }
+
+        private static int Front(uint normalBits, uint offsetBits, Vector3 position)
+        {
+            if (offsetBits == 0u)
+            {
+                return 0;
+            }
+            Vector3 normal = Octahedral.Decode(new Vector2((short)(normalBits & 0xFFFFu), (short)(normalBits >> 16)) / 32767.0f);
+            return Vector3.Dot(normal, position) > BitConverter.Int32BitsToSingle((int)offsetBits) - OffsetBias ? 1 : 0;
+        }
     }
 
     /// <summary>

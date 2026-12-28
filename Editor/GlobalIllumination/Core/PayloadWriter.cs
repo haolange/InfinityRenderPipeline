@@ -17,7 +17,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             var pageEntries = new List<PayloadPage>();
             var index = new List<uint>();
             var bricks = new List<PayloadBrick>();
-            var sources = new List<uint>();
+            var sources = new List<ProbeSourceRecord>();
+            var walls = new List<CellWallRecord>();
+            var clusters = new List<SurfelClusterRecord>();
             var statics = new List<uint>();
             var depth = new List<ushort>();
             var surfels = new List<SurfelRecord>();
@@ -46,6 +48,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     dependencyFirst = (uint)dependencies.Count,
                     seamFirst = (uint)seams.Count,
                     seamCount = (uint)page.seams.Count,
+                    clusterFirst = (uint)clusters.Count,
+                    clusterCount = (uint)page.clusterCount,
                 };
                 index.AddRange(page.index);
                 cellRanges.AddRange(page.cellRanges);
@@ -53,11 +57,12 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 {
                     bricks.Add(new PayloadBrick
                     {
-                        levelOrigin = ProbeBrickRecord.Pack(0, brick.level, brick.originX, brick.originY, brick.originZ),
+                        levelOrigin = ProbeBrickRecord.Pack(0, brick.level, brick.originX, brick.originY, brick.originZ) | (brick.hasWalls ? ProbeBrickRecord.WallsBit : 0u),
                         boundaryLow = (uint)brick.boundaryCells,
                         boundaryHigh = (uint)(brick.boundaryCells >> 32),
                     });
                     sources.AddRange(brick.sources);
+                    walls.AddRange(brick.cellWalls);
                     float spacing = BrickLayout.Spacing(profile.finestSpacing, brick.level);
                     for (int p = 0; p < BrickLayout.ProbesPerBrick; ++p)
                     {
@@ -72,6 +77,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                     surfelAlbedo.Add(PackAlbedo(surfel.albedo));
                     surfelEmission.Add(PackedRadiance.Encode(surfel.emission));
                 }
+                clusters.AddRange(page.clusters);
                 int runCount = 0;
                 for (int light = 0; light < page.visibility.Count; ++light)
                 {
@@ -124,6 +130,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 Section(EPayloadSection.Index, index),
                 Section(EPayloadSection.Bricks, bricks),
                 Section(EPayloadSection.ProbeSources, sources),
+                Section(EPayloadSection.CellWalls, walls),
                 Section(EPayloadSection.ProbeStatic, statics),
                 Section(EPayloadSection.ProbeDepth, depth),
                 Section(EPayloadSection.Surfels, surfels),
@@ -131,6 +138,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 Section(EPayloadSection.SurfelAlbedo, surfelAlbedo),
                 Section(EPayloadSection.SurfelEmission, surfelEmission),
                 Section(EPayloadSection.SurfelCellRanges, cellRanges),
+                Section(EPayloadSection.SurfelClusters, clusters),
                 Section(EPayloadSection.VisibilityRuns, runs),
                 (EPayloadSection.VisibilityValues, values.ToArray(), 1),
                 Section(EPayloadSection.Dependencies, dependencies),
@@ -166,7 +174,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 profile = (uint)profile.profile,
                 sectionCount = (uint)sections.Count,
                 pageCount = (uint)pages.Count,
-                gatherDirectionCount = (uint)profile.gatherDirectionCount,
+                sourcesPerProbe = (uint)profile.sourcesPerProbe,
                 indexResolution = (uint)profile.indexResolution,
                 reflectionResolution = (uint)profile.reflectionResolution,
                 transportDistance = transportDistance,
@@ -211,7 +219,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             System.Numerics.Vector3 local = (surfel.position - PageAddress.OriginOf(page)) / PageAddress.PageSize;
             uint UNorm16(float value) => (uint)Math.Clamp((int)MathF.Round(value * 65535.0f), 0, 65535);
             uint SNorm16(float value) => (uint)(short)Math.Clamp((int)MathF.Round(value * 32767.0f), -32767, 32767) & 0xFFFFu;
-            System.Numerics.Vector2 octahedral = OctahedralEncode(surfel.normal);
+            System.Numerics.Vector2 octahedral = Octahedral.Encode(surfel.normal);
             uint UNorm8(float value) => (uint)Math.Clamp((int)MathF.Round(value * 255.0f), 0, 255);
             uint SNorm8(float value) => (uint)(sbyte)Math.Clamp((int)MathF.Round(Math.Clamp(value, -1.0f, 1.0f) * 127.0f), -127, 127) & 0xFFu;
             System.Numerics.Vector4 transfer = surfel.skyTransfer / SurfelRecord.SkyTransferScale;
@@ -241,18 +249,6 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                 probeWeights = weights[0] | weights[1] << 8 | weights[2] << 16 | weights[3] << 24,
                 skyTransfer = SNorm8(transfer.X) | SNorm8(transfer.Y) << 8 | SNorm8(transfer.Z) << 16 | SNorm8(transfer.W) << 24,
             };
-        }
-
-        private static System.Numerics.Vector2 OctahedralEncode(System.Numerics.Vector3 n)
-        {
-            n /= MathF.Abs(n.X) + MathF.Abs(n.Y) + MathF.Abs(n.Z);
-            if (n.Z < 0.0f)
-            {
-                float x = (1.0f - MathF.Abs(n.Y)) * (n.X >= 0.0f ? 1.0f : -1.0f);
-                float y = (1.0f - MathF.Abs(n.X)) * (n.Y >= 0.0f ? 1.0f : -1.0f);
-                return new System.Numerics.Vector2(x, y);
-            }
-            return new System.Numerics.Vector2(n.X, n.Y);
         }
     }
 }

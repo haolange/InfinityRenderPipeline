@@ -93,8 +93,8 @@ namespace InfinityTech.Rendering.Pipeline
         public static bool IsCookedGeometry(EMeshEntityFlags flags, bool dynamic) => !dynamic && (flags & EMeshEntityFlags.AffectIndirect) != 0;
 
         /// <summary>
-        /// A transport ray reads both records alike: emissive or not, and with one front face or two. Which surfel a gather source
-        /// names, and with which part of its direction, depends on nothing else of the material.
+        /// A transport ray reads both records alike: emissive or not, and with one front face or two. Which sources a probe keeps
+        /// depends on nothing else of the material.
         /// </summary>
         public bool ReadsAsSourceLike(in RayTracingInstanceRecord other)
             => (emissionRG | emissionB) != 0u == ((other.emissionRG | other.emissionB) != 0u) && ((flags ^ other.flags) & TwoSidedFlag) == 0;

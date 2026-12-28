@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering.Pipeline
     {
         public bool active;
         public RGTextureHandle pageTableHandle, probeRedHandle, probeGreenHandle, probeBlueHandle, probeStaticHandle, probeDepthHandle;
-        public RGBufferHandle pagesHandle, indexHandle, bricksHandle;
+        public RGBufferHandle pagesHandle, indexHandle, bricksHandle, cellWallsHandle;
 
         internal static GlobalIlluminationInputs Query(RGBuilder graph, GlobalIlluminationModule module)
         {
@@ -44,6 +44,7 @@ namespace InfinityTech.Rendering.Pipeline
                 pagesHandle = graph.ImportBuffer(pools.AcquireBuffer(EGlobalIlluminationBuffer.Pages)),
                 indexHandle = graph.ImportBuffer(pools.AcquireBuffer(EGlobalIlluminationBuffer.Index)),
                 bricksHandle = graph.ImportBuffer(pools.AcquireBuffer(EGlobalIlluminationBuffer.Bricks)),
+                cellWallsHandle = graph.ImportBuffer(pools.AcquireBuffer(EGlobalIlluminationBuffer.CellWalls)),
             };
         }
 
@@ -62,6 +63,7 @@ namespace InfinityTech.Rendering.Pipeline
             passHandle.ReadBuffer(pagesHandle);
             passHandle.ReadBuffer(indexHandle);
             passHandle.ReadBuffer(bricksHandle);
+            passHandle.ReadBuffer(cellWallsHandle);
         }
 
         /// <summary>The field's bindings for one compute kernel (a reader outside the raster passes: the debug view).</summary>
@@ -76,6 +78,7 @@ namespace InfinityTech.Rendering.Pipeline
             commands.SetComputeBufferParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_PagesID, pagesHandle);
             commands.SetComputeBufferParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_IndexID, indexHandle);
             commands.SetComputeBufferParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_BricksID, bricksHandle);
+            commands.SetComputeBufferParam(shader, kernel, GlobalIlluminationPassUtilityData.SRV_CellWallsID, cellWallsHandle);
         }
 
         public readonly void BindGlobal<TCommands>(in TCommands commands) where TCommands : struct, IRasterCommands
@@ -94,6 +97,7 @@ namespace InfinityTech.Rendering.Pipeline
             commands.SetGlobalBuffer(GlobalIlluminationPassUtilityData.SRV_PagesID, pagesHandle);
             commands.SetGlobalBuffer(GlobalIlluminationPassUtilityData.SRV_IndexID, indexHandle);
             commands.SetGlobalBuffer(GlobalIlluminationPassUtilityData.SRV_BricksID, bricksHandle);
+            commands.SetGlobalBuffer(GlobalIlluminationPassUtilityData.SRV_CellWallsID, cellWallsHandle);
         }
     }
 }

@@ -15,12 +15,11 @@
 #include "../../Library/Sideband.hlsl"
 #include "../../Library/Stencil.hlsl"
 #include "../../Library/DebugViewModes.hlsl"
-#if defined(DV_KERNEL_GLOBAL_ILLUMINATION)
+// Every kernel includes these: an include inside one kernel's branch left that view compiled from the file's old text after an edit.
+#include "../../Library/ViewUniform.hlsl"
+#include "../../Library/ScreenSpaceRadiance.hlsl"
 #include "../../Library/GlobalIllumination/GlobalIlluminationSampling.hlsl"
-#endif
-#if defined(DV_KERNEL_LIGHTLOOP)
 #include "../../Library/Lighting/ReflectionProbes.hlsl"
-#endif
 
 // The DebugViewParameters record DebugViewPass writes, bound as one constant buffer.
 cbuffer CBV_DebugViewParameters
@@ -54,7 +53,6 @@ Texture2D SRV_OptionalTexture;
 #endif
 
 #if defined(DV_KERNEL_SCREEN_SPACE_RADIANCE)
-#include "../../Library/ScreenSpaceRadiance.hlsl"
 Texture2D<float4> SRV_SSRTexture;
 Texture2D<float2> SRV_SSRConfidence;
 #endif
@@ -64,9 +62,6 @@ Texture2D<float2> SRV_SSRConfidence;
 Texture2D SRV_ShadowAtlasTexture;
 #endif
 
-#if defined(DV_KERNEL_LIGHTLOOP) || defined(DV_KERNEL_GLOBAL_ILLUMINATION)
-#include "../../Library/ViewUniform.hlsl"
-#endif
 #if defined(DV_KERNEL_LIGHTLOOP)
 Texture2D<float> SRV_DepthTexture;
 #endif

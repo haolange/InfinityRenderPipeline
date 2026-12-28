@@ -69,15 +69,15 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             BakePage page = result.pages[0];
             BakeBrick brick = page.bricks.Find(b => b.originX == 0 && b.originY == 0 && b.originZ == 0);
             int probe = BrickLayout.ProbeIndex(2, 2, 2);
-            int count = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile).gatherDirectionCount;
-            int surfelSources = 0;
+            int count = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile).sourcesPerProbe;
+            int rays = 0;
             for (int i = 0; i < count; ++i)
             {
-                uint source = brick.sources[probe * count + i];
-                Assert.AreEqual(0, ProbeSourceReference.SkyParts(source), "A closed room has no sky.");
-                surfelSources += ProbeSourceReference.IsSurfel(source) ? 1 : 0;
+                ProbeSourceRecord source = brick.sources[probe * count + i];
+                Assert.AreNotEqual(ProbeSourceReference.Sky, source.reference, "A closed room has no sky.");
+                rays += ProbeSourceReference.IsSurface(source.reference) ? source.RayCount() : 0;
             }
-            Assert.Greater(surfelSources, count * 0.95, "Nearly every ray finds a surfel.");
+            Assert.Greater(rays, GatherSamples.RayCount(count) * 0.99, "Nearly every ray finds a surfel.");
             Assert.IsTrue(brick.valid[probe]);
         }
 
@@ -90,7 +90,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             GlobalIlluminationProfile profile = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile);
             var reader = new PayloadReader(result.payload);
             int cells = profile.indexResolution * profile.indexResolution * profile.indexResolution;
-            int sourcesPerBrick = BrickLayout.ProbesPerBrick * profile.gatherDirectionCount;
+            int sourcesPerBrick = BrickLayout.ProbesPerBrick * profile.sourcesPerProbe;
             ReadOnlySpan<PayloadPage> pages = reader.Read<PayloadPage>(EPayloadSection.Pages);
             Assert.Greater(pages.Length, 0);
             foreach (PayloadPage page in pages)
@@ -98,7 +98,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
                 int bricks = (int)page.brickCount, probes = bricks * BrickLayout.ProbesPerBrick, surfels = (int)page.surfelCount;
                 Assert.AreEqual(cells, reader.Read<uint>(EPayloadSection.Index).Slice((int)page.indexFirst, cells).Length);
                 Assert.AreEqual(bricks, reader.Read<PayloadBrick>(EPayloadSection.Bricks).Slice((int)page.brickFirst, bricks).Length);
-                Assert.AreEqual(bricks * sourcesPerBrick, reader.Read<uint>(EPayloadSection.ProbeSources).Slice((int)page.brickFirst * sourcesPerBrick, bricks * sourcesPerBrick).Length);
+                Assert.AreEqual(bricks * sourcesPerBrick, reader.Read<ProbeSourceRecord>(EPayloadSection.ProbeSources).Slice((int)page.brickFirst * sourcesPerBrick, bricks * sourcesPerBrick).Length);
+                Assert.AreEqual(bricks * BrickLayout.CellsPerBrick, reader.Read<CellWallRecord>(EPayloadSection.CellWalls).Slice((int)page.brickFirst * BrickLayout.CellsPerBrick, bricks * BrickLayout.CellsPerBrick).Length);
+                Assert.AreEqual(surfels + (int)page.clusterCount, reader.Read<SurfelClusterRecord>(EPayloadSection.SurfelClusters).Slice((int)page.clusterFirst, surfels + (int)page.clusterCount).Length);
                 Assert.AreEqual(probes, reader.Read<uint>(EPayloadSection.ProbeStatic).Slice((int)page.brickFirst * BrickLayout.ProbesPerBrick, probes).Length);
                 Assert.AreEqual(probes * 16, reader.Read<ushort>(EPayloadSection.ProbeDepth).Slice((int)page.brickFirst * BrickLayout.ProbesPerBrick * 16, probes * 16).Length);
                 Assert.AreEqual(surfels, reader.Read<SurfelRecord>(EPayloadSection.Surfels).Slice((int)page.surfelFirst, surfels).Length);
@@ -119,29 +121,26 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.AreEqual(0, reader.Read<ulong>(EPayloadSection.CookedLightHashes).Length, "The test scene has no lights.");
         }
 
-        // A repaired probe gathers with its own lattice rotation: its sources are the valid probe's, picked by direction.
         [Test]
-        public void RepairedProbes_TakeSourcesByDirection()
+        public void RepairedProbes_TakeTheNearestValidProbesSources()
         {
-            int count = 32;
+            const int Count = 32;
             var page = new BakePage();
-            var brick = new BakeBrick { sources = new uint[BrickLayout.ProbesPerBrick * count] };
+            var brick = new BakeBrick { sources = new ProbeSourceRecord[BrickLayout.ProbesPerBrick * Count] };
             for (int p = 0; p < BrickLayout.ProbesPerBrick; ++p)
             {
                 brick.probePositions[p] = new Vector3(p % 5, p / 5 % 5, p / 25);
+                brick.valid[p] = p != 1 && p != 0;
+                for (int i = 0; i < Count; ++i)
+                {
+                    brick.sources[p * Count + i] = new ProbeSourceRecord { reference = ProbeSourceReference.Surfel(p, 0), rays = (uint)i };
+                }
             }
-            // Probe 0 is valid and stores its own direction index as each source; probe 1 is invalid.
-            brick.valid[0] = true;
-            for (int i = 0; i < count; ++i) brick.sources[i] = (uint)i;
             page.bricks.Add(brick);
-            ProbeStaticBake.RepairInvalidProbes(page, count, 1.0f);
-            int rotation = TransportBake.LatticeRotation(brick.probePositions[1], 1.0f);
-            int sourceRotation = TransportBake.LatticeRotation(brick.probePositions[0], 1.0f);
-            for (int i = 0; i < count; ++i)
+            ProbeStaticBake.RepairInvalidProbes(page, Count);
+            for (int i = 0; i < Count; ++i)
             {
-                Vector3 own = ProbeDirections.Direction(i, count, rotation);
-                Vector3 taken = ProbeDirections.Direction((int)brick.sources[count + i], count, sourceRotation);
-                Assert.Greater(Vector3.Dot(own, taken), 0.8f, $"direction {i} takes a source traced along a near direction");
+                Assert.AreEqual(brick.sources[2 * Count + i], brick.sources[Count + i]);
             }
         }
 
@@ -159,8 +158,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.AreEqual(result.report.surfelCount, albedo.Length);
             Assert.AreEqual(result.report.surfelCount, reader.Read<uint>(EPayloadSection.SurfelEmission).Length);
             Assert.AreEqual(PayloadWriter.PackAlbedo(new Vector3(0.8f)), albedo[0], "The cooked albedo is the sRGB code of 0.8.");
-            int directions = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile).gatherDirectionCount;
-            Assert.AreEqual(result.report.probeCount * directions, reader.Read<uint>(EPayloadSection.ProbeSources).Length);
+            int directions = GlobalIlluminationProfile.Create(EGlobalIlluminationProfile.Mobile).sourcesPerProbe;
+            Assert.AreEqual(result.report.probeCount * directions, reader.Read<ProbeSourceRecord>(EPayloadSection.ProbeSources).Length);
             ReadOnlySpan<SurfelRecord> surfels = reader.Read<SurfelRecord>(EPayloadSection.Surfels);
             for (int i = 0; i < surfels.Length; ++i)
             {

@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace InfinityTech.Rendering.GlobalIllumination
 {
-    // Sums weighted samples of RGB radiance into the zero and first order; Resolve divides by the directions they stand for.
+    // Sums weighted samples of RGB radiance into the zero and first order; Resolve divides by the total weight.
     public struct SphericalAccumulator
     {
         private Vector3 m_ZeroOrder;
@@ -16,17 +16,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
             m_FirstOrderBlue += weight * radiance.Z * direction;
         }
 
-        public void Add(in SphericalAccumulator other, float weight)
+        public ProbeCoefficients Resolve(float totalWeight)
         {
-            m_ZeroOrder += weight * other.m_ZeroOrder;
-            m_FirstOrderRed += weight * other.m_FirstOrderRed;
-            m_FirstOrderGreen += weight * other.m_FirstOrderGreen;
-            m_FirstOrderBlue += weight * other.m_FirstOrderBlue;
-        }
-
-        public ProbeCoefficients Resolve(int directionCount)
-        {
-            float scale = 1.0f / directionCount;
+            float scale = 1.0f / totalWeight;
             return new ProbeCoefficients
             {
                 zeroOrder = m_ZeroOrder * scale,

@@ -109,7 +109,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
                 }
                 foreach (ReflectionBinding binding in capture.bindings)
                 {
-                    Assert.IsTrue(ProbeSourceReference.IsSurfel(binding.surfelReference), $"capture {capture.center} texel misses the walls");
+                    Assert.IsTrue(ProbeSourceReference.IsSurface(binding.surfelReference), $"capture {capture.center} texel misses the walls");
                     Assert.AreEqual(0u, binding.detail >> 24, "a wall texel has no sky fraction");
                 }
             }
@@ -131,7 +131,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             int insideProbes = 0, surfelSources = 0;
             foreach (BakePage page in result.pages)
             {
-                int count = s_Profile.gatherDirectionCount;
+                int count = s_Profile.sourcesPerProbe;
                 foreach (BakeBrick brick in page.bricks)
                 {
                     for (int p = 0; p < BrickLayout.ProbesPerBrick; ++p)
@@ -146,9 +146,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
                         insideProbes++;
                         for (int i = 0; i < count; ++i)
                         {
-                            uint source = brick.sources[p * count + i];
-                            Assert.AreEqual(0, ProbeSourceReference.SkyParts(source), $"probe {position} direction {i} sees the sky through a closed hall");
-                            surfelSources += ProbeSourceReference.IsSurfel(source) ? 1 : 0;
+                            uint source = brick.sources[p * count + i].reference;
+                            Assert.AreNotEqual(ProbeSourceReference.Sky, source, $"probe {position} sees the sky through a closed hall");
+                            surfelSources += ProbeSourceReference.IsSurface(source) ? 1 : 0;
                         }
                     }
                 }
@@ -170,6 +170,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             settings.depthRaysPerTexel = 1;
             var report = new BakeReport();
             pages = ProbePlacement.Place(scene, SurfelGeneration.Generate(scene, caster, s_Profile.surfelSpacing), s_Profile);
+            SurfelClusters.Build(pages, caster, s_Profile);
             ProbeStaticBake.Bake(pages, caster, s_Profile, settings);
             TransportBake.Bake(scene, pages, caster, s_Profile, settings, report);
             return report;
@@ -177,7 +178,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
 
         private static int SurfelSources(List<BakePage> pages, Func<Vector3, bool> probeFilter)
         {
-            int found = 0, count = s_Profile.gatherDirectionCount;
+            int found = 0, count = s_Profile.sourcesPerProbe;
             foreach (BakePage page in pages)
             {
                 foreach (BakeBrick brick in page.bricks)
@@ -186,7 +187,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
                     {
                         for (int i = 0; i < count && probeFilter(brick.probePositions[p]); ++i)
                         {
-                            found += ProbeSourceReference.IsSurfel(brick.sources[p * count + i]) ? 1 : 0;
+                            found += ProbeSourceReference.IsSurface(brick.sources[p * count + i].reference) ? 1 : 0;
                         }
                     }
                 }
@@ -379,7 +380,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             BakeScene scene = BakeTestScenes.SkyFloor(0.5f, 1.0f);
             BakeResult result = BakeTestScenes.Bake(scene);
             int skySources = 0;
-            int count = s_Profile.gatherDirectionCount;
+            int count = s_Profile.sourcesPerProbe;
             foreach (BakePage page in result.pages)
             {
                 foreach (BakeBrick brick in page.bricks)
@@ -392,7 +393,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
                         }
                         for (int i = 0; i < count; ++i)
                         {
-                            skySources += ProbeSourceReference.SkyParts(brick.sources[p * count + i]) > 0 ? 1 : 0;
+                            skySources += brick.sources[p * count + i].reference == ProbeSourceReference.Sky ? 1 : 0;
                         }
                     }
                 }

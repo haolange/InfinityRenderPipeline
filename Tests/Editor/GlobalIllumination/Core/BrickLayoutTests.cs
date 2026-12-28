@@ -17,7 +17,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.AreEqual(PageAddress.PageSize, coarsest, "The coarsest brick spans exactly one page.");
             Assert.LessOrEqual(profile.atlasBricksX * BrickLayout.ProbesPerAxis, 1024, "Atlas texel coordinates fit 10 bits.");
             Assert.LessOrEqual(profile.atlasBrickCount, 1 << 20, "Brick slots fit the index entry's 20 bits.");
-            long sourceBytes = (long)profile.atlasBrickCount * BrickLayout.ProbesPerBrick * profile.gatherDirectionCount * 4;
+            long sourceBytes = (long)profile.atlasBrickCount * BrickLayout.ProbesPerBrick * profile.sourcesPerProbe * 8;
             Assert.LessOrEqual(sourceBytes, 512L << 20, "The gather sources of a full atlas stay within 512 MiB.");
             Assert.AreEqual(0, profile.surfelCapacity % GlobalIlluminationProfile.SurfelStateWidth);
         }

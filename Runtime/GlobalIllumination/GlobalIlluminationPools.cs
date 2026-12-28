@@ -10,10 +10,10 @@ namespace InfinityTech.Rendering.GlobalIllumination
 {
     public enum EGlobalIlluminationBuffer
     {
-        Pages, Index, Bricks, Sources, Dependencies, Surfels, Runs, Seams, Lights, SeamValues, ReflectionBindings, CellRanges, SurfelRuntime,
+        Pages, Index, Bricks, Sources, Dependencies, Surfels, Runs, Seams, Lights, SeamValues, ReflectionBindings, CellRanges, SurfelRuntime, SurfelClusters, CellWalls,
         // Upload streams, grown to the next power of two of their use.
         UploadPairs, UploadWords, UploadQuads, UploadSurfelQuads, UploadVisibilityQuads, UploadBrickSlots, WorkRelightChunks, WorkBricks, WorkSeams, VisibilityWork,
-        ShadowWork, ShadowViews, CapturePoints, ReflectionWork, TransportWork, TransportStatics, TransportRays, SweepWork,
+        ShadowWork, ShadowViews, CapturePoints, ReflectionWork, TransportWork, TransportStatics, SweepWork, WorkClusters,
     }
 
     public enum EGlobalIlluminationTexture
@@ -46,6 +46,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Shader.PropertyToID("GlobalIlluminationBufferReflectionBindings"),
             Shader.PropertyToID("GlobalIlluminationBufferCellRanges"),
             Shader.PropertyToID("GlobalIlluminationBufferSurfelRuntime"),
+            Shader.PropertyToID("GlobalIlluminationBufferSurfelClusters"),
+            Shader.PropertyToID("GlobalIlluminationBufferCellWalls"),
             Shader.PropertyToID("GlobalIlluminationBufferUploadPairs"),
             Shader.PropertyToID("GlobalIlluminationBufferUploadWords"),
             Shader.PropertyToID("GlobalIlluminationBufferUploadQuads"),
@@ -62,8 +64,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
             Shader.PropertyToID("GlobalIlluminationBufferReflectionWork"),
             Shader.PropertyToID("GlobalIlluminationBufferTransportWork"),
             Shader.PropertyToID("GlobalIlluminationBufferTransportStatics"),
-            Shader.PropertyToID("GlobalIlluminationBufferTransportRays"),
             Shader.PropertyToID("GlobalIlluminationBufferSweepWork"),
+            Shader.PropertyToID("GlobalIlluminationBufferWorkClusters"),
         };
         private static readonly int[] s_TextureIDs =
         {
@@ -159,11 +161,14 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 EGlobalIlluminationBuffer.Pages => new BufferDescriptor(transport, UnsafeUtility.SizeOf<ProbePageRecord>()),
                 EGlobalIlluminationBuffer.Index => new BufferDescriptor(transport * indexCells, 4),
                 EGlobalIlluminationBuffer.Bricks => new BufferDescriptor(m_Capacity.atlasBrickCount, 16),
-                EGlobalIlluminationBuffer.Sources => new BufferDescriptor(m_Capacity.atlasBrickCount * BrickLayout.ProbesPerBrick * m_Profile.gatherDirectionCount, 4),
+                EGlobalIlluminationBuffer.Sources => new BufferDescriptor(m_Capacity.atlasBrickCount * BrickLayout.ProbesPerBrick * m_Profile.sourcesPerProbe, 8),
                 EGlobalIlluminationBuffer.Dependencies => new BufferDescriptor(transport * (PayloadFormat.MaxDependencies + 1), 4),
                 EGlobalIlluminationBuffer.Surfels => new BufferDescriptor(m_Capacity.surfels, 40),
                 EGlobalIlluminationBuffer.Runs => new BufferDescriptor(transport * VisibilityRunTable.MaxRunsPerPage, 16),
                 EGlobalIlluminationBuffer.Seams => new BufferDescriptor(Math.Max(1, m_Capacity.seams), 8),
+                // Parallel to the surfels: a surfel's or a cluster's record.
+                EGlobalIlluminationBuffer.SurfelClusters => new BufferDescriptor(m_Capacity.surfels, 12),
+                EGlobalIlluminationBuffer.CellWalls => new BufferDescriptor(m_Capacity.atlasBrickCount * BrickLayout.CellsPerBrick, 32),
                 // Every resident capture slot owns 6 faces of bindings at the profile's capture resolution.
                 // Without the runtime transport producer no source names a runtime surfel: one unread element each.
                 EGlobalIlluminationBuffer.CellRanges => new BufferDescriptor(m_RuntimeTransport ? transport * indexCells : 1, 4),

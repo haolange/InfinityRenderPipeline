@@ -1,12 +1,11 @@
 #pragma only_renderers dx12 vulkan metal
 
 // The runtime transport producer of the global illumination field (GlobalIlluminationModule.Transport.cs): for every probe
-// of a traced brick, the gather sources along the probe's rotated Fibonacci directions up to the reach, from the rays a bake
-// traces and by its rules (GatherSamples, TransportBake), the probe's depth moments from the same hits, and for a synthesized
-// brick its validity. A miss sees the sky unless transport geometry stands farther along the ray; a back face of a one-sided
+// of a traced brick, the gather sources from the rays a bake traces and by its rules (GatherSamples, TransportBake,
+// ProbeSourceMerge), the probe's depth moments from the same hits, and for a synthesized brick its validity. A miss sees the sky unless transport geometry stands farther along the ray; a back face of a one-sided
 // material, a hit beyond the first ring of pages or in a page the probe's page does not read absorbs. A hit on cooked geometry
-// in a page with cooked surfels takes the nearest cooked surfel of its owner facing the ray (SurfelGrid; none absorbs, as in
-// the bake). Any other hit finds or allocates a runtime surfel in the hit page's runtime slots by a hash of its cell, facing
+// in a page with cooked surfels takes the nearest cooked surfel of its owner on the hit's side (SurfelGrid; none absorbs, as in
+// the bake) or, farther away, a cluster around it. Any other hit finds or allocates a runtime surfel in the hit page's runtime slots by a hash of its cell, facing
 // axis and instance. A new surfel takes the hit's geometric normal, the instance's material constants and a traced sky
 // transfer; the first hit of a frame on one that exists writes the material and the sky transfer again, so a surfel is as
 // current as the bricks that read it.
@@ -32,13 +31,11 @@ StructuredBuffer<uint> SRV_GlobalIlluminationCellRanges;
 StructuredBuffer<uint4> SRV_GlobalIlluminationTransportWork;
 // Per traced probe (entry * 125 + probe): the cooked statics word of a cooked brick (its relocation is kept).
 StructuredBuffer<uint> SRV_GlobalIlluminationTransportStatics;
-// GatherSamples.CreateRayTable: per ray its index among all rays (bits 0-15) and its gather direction (bits 16-31), grouped by
-// direction, the ray nearest to the direction first.
-StructuredBuffer<uint> SRV_GlobalIlluminationTransportRays;
+StructuredBuffer<SurfelClusterRecord> SRV_GlobalIlluminationSurfelClusters;
 RWStructuredBuffer<SurfelRecord> UAV_GlobalIlluminationSurfels;
 // Per surfel: its runtime slot (RUNTIME_SURFEL_* in GlobalIlluminationRecords.hlsl).
 RWStructuredBuffer<uint2> UAV_GlobalIlluminationSurfelRuntime;
-RWStructuredBuffer<uint> UAV_GlobalIlluminationSources;
+RWStructuredBuffer<ProbeSourceRecord> UAV_GlobalIlluminationSources;
 RWTexture3D<float4> UAV_ProbeStatic;
 RWTexture2D<float2> UAV_ProbeDepth;
 RWTexture2D<float4> UAV_SurfelAlbedo;
@@ -46,7 +43,7 @@ RWTexture2D<float3> UAV_SurfelEmissive;
 RWTexture2D<float3> UAV_SurfelIncoming;
 StructuredBuffer<SurfelVisibilityRun> SRV_GlobalIlluminationRuns;
 RWTexture2D<float> UAV_VisibilityCache;
-// x = surfel spacing (meters), y = sky transfer rays of a written runtime surfel.
+// x = surfel spacing (meters), y = sky transfer rays of a written runtime surfel, z = GatherSamples.ClusterDistance.
 float4 GlobalIlluminationTransportParams;
 uint GlobalIlluminationFrameIndex;
 
@@ -75,9 +72,9 @@ uint ResolveDependency(ProbePageRecord page, uint hitSlot)
 }
 
 // SurfelGrid.Select over the target page's cooked surfels: the nearest of the owner facing the ray within two spacings, in the
-// hit cell and the neighbours within that reach. Without one, the nearest whose owner the volume could not reference (a renderer
+// hit cell and the neighbours within that reach, one on the hit's side before any other. Without one, the nearest whose owner the volume could not reference (a renderer
 // of another scene the bake read), else -1.
-int SelectCookedSurfel(ProbePageRecord target, int3 targetCoord, float3 local, float3 direction, uint owner)
+int SelectCookedSurfel(ProbePageRecord target, int3 targetCoord, float3 local, float3 normal, float3 direction, uint owner)
 {
     if (owner == RAY_TRACING_NO_SURFEL_OWNER)
     {
@@ -96,8 +93,9 @@ int SelectCookedSurfel(ProbePageRecord target, int3 targetCoord, float3 local, f
                      fraction.z < reach ? -1 : (fraction.z > 1.0 - reach ? 1 : 0));
     int best = -1;
     int bestUnknown = -1;
-    float bestDistance = maxDistance * maxDistance;
-    float bestUnknownDistance = bestDistance;
+    float maxDistanceSquared = maxDistance * maxDistance;
+    float bestScore = 1e30;
+    float bestUnknownScore = 1e30;
     for (int dz = 0; dz <= (step.z != 0 ? 1 : 0); ++dz)
     for (int dy = 0; dy <= (step.y != 0 ? 1 : 0); ++dy)
     for (int dx = 0; dx <= (step.x != 0 ? 1 : 0); ++dx)
@@ -121,14 +119,19 @@ int SelectCookedSurfel(ProbePageRecord target, int3 targetCoord, float3 local, f
             }
             float3 offset = SurfelPosition(surfel, targetCoord) - PageOrigin(targetCoord) - local;
             float distanceSquared = dot(offset, offset);
-            if (unknown && distanceSquared <= bestUnknownDistance)
+            if (distanceSquared > maxDistanceSquared)
             {
-                bestUnknownDistance = distanceSquared;
+                continue;
+            }
+            float score = distanceSquared + (dot(SurfelNormal(surfel), normal) > 0.1 ? 0.0 : maxDistanceSquared);
+            if (unknown && score < bestUnknownScore)
+            {
+                bestUnknownScore = score;
                 bestUnknown = (int)i;
             }
-            else if (!unknown && distanceSquared <= bestDistance)
+            else if (!unknown && score < bestScore)
             {
-                bestDistance = distanceSquared;
+                bestScore = score;
                 best = (int)i;
             }
         }
@@ -326,8 +329,21 @@ uint ResolveSource(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAc
     float3 local = frontSide - PageOrigin(hitCoord);
     if (InstanceIsCookedGeometry(hit.instanceID) && target.runtimeSurfelFirst > 0u)
     {
-        int surfel = SelectCookedSurfel(target, hitCoord, local, ray.direction, InstanceSurfelOwner(hit.instanceID));
-        return surfel >= 0 ? MakeCookedSource((uint)surfel, dependency) : PROBE_SOURCE_ABSORB;
+        int surfel = SelectCookedSurfel(target, hitCoord, local, normal, ray.direction, InstanceSurfelOwner(hit.instanceID));
+        if (surfel < 0)
+        {
+            return PROBE_SOURCE_ABSORB;
+        }
+        // The largest cluster around the surfel the distance allows.
+        uint source = MakeSurfelSource((uint)surfel, dependency);
+        uint level = ClusterLevel(hit.hitDistance, GlobalIlluminationTransportParams.z);
+        uint parent = SRV_GlobalIlluminationSurfelClusters[target.surfelBase + (uint)surfel].parent;
+        while (parent != 0u && ParentLevel(parent) <= level)
+        {
+            source = MakeClusterSource(ParentCluster(parent), dependency);
+            parent = SRV_GlobalIlluminationSurfelClusters[target.surfelBase + target.surfelCount + ParentCluster(parent)].parent;
+        }
+        return source;
     }
     if (target.runtimeSurfelFirst >= target.surfelCount || !hasTriangle)
     {
@@ -339,6 +355,247 @@ uint ResolveSource(UnifiedRT::DispatchInfo dispatchInfo, UnifiedRT::RayTracingAc
         return PROBE_SOURCE_ABSORB;
     }
     return MakeRuntimeSource(slot - target.runtimeSurfelFirst, dependency, generation);
+}
+
+// ---- ProbeSourceMerge ------------------------------------------------------------------------------------------------------
+
+#define MERGE_CAPACITY 160u
+#define MERGE_EMISSIVE_CAPACITY 144u
+#define MERGE_SURFACE_CAPACITY 128u
+#define MERGE_SHRUNK_COUNT 64u
+#define MERGE_KIND_SKY 0u
+#define MERGE_KIND_SURFACE 1u
+#define MERGE_KIND_EMISSIVE 2u
+
+static uint s_MergeKeys[MERGE_CAPACITY];
+// Rays (bits 0-15), kind (bits 16-17) and the kept mark (bit 31).
+static uint s_MergeCounts[MERGE_CAPACITY];
+static float3 s_MergeDirections[MERGE_CAPACITY];
+// While the list shrinks: the next larger cluster around each entry, and how many rays name it or what it directly holds.
+static uint s_MergeParents[MERGE_CAPACITY];
+static uint s_MergeClusterRays[MERGE_CAPACITY];
+static uint s_MergeCount;
+static bool s_MergeShrunk;
+
+#define MERGE_KEPT 0x80000000u
+uint MergeKind(uint entry) { return (s_MergeCounts[entry] >> 16) & 3u; }
+uint MergeRays(uint entry) { return s_MergeCounts[entry] & 0xFFFFu; }
+
+// The entry of the kind (kept ones only, or any) whose mean direction is nearest, or MERGE_CAPACITY.
+uint MergeNearest(uint kind, float3 direction, bool keptOnly)
+{
+    uint nearest = MERGE_CAPACITY;
+    float best = -1e30;
+    for (uint i = 0; i < s_MergeCount; ++i)
+    {
+        if (MergeKind(i) != kind || (keptOnly && (s_MergeCounts[i] & MERGE_KEPT) == 0u))
+        {
+            continue;
+        }
+        float alignment = dot(s_MergeDirections[i], direction) / max(length(s_MergeDirections[i]), 1e-6);
+        if (alignment > best)
+        {
+            best = alignment;
+            nearest = i;
+        }
+    }
+    return nearest;
+}
+
+// The next larger cluster around a surface source, absorbed for none (a runtime surfel has none).
+uint MergeParent(uint source, ProbePageRecord page)
+{
+    if (IsRuntimeSurfelSource(source))
+    {
+        return PROBE_SOURCE_ABSORB;
+    }
+    ProbePageRecord target = SRV_GlobalIlluminationPages[SRV_GlobalIlluminationDependencies[page.dependencyBase + SourceDependency(source)]];
+    uint parent = SRV_GlobalIlluminationSurfelClusters[target.surfelBase + (IsClusterSource(source) ? target.surfelCount : 0u) + SourceIndex(source)].parent;
+    return parent != 0u ? MakeClusterSource(ParentCluster(parent), SourceDependency(source)) : PROBE_SOURCE_ABSORB;
+}
+
+// How many rays name a cluster or what it directly holds.
+uint MergeClusterRays(uint cluster)
+{
+    uint rays = 0u;
+    for (uint i = 0; i < s_MergeCount && cluster != PROBE_SOURCE_ABSORB; ++i)
+    {
+        rays += s_MergeKeys[i] == cluster || s_MergeParents[i] == cluster ? MergeRays(i) : 0u;
+    }
+    return rays;
+}
+
+// One entry for the cluster in place of every entry that is it or that it directly holds: their rays then read one mean, not a
+// mean beside some of its parts. A cluster holds emissive surfaces or others, never both.
+void MergeCluster(uint cluster, uint kind, uint parent)
+{
+    uint rays = 0u;
+    uint remaining = 0u;
+    float3 direction = 0;
+    for (uint i = 0; i < s_MergeCount; ++i)
+    {
+        if (s_MergeKeys[i] == cluster || s_MergeParents[i] == cluster)
+        {
+            rays += MergeRays(i);
+            direction += s_MergeDirections[i];
+            continue;
+        }
+        s_MergeKeys[remaining] = s_MergeKeys[i];
+        s_MergeCounts[remaining] = s_MergeCounts[i];
+        s_MergeDirections[remaining] = s_MergeDirections[i];
+        s_MergeParents[remaining] = s_MergeParents[i];
+        s_MergeClusterRays[remaining] = s_MergeClusterRays[i];
+        ++remaining;
+    }
+    s_MergeKeys[remaining] = cluster;
+    s_MergeCounts[remaining] = rays | (kind << 16);
+    s_MergeDirections[remaining] = direction;
+    s_MergeParents[remaining] = parent;
+    s_MergeCount = remaining + 1u;
+    // Only the next cluster's rays changed.
+    uint parentRays = MergeClusterRays(parent);
+    for (uint j = 0; j < s_MergeCount; ++j)
+    {
+        s_MergeClusterRays[j] = j == remaining || s_MergeParents[j] == parent ? parentRays : s_MergeClusterRays[j];
+    }
+}
+
+// Puts the clusters that fewest rays meet in the place of what they hold until at most count entries are left, or none has a
+// cluster around it. Every pass raises an entry by one of its few levels.
+void MergeShrink(ProbePageRecord page, uint count)
+{
+    if (s_MergeCount > count)
+    {
+        for (uint p = 0; p < s_MergeCount; ++p)
+        {
+            s_MergeParents[p] = MergeKind(p) == MERGE_KIND_SKY ? PROBE_SOURCE_ABSORB : MergeParent(s_MergeKeys[p], page);
+        }
+        for (uint c = 0; c < s_MergeCount; ++c)
+        {
+            s_MergeClusterRays[c] = MergeClusterRays(s_MergeParents[c]);
+        }
+    }
+    [loop]
+    while (s_MergeCount > count)
+    {
+        uint least = MERGE_CAPACITY;
+        for (uint i = 0; i < s_MergeCount; ++i)
+        {
+            if (s_MergeParents[i] != PROBE_SOURCE_ABSORB && (least == MERGE_CAPACITY || s_MergeClusterRays[i] < s_MergeClusterRays[least]))
+            {
+                least = i;
+            }
+        }
+        if (least == MERGE_CAPACITY)
+        {
+            break;
+        }
+        uint cluster = s_MergeParents[least];
+        MergeCluster(cluster, MergeKind(least), MergeParent(cluster, page));
+    }
+}
+
+// The entry a ray's key belongs to: its own, or once the table shrank that of a cluster around it. MERGE_CAPACITY for none.
+uint MergeFind(uint key, uint kind, ProbePageRecord page)
+{
+    [loop]
+    while (key != PROBE_SOURCE_ABSORB || kind == MERGE_KIND_SKY)
+    {
+        for (uint i = 0; i < s_MergeCount; ++i)
+        {
+            if (s_MergeKeys[i] == key)
+            {
+                return i;
+            }
+        }
+        if (!s_MergeShrunk || kind == MERGE_KIND_SKY)
+        {
+            break;
+        }
+        key = MergeParent(key, page);
+    }
+    return MERGE_CAPACITY;
+}
+
+void MergeAdd(uint key, uint kind, float3 direction, ProbePageRecord page)
+{
+    uint entry = MergeFind(key, kind, page);
+    uint capacity = kind == MERGE_KIND_SURFACE ? MERGE_SURFACE_CAPACITY : (kind == MERGE_KIND_EMISSIVE ? MERGE_EMISSIVE_CAPACITY : MERGE_CAPACITY);
+    if (entry == MERGE_CAPACITY && s_MergeCount >= capacity)
+    {
+        MergeShrink(page, MERGE_SHRUNK_COUNT);
+        s_MergeShrunk = true;
+        entry = MergeFind(key, kind, page);
+        if (entry == MERGE_CAPACITY && s_MergeCount >= MERGE_SURFACE_CAPACITY)
+        {
+            // Surfaces without clusters fill the table.
+            entry = MergeNearest(kind, direction, false);
+            if (entry == MERGE_CAPACITY)
+            {
+                return;
+            }
+        }
+    }
+    if (entry == MERGE_CAPACITY)
+    {
+        entry = s_MergeCount++;
+        s_MergeKeys[entry] = key;
+        s_MergeCounts[entry] = kind << 16;
+        s_MergeDirections[entry] = 0;
+    }
+    s_MergeCounts[entry] += 1u;
+    s_MergeDirections[entry] += direction;
+}
+
+// Writes the probe's list of capacity sources from the first index on.
+void MergeResolve(ProbePageRecord page, uint first, uint capacity)
+{
+    MergeShrink(page, capacity);
+    // Emissive surfaces and the sky first, then the surfaces most rays name.
+    for (uint kept = 0; kept < capacity; ++kept)
+    {
+        uint best = MERGE_CAPACITY;
+        uint bestRank = 0u;
+        for (uint i = 0; i < s_MergeCount; ++i)
+        {
+            uint rank = MergeRays(i) + (MergeKind(i) == MERGE_KIND_SURFACE ? 0u : 0x10000u);
+            if ((s_MergeCounts[i] & MERGE_KEPT) == 0u && (best == MERGE_CAPACITY || rank > bestRank))
+            {
+                best = i;
+                bestRank = rank;
+            }
+        }
+        if (best == MERGE_CAPACITY)
+        {
+            break;
+        }
+        s_MergeCounts[best] |= MERGE_KEPT;
+    }
+    for (uint d = 0; d < s_MergeCount; ++d)
+    {
+        uint target = (s_MergeCounts[d] & MERGE_KEPT) != 0u ? MERGE_CAPACITY : MergeNearest(MergeKind(d), s_MergeDirections[d], true);
+        if (target != MERGE_CAPACITY)
+        {
+            s_MergeCounts[target] += MergeRays(d);
+            s_MergeDirections[target] += s_MergeDirections[d];
+        }
+    }
+    uint written = 0u;
+    for (uint w = 0; w < s_MergeCount; ++w)
+    {
+        if ((s_MergeCounts[w] & MERGE_KEPT) != 0u)
+        {
+            UAV_GlobalIlluminationSources[first + written] = MakeSourceRecord(MergeKind(w) == MERGE_KIND_SKY ? PROBE_SOURCE_SKY : s_MergeKeys[w], MergeRays(w), s_MergeDirections[w]);
+            ++written;
+        }
+    }
+    ProbeSourceRecord absorbed;
+    absorbed.reference = PROBE_SOURCE_ABSORB;
+    absorbed.rays = 0u;
+    for (; written < capacity; ++written)
+    {
+        UAV_GlobalIlluminationSources[first + written] = absorbed;
+    }
 }
 
 // One thread per probe (x, 125 per brick) of one traced brick (y).
@@ -378,7 +635,7 @@ void TransportTrace(UnifiedRT::DispatchInfo dispatchInfo)
     UnifiedRT::RayTracingAccelStruct accel = UNIFIED_RT_GET_ACCEL_STRUCT(g_SceneAccelStruct);
 
     uint count = (uint)atlasParams.w;
-    uint rayCount = count * GI_RAYS_PER_DIRECTION;
+    uint rayCount = count * GI_RAYS_PER_SOURCE;
     float depthRange = 2.0 * 1.7320508 * spacing;
     float2 depthSums[16];
     uint depthCounts[16];
@@ -389,47 +646,32 @@ void TransportTrace(UnifiedRT::DispatchInfo dispatchInfo)
         depthCounts[t] = 0;
     }
     uint backFaces = 0u;
-    uint next = 0u;
-    for (uint i = 0; i < count; ++i)
+    s_MergeCount = 0u;
+    s_MergeShrunk = false;
+    for (uint i = 0; i < rayCount; ++i)
     {
-        uint first = next;
-        uint skyCount = 0u;
-        uint emissiveCount = 0u;
-        uint emissiveSource = PROBE_SOURCE_ABSORB;
-        uint otherSource = PROBE_SOURCE_ABSORB;
-        while (next < rayCount)
+        // GatherSamples.Ray.
+        float3 direction = RotateGatherDirection(FibonacciDirection((i * 397u) & (rayCount - 1u), rayCount), rotation);
+        TransportRay ray = TraceTransportRay(dispatchInfo, accel, origin, direction, probeReach);
+        backFaces += ray.backFace ? 1u : 0u;
+        uint2 texel = min((uint2)(EncodeProbeOctahedral(direction) * 4.0), 3u);
+        float distance = min(ray.distance, depthRange) / depthRange;
+        depthSums[texel.y * 4u + texel.x] += float2(distance, distance * distance);
+        depthCounts[texel.y * 4u + texel.x] += 1u;
+        if (ray.sky)
         {
-            uint tableEntry = SRV_GlobalIlluminationTransportRays[next];
-            if ((tableEntry >> 16) != i)
+            MergeAdd(PROBE_SOURCE_ABSORB | NearestSkyDirection(direction), MERGE_KIND_SKY, direction, page);
+        }
+        else if (ray.surface)
+        {
+            uint source = ResolveSource(dispatchInfo, accel, page, ray);
+            if (source != PROBE_SOURCE_ABSORB)
             {
-                break;
-            }
-            ++next;
-            float3 direction = RotateGatherDirection(FibonacciDirection(tableEntry & 0xFFFFu, rayCount), rotation);
-            TransportRay ray = TraceTransportRay(dispatchInfo, accel, origin, direction, probeReach);
-            backFaces += ray.backFace ? 1u : 0u;
-            uint2 texel = min((uint2)(EncodeProbeOctahedral(direction) * 4.0), 3u);
-            float distance = min(ray.distance, depthRange) / depthRange;
-            depthSums[texel.y * 4u + texel.x] += float2(distance, distance * distance);
-            depthCounts[texel.y * 4u + texel.x] += 1u;
-            skyCount += ray.sky ? 1u : 0u;
-            emissiveCount += ray.emissive ? 1u : 0u;
-            // Only a surfel the direction may name is resolved: the first of an emissive and the first of any other surface.
-            if (ray.surface && !IsSurfelSource(ray.emissive ? emissiveSource : otherSource))
-            {
-                uint source = ResolveSource(dispatchInfo, accel, page, ray);
-                if (ray.emissive)
-                {
-                    emissiveSource = source;
-                }
-                else
-                {
-                    otherSource = source;
-                }
+                MergeAdd(source, ray.emissive ? MERGE_KIND_EMISSIVE : MERGE_KIND_SURFACE, direction, page);
             }
         }
-        UAV_GlobalIlluminationSources[brick.sourceBase + probe * count + i] = SelectGatherSource(next - first, skyCount, emissiveCount, emissiveSource, otherSource);
     }
+    MergeResolve(page, brick.sourceBase + probe * count, count);
 
     // 4 x 4 octahedral depth moments per probe, probes in rows of 1024; a texel no direction fell in reads as open.
     uint globalProbe = brickSlot * GI_PROBES_PER_BRICK + probe;

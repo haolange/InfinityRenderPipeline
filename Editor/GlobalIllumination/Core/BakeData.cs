@@ -40,8 +40,11 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public readonly ushort[] depth = new ushort[BrickLayout.ProbesPerBrick * 16];
         // Boundary cells: bit c of (high:low).
         public ulong boundaryCells;
-        // Gather sources: probe p direction i at p * N + i.
-        public uint[] sources;
+        // The walls that keep each cell's probes apart, if any (a cell with walls is Boundary).
+        public readonly CellWallRecord[] cellWalls = new CellWallRecord[BrickLayout.CellsPerBrick];
+        public bool hasWalls;
+        // Gather sources: probe p, source i at p * N + i.
+        public ProbeSourceRecord[] sources;
     }
 
     // A page of the cooked volume.
@@ -53,6 +56,9 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public uint[] index;
         public readonly List<BakeSurfel> surfels = new List<BakeSurfel>();
         public uint[] cellRanges;
+        // One record per surfel, then one per cluster (SurfelClusterRecord).
+        public SurfelClusterRecord[] clusters;
+        public int clusterCount => clusters.Length - surfels.Count;
         // Pages that this page's probe sources reference (dependency d + 1 in a source).
         public readonly List<PageCoord> dependencies = new List<PageCoord>();
         public readonly List<ProbeSeamRecord> seams = new List<ProbeSeamRecord>();

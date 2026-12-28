@@ -185,7 +185,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             EditorSceneManager.MarkSceneDirty(volume.gameObject.scene);
             BakeReport report = result.report;
             Debug.Log($"InfinityRP: baked global illumination of {volume.name} ({job.profile}): {report.pageCount} pages, {report.probeCount} probes, " +
-                $"{report.surfelCount} surfels, {result.payload.Length / 1048576.0:F1} MiB.", volume);
+                $"{report.surfelCount} surfels, {report.clusterCount} clusters, {result.payload.Length / 1048576.0:F1} MiB.", volume);
         }
     }
 }

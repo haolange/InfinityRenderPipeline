@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     }
 
     /// <summary>
-    /// Cooks a bake scene in stage order: surfels, probe placement, probe statics, transport (with invalid-probe repair),
+    /// Cooks a bake scene in stage order: surfels, probe placement, surfel clusters, probe statics, transport (with invalid-probe repair),
     /// surfel binding, sky transfer, light visibility, seams, reflection captures (<see cref="BakeTransport"/>, the ray stages,
     /// free of any engine), then the materials at the surfels and the payload (<see cref="WritePayload"/>). The Editor runs the
     /// ray stages on a worker thread and the rest on the main thread, where its material evaluator renders.
@@ -32,6 +32,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             var report = new BakeReport();
             List<BakeSurfel> surfels = SurfelGeneration.Generate(scene, caster, profile.surfelSpacing);
             List<BakePage> pages = ProbePlacement.Place(scene, surfels, profile);
+            SurfelClusters.Build(pages, caster, profile);
             ProbeStaticBake.Bake(pages, caster, profile, settings);
             TransportBake.Bake(scene, pages, caster, profile, settings, report);
             SurfelBinding.Bind(pages, caster, profile);
@@ -45,6 +46,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             {
                 report.brickCount += page.bricks.Count;
                 report.surfelCount += page.surfels.Count;
+                report.clusterCount += page.clusterCount;
                 report.seamCount += page.seams.Count;
                 foreach (BakeBrick brick in page.bricks)
                 {

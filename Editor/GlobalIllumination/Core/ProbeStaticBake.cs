@@ -13,7 +13,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// probe (same brick first). Directional depth: 4x4 octahedral texels of 16 rays
     /// each, the mean hit distance clamped to 2 sqrt(3) spacing, stored over that range with its mean square. Cells: a cell is
     /// Boundary when any of its corners is invalid or moved by a virtual offset, or any of the 28 segments between two of its
-    /// corners is blocked.
+    /// corners is blocked (<see cref="CellWallBake"/>, which also finds the cell's walls).
     /// </summary>
     public static class ProbeStaticBake
     {
@@ -40,7 +40,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                         brick.valid[p] = Relocate(caster, position, spacing, validityRays, out brick.virtualOffsets[p]);
                         Depth(caster, position + brick.virtualOffsets[p], spacing, depthRays, brick.depth, p);
                     }
-                    brick.boundaryCells = ClassifyCells(caster, brick);
+                    brick.boundaryCells = ClassifyCells(caster, brick, spacing);
                 });
                 // The index's All-Fast bit lets the sampler skip the Boundary test for a whole brick.
                 for (int i = 0; i < page.index.Length; ++i)
@@ -194,49 +194,38 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
             return (ushort)(first | (second << 8));
         }
 
-        private static ulong ClassifyCells(IRayCaster caster, BakeBrick brick)
+        private static ulong ClassifyCells(IRayCaster caster, BakeBrick brick, float spacing)
         {
             ulong boundary = 0;
-            Span<int> corners = stackalloc int[8];
+            Span<Vector3> corners = stackalloc Vector3[8];
+            Span<bool> valid = stackalloc bool[8];
             for (int cz = 0; cz < BrickLayout.CellsPerAxis; ++cz)
                 for (int cy = 0; cy < BrickLayout.CellsPerAxis; ++cy)
                     for (int cx = 0; cx < BrickLayout.CellsPerAxis; ++cx)
                     {
-                        for (int c = 0; c < 8; ++c)
-                        {
-                            corners[c] = BrickLayout.ProbeIndex(cx + (c & 1), cy + ((c >> 1) & 1), cz + (c >> 2));
-                        }
                         // A corner the hardware filter would read but that is invalid, or that sits elsewhere than its lattice
                         // point, makes plain trilinear wrong: the receiver must weigh the corners.
-                        bool blocked = false;
-                        for (int c = 0; c < 8 && !blocked; ++c)
+                        bool uneven = false;
+                        for (int c = 0; c < 8; ++c)
                         {
-                            blocked = !brick.valid[corners[c]] || brick.virtualOffsets[corners[c]] != Vector3.Zero;
+                            int probe = BrickLayout.ProbeIndex(cx + (c & 1), cy + ((c >> 1) & 1), cz + (c >> 2));
+                            corners[c] = brick.probePositions[probe] + brick.virtualOffsets[probe];
+                            valid[c] = brick.valid[probe];
+                            uneven |= !valid[c] || brick.virtualOffsets[probe] != Vector3.Zero;
                         }
-                        for (int i = 0; i < 8 && !blocked; ++i)
-                            for (int j = i + 1; j < 8 && !blocked; ++j)
-                            {
-                                Vector3 a = brick.probePositions[corners[i]] + brick.virtualOffsets[corners[i]];
-                                Vector3 b = brick.probePositions[corners[j]] + brick.virtualOffsets[corners[j]];
-                                Vector3 delta = b - a;
-                                float length = delta.Length();
-                                blocked = length > 1e-5f && caster.TraceAny(a, delta / length, length);
-                            }
-                        if (blocked)
+                        int cell = (cz * BrickLayout.CellsPerAxis + cy) * BrickLayout.CellsPerAxis + cx;
+                        if (CellWallBake.Resolve(caster, corners, valid, brick.probePositions[0], spacing, out brick.cellWalls[cell]) || uneven)
                         {
-                            boundary |= 1ul << ((cz * BrickLayout.CellsPerAxis + cy) * BrickLayout.CellsPerAxis + cx);
+                            boundary |= 1ul << cell;
                         }
+                        brick.hasWalls |= !brick.cellWalls[cell].isEmpty;
                     }
             return boundary;
         }
 
-        // Invalid probes take the gather sources of the nearest valid probe of their page (same brick first). The gather pairs
-        // source i with direction i of the probe's own lattice rotation, so each direction of the invalid probe takes the
-        // source the valid probe traced along its nearest direction.
-        public static void RepairInvalidProbes(BakePage page, int gatherDirectionCount, float finestSpacing)
+        // Invalid probes take the gather sources of the nearest valid probe of their page (same brick first).
+        public static void RepairInvalidProbes(BakePage page, int sourcesPerProbe)
         {
-            // One remap per (own rotation, source rotation): 64 pairs at most.
-            var remaps = new int[ProbeDirections.RotationCount * ProbeDirections.RotationCount][];
             foreach (BakeBrick brick in page.bricks)
             {
                 for (int p = 0; p < BrickLayout.ProbesPerBrick; ++p)
@@ -266,35 +255,8 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
                             }
                         }
                     }
-                    if (sourceBrick != null)
-                    {
-                        int rotation = TransportBake.LatticeRotation(brick.probePositions[p], finestSpacing);
-                        int sourceRotation = TransportBake.LatticeRotation(sourceBrick.probePositions[sourceProbe], finestSpacing);
-                        ref int[] remap = ref remaps[rotation * ProbeDirections.RotationCount + sourceRotation];
-                        if (remap == null)
-                        {
-                            remap = new int[gatherDirectionCount];
-                            for (int i = 0; i < gatherDirectionCount; ++i)
-                            {
-                                Vector3 direction = ProbeDirections.Direction(i, gatherDirectionCount, rotation);
-                                float nearest = float.MinValue;
-                                for (int j = 0; j < gatherDirectionCount; ++j)
-                                {
-                                    float alignment = Vector3.Dot(direction, ProbeDirections.Direction(j, gatherDirectionCount, sourceRotation));
-                                    if (alignment > nearest)
-                                    {
-                                        nearest = alignment;
-                                        remap[i] = j;
-                                    }
-                                }
-                            }
-                        }
-                        // The source probe is valid, so this pass never rewrites the entries it reads.
-                        for (int i = 0; i < gatherDirectionCount; ++i)
-                        {
-                            brick.sources[p * gatherDirectionCount + i] = sourceBrick.sources[sourceProbe * gatherDirectionCount + remap[i]];
-                        }
-                    }
+                    // The source probe is valid, so this pass never rewrites the entries it reads.
+                    sourceBrick?.sources.AsSpan(sourceProbe * sourcesPerProbe, sourcesPerProbe).CopyTo(brick.sources.AsSpan(p * sourcesPerProbe));
                 }
             }
         }

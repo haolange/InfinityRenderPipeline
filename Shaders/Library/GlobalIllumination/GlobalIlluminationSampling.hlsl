@@ -5,8 +5,8 @@
 // position finds its page (a table entry is trusted only when the slot's page record has the same coordinate and shades),
 // its brick through the page index, and interpolates the probes' radiance moments. The moments are linear in radiance, so a
 // Fast cell filters them trilinearly in hardware and a Boundary cell blends its 8 corner probes in the same space, weighted
-// by validity, the Chebyshev bound of each probe's hit distance moments toward the receiver and normal facing. A Boundary
-// cell whose every weight is zero has no probe that may be seen from the receiver: it reads no light from the field rather
+// by validity, the Chebyshev bound of each probe's hit distance moments toward the receiver and normal facing; walls
+// that keep the cell's probes apart (CellWallRecord) hide the ones behind them. A Boundary cell whose every weight is zero has no probe that may be seen from the receiver: it reads no light from the field rather
 // than interpolate through the wall that cut the probes off.
 
 #include "../Common.hlsl"
@@ -16,6 +16,7 @@ Texture3D<uint> SRV_GlobalIlluminationPageTable;
 StructuredBuffer<ProbePageRecord> SRV_GlobalIlluminationPages;
 StructuredBuffer<uint> SRV_GlobalIlluminationIndex;
 StructuredBuffer<ProbeBrickRecord> SRV_GlobalIlluminationBricks;
+StructuredBuffer<CellWallRecord> SRV_GlobalIlluminationCellWalls;
 Texture3D<float4> SRV_ProbeRadianceRed;
 Texture3D<float4> SRV_ProbeRadianceGreen;
 Texture3D<float4> SRV_ProbeRadianceBlue;
@@ -53,6 +54,24 @@ float ProbeVisibilityToward(uint globalProbe, float3 direction, float distance, 
     float excess = d - moments.x;
     float bound = variance / (variance + excess * excess);
     return bound * bound * bound;
+}
+
+// CellWallRecord.Readable: the corners a receiver may read, at a position in probe spacings from the brick's origin.
+uint InFrontOfWall(uint normalBits, uint offsetBits, float3 position)
+{
+    float3 normal = DecodeOctahedral(float2(SNorm16(normalBits & 0xFFFFu), SNorm16(normalBits >> 16)));
+    return offsetBits != 0u && dot(normal, position) > asfloat(offsetBits) - CELL_WALL_OFFSET_BIAS ? 1u : 0u;
+}
+
+uint ReadableCorners(CellWallRecord wall, float3 position)
+{
+    if (wall.offset0 == 0u)
+    {
+        return 0xFFu;
+    }
+    uint part = InFrontOfWall(wall.normal0, wall.offset0, position) + 2u * InFrontOfWall(wall.normal1, wall.offset1, position)
+        + 4u * InFrontOfWall(wall.normal2, wall.offset2, position);
+    return ((part < 4u ? wall.readableLow : wall.readableHigh) >> (8u * (part & 3u))) & 0xFFu;
 }
 
 ProbeMoments FetchProbe(uint3 texel)
@@ -106,14 +125,22 @@ bool SampleGlobalIllumination(float3 positionWS, float3 normalWS, float3 viewDir
     uint3 brickCell = min((uint3)uvw, 3u);
     uint cellBit = brickCell.x + 4u * (brickCell.y + 4u * brickCell.z);
     bool boundary = false;
+    bool walls = false;
     if (!allFast)
     {
         ProbeBrickRecord brick = SRV_GlobalIlluminationBricks[brickSlot];
         boundary = cellBit < 32u ? ((brick.boundaryLow >> cellBit) & 1u) != 0u : ((brick.boundaryHigh >> (cellBit - 32u)) & 1u) != 0u;
+        walls = (brick.packed & PROBE_BRICK_WALLS) != 0u;
     }
 
     if (boundary)
     {
+        // The corners the receiver may read: all but those a wall of the cell keeps from it.
+        uint readable = 0xFFu;
+        if (walls)
+        {
+            readable = ReadableCorners(SRV_GlobalIlluminationCellWalls[brickSlot * 64u + cellBit], uvw);
+        }
         float3 base = (float3)brickCell;
         float3 f = uvw - base;
         float3 brickOriginWS = PageOrigin(coord) + brickOrigin;
@@ -121,6 +148,10 @@ bool SampleGlobalIllumination(float3 positionWS, float3 normalWS, float3 viewDir
         [unroll]
         for (uint corner = 0; corner < 8u; ++corner)
         {
+            if (((readable >> corner) & 1u) == 0u)
+            {
+                continue;
+            }
             uint3 offset = uint3(corner & 1u, (corner >> 1) & 1u, corner >> 2);
             float3 w3 = offset != 0u ? f : 1.0 - f;
             uint3 probeLocal = brickCell + offset;

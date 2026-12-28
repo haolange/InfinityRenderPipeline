@@ -14,9 +14,10 @@
 #define GI_PROBES_PER_AXIS 5u
 #define GI_PROBES_PER_BRICK 125u
 #define GI_ROTATION_COUNT 8u
-// GatherSamples.RaysPerDirection and ProbeSourceReference.PartCount.
-#define GI_RAYS_PER_DIRECTION 16u
-#define GI_SOURCE_PARTS 16u
+// GatherSamples: the rays per gather source, the sky's directions and the cluster levels.
+#define GI_RAYS_PER_SOURCE 16u
+#define GI_SKY_DIRECTION_COUNT 16u
+#define GI_CLUSTER_LEVEL_COUNT 3u
 #define GI_GOLDEN_ANGLE 2.39996322972865332
 #define GI_INV_PI 0.31830988618379067154
 #define GI_SURFEL_STATE_WIDTH 4096u
@@ -30,7 +31,7 @@ cbuffer GlobalIlluminationUniform
 {
     // x = 1 / page size, y = index resolution, z = finest brick size, w = finest probe spacing.
     float4 pageParams;
-    // xyz = 1 / brick atlas size in texels, w = gather direction count.
+    // xyz = 1 / brick atlas size in texels, w = gather sources per probe.
     float4 atlasParams;
     // xyz = brick atlas size in bricks, w = level count.
     uint4 atlasBricks;
@@ -83,7 +84,7 @@ uint3 UnpackTexel(uint packed) { return uint3(packed & 1023u, (packed >> 10) & 1
 
 uint2 SurfelStateTexel(uint index) { return uint2(index % GI_SURFEL_STATE_WIDTH, index / GI_SURFEL_STATE_WIDTH); }
 
-// ProbeBrickRecord.packed: bits 0-11 page slot, 12-14 level, 15-29 origin index cell.
+// ProbeBrickRecord.packed: bits 0-11 page slot, 12-14 level, 15-29 origin index cell, 30 PROBE_BRICK_WALLS.
 uint BrickPageSlot(ProbeBrickRecord brick) { return brick.packed & 0xFFFu; }
 uint BrickLevel(ProbeBrickRecord brick) { return (brick.packed >> 12) & 7u; }
 uint3 BrickOriginCell(ProbeBrickRecord brick) { return uint3((brick.packed >> 15) & 31u, (brick.packed >> 20) & 31u, (brick.packed >> 25) & 31u); }
@@ -217,39 +218,86 @@ float3 DecodePackedRadiance(uint bits)
     return exponent == 0u ? subnormal : normal;
 }
 
+// Radiance to R11G11B10 unsigned float bits, rounded to the nearest value (PackedRadiance.Encode).
+uint EncodeRadianceChannel(float value, uint mantissaBits)
+{
+    float scale = (float)(1u << mantissaBits);
+    float largest = (2.0 - 1.0 / scale) * 32768.0;
+    value = clamp(value, 0.0, largest);
+    float exponent = value > 0.0 ? max(floor(log2(value)), -14.0) : -14.0;
+    float unit = exp2(exponent) / scale;
+    // The implicit one of a normal value lies in the exponent field, which rounding up carries into.
+    uint steps = (uint)round(value / unit);
+    return min(steps + ((uint)(exponent + 14.0) << mantissaBits), (31u << mantissaBits) - 1u);
+}
+
+uint EncodePackedRadiance(float3 radiance)
+{
+    return EncodeRadianceChannel(radiance.r, 6u) | (EncodeRadianceChannel(radiance.g, 6u) << 11) | (EncodeRadianceChannel(radiance.b, 5u) << 22);
+}
+
 // ---- Probe sources ------------------------------------------------------------------------------------------------------
 
-// ProbeSourceReference's fields. A cooked surfel is named by its index in its page, a runtime surfel by its slot after the
-// page's cooked surfels and the slot's generation.
-bool IsSurfelSource(uint source) { return (source & 0x80000000u) == 0u; }
+// ProbeSourceReference's fields. A cooked surfel is named by its index in its page, a cluster by its index among its page's
+// clusters, a runtime surfel by its slot after the page's cooked surfels and the slot's generation.
+bool IsSurfaceSource(uint source) { return (source & 0x80000000u) == 0u; }
 bool IsRuntimeSurfelSource(uint source) { return (source & 0xC0000000u) == 0x40000000u; }
-bool IsEmissiveSource(uint source) { return (source & 0xA0000000u) == 0x20000000u; }
-uint SourceSurfel(uint source) { return source & 0xFFFFFu; }
+bool IsClusterSource(uint source) { return (source & 0xA0000000u) == 0x20000000u; }
+uint SourceIndex(uint source) { return source & 0xFFFFFu; }
 uint SourceRuntimeSlot(uint source) { return source & 0xFFFu; }
 uint SourceGeneration(uint source) { return (source >> 12) & 0x3Fu; }
 uint SourceDependency(uint source) { return (source >> 20) & 0x1Fu; }
-// Of a direction's GI_SOURCE_PARTS: how many are sky, and how many an emissive surfel covers.
-uint SourceSkyParts(uint source) { return source == PROBE_SOURCE_SKY ? GI_SOURCE_PARTS : (IsEmissiveSource(source) ? 0u : (source >> 25) & 0xFu); }
-uint SourceEmissiveParts(uint source) { return IsEmissiveSource(source) ? ((source >> 25) & 0xFu) + 1u : 0u; }
 
-uint MakeCookedSource(uint surfel, uint dependency) { return (surfel & 0xFFFFFu) | (dependency << 20); }
+uint MakeSurfelSource(uint surfel, uint dependency) { return (surfel & 0xFFFFFu) | (dependency << 20); }
+
+uint MakeClusterSource(uint cluster, uint dependency) { return 0x20000000u | (cluster & 0xFFFFFu) | (dependency << 20); }
 
 uint MakeRuntimeSource(uint slot, uint dependency, uint generation)
 {
     return 0x40000000u | (slot & 0xFFFu) | (generation << 12) | (dependency << 20);
 }
 
-// count of rayCount in GI_SOURCE_PARTS, rounded.
-uint SourceParts(uint count, uint rayCount) { return (2u * GI_SOURCE_PARTS * count + rayCount) / (2u * rayCount); }
+// ProbeSourceRecord.rays: count, mean direction and its length.
+float SourceRayCount(ProbeSourceRecord source) { return (float)((source.rays & 1023u) + 1u); }
+float3 SourceDirection(ProbeSourceRecord source) { return DecodeOctahedral(float2((source.rays >> 10) & 255u, (source.rays >> 18) & 255u) / 255.0 * 2.0 - 1.0); }
+float SourceSpread(ProbeSourceRecord source) { return (float)(source.rays >> 26) / 63.0; }
 
-// GatherSamples.Select: a direction's source from its rays.
-uint SelectGatherSource(uint rayCount, uint skyCount, uint emissiveCount, uint emissiveSource, uint otherSource)
+ProbeSourceRecord MakeSourceRecord(uint reference, uint rayCount, float3 directionSum)
 {
-    if (emissiveCount > 0u && IsSurfelSource(emissiveSource))
+    float len = length(directionSum);
+    float2 octahedral = len > 1e-6 ? EncodeOctahedral(directionSum / len) : 0.0;
+    uint2 packed = (uint2)clamp(round((octahedral * 0.5 + 0.5) * 255.0), 0.0, 255.0);
+    ProbeSourceRecord record;
+    record.reference = reference;
+    record.rays = min(rayCount - 1u, 1023u) | (packed.x << 10) | (packed.y << 18) | ((uint)clamp(round(len / rayCount * 63.0), 0.0, 63.0) << 26);
+    return record;
+}
+
+// SurfelClusterRecord.parent: the next larger cluster and its level.
+uint ParentCluster(uint parent) { return (parent & 0xFFFFFu) - 1u; }
+uint ParentLevel(uint parent) { return parent >> 20; }
+
+// GatherSamples.ClusterLevel.
+uint ClusterLevel(float distance, float clusterDistance)
+{
+    return distance <= clusterDistance ? 0u : (distance <= 2.0 * clusterDistance ? 1u : (distance <= 4.0 * clusterDistance ? 2u : GI_CLUSTER_LEVEL_COUNT));
+}
+
+// GatherSamples.SkyDirection.
+uint NearestSkyDirection(float3 direction)
+{
+    uint nearest = 0u;
+    float best = -2.0;
+    for (uint i = 0; i < GI_SKY_DIRECTION_COUNT; ++i)
     {
-        return emissiveSource | 0x20000000u | ((max(SourceParts(emissiveCount, rayCount), 1u) - 1u) << 25);
+        float alignment = dot(direction, FibonacciDirection(i, GI_SKY_DIRECTION_COUNT));
+        if (alignment > best)
+        {
+            best = alignment;
+            nearest = i;
+        }
     }
-    return skyCount == rayCount ? PROBE_SOURCE_SKY : otherSource | (min(SourceParts(skyCount, rayCount), GI_SOURCE_PARTS - 1u) << 25);
+    return nearest;
 }
 
 #endif

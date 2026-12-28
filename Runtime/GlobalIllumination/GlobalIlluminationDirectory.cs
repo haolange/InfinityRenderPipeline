@@ -131,6 +131,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                     {
                         coord = coord,
                         surfelCount = (int)entry.surfelCount + runtimeSurfels,
+                        clusterCount = (int)entry.clusterCount,
                         brickCount = (int)entry.brickCount,
                         seamCount = (int)entry.seamCount,
                         dependencyFirst = dependencyCoords.Count,
@@ -276,7 +277,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 Report(component, error.Message);
                 return false;
             }
-            if (reader.header.profile != (uint)profile.profile || reader.header.gatherDirectionCount != (uint)profile.gatherDirectionCount
+            if (reader.header.profile != (uint)profile.profile || reader.header.sourcesPerProbe != (uint)profile.sourcesPerProbe
                 || reader.header.indexResolution != (uint)profile.indexResolution || reader.header.reflectionResolution != (uint)profile.reflectionResolution)
             {
                 Report(component, $"its {profile.profile} asset was cooked with another profile layout. Bake the scene again.");

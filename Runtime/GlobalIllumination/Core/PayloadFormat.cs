@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
     {
         // "IGIP".
         public const uint Magic = 0x50494749u;
-        public const uint FormatVersion = 4u;
+        public const uint FormatVersion = 5u;
         public const int Alignment = 16;
         // Other pages one page's gather sources may read: a resident page holds 1 + MaxDependencies dependency slots, and a
         // transport distance of at most one page reaches at most the 26 neighbours.
@@ -25,9 +25,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public uint formatVersion;
         public uint profile;
         public uint sectionCount;
-        // The page count and the gather direction count the probe sources were cooked with.
+        // The page count and the length of each probe's source list.
         public uint pageCount;
-        public uint gatherDirectionCount;
+        public uint sourcesPerProbe;
         public uint indexResolution;
         public uint reflectionResolution;
         // The transport distance the gather sources were traced to (meters); the runtime transport traces the same reach.
@@ -46,7 +46,8 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
     // One page of the payload: its coordinate and the first element and count of its data in each per-page section. A page's
     // index entries are indexResolution^3 from indexFirst, its probes ProbesPerBrick per brick from brickFirst * 125, its
-    // probe sources gatherDirectionCount per probe, its surfel cell ranges indexResolution^3 from indexFirst.
+    // probe sources sourcesPerProbe per probe, its cell walls 64 per brick, its surfel cell ranges indexResolution^3 from
+    // indexFirst, and its cluster records one per surfel and then one per cluster from clusterFirst.
     [StructLayout(LayoutKind.Sequential)]
     public struct PayloadPage
     {
@@ -62,10 +63,12 @@ namespace InfinityTech.Rendering.GlobalIllumination
         public uint dependencyCount;
         public uint seamFirst;
         public uint seamCount;
+        public uint clusterFirst;
+        public uint clusterCount;
     }
 
-    // One brick of the payload: level and page-local origin index cell (ProbeBrickRecord packing with page slot 0) and its
-    // Boundary cells.
+    // One brick of the payload: level, page-local origin index cell and the walls bit (ProbeBrickRecord packing with page slot
+    // 0) and its Boundary cells.
     [StructLayout(LayoutKind.Sequential)]
     public struct PayloadBrick
     {

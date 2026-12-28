@@ -4,14 +4,14 @@ using UnityEngine;
 
 namespace InfinityTech.Rendering.GlobalIllumination
 {
-    /// <summary>The solver's and the receivers' constants: page and brick addressing, atlas size, gather count and biases.</summary>
+    /// <summary>The solver's and the receivers' constants: page and brick addressing, atlas size, source count and biases.</summary>
     // GPU-RECORD: GlobalIlluminationUniform Shaders/Library/GlobalIllumination/GlobalIlluminationCommon.hlsl
     [StructLayout(LayoutKind.Sequential)]
     public struct GlobalIlluminationUniform
     {
         // x = 1 / page size, y = index resolution, z = finest brick size, w = finest probe spacing.
         public Vector4 pageParams;
-        // xyz = 1 / brick atlas size in texels, w = gather direction count.
+        // xyz = 1 / brick atlas size in texels, w = gather sources per probe.
         public Vector4 atlasParams;
         // xyz = brick atlas size in bricks, w = level count.
         public uint4 atlasBricks;
@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
             return new GlobalIlluminationUniform
             {
                 pageParams = new Vector4(1.0f / PageAddress.PageSize, profile.indexResolution, profile.finestBrickSize, profile.finestSpacing),
-                atlasParams = new Vector4(1.0f / texelsX, 1.0f / texelsY, 1.0f / texelsZ, profile.gatherDirectionCount),
+                atlasParams = new Vector4(1.0f / texelsX, 1.0f / texelsY, 1.0f / texelsZ, profile.sourcesPerProbe),
                 atlasBricks = new uint4((uint)capacity.atlasBricksX, (uint)capacity.atlasBricksY, (uint)capacity.atlasBricksZ, (uint)profile.levelCount),
                 biasParams = new Vector4(0.3f, 0.1f, sampling ? 1.0f : 0.0f, 0.0f),
                 frameParams = new uint4((uint)solveIndex, (uint)capacity.transportPages, 0u, 0u),

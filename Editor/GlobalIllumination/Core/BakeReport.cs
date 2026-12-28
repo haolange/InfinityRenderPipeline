@@ -8,6 +8,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         public int probeCount;
         public int invalidProbeCount;
         public int surfelCount;
+        public int clusterCount;
         public int seamCount;
         public int reflectionCaptureCount;
         // Of the transport rays (GatherSamples), how many found nothing that relights, by reason.

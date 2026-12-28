@@ -44,6 +44,7 @@ namespace InfinityTech.Rendering.Pipeline
         CaptureGlobalIlluminationMaterials,
         ResolveGlobalIlluminationShadow,
         RelightGlobalIlluminationSurfels,
+        AverageGlobalIlluminationClusters,
         GatherGlobalIlluminationProbes,
         ResolveGlobalIlluminationSeams,
         RelightGlobalIlluminationReflections,

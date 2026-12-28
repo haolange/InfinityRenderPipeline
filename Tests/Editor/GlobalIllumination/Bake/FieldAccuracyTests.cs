@@ -134,6 +134,174 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             }
         }
 
+        // Two rooms split by a wall the probe lattice cannot see: on it, beside it on either side, through its cells, and a thick
+        // one. The dark room's floor and ceiling, up to the wall, read nothing of the lit room, and none of them is cut off from
+        // its own probes.
+        [TestCase(0.0f, 0.05f)]
+        [TestCase(0.025f, 0.05f)]
+        [TestCase(0.2f, 0.05f)]
+        [TestCase(0.3f, 0.05f)]
+        [TestCase(0.45f, 0.1f)]
+        [TestCase(0.1f, 0.2f)]
+        [TestCase(-0.3f, 0.2f)]
+        public void ThinWall_KeepsTheLightInItsRoom(float center, float thickness)
+        {
+            BakeScene scene = BakeTestScenes.DividedRoom(center, thickness, false);
+            BakeResult result = Bake(scene, new BvhRayCaster(scene));
+            var solver = new ReferenceSolver(scene, result.pages, s_Standard, true);
+            solver.Iterate(4);
+            var receiver = new FieldReceiver(result, solver, s_Standard);
+            double lit = 0.0, leak = 0.0;
+            float brightest = 0.0f;
+            foreach (float beside in new[] { 0.01f, 0.1f, 0.2f, 0.3f, 0.45f, 0.6f, 0.8f })
+            {
+                foreach (Vector3 point in Grid(Vector3.Zero, -4.75f, 0.0f, 20, 1, (z, _) => new Vector3(0, 0, z)))
+                {
+                    foreach (bool ceiling in new[] { false, true })
+                    {
+                        Vector3 normal = ceiling ? -Vector3.UnitY : Vector3.UnitY, height = new Vector3(0, ceiling ? 4 : 0, 0);
+                        Vector3 bright = point + height + new Vector3(center - 0.5f * thickness - beside, 0, 0);
+                        Vector3 dark = point + height + new Vector3(center + 0.5f * thickness + beside, 0, 0);
+                        float brightValue = receiver.Sample(bright, normal, Vector3.Normalize(new Vector3(-4.5f, 2, -4.5f) - bright));
+                        float darkValue = receiver.Sample(dark, normal, Vector3.Normalize(new Vector3(4.5f, 2, -4.5f) - dark));
+                        Assert.Greater(brightValue, 0.0f, $"lit room at {bright}");
+                        lit += brightValue;
+                        leak += darkValue;
+                        brightest = MathF.Max(brightest, darkValue);
+                    }
+                }
+            }
+            TestContext.Out.WriteLine($"wall at {center} of {thickness} m: leak {leak / lit:P2} of the lit room, at most {brightest:E2}");
+            Assert.Less(leak, 0.01 * lit);
+        }
+
+        // A cabinet stands against a thin wall: its front hides nothing of its own room from the surfaces behind that front, and the
+        // wall behind it still keeps the next room's light out.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void CabinetAgainstAThinWall_ReadsItsOwnRoom(bool lampInItsRoom)
+        {
+            BakeScene scene = BakeTestScenes.DividedRoom(0.65f, 0.1f, false, lampInItsRoom ? -3.0f : 3.5f);
+            BakeTestScenes.AddBox(scene, new Vector3(0.35f, 1.1f, -0.65f), new Vector3(0.5f, 2.2f, 2.1f), new Vector3(0.32f), Vector3.Zero, 20);
+            BakeResult result = Bake(scene, new BvhRayCaster(scene));
+            var solver = new ReferenceSolver(scene, result.pages, s_Standard, true);
+            solver.Iterate(4);
+            var receiver = new FieldReceiver(result, solver, s_Standard);
+            foreach (Vector3 point in Grid(Vector3.Zero, 0.15f, -1.6f, 1, 5, (x, z) => new Vector3(x, 0, z)))
+            {
+                float top = receiver.Sample(point + new Vector3(0.2f, 2.2f, 0), Vector3.UnitY, Vector3.Zero);
+                float side = receiver.Sample(new Vector3(0.35f, 0.4f + 0.3f * (point.Z + 1.6f), 0.4f), Vector3.UnitZ, Vector3.Zero);
+                float wall = receiver.Sample(new Vector3(0.6f, 2.6f, point.Z), -Vector3.UnitX, Vector3.Zero);
+                if (lampInItsRoom)
+                {
+                    Assert.Greater(MathF.Min(top, MathF.Min(side, wall)), 0.01f, $"at z {point.Z}");
+                }
+                else
+                {
+                    Assert.Less(MathF.Max(top, MathF.Max(side, wall)), 0.001f, $"at z {point.Z}");
+                }
+            }
+        }
+
+        // A closed dark room under a bright sky, off the lattice: at its edges and corners most probes of a cell stand outside.
+        [Test]
+        public void ClosedRoom_KeepsTheSkyOutOfItsCorners()
+        {
+            BakeScene scene = BakeTestScenes.ClosedRoom(11.2f, new Vector3(0.4f), new Vector3(0.4f));
+            scene.skyRadiance = Vector3.One;
+            scene.volumeMin -= new Vector3(2.0f);
+            scene.volumeMax += new Vector3(2.0f);
+            BakeResult result = Bake(scene, new BvhRayCaster(scene));
+            var solver = new ReferenceSolver(scene, result.pages, s_Standard, true);
+            solver.Iterate(4);
+            var receiver = new FieldReceiver(result, solver, s_Standard);
+            foreach (float along in new[] { -4.9f, -4.0f, -1.7f, 0.6f, 3.3f, 4.95f })
+            {
+                foreach (float beside in new[] { 0.02f, 0.3f, 0.7f })
+                {
+                    Assert.Less(receiver.Sample(new Vector3(5.6f - beside, 0, along), Vector3.UnitY, Vector3.Zero), 0.01f, $"floor beside the wall, {beside} {along}");
+                    Assert.Less(receiver.Sample(new Vector3(5.6f, 4.0f - beside, along), -Vector3.UnitX, Vector3.Zero), 0.01f, $"wall below the ceiling, {beside} {along}");
+                    Assert.Less(receiver.Sample(new Vector3(along, 4, 5.0f - beside), -Vector3.UnitY, Vector3.Zero), 0.01f, $"ceiling beside the wall, {beside} {along}");
+                }
+            }
+        }
+
+        // Light passes through a doorway: the wall ends in the cells around it, which must not read as cut in two.
+        [Test]
+        public void Doorway_LetsTheLightThrough()
+        {
+            BakeScene scene = BakeTestScenes.DividedRoom(0.3f, 0.05f, true);
+            var caster = new BvhRayCaster(scene);
+            BakeResult result = Bake(scene, caster);
+            var solver = new ReferenceSolver(scene, result.pages, s_Standard, true);
+            solver.Iterate(4);
+            var receiver = new FieldReceiver(result, solver, s_Standard);
+            var reference = new DenseReference(scene, caster, result, s_Standard);
+            foreach (float x in new[] { 0.5f, 0.8f, 1.2f, 2.0f })
+            {
+                Vector3 point = new Vector3(x, 0, 0);
+                float actual = receiver.Sample(point, Vector3.UnitY, Vector3.UnitY), exact = reference.Irradiance(point, Vector3.UnitY, 65536);
+                TestContext.Out.WriteLine($"behind the door at x {x}: {actual:F4}, exact {exact:F4}");
+                Assert.That(actual, Is.InRange(0.5f * exact, 2.0f * exact));
+            }
+        }
+
+        // The floor's one lit patch, as a spot light makes it, is smaller than a gather direction at most distances: its first
+        // bounce on the walls and the ceiling against the dense integral.
+        [TestCase(0.0f)]
+        [TestCase(0.7f)]
+        public void LitPatch_LightsTheRoomEvenly(float offset)
+        {
+            BakeScene scene = BakeTestScenes.LitPatchRoom(offset);
+            var caster = new BvhRayCaster(scene);
+            BakeResult result = Bake(scene, caster);
+            var solver = new ReferenceSolver(scene, result.pages, s_Standard, true);
+            solver.Iterate(1);
+            var receiver = new FieldReceiver(result, solver, s_Standard);
+            float Exact(Vector3 point, Vector3 normal)
+            {
+                const int Rays = 4096;
+                int hits = 0;
+                for (int i = 0; i < Rays; ++i)
+                {
+                    hits += caster.TraceClosest(point + normal * 1e-3f, BakeSampling.CosineHemisphere(i, Rays, normal), 100.0f, out RayHit hit)
+                        && hit.owner == BakeTestScenes.LitPatchOwner && hit.normal.Y > 0.5f ? 1 : 0;
+                }
+                return BakeTestScenes.LitPatchAlbedo * hits / Rays;
+            }
+            double errorSquared = 0.0, exactSquared = 0.0;
+            float brightest = 0.0f;
+            var samples = new List<(Vector3 point, float actual, float exact)>();
+            void Sample(List<Vector3> points, Vector3 normal)
+            {
+                foreach (Vector3 point in points)
+                {
+                    float actual = receiver.Sample(point, normal, Vector3.Normalize(new Vector3(0, 2, 0) - point)), exact = Exact(point, normal);
+                    errorSquared += (actual - exact) * (actual - exact);
+                    exactSquared += exact * exact;
+                    brightest = MathF.Max(brightest, exact);
+                    samples.Add((point, actual, exact));
+                }
+            }
+            Sample(Grid(Vector3.Zero, 0.75f, -4.25f, 7, 18, (y, x) => new Vector3(x, y, 5)), -Vector3.UnitZ);
+            Sample(Grid(Vector3.Zero, 0.75f, -4.25f, 7, 18, (y, z) => new Vector3(5, y, z)), -Vector3.UnitX);
+            Sample(Grid(Vector3.Zero, -4.25f, -4.25f, 18, 18, (x, z) => new Vector3(x, 4, z)), -Vector3.UnitY);
+            float lowest = float.MaxValue, highest = 0.0f;
+            foreach ((Vector3 _, float actual, float exact) in samples)
+            {
+                if (exact > 0.1f * brightest)
+                {
+                    lowest = MathF.Min(lowest, actual / exact);
+                    highest = MathF.Max(highest, actual / exact);
+                }
+            }
+            double error = Math.Sqrt(errorSquared / exactSquared);
+            TestContext.Out.WriteLine($"patch at {offset}: relative error {error:F3}, points read {lowest:F2} to {highest:F2} of the exact light");
+            Assert.Less(error, 0.25);
+            Assert.Less(highest, 2.0f);
+            Assert.Greater(lowest, 0.3f);
+        }
+
         // Bricks are traced in parallel: the payload must not depend on their order.
         [Test]
         public void Bake_IsReproducible()

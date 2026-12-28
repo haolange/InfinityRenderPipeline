@@ -47,6 +47,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             bool boundary = ((brick.boundaryCells >> (cx + 4 * (cy + 4 * cz))) & 1ul) != 0ul;
             Span<ProbeCorner> corners = stackalloc ProbeCorner[8];
             var fast = new ProbeCoefficients();
+            uint readable = brick.cellWalls[cx + 4 * (cy + 4 * cz)].Readable(uvw);
             for (int c = 0; c < 8; ++c)
             {
                 int ox = c & 1, oy = (c >> 1) & 1, oz = c >> 2;
@@ -59,7 +60,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
                 {
                     coefficients = m_Solver.Probe(pageIndex, brickIndex * BrickLayout.ProbesPerBrick + probe),
                     trilinear = (ox == 1 ? f.X : 1.0f - f.X) * (oy == 1 ? f.Y : 1.0f - f.Y) * (oz == 1 ? f.Z : 1.0f - f.Z),
-                    valid = brick.valid[probe],
+                    valid = brick.valid[probe] && ((readable >> c) & 1u) != 0u,
                     depthMean = (depth & 0xFF) / 255.0f,
                     depthMeanSquare = (depth >> 8) / 255.0f,
                     distance = distance,

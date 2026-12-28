@@ -100,54 +100,52 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.AreEqual(new Vector3(0.0f, 0.0f, -65504.0f), result.firstOrderBlue);
         }
 
-        [TestCase(0, 0, 0)]
-        [TestCase((1 << 20) - 1, 31, 15)]
-        [TestCase(0, 31, 1)]
-        [TestCase((1 << 20) - 1, 0, 0)]
-        [TestCase(12345, 7, 8)]
-        public void SourceReference_CookedSurfelRoundTripsFields(int index, int dependency, int skyParts)
+        [TestCase(0, 0)]
+        [TestCase((1 << 20) - 1, 31)]
+        [TestCase(12345, 7)]
+        public void SourceReference_SurfelAndClusterRoundTripFields(int index, int dependency)
         {
-            uint reference = ProbeSourceReference.WithSky(ProbeSourceReference.Surfel(index, dependency), skyParts);
-            Assert.IsTrue(ProbeSourceReference.IsSurfel(reference));
-            Assert.IsFalse(ProbeSourceReference.IsRuntimeSurfel(reference));
-            Assert.AreEqual(index, ProbeSourceReference.SurfelIndex(reference));
-            Assert.AreEqual(dependency, ProbeSourceReference.Dependency(reference));
-            Assert.AreEqual(skyParts, ProbeSourceReference.SkyParts(reference));
-            Assert.AreEqual(0, ProbeSourceReference.EmissiveParts(reference));
+            uint surfel = ProbeSourceReference.Surfel(index, dependency), cluster = ProbeSourceReference.Cluster(index, dependency);
+            Assert.IsFalse(ProbeSourceReference.IsCluster(surfel));
+            Assert.IsTrue(ProbeSourceReference.IsCluster(cluster));
+            foreach (uint reference in new[] { surfel, cluster })
+            {
+                Assert.IsTrue(ProbeSourceReference.IsSurface(reference));
+                Assert.IsFalse(ProbeSourceReference.IsRuntimeSurfel(reference));
+                Assert.AreEqual(index, ProbeSourceReference.Index(reference));
+                Assert.AreEqual(dependency, ProbeSourceReference.Dependency(reference));
+            }
         }
 
-        [TestCase(0, 1, 0, 1)]
-        [TestCase((1 << 12) - 1, 63, 31, 16)]
-        [TestCase(77, 42, 5, 9)]
-        public void SourceReference_EmissiveRuntimeSurfelRoundTripsFields(int slot, int generation, int dependency, int parts)
+        [TestCase(0, 1, 0)]
+        [TestCase((1 << 12) - 1, 63, 31)]
+        [TestCase(77, 42, 5)]
+        public void SourceReference_RuntimeSurfelRoundTripsFields(int slot, int generation, int dependency)
         {
-            uint reference = ProbeSourceReference.WithEmissive(ProbeSourceReference.RuntimeSurfel(slot, generation, dependency), parts);
-            Assert.IsTrue(ProbeSourceReference.IsSurfel(reference));
+            uint reference = ProbeSourceReference.RuntimeSurfel(slot, generation, dependency);
+            Assert.IsTrue(ProbeSourceReference.IsSurface(reference));
             Assert.IsTrue(ProbeSourceReference.IsRuntimeSurfel(reference));
+            Assert.IsFalse(ProbeSourceReference.IsCluster(reference));
             Assert.AreEqual(slot, ProbeSourceReference.RuntimeSlot(reference));
             Assert.AreEqual(generation, ProbeSourceReference.Generation(reference));
             Assert.AreEqual(dependency, ProbeSourceReference.Dependency(reference));
-            Assert.AreEqual(parts, ProbeSourceReference.EmissiveParts(reference));
-            Assert.AreEqual(0, ProbeSourceReference.SkyParts(reference));
         }
 
         [Test]
         public void SourceReference_ReplacesTheDependencyAndKeepsTheOtherFields()
         {
-            uint reference = ProbeSourceReference.WithSky(ProbeSourceReference.Surfel(4711, 3), 9);
-            Assert.AreEqual(ProbeSourceReference.WithSky(ProbeSourceReference.Surfel(4711, 30), 9), ProbeSourceReference.WithDependency(reference, 30));
+            Assert.AreEqual(ProbeSourceReference.Cluster(4711, 30), ProbeSourceReference.WithDependency(ProbeSourceReference.Cluster(4711, 3), 30));
         }
 
         [Test]
-        public void SourceReference_SkyAndAbsorb_AreNotSurfels()
+        public void SourceReference_SkyAndAbsorb_AreNoSurface()
         {
-            Assert.IsFalse(ProbeSourceReference.IsSurfel(ProbeSourceReference.Sky));
-            Assert.AreEqual(ProbeSourceReference.PartCount, ProbeSourceReference.SkyParts(ProbeSourceReference.Sky));
-            uint partlyOpen = ProbeSourceReference.WithSky(ProbeSourceReference.Absorb, 15);
-            Assert.IsFalse(ProbeSourceReference.IsSurfel(partlyOpen));
-            Assert.AreEqual(15, ProbeSourceReference.SkyParts(partlyOpen));
-            Assert.AreEqual(0, ProbeSourceReference.SkyParts(ProbeSourceReference.Absorb));
-            Assert.AreEqual(0, ProbeSourceReference.EmissiveParts(ProbeSourceReference.Absorb));
+            foreach (uint reference in new[] { ProbeSourceReference.Sky, ProbeSourceReference.Absorb })
+            {
+                Assert.IsFalse(ProbeSourceReference.IsSurface(reference));
+                Assert.IsFalse(ProbeSourceReference.IsCluster(reference));
+                Assert.IsFalse(ProbeSourceReference.IsRuntimeSurfel(reference));
+            }
         }
 
         // The GPU masks the slot to its field, so the largest profile's slots must fit it.
@@ -166,9 +164,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Tests
             Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.Surfel(1 << 20, 0));
             Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.Surfel(-1, 0));
             Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.Surfel(0, 32));
-            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.WithSky(0u, 16), "A direction all sky is Sky.");
-            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.WithEmissive(0u, 0));
-            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.WithEmissive(0u, 17));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.Cluster(1 << 20, 0));
             Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.RuntimeSurfel(1 << 12, 1, 0));
             Assert.Throws<ArgumentOutOfRangeException>(() => ProbeSourceReference.RuntimeSurfel(0, 64, 0));
         }

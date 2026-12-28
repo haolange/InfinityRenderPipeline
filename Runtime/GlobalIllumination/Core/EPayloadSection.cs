@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.GlobalIllumination
         Index = 2,
         // PayloadBrick per brick.
         Bricks = 3,
-        // uint (ProbeSourceReference) per probe per gather direction.
+        // ProbeSourceRecord, sourcesPerProbe per probe.
         ProbeSources = 4,
         // uint (RGBA8 SNorm: virtual offset / spacing, validity) per probe.
         ProbeStatic = 5,
@@ -40,5 +40,9 @@ namespace InfinityTech.Rendering.GlobalIllumination
         SurfelAlbedo = 18,
         // uint (PackedRadiance) per surfel: the cooked initial value of SurfelEmissive.
         SurfelEmission = 19,
+        // SurfelClusterRecord per surfel, then per cluster of the page.
+        SurfelClusters = 20,
+        // CellWallRecord per brick cell (64 per brick).
+        CellWalls = 21,
     }
 }
