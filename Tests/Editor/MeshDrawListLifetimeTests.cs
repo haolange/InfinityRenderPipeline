@@ -164,6 +164,46 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
         }
 
         [Test]
+        public void GlobalIlluminationShadow_ProducesCurrentTransformsBeforeRaster()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                Mesh mesh = fixture.Mesh(1);
+                Material material = fixture.Material(0, 0);
+                using (MeshWorldUpdate update = fixture.world.BeginUpdate())
+                {
+                    MeshEntityId entity = MeshTestUtility.CreateEntity(update, float3.zero,
+                        EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow | EMeshEntityFlags.AffectIndirect);
+                    MeshTestUtility.SetSingleElement(update, entity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(material), MeshTestUtility.StateOf(material));
+                    update.Commit();
+                }
+
+                RGBuilder graph = CreateGraph(fixture, "GlobalIlluminationShadowTransform", EMeshDrawBackendPolicy.CPUDirect);
+                try
+                {
+                    RGMeshViewHandle viewHandle = View(graph, LightContext(0));
+                    var pass = GlobalIlluminationPass.AddShadowRasterPass(graph, new[] { viewHandle }, InfinityMeshPasses.GlobalIlluminationOccluder);
+                    pass.SetColorAttachment(Target(graph), 0, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store);
+                    pass.EnablePassCulling(false);
+                    pass.SetExecuteFunc((in GlobalIlluminationPass.GlobalIlluminationShadowPassData data, in RGRasterEncoder encoder)
+                        => encoder.SubmitMeshDrawList(data.meshDrawListsHandle[0]));
+
+                    Compile(graph);
+                    int upload = CompiledIndexOf(graph, "UploadMeshTransformChanges", _ => true);
+                    int build = CompiledIndexOf(graph, "ComputeMeshTransformVersion", _ => true);
+                    int shadow = CompiledIndexOf(graph, ProfilingSampler.Get(CustomSamplerId.RasterGlobalIlluminationShadow).name, _ => true);
+                    Assert.That(upload, Is.GreaterThanOrEqualTo(0));
+                    Assert.That(build, Is.GreaterThan(upload));
+                    Assert.That(shadow, Is.GreaterThan(build), "The frame's GI shadow must read the produced transform version.");
+                    Assert.IsFalse(graph.IsCulled(upload), "The transform upload must run.");
+                    Assert.IsFalse(graph.IsCulled(build), "The transform version must be produced.");
+                    Assert.IsFalse(graph.IsCulled(shadow), "The GI shadow raster must run.");
+                }
+                finally { MeshTestUtility.Release(graph); }
+            }
+        }
+
+        [Test]
         public void ViewsAndLists_BelongToTheirBuilder()
         {
             using (var fixture = new MeshWorldFixture())

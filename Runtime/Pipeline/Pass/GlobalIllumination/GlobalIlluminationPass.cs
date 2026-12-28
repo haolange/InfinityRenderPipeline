@@ -199,7 +199,7 @@ namespace InfinityTech.Rendering.Pipeline
             public int width, height, frameIndex;
         }
 
-        private struct GlobalIlluminationShadowPassData
+        internal struct GlobalIlluminationShadowPassData
         {
             public int viewCount, resolution;
             public Matrix4x4[] shadowMatrices;
@@ -876,6 +876,23 @@ namespace InfinityTech.Rendering.Pipeline
         // The shadow light's views drawn into one transient depth atlas (one tile per view): the occluder mesh pass of the
         // mesh world and the native renderers that occlude, through their ShadowCaster pass, both with the shadow passes'
         // caster projection. The resolve then reads the atlas into the visibility cache, its last reader.
+        internal static RGRasterPassHandle<GlobalIlluminationShadowPassData> AddShadowRasterPass(RGBuilder graph, ReadOnlySpan<RGMeshViewHandle> views, MeshPassId occluderPass)
+        {
+            var draws = graph.GetRecordingArray<RGMeshDrawListHandle>(views.Length);
+            for (int view = 0; view < views.Length; ++view)
+            {
+                draws[view] = graph.CreateMeshDrawList(views[view], occluderPass);
+            }
+
+            var passHandle = graph.AddRasterPass<GlobalIlluminationShadowPassData>(ProfilingSampler.Get(CustomSamplerId.RasterGlobalIlluminationShadow));
+            passHandle.GetPassData().meshDrawListsHandle = draws;
+            for (int view = 0; view < views.Length; ++view)
+            {
+                draws[view] = passHandle.UseMeshDrawList(draws[view]);
+            }
+            return passHandle;
+        }
+
         private RGTextureHandle RecordShadowVisibility(in FrameScopeContext context, GlobalIlluminationModule module, RGBufferHandle workHandle, RGBufferHandle viewsHandle,
             RGBufferHandle pagesHandle, RGBufferHandle surfelsHandle, RGBufferHandle lightsHandle, RGTextureHandle visibilityCacheHandle, PipelineKernels kernels)
         {
@@ -903,7 +920,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             m_RGBuilder.CullMeshViews(new ReadOnlySpan<MeshViewDesc>(m_ShadowViewDescs, 0, viewCount), new Span<RGMeshViewHandle>(m_ShadowViewsHandle, 0, viewCount));
 
-            RGRasterPassHandle<GlobalIlluminationShadowPassData> passHandle = m_RGBuilder.AddRasterPass<GlobalIlluminationShadowPassData>(ProfilingSampler.Get(CustomSamplerId.RasterGlobalIlluminationShadow));
+            RGRasterPassHandle<GlobalIlluminationShadowPassData> passHandle = AddShadowRasterPass(m_RGBuilder, new ReadOnlySpan<RGMeshViewHandle>(m_ShadowViewsHandle, 0, viewCount), m_OccluderPass);
             passHandle.EnablePassCulling(false);
             passHandle.SetDepthStencilAttachment(atlasHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
             ref GlobalIlluminationShadowPassData passData = ref passHandle.GetPassData();
@@ -911,7 +928,6 @@ namespace InfinityTech.Rendering.Pipeline
             passData.resolution = resolution;
             passData.shadowMatrices = m_RGBuilder.GetRecordingArray<Matrix4x4>(viewCount);
             passData.casterLights = m_RGBuilder.GetRecordingArray<Vector4>(viewCount);
-            passData.meshDrawListsHandle = m_RGBuilder.GetRecordingArray<RGMeshDrawListHandle>(viewCount);
             passData.nativeFirst = m_RGBuilder.GetRecordingArray<int>(viewCount);
             passData.nativeCount = m_RGBuilder.GetRecordingArray<int>(viewCount);
             NativeRendererTable natives = context.sceneWorld.natives;
@@ -920,7 +936,6 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 passData.shadowMatrices[view] = module.shadowViews[view].worldToShadow;
                 passData.casterLights[view] = module.ShadowCasterLight(view);
-                passData.meshDrawListsHandle[view] = passHandle.UseMeshDrawList(m_RGBuilder.CreateMeshDrawList(m_ShadowViewsHandle[view], m_OccluderPass));
                 passData.nativeFirst[view] = m_NativeDraws.Count;
                 GeometryUtility.CalculateFrustumPlanes(module.ShadowCullingMatrix(view), m_ShadowPlanes);
                 for (int slot = 0; slot < natives.slotCount; ++slot)
