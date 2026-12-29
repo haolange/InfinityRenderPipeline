@@ -144,5 +144,16 @@ foreach (Diagnostic d in compilation.GetDiagnostics().Where(d => d.Severity == D
     FileLinePositionSpan span = d.Location.GetLineSpan();
     Console.WriteLine($"{file}:{span.StartLinePosition.Line + 1}: {d.Id} {message}");
 }
+// Unity compiles against .NET Standard 2.1, which has less than the runtime this tool runs on: an error that only a compilation
+// against it has names an API Unity does not have.
+var unityCompilation = compilation.WithReferences(MetadataReference.CreateFromFile(Path.Combine(AppContext.BaseDirectory, "netstandard2.1.dll")));
+var known = new HashSet<(string, int, string)>(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+    .Select(d => (d.Location.SourceTree?.FilePath, d.Location.SourceSpan.Start, d.Id)));
+foreach (Diagnostic d in unityCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+    .Where(d => d.Location.SourceTree?.FilePath != "<stubs>" && !known.Contains((d.Location.SourceTree?.FilePath, d.Location.SourceSpan.Start, d.Id))))
+{
+    ++reported;
+    Console.WriteLine($"{d.Location.SourceTree?.FilePath}:{d.Location.GetLineSpan().StartLinePosition.Line + 1}: {d.Id} {d.GetMessage(CultureInfo.InvariantCulture)} (.NET Standard 2.1)");
+}
 Console.WriteLine($"semantic_check: {trees.Count - 1} files, {reported} error(s)");
 return reported == 0 ? 0 : 1;

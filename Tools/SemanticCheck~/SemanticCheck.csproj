@@ -10,5 +10,8 @@
     <Compile Include="Program.cs" />
     <None Include="UnityStubs.cs" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
+    <!-- The API Unity compiles against. -->
+    <PackageDownload Include="NETStandard.Library.Ref" Version="[2.1.0]" />
+    <None Include="$(NuGetPackageRoot)netstandard.library.ref/2.1.0/ref/netstandard2.1/netstandard.dll" Link="netstandard2.1.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

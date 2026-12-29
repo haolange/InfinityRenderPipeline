@@ -873,9 +873,7 @@ namespace InfinityTech.Rendering.Pipeline
             });
         }
 
-        // The shadow light's views drawn into one transient depth atlas (one tile per view): the occluder mesh pass of the
-        // mesh world and the native renderers that occlude, through their ShadowCaster pass, both with the shadow passes'
-        // caster projection. The resolve then reads the atlas into the visibility cache, its last reader.
+        // The lists come before the raster pass: creating one records the pass that brings the mesh transforms up to date.
         internal static RGRasterPassHandle<GlobalIlluminationShadowPassData> AddShadowRasterPass(RGBuilder graph, ReadOnlySpan<RGMeshViewHandle> views, MeshPassId occluderPass)
         {
             var draws = graph.GetRecordingArray<RGMeshDrawListHandle>(views.Length);
@@ -893,6 +891,9 @@ namespace InfinityTech.Rendering.Pipeline
             return passHandle;
         }
 
+        // The shadow light's views drawn into one transient depth atlas (one tile per view): the occluder mesh pass of the
+        // mesh world and the native renderers that occlude, through their ShadowCaster pass, both with the shadow passes'
+        // caster projection. The resolve then reads the atlas into the visibility cache, its last reader.
         private RGTextureHandle RecordShadowVisibility(in FrameScopeContext context, GlobalIlluminationModule module, RGBufferHandle workHandle, RGBufferHandle viewsHandle,
             RGBufferHandle pagesHandle, RGBufferHandle surfelsHandle, RGBufferHandle lightsHandle, RGTextureHandle visibilityCacheHandle, PipelineKernels kernels)
         {

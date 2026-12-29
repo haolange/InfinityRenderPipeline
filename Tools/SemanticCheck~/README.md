@@ -10,7 +10,8 @@ the repository's own declarations decide:
 - an undefined local, parameter or field in a type without a Unity base class,
 - a missing member, a wrong argument count or an inaccessible member on a repository type without a Unity base class,
 - `RecordFrame` / `RecordCamera` overrides and unimplemented abstract or interface members,
-- conversions that involve `System.Numerics` types or only repository and primitive types.
+- conversions that involve `System.Numerics` types or only repository and primitive types,
+- a .NET type or member that .NET Standard 2.1, the API Unity compiles against, does not have.
 
 | Command (from the repository root) | Effect |
 |---|---|
