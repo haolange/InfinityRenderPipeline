@@ -75,13 +75,13 @@ float3 EvaluateEnvironmentDiffuse(ShadingData shading, BakedLighting baked, Scre
 }
 
 // The primary reflection as a GGX lobe of the strand's roughness on the view-facing normal, with the cuticle's Fresnel.
-float3 EvaluateEnvironmentSpecular(ShadingData shading, float3 positionWS, uint2 positionSS, float viewDepth, ScreenSpaceLighting screenSpace)
+float3 EvaluateEnvironmentSpecular(ShadingData shading, ReflectionReceiver receiver, uint2 positionSS, float viewDepth, ScreenSpaceLighting screenSpace)
 {
     float roughness = clamp(shading.surface.roughness, 0.04, 1);
     float3 R = reflect(-shading.V, shading.N);
     float fiberFresnel0 = IorToFresnel(FIBER_IOR, 1.0);
     float3 albedo = SpecularAlbedo(shading.splitSum, fiberFresnel0, 1) * shading.fiber.specular;
-    return ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(positionWS, R, roughness, positionSS, viewDepth), roughness, shading.NoV) * albedo;
+    return ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(receiver, R, roughness, positionSS, viewDepth), roughness, shading.NoV) * albedo;
 }
 
 SurfaceProxy ExportSurfaceProxy(ShadingData shading)

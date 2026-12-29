@@ -2,7 +2,7 @@
 #define INFINITY_REFLECTION_PROBE
 // Spatially indexed reflection probes built on SpatialClusterList + SpatialGeometry: probes are stored in priority order
 // (higher importance, then smaller volume; C# ReflectionProbePriority) inside each 3D frustum cluster and blended front
-// to back until weight reaches 1, leaving the remainder for the sky.
+// to back until weight reaches 1, leaving the remainder for EnvironmentQuery.
 #include "../Common.hlsl"
 #include "../Lighting.hlsl"
 #include "../Spatial/SpatialClusterList.hlsl"
@@ -14,7 +14,7 @@ cbuffer ReflectionUniform
     float4 g_ReflectionClusterParams;
     float4 g_ReflectionZSliceParams;
     int g_ReflectionProbeCount;
-    int g_ReflectionPadding0;
+    int g_ReflectionProbesEnabled;
     int g_ReflectionPadding1;
     int g_ReflectionPadding2;
 };
@@ -39,9 +39,9 @@ bool NextProbe(inout SpatialClusterLoopState loop, out uint probeIndex)
 }
 
 #if defined(INFINITY_REFLECTION_PROBES)
-// Specular radiance from the probes reaching pixelCoord, and their total weight (0..1). The caller adds the sky times
+// Specular radiance from the probes reaching pixelCoord, and their total weight (0..1). The caller adds the residual radiance times
 // (1 - weight).
-float3 EvaluateReflectionProbes(float3 positionWS, float3 reflectionWS, float roughness, uint2 pixelCoord, float viewDepth, out float weight)
+float3 EvaluateReflectionProbes(float3 positionWS, float3 normalWS, float3 reflectionWS, float roughness, uint2 pixelCoord, float viewDepth, out float weight)
 {
     float3 radiance = 0;
     weight = 0;
@@ -53,7 +53,7 @@ float3 EvaluateReflectionProbes(float3 positionWS, float3 reflectionWS, float ro
     {
         ReflectionProbeRecord probe = SRV_ReflectionProbes[probeIndex];
         float3 boxPosition = ReflectionBoxPosition(probe, positionWS);
-        float influence = ReflectionInfluenceWeight(probe, boxPosition) * (1.0 - saturate(probe.projection.w));
+        float influence = ReflectionInfluenceWeight(probe, boxPosition, normalWS) * (1.0 - saturate(probe.projection.w));
         if (influence <= 0) continue;
         float3 direction = ReflectionProjectDirection(probe, boxPosition, ReflectionBoxDirection(probe, reflectionWS));
         float contribution = influence * (1.0 - weight);
@@ -63,17 +63,5 @@ float3 EvaluateReflectionProbes(float3 positionWS, float3 reflectionWS, float ro
     return radiance;
 }
 #endif
-
-// Specular environment: probes in priority order, the sky (already sampled by the caller) for the remainder.
-float3 BlendReflectionProbesWithSky(float3 positionWS, float3 reflectionWS, float roughness, uint2 pixelCoord, float viewDepth, float3 sky)
-{
-#if defined(INFINITY_REFLECTION_PROBES)
-    float weight;
-    float3 probes = EvaluateReflectionProbes(positionWS, reflectionWS, roughness, pixelCoord, viewDepth, weight);
-    return probes + sky * (1.0 - weight);
-#else
-    return sky;
-#endif
-}
 
 #endif

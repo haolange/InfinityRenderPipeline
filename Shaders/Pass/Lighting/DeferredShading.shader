@@ -39,6 +39,7 @@ Shader "InfinityPipeline/DeferredShading"
             #pragma multi_compile _ INFINITY_LOCAL_MOMENTS_RG
             #pragma multi_compile _ INFINITY_LIGHT_COOKIES
             #pragma multi_compile _ INFINITY_REFLECTION_PROBES
+            #pragma multi_compile _ GLOBAL_ILLUMINATION_L1
 
             #include "../../Library/Common.hlsl"
             #include "../../Library/FullScreenTriangle.hlsl"
@@ -134,7 +135,8 @@ Shader "InfinityPipeline/DeferredShading"
                 LightVisibilityInputs visibility = PrepareLightVisibility(positionWS, receiverNormalWS, viewDepth, sideband.BakedVisibility, pixelCoord,
                     lightChannels, true);
                 LightingResult direct = EvaluateDirectLighting(shading, visibility);
-                float3 specular = EvaluateEnvironmentSpecular(shading, positionWS, pixelCoord, viewDepth, screenSpace);
+                ReflectionReceiver receiver = CreateReflectionReceiver(positionWS, receiverNormalWS, proxy.normalWS, viewDir);
+                float3 specular = EvaluateEnvironmentSpecular(shading, receiver, pixelCoord, viewDepth, screenSpace);
                 float3 indirectDiffuse = GeometryDiffuseColor(shading) * screenSpace.indirectDiffuse.rgb;
                 float alpha = screenSpace.occlusion * (1.0 - saturate(screenSpace.indirectDiffuse.a));
                 return float4(max(0, LightingResultTotal(direct) + specular + indirectDiffuse), alpha);

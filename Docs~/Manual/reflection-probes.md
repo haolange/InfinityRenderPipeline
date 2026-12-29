@@ -4,7 +4,8 @@ Unity's **Reflection Probe** component (Baked, Custom or Realtime) works unchang
 cluster list of their own and blends them per pixel in deferred, forward and translucent shading:
 
 - **Priority**: probes are sorted by **Importance** (higher first), then by volume (smaller first). A pixel takes
-  probes front to back until their weights reach 1; the remainder comes from the atmosphere sky.
+  probes front to back until their weights reach 1.
+  启用反射探针和 Global Illumination 后，未覆盖部分由接收点所在光场提供低频反射。没有光场数据时使用天空。需要清晰倒影的区域仍需反射捕获或 SSR。
 - **Influence**: the probe box (with **Blend Distance** as a fade band) or, with *Infinity Additional Reflection Probe
   Data* → Influence, a sphere of **Sphere Radius** (0 = the largest half extent of the box) or an **Oriented Box** that
   follows the probe's rotation.

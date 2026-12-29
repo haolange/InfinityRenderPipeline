@@ -13,6 +13,22 @@ namespace InfinityTech.Rendering.Reflection
         public bool sphere;
         public float radius;
         public float blendDistance;
+        // Positive for a box bounded by axial rays. A ray reaching this limit has no known surface.
+        public float boundaryRayLimit;
+
+        public static ReflectionInfluence CreateRoomBox(Bounds room, float rayLimit)
+        {
+            Vector3 halfSize = room.extents;
+            float shortest = Mathf.Min(halfSize.x, Mathf.Min(halfSize.y, halfSize.z));
+            return new ReflectionInfluence
+            {
+                center = room.center,
+                rotation = Quaternion.identity,
+                extents = halfSize,
+                blendDistance = Mathf.Min(1.0f, 0.25f * shortest),
+                boundaryRayLimit = rayLimit,
+            };
+        }
     }
 
     // How a reflection ray is corrected before it samples the cube: the proxy it is intersected with and the point the
@@ -87,7 +103,7 @@ namespace InfinityTech.Rendering.Reflection
                     : new Vector4(influence.extents.x + blend, influence.extents.y + blend, influence.extents.z + blend, blend),
                 capture = new Vector4(Vector4.Dot(worldToBox0, capture), Vector4.Dot(worldToBox1, capture), Vector4.Dot(worldToBox2, capture), mode),
                 projection = proxy,
-                parameters = new Vector4(intensity, firstSlice, mipCount - 1, influence.sphere ? 1.0f : 0.0f),
+                parameters = new Vector4(intensity, firstSlice, mipCount - 1, influence.sphere ? 1.0f : -influence.boundaryRayLimit),
             };
         }
     }

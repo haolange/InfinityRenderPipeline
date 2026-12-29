@@ -39,7 +39,8 @@ TranslucentFragmentOutput ShadeTranslucent(SurfaceGeometry geometry, SurfaceData
         SelectMixedLightVisibility(baked.shadowmask), geometry.positionSS, geometry.renderingLayer, false);
     LightingResult direct = EvaluateDirectLighting(shading, visibility);
     float3 diffuse = EvaluateEnvironmentDiffuse(shading, baked, screenSpace) + direct.diffuse + direct.transmission;
-    float3 specular = EvaluateEnvironmentSpecular(shading, geometry.positionWS, geometry.positionSS, geometry.viewDepth, screenSpace) + direct.specular;
+    ReflectionReceiver receiver = CreateBakedReflectionReceiver(baked, receiverNormalWS, surface.normalWS, geometry.viewWS);
+    float3 specular = EvaluateEnvironmentSpecular(shading, receiver, geometry.positionSS, geometry.viewDepth, screenSpace) + direct.specular;
 
     float coverage = saturate(surface.coverage);
     float transmittance = saturate(surface.transmittance);

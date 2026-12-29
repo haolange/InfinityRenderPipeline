@@ -25,7 +25,7 @@ struct ReflectionProbeRecord
     // xyz = projection box half extents or sphere radius in x; w = distance fade-out [0..1), 0 = full visibility.
     float4 projection;
     // x = intensity (HDR decode included); y = first atlas slice, negative when the cube has no slot; z = atlas mip
-    // count - 1; w = 1 sphere influence.
+    // count - 1; w = 1 sphere, 0 box, negative axial ray limit for a bounded box.
     float4 parameters;
 };
 
@@ -40,14 +40,43 @@ float3 ReflectionBoxDirection(ReflectionProbeRecord record, float3 directionWS)
     return float3(dot(record.worldToBox0.xyz, directionWS), dot(record.worldToBox1.xyz, directionWS), dot(record.worldToBox2.xyz, directionWS));
 }
 
-// 1 inside the influence volume, fading to 0 over the blend distance at its border.
-float ReflectionInfluenceWeight(ReflectionProbeRecord record, float3 boxPosition)
+// Preserve the inside fade at open ends and along tangent surfaces. Only the receiving side of a hit
+// face can use the outer band. Test the original point before applying any normal-dependent offset.
+float ReflectionRoomWeight(ReflectionProbeRecord record, float3 boxPosition, float3 normalWS)
 {
-    if (record.parameters.w != 0)
+    float blend = record.extents.w;
+    float3 room = record.extents.xyz - blend;
+    float3 clearance = room - abs(boxPosition);
+    const float reconstructionTolerance = 1e-4;
+    float3 normal = ReflectionBoxDirection(record, normalWS);
+    bool facing = dot(record.capture.xyz - boxPosition, normal) > 0;
+    float closest = min(clearance.x, min(clearance.y, clearance.z));
+    if (facing ? closest < -reconstructionTolerance : closest <= reconstructionTolerance)
+        return 0;
+
+    float3 side = sign(boxPosition);
+    float3 reach = room - side * record.capture.xyz;
+    float3 inward = facing ? saturate(-side * normal) : 0;
+    float3 contact = reach < -record.parameters.w - reconstructionTolerance ? inward : 0;
+
+    float3 distanceToEdge = clearance + contact * blend;
+    return saturate(min(distanceToEdge.x, min(distanceToEdge.y, distanceToEdge.z)) / max(blend, 1e-4));
+}
+
+float ReflectionVolumeWeight(ReflectionProbeRecord record, float3 boxPosition)
+{
+    if (record.parameters.w > 0)
     {
         return SpatialSphereInfluenceWeight(boxPosition, record.extents.x, record.extents.w);
     }
     return SpatialBoxInfluenceWeight(boxPosition, record.extents.xyz, record.extents.w);
+}
+
+float ReflectionInfluenceWeight(ReflectionProbeRecord record, float3 boxPosition, float3 normalWS)
+{
+    if (record.parameters.w < 0)
+        return ReflectionRoomWeight(record, boxPosition, normalWS);
+    return ReflectionVolumeWeight(record, boxPosition);
 }
 
 // The box-space direction the cube is sampled in: the reflection ray intersected with the projection proxy and seen

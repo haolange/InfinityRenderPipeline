@@ -113,7 +113,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_CascadeShadowPass = new CascadeShadowPass(graph, settings, InfinityMeshPasses.Shadow);
                 m_LocalShadowPass = new LocalShadowPass(graph, resources, settings, renderContext.sceneWorld.lights.shadowCache, InfinityMeshPasses.Shadow);
                 m_ShadowMomentPass = new ShadowMomentPass(graph, resources, settings);
-                m_DeferredShadingPass = new DeferredShadingPass(graph, resources, settings);
+                m_DeferredShadingPass = new DeferredShadingPass(graph, resources, settings, renderContext.sceneWorld.globalIllumination);
                 m_EmissivePass = new EmissivePass(graph, settings, InfinityMeshPasses.Emissive);
                 m_ForwardPass = new ForwardPass(graph, settings, InfinityMeshPasses.Forward, renderContext.sceneWorld.globalIllumination);
                 m_SubsurfacePass = new SubsurfacePass(graph, resources, settings);

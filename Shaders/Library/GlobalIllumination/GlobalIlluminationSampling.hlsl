@@ -23,7 +23,8 @@ Texture3D<float4> SRV_ProbeRadianceBlue;
 Texture3D<float4> SRV_ProbeStatic;
 Texture2D<float2> SRV_ProbeDepth;
 
-// The cell that answered a sample (the debug view reads it; receivers do not).
+// An absent cell allows the sky. A resident but unseen cell blocks it.
+#define GI_CELL_ABSENT 0u
 #define GI_CELL_FAST 1u
 #define GI_CELL_BOUNDARY 2u
 #define GI_CELL_UNSEEN 3u
@@ -182,6 +183,16 @@ bool SampleGlobalIllumination(float3 positionWS, float3 normalWS, float3 viewDir
     result.moments.green = SRV_ProbeRadianceGreen.SampleLevel(Global_bilinear_clamp_sampler, uv, 0);
     result.moments.blue = SRV_ProbeRadianceBlue.SampleLevel(Global_bilinear_clamp_sampler, uv, 0);
     return true;
+}
+
+// Low-frequency radiance in the reflection direction (SphericalBasis). A fully occluded cell
+// has zero moments and still owns the residual weight, so it cannot expose the sky.
+bool TryEvaluateFieldRadiance(GlobalIlluminationSample field, float3 direction, out float3 radiance)
+{
+    float4 basis = float4(1.0, 3.0 * direction);
+    radiance = max(float3(dot(field.moments.red, basis), dot(field.moments.green, basis),
+        dot(field.moments.blue, basis)), 0.0);
+    return field.cellClass != GI_CELL_ABSENT;
 }
 
 // E / pi for a normal, never negative (EvaluateProbeMoments).

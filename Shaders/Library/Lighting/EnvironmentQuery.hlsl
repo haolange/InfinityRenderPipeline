@@ -11,7 +11,7 @@
 #include "ReflectionProbes.hlsl"
 
 // The indirect light a shading model may ask for along any direction: diffuse irradiance from the baked source or the
-// sky, specular radiance from the reflection probes and the sky. Screen-space signals are a separate layer
+// sky, specular radiance from captures, the local field and the sky. Screen-space signals are a separate layer
 // (ScreenSpaceLighting.hlsl). Every reader declares the sky here, once.
 
 // AtmosphericLUTPass: the sky's diffuse SH (9 float4) and its GGX-prefiltered cube array (6 slices, mip m holds
@@ -40,10 +40,68 @@ float3 EnvironmentIrradiance(BakedLighting baked, float3 normalWS)
     return HasBakedLighting(baked) ? EvaluateBakedIrradiance(baked, normalWS) : SkyIrradiance(normalWS);
 }
 
-// Specular radiance along a reflection direction: the probes reaching the pixel in priority order, the sky for the rest.
-float3 EnvironmentSpecular(float3 positionWS, float3 reflectionWS, float perceptualRoughness, uint2 positionSS, float viewDepth)
+// Geometric normals select the receiving side of a wall. Material normals steer the reflection ray and bias the field lookup.
+struct ReflectionReceiver
 {
-    return BlendReflectionProbesWithSky(positionWS, reflectionWS, perceptualRoughness, positionSS, viewDepth, SkySpecular(reflectionWS, perceptualRoughness));
+    float3 positionWS;
+    float3 normalWS;
+#if defined(INFINITY_BAKED_GLOBAL_ILLUMINATION)
+    float3 fieldNormalWS;
+    float3 viewWS;
+    bool fieldResolved;
+    GlobalIlluminationSample field;
+#endif
+};
+
+ReflectionReceiver CreateReflectionReceiver(float3 positionWS, float3 normalWS, float3 fieldNormalWS, float3 viewWS)
+{
+    ReflectionReceiver receiver = (ReflectionReceiver)0;
+    receiver.positionWS = positionWS;
+    receiver.normalWS = normalWS;
+#if defined(INFINITY_BAKED_GLOBAL_ILLUMINATION)
+    receiver.fieldNormalWS = fieldNormalWS;
+    receiver.viewWS = viewWS;
+#endif
+    return receiver;
+}
+
+ReflectionReceiver CreateBakedReflectionReceiver(BakedLighting baked, float3 normalWS, float3 fieldNormalWS, float3 viewWS)
+{
+    ReflectionReceiver receiver = CreateReflectionReceiver(baked.positionWS, normalWS, fieldNormalWS, viewWS);
+#if defined(INFINITY_BAKED_GLOBAL_ILLUMINATION)
+    // A lightmap takes precedence over the field in FetchBakedLighting, so it has not queried the field yet.
+    receiver.fieldResolved = baked.source != BAKED_SOURCE_LIGHTMAP;
+    receiver.field = baked.globalIllumination;
+#endif
+    return receiver;
+}
+
+float3 EnvironmentSpecular(inout ReflectionReceiver receiver, float3 reflectionWS, float perceptualRoughness, uint2 positionSS, float viewDepth)
+{
+    float weight = 0;
+    float3 probes = 0;
+#if defined(INFINITY_REFLECTION_PROBES)
+    probes = EvaluateReflectionProbes(receiver.positionWS, receiver.normalWS, reflectionWS, perceptualRoughness, positionSS, viewDepth, weight);
+    if (weight >= 1.0)
+        return probes;
+#endif
+#if defined(INFINITY_BAKED_GLOBAL_ILLUMINATION)
+    // The last visible cube leaving the frustum must not change the source of the residual.
+    if (g_ReflectionProbesEnabled != 0)
+    {
+        if (!receiver.fieldResolved)
+        {
+            SampleGlobalIllumination(receiver.positionWS, receiver.fieldNormalWS, receiver.viewWS, receiver.field);
+            receiver.fieldResolved = true;
+        }
+        float3 localRadiance;
+        if (TryEvaluateFieldRadiance(receiver.field, reflectionWS, localRadiance))
+        {
+            return probes + localRadiance * (1.0 - weight);
+        }
+    }
+#endif
+    return probes + SkySpecular(reflectionWS, perceptualRoughness) * (1.0 - weight);
 }
 
 #endif

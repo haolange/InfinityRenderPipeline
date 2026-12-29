@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 using InfinityTech.Component;
 using InfinityTech.Rendering.GPUResource;
@@ -45,6 +46,47 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             ReflectionProbeRecord sphere = ReflectionRecordPack.Build(influence, projection, 1, 0, 6, 0);
             Assert.AreEqual(2.0f, sphere.capture.w);
             Assert.AreEqual(3.0f, sphere.projection.x, "a sphere proxy without a radius takes the largest extent");
+        }
+
+        [Test]
+        public void RoomInfluence_OnGpu_SeparatesAdjacentRoomsAndFadesOpenEnds()
+        {
+            ReflectionProbeRecord Room(Vector3 center)
+            {
+                var room = new Bounds(center, new Vector3(4, 4, 12));
+                ReflectionInfluence influence = ReflectionInfluence.CreateRoomBox(room, 8);
+                var projection = new ReflectionProjection
+                {
+                    proxy = EReflectionProjectionProxy.Box,
+                    boxExtents = room.extents,
+                    captureWS = center - 2 * Vector3.forward,
+                };
+                return ReflectionRecordPack.Build(influence, projection, 1, 0, 6, 0);
+            }
+
+            ReflectionProbeRecord left = Room(2 * Vector3.forward);
+            ReflectionProbeRecord right = Room(2 * Vector3.forward + 4 * Vector3.right);
+            Assert.AreEqual(new Vector4(2, 2, 6, 0), left.projection);
+            Assert.AreEqual(new Vector4(2.5f, 2.5f, 6.5f, 0.5f), left.extents);
+
+            var shader = AssetDatabase.LoadAssetAtPath<ComputeShader>(
+                "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/Compute_ReflectionInfluenceContract.compute");
+            int kernel = shader.FindKernel("EvaluateContract");
+            using var records = new ComputeBuffer(2, System.Runtime.InteropServices.Marshal.SizeOf<ReflectionProbeRecord>());
+            using var weights = new ComputeBuffer(7, sizeof(float) * 4);
+            records.SetData(new[] { left, right });
+            shader.SetBuffer(kernel, "SRV_Records", records);
+            shader.SetBuffer(kernel, "UAV_Weights", weights);
+            shader.Dispatch(kernel, 1, 1, 1);
+            var results = new Vector4[7];
+            weights.GetData(results);
+            Assert.AreEqual(new Vector4(1, 0, 0, 1), results[0], "shared wall receives only from the facing room");
+            Assert.AreEqual(new Vector4(0, 0, 0, 1), results[1], "outside, tangent and floor contact");
+            Assert.That(Vector4.Distance(new Vector4(0, 0.5f, 0.5f, 1), results[2]), Is.LessThan(0.0002f), "open end, inner fades and reconstruction tolerance");
+            Assert.AreEqual(Vector4.zero, results[3], "back faces stay dark throughout the reconstruction tolerance");
+            Assert.AreEqual(Vector4.zero, results[4], "absent field permits sky");
+            Assert.AreEqual(new Vector4(0, 0, 0, 1), results[5], "a hidden cell cannot expose sky");
+            Assert.AreEqual(new Vector4(1.75f, 1, 0, 1), results[6], "directional radiance with nonnegative channels");
         }
 
         [Test]

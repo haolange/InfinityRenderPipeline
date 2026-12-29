@@ -238,14 +238,17 @@ namespace InfinityTech.Rendering.SceneModules
                     continue;
                 }
                 ReflectionCaptureRecord record = ReadCaptureRecord(capture);
+                Bounds room = default;
+                room.SetMinMax(new Vector3(record.boxMinX, record.boxMinY, record.boxMinZ),
+                    new Vector3(record.boxMaxX, record.boxMaxY, record.boxMaxZ));
                 m_ReflectionCubes.Add(new ReflectionCubeSource
                 {
                     contentId = m_SlotContents[slot],
                     cubeArray = m_SlotTexturesHandle[slot].texture.rt,
                     version = (uint)m_ReflectionSchedule.LastCompleted(slot),
                     capturePosition = new Vector3(record.centerX, record.centerY, record.centerZ),
-                    boxMin = new Vector3(record.boxMinX, record.boxMinY, record.boxMinZ),
-                    boxMax = new Vector3(record.boxMaxX, record.boxMaxY, record.boxMaxZ),
+                    projectionExtents = room.extents,
+                    influence = ReflectionInfluence.CreateRoomBox(room, ReflectionCaptureRecord.RayLimit),
                 });
             }
             m_Counters.reflectionCapturesPublished = m_ReflectionCubes.Count;

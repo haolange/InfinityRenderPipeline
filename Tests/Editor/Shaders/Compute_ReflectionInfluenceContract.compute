@@ -1,0 +1,44 @@
+#pragma kernel EvaluateContract
+#include "../../../Shaders/Library/GlobalIllumination/GlobalIlluminationSampling.hlsl"
+
+#include "../../../Shaders/Library/Lighting/ReflectionProjection.hlsl"
+
+StructuredBuffer<ReflectionProbeRecord> SRV_Records;
+RWStructuredBuffer<float4> UAV_Weights;
+
+float Weight(uint index, float3 positionWS, float3 normalWS)
+{
+    ReflectionProbeRecord probe = SRV_Records[index];
+    return ReflectionInfluenceWeight(probe, ReflectionBoxPosition(probe, positionWS), normalWS);
+}
+
+[numthreads(1, 1, 1)]
+void EvaluateContract()
+{
+    float3 wall = float3(2, 0, 0);
+    float3 right = float3(1, 0, 0);
+    float3 up = float3(0, 1, 0);
+    UAV_Weights[0] = float4(Weight(0, wall, -right), Weight(0, wall, right),
+        Weight(1, wall, -right), Weight(1, wall, right));
+    UAV_Weights[1] = float4(Weight(0, wall + right * 0.001, -right), Weight(1, wall - right * 0.001, right),
+        Weight(0, wall, up), Weight(0, -2 * up, up));
+    UAV_Weights[2] = float4(Weight(0, float3(0, 0, 8), float3(0, 0, -1)),
+        Weight(0, float3(0, 0, 7.75), float3(0, 0, -1)), Weight(0, wall - right * 0.25, up),
+        Weight(0, wall + right * 0.00005, -right));
+    UAV_Weights[3] = float4(Weight(0, wall - right * 0.00005, right), Weight(1, wall + right * 0.00005, -right),
+        Weight(0, wall + right * 0.00005, right), Weight(1, wall - right * 0.00005, -right));
+
+    GlobalIlluminationSample field = (GlobalIlluminationSample)0;
+    float3 radiance;
+    bool available = TryEvaluateFieldRadiance(field, right, radiance);
+    UAV_Weights[4] = float4(radiance, available ? 1 : 0);
+    field.cellClass = GI_CELL_UNSEEN;
+    available = TryEvaluateFieldRadiance(field, right, radiance);
+    UAV_Weights[5] = float4(radiance, available ? 1 : 0);
+    field.cellClass = GI_CELL_BOUNDARY;
+    field.moments.red = float4(1, 0.25, 0, 0);
+    field.moments.green = float4(1, 0, 0.25, 0);
+    field.moments.blue = float4(1, -0.5, 0, 0);
+    available = TryEvaluateFieldRadiance(field, right, radiance);
+    UAV_Weights[6] = float4(radiance, available ? 1 : 0);
+}

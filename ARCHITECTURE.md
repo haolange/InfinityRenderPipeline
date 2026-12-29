@@ -1133,6 +1133,9 @@ With a transport budget, hardware ray tracing traces the gather sources of chang
 
 - **Surfaces** sample it in `FetchBakedLighting` under `GLOBAL_ILLUMINATION_L1`, in the place of the probe volumes, from the first committed frame on (`fieldPublished`). A Fast cell is one hardware sample. A Boundary cell weights its corners by validity, the cell's walls, depth moments and facing (`ProbeInterpolation` is the reference), and yields nothing when no corner may be seen. A position outside the published pages goes on to the light probes and the sky.
 - **Reflections**: the bake places captures and binds each texel to a surfel. Up to 32 near the viewers are relit from the surfel radiance the gather reads, and enter the probe atlas as `ReflectionCubeSource`s below every authored probe.
+  - 烘焙记录保存六条轴向射线确定的房间边界。Projection Box 沿用这个边界做视差校正。`GlobalIlluminationModule` 发布时独立构造 Influence Box，混合带宽取最短半轴的四分之一，上限 1 m。普通探针和 Raster Reflection Volume 保留原有衰减。
+  - `ReflectionRoomWeight` 先按原始接收点裁剪，剔除和着色都只允许 0.1 mm 的深度重建误差。只有射线命中、朝向房间内部且面向捕获点的表面能按法线分量使用外侧混合带。射程终点和切向表面保持内侧衰减。六条射线无法描述盒内额外的隔断或任意斜墙。
+  - 盒面判定用几何法线，反射方向和光场采样偏移沿用着色法线。启用反射时，`EnvironmentSpecular` 用接收点光场沿反射方向的低频辐亮度补足剩余权重，即使视锥中没有探针。Forward 和 Translucent 复用已有采样，Deferred 和有光照贴图的表面按需查询。被墙完全遮住的单元返回零，无光场数据或关闭反射探针时才用天空。
 
 ### Contracts
 

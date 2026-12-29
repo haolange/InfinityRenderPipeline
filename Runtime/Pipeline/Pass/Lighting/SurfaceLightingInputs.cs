@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.LightPipeline;
+using InfinityTech.Rendering.SceneModules;
 
 namespace InfinityTech.Rendering.Pipeline
 {
@@ -61,7 +62,7 @@ namespace InfinityTech.Rendering.Pipeline
         public RGTextureHandle shadingLookupHandle;
         public RGTextureHandle preIntegratedSkinHandle;
         public RGBufferHandle diffusionProfilesHandle;
-        // Set by a pass whose surfaces fetch baked lighting (Forward, Translucent); inactive otherwise.
+        // Forward and translucent fetch the field for diffuse. Deferred only needs it for uncovered specular.
         public GlobalIlluminationInputs globalIllumination;
         // The renderer's baked lighting (forward and translucent).
         public bool directionalLightmap;
@@ -69,7 +70,8 @@ namespace InfinityTech.Rendering.Pipeline
         public Vector4 mixedLightChannels;
         public int hasProbes;
 
-        internal static SurfaceLightingInputs Query(RGBuilder graph, in ViewContext context, ESurfaceLightingConsumer consumer)
+        internal static SurfaceLightingInputs Query(RGBuilder graph, in ViewContext context, ESurfaceLightingConsumer consumer,
+            GlobalIlluminationModule globalIllumination)
         {
             bool opaque = consumer != ESurfaceLightingConsumer.Translucent;
             bool contact = opaque && context.features.ShouldRecord(EFrameFeature.ContactShadow);
@@ -90,6 +92,10 @@ namespace InfinityTech.Rendering.Pipeline
                 skyPrefilterHandle = graph.scoper.QueryTexture(InfinityShaderIDs.AtmosphereGGXPrefilter),
                 shadingLookupHandle = graph.scoper.QueryTexture(InfinityShaderIDs.ShadingLookup),
             };
+            if (consumer != ESurfaceLightingConsumer.Deferred || context.reflections.ProbesEnabled)
+            {
+                inputs.globalIllumination = GlobalIlluminationInputs.Query(graph, globalIllumination);
+            }
             inputs.hasAnalyticShadow = inputs.analyticShadows.active && context.frameSettings.IsEnabled(EFrameSetting.AnalyticShadow);
             if (inputs.hasOcclusion)
             {

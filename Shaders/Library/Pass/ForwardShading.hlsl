@@ -30,7 +30,8 @@ ForwardFragmentOutput ShadeForward(SurfaceGeometry geometry, SurfaceData surface
         SelectMixedLightVisibility(baked.shadowmask), geometry.positionSS, geometry.renderingLayer, true);
     LightingResult direct = EvaluateDirectLighting(shading, visibility);
     float3 indirectDiffuse = EvaluateEnvironmentDiffuse(shading, baked, screenSpace);
-    float3 specular = EvaluateEnvironmentSpecular(shading, geometry.positionWS, geometry.positionSS, geometry.viewDepth, screenSpace);
+    ReflectionReceiver receiver = CreateBakedReflectionReceiver(baked, receiverNormalWS, surface.normalWS, geometry.viewWS);
+    float3 specular = EvaluateEnvironmentSpecular(shading, receiver, geometry.positionSS, geometry.viewDepth, screenSpace);
     float3 color = max(surface.emission + indirectDiffuse + LightingResultTotal(direct) + specular, 0);
 
     ForwardFragmentOutput output;

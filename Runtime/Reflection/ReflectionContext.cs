@@ -42,7 +42,7 @@ namespace InfinityTech.Rendering.Reflection
         // xyz = projection half extents (sphere: radius in x); w = distance fade-out [0..1), 0 = full visibility.
         public Vector4 projection;
         // x = intensity (HDR decode multiplier); y = first atlas slice, negative without a slot; z = atlas mip count - 1;
-        // w = 1 sphere influence.
+        // w = 1 sphere, 0 box, negative axial ray limit for a bounded box.
         public Vector4 parameters;
 
         // Exact, like GetHashCode (Vector4 == compares within 1e-5).
@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.Reflection
         public Vector4 clusterParams;
         public Vector4 zSliceParams;
         public int probeCount;
-        public int padding0;
+        public int probesEnabled;
         public int padding1;
         public int padding2;
     }
@@ -129,6 +129,7 @@ namespace InfinityTech.Rendering.Reflection
             m_BlendComparison = CompareAdmittedForBlending;
         }
 
+        internal bool ProbesEnabled { get; private set; }
         internal int ProbeCount => m_Probes.Count;
         internal int RasterReflectionCount => m_RasterReflectionCount;
         internal int ClusterCount => m_ClusterIndex.ClusterCount;
@@ -165,9 +166,6 @@ namespace InfinityTech.Rendering.Reflection
         private static int CompareAdmittedForBlending(AdmittedProbe a, AdmittedProbe b)
             => ReflectionProbePriority.Compare(a.importance, a.volume, b.importance, b.volume);
 
-        // The fade band of a produced cube: a quarter of its smallest half extent, at most 1 m, inside its box.
-        private const float ProducedBlendLimit = 1.0f;
-
         /// <param name="producedCubes">Cubes other modules produced (global illumination's relit captures), admitted with the probes.</param>
         internal void Build(
             ReflectionProbeAtlas atlas,
@@ -195,7 +193,8 @@ namespace InfinityTech.Rendering.Reflection
             m_ClusterIndex.BeginBuild(safeScreen, near, far, ClusterTileSize, ClusterZSlices);
 
             NativeArray<VisibleReflectionProbe> visible = cullingResults.visibleReflectionProbes;
-            if (atlas != null && atlas.Enabled)
+            ProbesEnabled = atlas != null && atlas.Enabled;
+            if (ProbesEnabled)
             {
                 // Stage 1: Distance fade cull, frustum projection, and camera-centric admission ranking so distant
                 // tiny probes never starve nearby or enclosing probes when slots are contended.
@@ -267,10 +266,13 @@ namespace InfinityTech.Rendering.Reflection
                 for (int i = 0; i < producedCubes.Count; ++i)
                 {
                     ReflectionCubeSource cube = producedCubes[i];
-                    var bounds = new Bounds((cube.boxMin + cube.boxMax) * 0.5f, cube.boxMax - cube.boxMin);
-                    Vector3 halfExtents = bounds.extents;
-                    float blend = Mathf.Min(ProducedBlendLimit, 0.25f * Mathf.Min(halfExtents.x, Mathf.Min(halfExtents.y, halfExtents.z)));
-                    SpatialBounds influenceBounds = SpatialVolume.CreateBox(bounds.center, Quaternion.identity, halfExtents).ComputeWorldBounds();
+                    ReflectionInfluence influence = cube.influence;
+                    var bounds = new Bounds(influence.center, 2.0f * influence.extents);
+                    // ReflectionRoomWeight clips the outer band before shading. Only depth reconstruction
+                    // tolerance can extend support past a face, including for off-screen atlas admission.
+                    const float reconstructionTolerance = 1e-4f;
+                    Vector3 outer = influence.extents + Vector3.one * reconstructionTolerance;
+                    SpatialBounds influenceBounds = SpatialVolume.CreateBox(influence.center, influence.rotation, outer).ComputeWorldBounds();
                     if (!SpatialProjection.TryProjectBoundsToTileRect(in influenceBounds, in worldToView, in gpuProjection,
                         orthographic, near, safeScreen, ClusterTileSize, out int4 rect, out float2 depthRange))
                     {
@@ -285,10 +287,6 @@ namespace InfinityTech.Rendering.Reflection
                         importance = 0,
                         sqrDistance = sqrDistance,
                         volume = ReflectionProbePriority.Volume(bounds),
-                        blend = blend,
-                        center = bounds.center,
-                        extents = halfExtents - Vector3.one * blend,
-                        rotation = Quaternion.identity,
                         rect = rect,
                         depthRange = depthRange
                     });
@@ -383,8 +381,7 @@ namespace InfinityTech.Rendering.Reflection
             }
         }
 
-        // A produced cube's atlas slot (filtered again when its version changes) and its record: box influence with the fade
-        // band inside, projected onto the whole box from its capture position.
+        // A produced cube's atlas slot is filtered again when its version changes.
         private static bool TryAdmitProduced(ReflectionProbeAtlas atlas, in ReflectionCubeSource cube, in ProbeCandidate candidate, int frame, out AdmittedProbe admitted)
         {
             admitted = default;
@@ -393,39 +390,32 @@ namespace InfinityTech.Rendering.Reflection
             {
                 return false;
             }
-            var influence = new ReflectionInfluence
-            {
-                center = candidate.center,
-                rotation = Quaternion.identity,
-                extents = candidate.extents,
-                blendDistance = candidate.blend,
-            };
             var projection = new ReflectionProjection
             {
                 proxy = EReflectionProjectionProxy.Box,
-                autoProjects = true,
-                boxExtents = candidate.extents + Vector3.one * candidate.blend,
+                boxExtents = cube.projectionExtents,
                 captureWS = cube.capturePosition,
             };
             admitted = new AdmittedProbe
             {
                 importance = candidate.importance,
                 volume = candidate.volume,
-                record = ReflectionRecordPack.Build(influence, projection, 1.0f, slot * 6, atlas.MipCount, 0.0f),
+                record = ReflectionRecordPack.Build(cube.influence, projection, 1.0f, slot * 6, atlas.MipCount, 0.0f),
                 rect = candidate.rect,
                 depthRange = candidate.depthRange
             };
             return true;
         }
 
-        internal ReflectionUniform ResolveUniform(bool enabled)
+        internal ReflectionUniform ResolveUniform(bool hasProbeAtlas)
         {
             SpatialClusterGridDesc grid = m_ClusterIndex.Grid;
             return new ReflectionUniform
             {
                 clusterParams = grid.clusterParams,
                 zSliceParams = grid.zSliceParams,
-                probeCount = enabled ? m_Probes.Count : 0
+                probeCount = hasProbeAtlas ? m_Probes.Count : 0,
+                probesEnabled = ProbesEnabled ? 1 : 0
             };
         }
 

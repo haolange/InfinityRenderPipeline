@@ -89,7 +89,7 @@ Shader "InfinityPipeline/RasterReflection"
                 float rawDepth = SRV_DepthTexture.Load(int3(pixelCoord, 0));
                 float3 positionWS = GetWorldSpacePos(GetNDCPos(screenUV, rawDepth), Matrix_InvViewFlipYJitterProj);
                 float3 boxPosition = ReflectionBoxPosition(volume, positionWS);
-                float coverage = ReflectionInfluenceWeight(volume, boxPosition);
+                float coverage = ReflectionVolumeWeight(volume, boxPosition);
                 clip(coverage - 1e-4);
 
                 SurfaceProxy surface = DecodeSurfaceProxy(pixelCoord, SRV_GBufferTextureA, SRV_GBufferTextureB);

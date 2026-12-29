@@ -195,7 +195,7 @@ float3 EvaluateEnvironmentDiffuse(ShadingData shading, BakedLighting baked, Scre
 }
 
 // positionSS and viewDepth select the reflection probe cluster.
-float3 EvaluateEnvironmentSpecular(ShadingData shading, float3 positionWS, uint2 positionSS, float viewDepth, ScreenSpaceLighting screenSpace)
+float3 EvaluateEnvironmentSpecular(ShadingData shading, ReflectionReceiver receiver, uint2 positionSS, float viewDepth, ScreenSpaceLighting screenSpace)
 {
     float3 reflectionNormal = shading.N;
 #if defined(_ANISOTROPY)
@@ -206,22 +206,22 @@ float3 EvaluateEnvironmentSpecular(ShadingData shading, float3 positionWS, uint2
     float3 R = reflect(-shading.V, reflectionNormal);
     float roughness = shading.base.perceptualRoughness;
     float3 baseAlbedo = SpecularAlbedo(shading.splitSum, shading.base.fresnel0, shading.base.fresnel90) * shading.energyCompensation;
-    float3 specular = ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(positionWS, R, roughness, positionSS, viewDepth), roughness, shading.NoV) * baseAlbedo;
+    float3 specular = ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(receiver, R, roughness, positionSS, viewDepth), roughness, shading.NoV) * baseAlbedo;
 #if defined(_MULTILOBE)
     float secondRoughness = shading.secondLobe.perceptualRoughness;
     float3 secondAlbedo = SpecularAlbedo(shading.secondSplitSum, shading.base.fresnel0, shading.base.fresnel90) * shading.secondEnergyCompensation;
-    float3 secondSpecular = ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(positionWS, R, secondRoughness, positionSS, viewDepth), secondRoughness, shading.NoV) * secondAlbedo;
+    float3 secondSpecular = ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(receiver, R, secondRoughness, positionSS, viewDepth), secondRoughness, shading.NoV) * secondAlbedo;
     specular = lerp(specular, secondSpecular, shading.surface.secondLobeMix);
 #endif
     specular *= shading.baseTransmittance;
 #if defined(_COATING)
     float3 coatR = reflect(-shading.V, shading.N);
     float coatRoughness = shading.coat.perceptualRoughness;
-    specular += ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(positionWS, coatR, coatRoughness, positionSS, viewDepth), coatRoughness, shading.NoV) * shading.coatAlbedo;
+    specular += ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(receiver, coatR, coatRoughness, positionSS, viewDepth), coatRoughness, shading.NoV) * shading.coatAlbedo;
 #endif
 #if defined(_SHEEN)
     float sheenRoughness = sqrt(shading.sheenAlpha);
-    specular += ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(positionWS, R, sheenRoughness, positionSS, viewDepth), sheenRoughness, shading.NoV)
+    specular += ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(receiver, R, sheenRoughness, positionSS, viewDepth), sheenRoughness, shading.NoV)
         * shading.surface.sheenColor * shading.sheenAlbedo;
 #endif
     return specular;

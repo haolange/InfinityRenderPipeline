@@ -257,12 +257,13 @@ namespace InfinityTech.Rendering.GlobalIllumination
 
     /// <summary>
     /// A relit reflection capture: where it was captured, the first of its 6 x reflectionResolution^2 texel bindings (face,
-    /// row, column order) and its box, which is both its influence and its projection proxy: per axis direction, the nearest
-    /// surface within ReflectionPlacement.InfluenceRadius. Read by the module only.
+    /// row, column order) and its projection box. A face at the ray limit does not establish a wall.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct ReflectionCaptureRecord
     {
+        public const float RayLimit = 8.0f;
+
         public float centerX, centerY, centerZ;
         public uint bindingBase;
         public float boxMinX, boxMinY, boxMinZ;

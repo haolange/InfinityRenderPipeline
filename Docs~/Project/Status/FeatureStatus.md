@@ -54,7 +54,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Decals: DBuffer, GBuffer and clustered | Image 2026-12-09 `a27ddee4` | Image 2026-12-06 | |
 | Light shapes, units and Inspector | Image 2026-11-25 | Tests, two failures | HDRP window comparison. Prefab partial Apply and Revert, reentrant Undo rollback, Undo of the first Scene handle edit. Half-ULP decoding of `RG16F` normals |
 | `InfinityAdditionalLightData` as the only light | Static | Static | The image of each light type is unchanged. `Tools/AssetUpgrade~` on the Example project, a second Apply without changes. `Tests/Editor/Fixtures/LightInspector.prefab` still holds the old fields |
-| Global Illumination: bake, solver, visibility, runtime transport, reflections | Image 2026-12-28 `83fa7462`: GI 259/259; five Standard payload 5 fixtures, Shadow Map; held occluder in Edit and Play | Static | Hardware RT transport and owner matching, other checks in the GI log, explicit Graphics Settings migration |
+| Global Illumination: bake, solver, visibility, runtime transport, reflections | Image 2026-12-28 `83fa7462`: GI 259/259; five Standard payload 5 fixtures, Shadow Map; held occluder in Edit and Play | Image 2026-12-29 仅反射：`Scene_Spazon_Dynamic` 固定机位 A/B、SSR 开关对照、光场补偿与共墙 GPU 测试。其他项 Static | Hardware RT transport and owner matching, other checks in the GI log, explicit Graphics Settings migration |
 | Lightmapper delegate | Image 2026-10-23 | — | |
 | Light cookies and IES | Image 2026-11-15 `10d2360` | Tests | |
 | Clustered light list | Image 2026-11-17 | Tests | |

@@ -78,8 +78,7 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.hasSideband = hasSideband;
                     passData.meshDrawListHandle = passHandle.UseMeshDrawList(forwardMeshDrawListHandle);
                     passData.rendererListHandle = passHandle.UseRendererList(forwardRendererListHandle);
-                    SurfaceLightingInputs lighting = SurfaceLightingInputs.Query(m_RGBuilder, context, ESurfaceLightingConsumer.Forward);
-                    lighting.globalIllumination = GlobalIlluminationInputs.Query(m_RGBuilder, m_GlobalIllumination);
+                    SurfaceLightingInputs lighting = SurfaceLightingInputs.Query(m_RGBuilder, context, ESurfaceLightingConsumer.Forward, m_GlobalIllumination);
                     lighting.Read(passHandle);
                     passData.lighting = lighting;
                     passData.bindDBuffer = context.features.IsProduced(EFrameFeature.DBuffer);

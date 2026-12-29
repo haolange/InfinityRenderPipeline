@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace InfinityTech.Rendering.GlobalIllumination.Editor
 {
-    // A placed reflection capture: its page, center, box (influence and projection proxy) and per-texel bindings (6 faces x
+    // A placed reflection capture: its page, center, projection box and per-texel bindings (6 faces x
     // resolution^2).
     public sealed class BakeReflectionCapture
     {
@@ -26,7 +26,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
     /// </summary>
     public static class ReflectionPlacement
     {
-        public const float InfluenceRadius = 8.0f;
+        public const float InfluenceRadius = ReflectionCaptureRecord.RayLimit;
         private const float TexelReach = 4.0f * InfluenceRadius;
         private const double MinimumGain = 0.1;
 

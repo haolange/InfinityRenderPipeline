@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.GPUResource;
+using InfinityTech.Rendering.SceneModules;
 
 namespace InfinityTech.Rendering.Pipeline
 {
@@ -34,9 +35,12 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly InfinityRenderPipelineResources m_Resources;
         private readonly InfinityRenderPipelineAsset.Settings m_Settings;
         private readonly Material m_Material;
+        private readonly GlobalIlluminationModule m_GlobalIllumination;
 
-        internal DeferredShadingPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings)
+        internal DeferredShadingPass(RGBuilder graph, InfinityRenderPipelineResources resources,
+            in InfinityRenderPipelineAsset.Settings settings, GlobalIlluminationModule globalIllumination)
         {
+            m_GlobalIllumination = globalIllumination;
             m_RGBuilder = graph;
             m_Resources = resources;
             m_Settings = settings;
@@ -95,7 +99,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             passData.gBufferAHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferA));
             passData.gBufferBHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferB));
-            SurfaceLightingInputs lighting = SurfaceLightingInputs.Query(m_RGBuilder, context, ESurfaceLightingConsumer.Deferred);
+            SurfaceLightingInputs lighting = SurfaceLightingInputs.Query(m_RGBuilder, context, ESurfaceLightingConsumer.Deferred, m_GlobalIllumination);
             lighting.Read(passHandle);
             passData.lighting = lighting;
 

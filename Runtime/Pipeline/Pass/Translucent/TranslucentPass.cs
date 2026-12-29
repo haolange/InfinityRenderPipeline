@@ -197,8 +197,7 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.colorPyramidHandle = passHandle.ReadTexture(colorPyramidHandle);
                 }
                 passData.translucentDepthHandle = passHandle.ReadTexture(translucentDepthHandle);
-                SurfaceLightingInputs lighting = SurfaceLightingInputs.Query(m_RGBuilder, context, ESurfaceLightingConsumer.Translucent);
-                lighting.globalIllumination = GlobalIlluminationInputs.Query(m_RGBuilder, m_GlobalIllumination);
+                SurfaceLightingInputs lighting = SurfaceLightingInputs.Query(m_RGBuilder, context, ESurfaceLightingConsumer.Translucent, m_GlobalIllumination);
                 lighting.Read(passHandle);
                 passData.lighting = lighting;
 
