@@ -5,8 +5,12 @@
 Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/Project/Status/FeatureStatus.md). Historical upgrade records are archived under Docs~/Record/History.
 
 ### Changed
+- `InfinityAdditionalLightData` is the only light: it owns shape, color, intensity, range, angles, shadow settings, cookie and caster layers, and mirrors them to the native `Light`. A `Light` without it is not rendered; the Wizard and `Tools/AssetUpgrade~` add it with the light's current values.
+- The sky ambient is energy-exact: under a uniform sky of radiance L a white surface reflects L. It is about 2.6 times dimmer than before.
+- The ray tracing scene is built in a frame-scope graph before the first camera when global illumination traces it, and carries an instance record, a transform and its geometry per instance.
+- The composition compiler is version 6: surfaces gain the `RasterSurfelCapturePass` that global illumination evaluates materials with. Every `.infinityshader` imports again.
 - Feature status is one table of current state per feature and API instead of a measurement diary. The dated sections moved unchanged to `Docs~/Record/History/FeatureStatus-log-2026-12-23.md`; a new result replaces its cell, and `static_check docsize` (formerly `agentsize`) bounds the page.
-- Every C# type and member states its access modifier, as `Docs~/Project/Style/Type.md` requires. The modifiers are the ones C# already applied, so no accessibility, serialized field or behavior changes; `static_check accessmodifier` rejects a new omission. `ShaderCompositionCompiler.Version` is 5 because its sources changed; the generated ShaderLab is the same, and Unity reimports every composition once.
+- Every C# type and member states its access modifier, as `Docs~/Project/Style/Type.md` requires. The modifiers are the ones C# already applied, so no accessibility, serialized field or behavior changes; `static_check accessmodifier` rejects a new omission. The composition compiler's sources changed with it; its ShaderLab did not.
 - Living documents quote only names the package contains: `static_check docsymbols` checks the identifiers and paths of AGENTS, ARCHITECTURE, README, the Manual and Style. The four CLI start commands with a `requestPath` name the request type in their description.
 - A local light's receiver view-depth shadow fade uses that light's shadow distance (`LightRecord.misc.w`, `LightShadowDistance`); with no per-light distance it is the asset's, as before.
 - Shadow visibility takes the receiver's geometric facet normal: `PrepareLightVisibility` takes `receiverNormalWS`, `DirectionalLightVisibility` and `LocalLightVisibility` no longer take a shadow normal, and shading models no longer declare `ShadowNormal`. Custom shading models and shaders that call these functions must follow.
@@ -128,6 +132,8 @@ Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/
 - Target development refresh/capture tools by explicit project/process. Refresh invokes public AssetDatabase through Unity CLI, with no cross-session UI fallback; temporary native capture compiler caches are cleaned on exit.
 
 ### Added
+- Global Illumination (RP Asset, Light Probe System): surfaces relit every frame from the current lights, the sky and their own bounces, read by every surface without a lightmap. Volumes are baked in the Editor; on hardware ray tracing the transport also follows moving geometry and pages without a bake are synthesized. See `Docs~/Manual/global-illumination.md`.
+- Offline gates: `Tools/GlobalIllumination~` runs the engine-free core and baker tests, and `Tools/SemanticCheck~` compiles the package's C# without Unity.
 - Local Shadow Atlas Height on the pipeline asset: the per-frame local shadow atlas may be rectangular (e.g., `8192 × 4096`). Tile tiers follow the shorter side. The default, `Same As Width`, keeps existing assets square and renders them unchanged. Width now offers 8192.
 - The Scene view renders at the super-resolution render scale like Game cameras; gizmos and wireframe stay at display resolution.
 - Per-light shadow distance: `InfinityAdditionalLightData.shadowDistance` (Light → Shadows, Lighting Explorer column). 0 follows the asset's Shadow Distance; a local light may set a shorter or longer one, and its shadow fades over the last 10% of it. Culling reaches the longest local distance in use.
@@ -259,6 +265,7 @@ Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/
 - The `redundantparam` static check: a pass receives its dependencies in its constructor.
 
 ### Fixed
+- A `MeshComponent` whose `Mobility` changed without moving kept its static or dynamic ray tracing mask and record until another structural change. A change of mobility now advances `structuralRevision`.
 - Changing the `Mobility` of a `MeshComponent` that does not move, from a script, stopped every camera with "Transform revision advanced without dirty slot data" until some mesh moved, was added or was removed. Registering or unregistering a dynamic entity advanced `transformRevision` although no pose had changed; it no longer does. A component that moves and turns Static in one frame now keeps that move instead of the pose of the frame before.
 - A failed GPU buffer allocation while mesh transforms grew left the current version marked up to date with its buffers already returned to the pool, so later frames read buffers the pool could hand out again. The version now changes only after every buffer is acquired, and the next frame retries.
 - In Quality > Shadowmask mode, renderers marked Static Shadow Caster cast no shadow from Mixed local lights and from Mixed directional lights past the second, although those lights read no shadowmask. Only a light whose baked visibility is read now leaves them out of its realtime shadow map.
@@ -410,7 +417,7 @@ Verification state is recorded in [Docs~/Project/Status/FeatureStatus.md](Docs~/
 - RuntimeTextures: the three blue-noise Sobol textures (imported uncompressed, single channel).
 - Reflection probe captures and preview cameras rendered the active Rendering Debugger view (a baked probe kept it).
 - A release player recorded no frame: `ProfilingSampler.Get` returns null outside development builds, and adding a render-graph pass read the sampler's name, so the first recorded pass of each camera threw. Passes now take their name from the sampler only when it exists, and a null sampler opens and closes no profiling scope.
-- Release player scripts did not compile: light shape code read `Light.areaSize`, `Light.shadowAngle` and `Light.lightmapBakeType`, which exist only in the Editor. A player now writes only `type` and `shapeRadius`, and a player build freezes each scene light's Editor-derived shape into its `InfinityAdditionalLightData` (`LightShapeBuildProcessor`), so scene lights render the same in the Editor and the player.
+- Release player scripts did not compile: light shape code read `Light.areaSize`, `Light.shadowAngle` and `Light.lightmapBakeType`, which exist only in the Editor. A player now writes only `type` and `shapeRadius`, and renders the shape its `InfinityAdditionalLightData` stores.
 - Ground-truth ambient occlusion produced zero in the pipeline, and deferred indirect lighting was multiplied by that zero. Its parameters are now one bound record (`OcclusionParameters`) and GTAO produces occlusion. Which step of the earlier per-member parameter path lost the values was not isolated.
 - The atmosphere caches were reused after a change they depend on: the aerial-perspective volume after a camera turned in place or changed field of view, and every atmosphere table after the sun's illuminance changed or the sun was removed. The view key now includes the view direction and projection, and both keys include the sun illuminance.
 

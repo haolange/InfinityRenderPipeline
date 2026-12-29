@@ -450,6 +450,8 @@ namespace InfinityTech.Component
             {
                 flags |= EMeshEntityFlags.CastShadow;
             }
+            // Static and moving geometry take part in global illumination: a bake cooks the static, the runtime producers see
+            // both (a moving occluder restales only the visibility runs whose light it can shadow).
             if (affectIndirectLighting)
             {
                 flags |= EMeshEntityFlags.AffectIndirect;
@@ -463,7 +465,8 @@ namespace InfinityTech.Component
                 layerMask = 1 << gameObject.layer,
                 sceneCullingMask = SceneCullingMask,
                 renderingLayerMask = (uint)renderingLayer,
-                flags = flags
+                flags = flags,
+                ownerId = UnityEntityId.ToUInt64(this)
             };
         }
 

@@ -26,6 +26,9 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly CameraStateTable cameras;
         // The scene wind (SceneWorld.wind), uploaded once per render call for every camera.
         internal readonly UniformBuffer<WindUniform> windUniform;
+        // The global illumination constants (SceneWorld.globalIllumination), uploaded once per render call before the
+        // frame-scope graph; receivers and the solver read them.
+        internal readonly UniformBuffer<GlobalIllumination.GlobalIlluminationUniform> globalIlluminationUniform;
         // Pipeline-wide frame transactions in completion order; camera-owned ones live in CameraFrameState.
         internal readonly IFrameTransaction[] frameTransactions;
 
@@ -36,7 +39,8 @@ namespace InfinityTech.Rendering.Pipeline
             try
             {
                 resourcePool = new ResourcePool();
-                sceneWorld = new SceneWorld(resourcePool, meshDrawShader, capabilities.meshPasses, capabilities.shadowCasterPass);
+                sceneWorld = new SceneWorld(resourcePool, meshDrawShader, capabilities.meshPasses, capabilities.shadowCasterPass,
+                    settings.globalIllumination, settings.supportGlobalIllumination);
                 graph = new RGBuilder("RenderGraph", resourcePool, capabilities.asyncCompute && SystemInfo.supportsAsyncCompute);
                 graph.SetMeshWorld(sceneWorld.meshes);
                 atmosphereCache = new AtmosphereSharedCache(resourcePool);
@@ -45,10 +49,11 @@ namespace InfinityTech.Rendering.Pipeline
                 rayTracing = settings.enableRayTrace ? new InfinityRayTracingEnvironment(resourcePool) : null;
                 cameras = new CameraStateTable(resourcePool);
                 windUniform = new UniformBuffer<WindUniform>();
+                globalIlluminationUniform = new UniformBuffer<GlobalIllumination.GlobalIlluminationUniform>();
                 frameTransactions = new IFrameTransaction[]
                 {
                     atmosphereCache, shadingLookup, sceneWorld.lights.shadowCache, sceneWorld.lights.cookieAtlas, sceneWorld.probes.atlas,
-                    sceneWorld.decals.textures, sceneWorld.wind
+                    sceneWorld.decals.textures, sceneWorld.wind, sceneWorld.globalIllumination
                 };
             }
             catch (Exception constructionFailure)
@@ -70,6 +75,7 @@ namespace InfinityTech.Rendering.Pipeline
                 catch (Exception error) { failures.Add(error); }
             }
             if (graph != null) Release(graph.ClearRecordedGraph);
+            if (globalIlluminationUniform != null) Release(globalIlluminationUniform.Dispose);
             if (windUniform != null) Release(windUniform.Dispose);
             if (cameras != null) Release(cameras.Dispose);
             if (rayTracing != null) Release(rayTracing.Dispose);

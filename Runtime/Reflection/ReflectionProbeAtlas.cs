@@ -274,7 +274,7 @@ namespace InfinityTech.Rendering.Reflection
 
         public void MarkRecordedProduced() => m_Uploads.MarkRecordedProduced(m_Entries);
 
-        public void CameraFailed(bool queueUncertain) => m_Uploads.CameraFailed(queueUncertain, m_Entries, m_Scratch);
+        public void GraphFailed(bool queueUncertain) => m_Uploads.GraphFailed(queueUncertain, m_Entries, m_Scratch);
 
         public void CommitFrame()
         {

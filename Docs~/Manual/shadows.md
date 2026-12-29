@@ -16,7 +16,7 @@
 
 **Cast Shadows** (Infinity Light inspector → Shadows) enables or disables shadows on the light (`LightShadows.Soft` when enabled, `LightShadows.None` when disabled).
 
-**Shadow Filter** (Infinity Light inspector → Shadows) is the sole authority for shadow filtering (bare lights without `InfinityAdditionalLightData` default to `PCF`):
+**Shadow Filter** (Infinity Light inspector → Shadows) is the sole authority for shadow filtering:
 
 - **Hard**: one depth comparison.
 - **PCF**: tent filter built from GatherRed and manual comparisons (no comparison sampler).

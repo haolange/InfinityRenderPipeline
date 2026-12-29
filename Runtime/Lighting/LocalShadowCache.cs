@@ -377,7 +377,7 @@ namespace InfinityTech.Rendering.LightPipeline
 
         // Production is marked when a pass is queued, and CommitFrame invalidates every recorded but unqueued tile, so a
         // failed camera needs no action here.
-        public void CameraFailed(bool queueUncertain) { }
+        public void GraphFailed(bool queueUncertain) { }
 
         // The frame failed: every tile written this frame is undefined.
         public void RollbackPending()

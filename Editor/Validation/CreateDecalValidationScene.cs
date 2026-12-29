@@ -3,6 +3,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Component;
 using InfinityTech.Rendering.Decal;
 using InfinityTech.Rendering.Editor;
@@ -39,12 +40,12 @@ namespace InfinityTech.Rendering.Editor.Validation
 
             GameObject lightGo = new GameObject("Directional Light");
             Light light = lightGo.AddComponent<Light>();
-            light.type = LightType.Directional;
-            light.intensity = 3.0f;
-            light.color = Color.white;
-            light.shadows = LightShadows.None;
-            lightGo.transform.rotation = Quaternion.Euler(50.0f, -30.0f, 0.0f);
             InfinityAdditionalLightData lightComponent = lightGo.AddComponent<InfinityAdditionalLightData>();
+            lightComponent.SetShape(LightSourceShape.DefaultDirectional());
+            lightComponent.intensity = 3.0f;
+            lightComponent.color = Color.white;
+            lightComponent.castShadows = false;
+            lightGo.transform.rotation = Quaternion.Euler(50.0f, -30.0f, 0.0f);
             RenderSettings.sun = light;
 
             GameObject ground = GameObject.CreatePrimitive(PrimitiveType.Plane);

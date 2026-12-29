@@ -2,6 +2,7 @@ using System;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Component;
 using InfinityTech.Core;
 using InfinityTech.Rendering;
 using InfinityTech.Rendering.LightPipeline;
@@ -40,7 +41,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // A light context filters by the light's rendering layers. Split planes beyond the context's six are dropped, which
         // only keeps more casters.
-        internal static MeshCullingContext Context(Camera camera, Light light, in ShadowSplitData split)
+        internal static MeshCullingContext Context(Camera camera, InfinityAdditionalLightData lightData, in ShadowSplitData split)
         {
             Span<Plane> planes = stackalloc Plane[MeshCullingContext.MaxPlanes];
             int count = math.min(MeshCullingContext.MaxPlanes, split.cullingPlaneCount);
@@ -48,8 +49,8 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 planes[i] = split.GetCullingPlane(i);
             }
-            return MeshCullingContext.Create(planes.Slice(0, count), light.cullingMask, CameraSceneCulling.Mask(camera),
-                RenderingLayerUtility.Validate(unchecked((uint)light.renderingLayerMask)), true, LODProjection(camera));
+            return MeshCullingContext.Create(planes.Slice(0, count), lightData.attachedLight.cullingMask, CameraSceneCulling.Mask(camera),
+                RenderingLayerUtility.Validate((uint)lightData.shadowLayer), true, LODProjection(camera));
         }
     }
 

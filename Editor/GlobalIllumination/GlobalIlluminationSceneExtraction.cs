@@ -1,0 +1,207 @@
+using System;
+using System.Collections.Generic;
+using Unity.Collections;
+using UnityEngine;
+using InfinityTech.Rendering.MaterialPipeline;
+using Object = UnityEngine.Object;
+using UnityEngine.Rendering;
+using InfinityTech.Component;
+using InfinityTech.Core;
+using InfinityTech.Rendering.LightPipeline;
+using InfinityTech.Rendering.MeshPipeline;
+using NVector3 = System.Numerics.Vector3;
+
+namespace InfinityTech.Rendering.GlobalIllumination.Editor
+{
+    /// <summary>
+    /// The bake scene of one volume, read once on the main thread: the static casters of the loaded scenes, whatever their
+    /// distance (a far tower still shadows the volume from a low sun; surfels cover the cooked pages only): the static
+    /// MeshComponents that draw and affect indirect light, and the static shadow-casting MeshRenderers that are not a lower
+    /// level of a LODGroup; the set the ray tracing environment masks as static transport geometry, with whether each casts
+    /// shadows, its layer and rendering layers, their texture
+    /// coordinates and vertex colors, their materials' diffuse reflectance (base color times
+    /// one minus metallic) and emission colors as constants, and every enabled Infinity light with its visibility hash
+    /// (LightRecordPack.ResolveVisibilityHash, the runtime's function). The cooked light index is the position in the
+    /// returned light list. Each renderer's submesh is one owner, numbered from 1 in the returned owner list's order.
+    /// </summary>
+    internal static class GlobalIlluminationSceneExtraction
+    {
+        internal static BakeScene Extract(GlobalIlluminationComponent volume, out InfinityAdditionalLightData[] cookedLights,
+            out GlobalIlluminationComponent.CookedOwner[] cookedOwners)
+        {
+            var owners = new List<GlobalIlluminationComponent.CookedOwner>();
+            Bounds bounds = volume.ResolveBounds();
+            var scene = new BakeScene { volumeMin = ToNumerics(bounds.min), volumeMax = ToNumerics(bounds.max) };
+
+            foreach (MeshComponent component in FindSorted<MeshComponent>())
+            {
+                MeshAsset asset = component.MeshAsset;
+                if (!component.isActiveAndEnabled || !component.Visible || component.Mobility != EMeshMobility.Static || !component.AffectIndirectLighting
+                    || asset == null || asset.lodCount == 0)
+                {
+                    continue;
+                }
+                Mesh mesh = asset.Meshes[0];
+                if (mesh == null)
+                {
+                    continue;
+                }
+                // The component's own materials draw it; the asset's are only their defaults.
+                ReadOnlySpan<Material> materials = component.Materials;
+                var slots = new Material[mesh.subMeshCount];
+                for (int submesh = 0; submesh < slots.Length; ++submesh)
+                {
+                    int slot = asset.GetMaterialSlot(0, submesh);
+                    slots[submesh] = slot >= 0 && slot < materials.Length ? materials[slot] : null;
+                }
+                AddMesh(scene, mesh, component.transform.localToWorldMatrix, slots, component, component.CastShadow != ECastShadowMethod.Off,
+                    (uint)component.RenderingLayer, owners);
+            }
+
+            // Only the finest level of a LODGroup is a caster: its lower levels would bake on top of it.
+            var lowerLevels = new HashSet<Renderer>();
+            foreach (LODGroup group in FindSorted<LODGroup>())
+            {
+                LOD[] lods = group.GetLODs();
+                Renderer[] finest = lods.Length > 0 && lods[0].renderers != null ? lods[0].renderers : Array.Empty<Renderer>();
+                for (int level = 1; level < lods.Length; ++level)
+                {
+                    foreach (Renderer lowerRenderer in lods[level].renderers ?? Array.Empty<Renderer>())
+                    {
+                        if (lowerRenderer != null && Array.IndexOf(finest, lowerRenderer) < 0)
+                        {
+                            lowerLevels.Add(lowerRenderer);
+                        }
+                    }
+                }
+            }
+
+            foreach (MeshRenderer renderer in FindSorted<MeshRenderer>())
+            {
+                if (!renderer.enabled || !renderer.staticShadowCaster || renderer.shadowCastingMode == ShadowCastingMode.Off
+                    || lowerLevels.Contains(renderer) || renderer.GetComponent<MeshComponent>() != null)
+                {
+                    continue;
+                }
+                MeshFilter filter = renderer.GetComponent<MeshFilter>();
+                if (filter == null || filter.sharedMesh == null)
+                {
+                    continue;
+                }
+                AddMesh(scene, filter.sharedMesh, renderer.localToWorldMatrix, renderer.sharedMaterials, renderer, true, renderer.renderingLayerMask, owners);
+            }
+
+            var lights = new List<InfinityAdditionalLightData>();
+            foreach (InfinityAdditionalLightData data in FindSorted<InfinityAdditionalLightData>())
+            {
+                // The runtime's pose is position and rotation without the hierarchy's scale (LightPoseJob), and a switched-off
+                // native Light contributes nothing.
+                if (!data.isActiveAndEnabled || !data.attachedLight.enabled || !LightRecordPack.PackWorld(data, Matrix4x4.TRS(data.transform.position, data.transform.rotation, Vector3.one), out LightRecord record))
+                {
+                    continue;
+                }
+                bool directional = record.IsDirectional;
+                scene.lights.Add(new BakeLight
+                {
+                    kind = directional ? EBakeLightKind.Directional : EBakeLightKind.Point,
+                    position = new NVector3(record.positionRange.x, record.positionRange.y, record.positionRange.z),
+                    direction = new NVector3(record.forward.x, record.forward.y, record.forward.z),
+                    right = new NVector3(record.right.x, record.right.y, record.right.z),
+                    intensity = new NVector3(record.radiance.x, record.radiance.y, record.radiance.z) / Mathf.PI,
+                    range = record.positionRange.w,
+                    size = directional ? record.shape.w : record.shape.x,
+                    rectangle = (record.flags & LightRecordFlags.Planar) != 0 ? new System.Numerics.Vector2(record.area.x, record.area.y) : System.Numerics.Vector2.Zero,
+                    collimated = (record.flags & LightRecordFlags.SpotBox) != 0,
+                    castShadows = data.castShadows,
+                    cullingMask = data.attachedLight.cullingMask,
+                    casterLayers = (uint)data.shadowLayer,
+                    visibilityHash = LightRecordPack.ResolveVisibilityHash(record, data.castShadows, data.shadowLayer, data.attachedLight.cullingMask),
+                });
+                lights.Add(data);
+            }
+            cookedLights = lights.ToArray();
+            cookedOwners = owners.ToArray();
+            return scene;
+        }
+
+        // The active objects of a type by entity id: the bake scene, and so the cooked light order, is reproducible.
+        internal static T[] FindSorted<T>() where T : Object
+        {
+            T[] found = Object.FindObjectsByType<T>();
+            Array.Sort(found, (left, right) => UnityEntityId.ToUInt64(left).CompareTo(UnityEntityId.ToUInt64(right)));
+            return found;
+        }
+
+        private static void AddMesh(BakeScene scene, Mesh mesh, Matrix4x4 localToWorld, Material[] materials, UnityEngine.Component renderer, bool castsShadow,
+            uint renderingLayers, List<GlobalIlluminationComponent.CookedOwner> owners)
+        {
+            bool mirrored = localToWorld.determinant < 0.0f;
+            using (Mesh.MeshDataArray meshData = Mesh.AcquireReadOnlyMeshData(mesh))
+            {
+                Mesh.MeshData data = meshData[0];
+                using (var vertices = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp))
+                using (var uvs = new NativeArray<Vector2>(data.vertexCount, Allocator.Temp))
+                using (var colors = new NativeArray<Color32>(data.vertexCount, Allocator.Temp))
+                {
+                    data.GetVertices(vertices);
+                    if (data.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0))
+                    {
+                        data.GetUVs(0, uvs);
+                    }
+                    bool hasColors = data.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
+                    if (hasColors)
+                    {
+                        data.GetColors(colors);
+                    }
+                    for (int submesh = 0; submesh < data.subMeshCount; ++submesh)
+                    {
+                        if (data.GetSubMesh(submesh).topology != MeshTopology.Triangles)
+                        {
+                            continue;
+                        }
+                        Material material = materials != null && materials.Length > 0 ? materials[Mathf.Min(submesh, materials.Length - 1)] : null;
+                        owners.Add(new GlobalIlluminationComponent.CookedOwner { renderer = renderer, submesh = submesh });
+                        BakeSurface surface = ResolveSurface(material, (uint)owners.Count);
+                        surface.castsShadow = castsShadow;
+                        surface.layer = renderer.gameObject.layer;
+                        surface.renderingLayers = renderingLayers;
+                        using (var indices = new NativeArray<int>(data.GetSubMesh(submesh).indexCount, Allocator.Temp))
+                        {
+                            data.GetIndices(indices, submesh);
+                            for (int i = 0; i + 2 < indices.Length; i += 3)
+                            {
+                                // A mirrored transform reverses the winding; the front face stays the authored one.
+                                int ia = indices[i], ib = indices[mirrored ? i + 2 : i + 1], ic = indices[mirrored ? i + 1 : i + 2];
+                                Vector3 a = localToWorld.MultiplyPoint3x4(vertices[ia]);
+                                Vector3 b = localToWorld.MultiplyPoint3x4(vertices[ib]);
+                                Vector3 c = localToWorld.MultiplyPoint3x4(vertices[ic]);
+                                scene.AddTriangle(ToNumerics(a), ToNumerics(b), ToNumerics(c), ToNumerics(uvs[ia]), ToNumerics(uvs[ib]), ToNumerics(uvs[ic]),
+                                    hasColors ? Pack(colors[ia]) : BakeScene.White, hasColors ? Pack(colors[ib]) : BakeScene.White, hasColors ? Pack(colors[ic]) : BakeScene.White, surface);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // The material's constant surface (MaterialSurfaceConstants: diffuse reflectance, emission and whether it draws both
+        // sides, the rules the ray tracing records read too); the material capture adds the maps.
+        private static BakeSurface ResolveSurface(Material material, uint owner)
+        {
+            MaterialSurfaceConstants.Resolve(material, out Color albedo, out Color emission);
+            return new BakeSurface
+            {
+                albedo = new NVector3(albedo.r, albedo.g, albedo.b),
+                emission = new NVector3(emission.r, emission.g, emission.b),
+                owner = owner & 0xFFFFFFu,
+                doubleSided = MaterialSurfaceConstants.IsTwoSided(material),
+            };
+        }
+
+        private static NVector3 ToNumerics(Vector3 value) => new NVector3(value.x, value.y, value.z);
+
+        private static System.Numerics.Vector2 ToNumerics(Vector2 value) => new System.Numerics.Vector2(value.x, value.y);
+
+        private static uint Pack(Color32 color) => color.r | (uint)color.g << 8 | (uint)color.b << 16 | (uint)color.a << 24;
+    }
+}

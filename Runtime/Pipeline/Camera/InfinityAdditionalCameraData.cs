@@ -20,8 +20,6 @@ namespace InfinityTech.Component
         public FrameSettingsOverride frameSettings;
         [System.NonSerialized] public ProfilingSampler viewProfiler;
 
-        public Camera attachedCamera => GetComponent<Camera>();
-
         public static InfinityAdditionalCameraData GetOrCreate(Camera camera, bool undo)
         {
             if (camera == null)

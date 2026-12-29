@@ -4,6 +4,9 @@ using UnityEngine.Rendering;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.MeshPipeline;
 
+using InfinityTech.Rendering.GlobalIllumination;
+using InfinityTech.Rendering.SceneModules;
+
 namespace InfinityTech.Rendering.Pipeline
 {
     // The desktop deferred pipeline: every frame feature, deferred shading, async compute where the device has it.
@@ -37,6 +40,8 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly RenderCapturePass m_RenderCapturePass;
         private readonly DebugViewPass m_DebugViewPass;
 #endif
+        private readonly RayTracingScenePass m_RayTracingScenePass;
+        private readonly GlobalIlluminationPass m_GlobalIlluminationPass;
         private readonly RTAOPass m_RTAOPass;
         private readonly GTAOPass m_GTAOPass;
         private readonly ContactShadowPass m_ContactShadowPass;
@@ -81,13 +86,16 @@ namespace InfinityTech.Rendering.Pipeline
                 m_MeshOcclusionPass = new MeshOcclusionPass(graph, m_HiZPass, InfinityMeshPasses.Depth);
                 m_DepthPass = new DepthPass(graph, settings, InfinityMeshPasses.Depth);
                 m_DBufferPass = new DBufferPass(graph, resources, settings, renderContext.sceneWorld.decals.textures);
-                m_GBufferPass = new GBufferPass(graph, settings, InfinityMeshPasses.GBuffer);
+                m_GBufferPass = new GBufferPass(graph, settings, InfinityMeshPasses.GBuffer, renderContext.sceneWorld.globalIllumination);
                 m_MotionPass = new MotionPass(graph, resources, settings, InfinityMeshPasses.Motion);
                 m_HalfResDownsamplePass = new HalfResDownsamplePass(graph, resources);
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 m_RenderCapturePass = new RenderCapturePass(graph, resources);
-                m_DebugViewPass = new DebugViewPass(graph, resources);
+                m_DebugViewPass = new DebugViewPass(graph, resources, renderContext.sceneWorld.globalIllumination);
 #endif
+                m_RayTracingScenePass = new RayTracingScenePass(graph, resources, renderContext.rayTracing);
+                m_GlobalIlluminationPass = new GlobalIlluminationPass(graph, resources, renderContext.rayTracing, renderContext.atmosphereCache,
+                    InfinityMeshPasses.GlobalIlluminationOccluder, renderContext.sceneWorld.globalIllumination.enabled);
                 m_RTAOPass = new RTAOPass(graph, resources, renderContext.rayTracing
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     , m_RenderCapturePass
@@ -107,11 +115,11 @@ namespace InfinityTech.Rendering.Pipeline
                 m_ShadowMomentPass = new ShadowMomentPass(graph, resources, settings);
                 m_DeferredShadingPass = new DeferredShadingPass(graph, resources, settings);
                 m_EmissivePass = new EmissivePass(graph, settings, InfinityMeshPasses.Emissive);
-                m_ForwardPass = new ForwardPass(graph, settings, InfinityMeshPasses.Forward);
+                m_ForwardPass = new ForwardPass(graph, settings, InfinityMeshPasses.Forward, renderContext.sceneWorld.globalIllumination);
                 m_SubsurfacePass = new SubsurfacePass(graph, resources, settings);
                 m_AtmosphericSkyFogPass = new AtmosphericSkyFogPass(graph, resources);
                 m_TranslucentPass = new TranslucentPass(graph, settings, InfinityMeshPasses.TranslucentDepth,
-                    InfinityMeshPasses.TranslucentT0, InfinityMeshPasses.TranslucentT1, InfinityMeshPasses.TranslucentT2);
+                    InfinityMeshPasses.TranslucentT0, InfinityMeshPasses.TranslucentT1, InfinityMeshPasses.TranslucentT2, renderContext.sceneWorld.globalIllumination);
                 m_VolumetricCloudPass = new VolumetricCloudPass(graph, resources);
                 m_VolumetricFogPass = new VolumetricFogPass(graph, resources);
                 m_FogCompositePass = new FogCompositePass(graph, resources, settings);
@@ -149,6 +157,21 @@ namespace InfinityTech.Rendering.Pipeline
                 if (failures.Count > 1) throw new AggregateException(failures);
                 throw;
             }
+        }
+
+        // The frame's camera-independent pass list, run once before the cameras. Order is derived from the declared reads
+        // and writes (R18).
+        private protected override void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer)
+        {
+            // The ray tracing scene is built here only for a frame-scope reader: global illumination's Ray visibility or runtime
+            // transport. Without one, the first camera pass that traces builds it, as before (P7).
+            GlobalIlluminationModule globalIllumination = context.sceneWorld.globalIllumination;
+            // Global illumination traces when its visibility backend may be Ray or it runs runtime transport.
+            if (globalIllumination.enabled && (globalIllumination.settings.visibilityBackend != EVisibilityBackend.ShadowMap || globalIllumination.runtimeTransport))
+            {
+                m_RayTracingScenePass.BuildScene(context);
+            }
+            m_GlobalIlluminationPass.Record(context);
         }
 
         // The camera's pass list in submission order. Each record call has its own CPU marker.

@@ -158,7 +158,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsTrue(m_Textures.Acquire(EDecalTextureChannel.BaseColor, m_MapA, 1, out _));
             Assert.AreEqual(1, Uploads());
             // The camera recorded the copy but failed before its pass was queued.
-            m_Textures.CameraFailed(false);
+            m_Textures.GraphFailed(false);
             Assert.IsTrue(m_Textures.Acquire(EDecalTextureChannel.BaseColor, m_MapA, 1, out _));
             Assert.AreEqual(1, Uploads(), "the next camera of the frame queues the copy again");
             m_Textures.MarkRecordedProduced();

@@ -779,7 +779,9 @@ void ClearAtmosphereCubemap(uint3 id : SV_DispatchThreadID)
 }
 
 //--------------------------------------------------------------
-// Kernel 7: Project sky cubemap to L2 SH partials (one group = 8x8 texels)
+// Kernel 7: Project sky cubemap to L2 SH partials (one group = 8x8 texels). A texel's weight is its solid angle,
+// 4 / (size^2 (1 + s^2 + t^2)^(3/2)) over the face coordinates s, t in [-1, 1]; the group's weight sum rides in the .w of
+// its first coefficient so the reduction normalizes the discrete total to exactly 4 pi.
 //--------------------------------------------------------------
 groupshared float3 g_SHDir[64];
 groupshared float3 g_SHRadiance[64];
@@ -799,7 +801,7 @@ void AtmosphereSHProject(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_Grou
         radiance = SRV_AtmosphereCubemap[uint3(id.xy, id.z)].rgb;
         float2 st = uv * 2.0 - 1.0;
         float tmp = 1.0 + dot(st, st);
-        weight = 4.0 / (tmp * tmp) / (size * size);
+        weight = 4.0 / (tmp * sqrt(tmp)) / (size * size);
     }
 
     g_SHDir[groupIndex] = dir;
@@ -814,6 +816,7 @@ void AtmosphereSHProject(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_Grou
 
     float3 acc[9];
     [unroll] for (int k = 0; k < 9; ++k) acc[k] = 0;
+    float weightSum = 0;
 
     for (uint i = 0; i < 64; ++i)
     {
@@ -822,6 +825,7 @@ void AtmosphereSHProject(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_Grou
         {
             continue;
         }
+        weightSum += w;
 
         SphericalHarmonicTwoBasis basis = InitSH2Basis(InitSH2Table(g_SHDir[i]), g_SHRadiance[i]);
         [unroll]
@@ -836,22 +840,26 @@ void AtmosphereSHProject(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_Grou
     [unroll]
     for (int o = 0; o < 9; ++o)
     {
-        UAV_SHPartial[groupLinear * 9 + o] = float4(acc[o], 0);
+        UAV_SHPartial[groupLinear * 9 + o] = float4(acc[o], o == 0 ? weightSum : 0);
     }
 }
 
 //--------------------------------------------------------------
-// Kernel 8: Reduce SH partials and bake cosine-lobe irradiance
+// Kernel 8: Reduce SH partials and bake cosine-lobe irradiance over pi (E / pi, the convention of every stored
+// irradiance): radiance coefficients L_lm, normalized to a 4 pi solid-angle total, times the clamped-cosine band
+// factors A_l / pi = 1, 2/3, 1/4.
 //--------------------------------------------------------------
 [numthreads(1, 1, 1)]
 void AtmosphereSHReduce(uint3 id : SV_DispatchThreadID)
 {
     float3 acc[9];
     [unroll] for (int k = 0; k < 9; ++k) acc[k] = 0;
+    float weightSum = 0;
 
     uint count = (uint)max(Atmo_SHPartialCount, 0);
     for (uint i = 0; i < count; ++i)
     {
+        weightSum += UAV_SHPartial[i * 9].w;
         [unroll]
         for (int c = 0; c < 9; ++c)
         {
@@ -859,15 +867,16 @@ void AtmosphereSHReduce(uint3 id : SV_DispatchThreadID)
         }
     }
 
-    acc[0] *= Pi;
-    acc[1] *= Two_Pi / 3.0;
-    acc[2] *= Two_Pi / 3.0;
-    acc[3] *= Two_Pi / 3.0;
-    acc[4] *= Pi / 4.0;
-    acc[5] *= Pi / 4.0;
-    acc[6] *= Pi / 4.0;
-    acc[7] *= Pi / 4.0;
-    acc[8] *= Pi / 4.0;
+    float normalization = weightSum > 0.0 ? 4.0 * Pi / weightSum : 0.0;
+    acc[0] *= normalization;
+    acc[1] *= normalization * (2.0 / 3.0);
+    acc[2] *= normalization * (2.0 / 3.0);
+    acc[3] *= normalization * (2.0 / 3.0);
+    acc[4] *= normalization * 0.25;
+    acc[5] *= normalization * 0.25;
+    acc[6] *= normalization * 0.25;
+    acc[7] *= normalization * 0.25;
+    acc[8] *= normalization * 0.25;
 
     [unroll]
     for (int o = 0; o < 9; ++o)

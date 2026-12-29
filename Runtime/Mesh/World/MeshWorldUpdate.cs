@@ -343,7 +343,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             LogEntity(index);
             bool membershipChanged = entity.desc.flags != desc.flags;
-            bool gridFactChanged = ((entity.desc.flags ^ desc.flags) & EMeshEntityFlags.Visible) != 0
+            // The facts readers of a grid revision follow: what the grid holds, and which entities cast shadows and affect
+            // indirect lighting (global illumination's static casters).
+            const EMeshEntityFlags gridFacts = EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow | EMeshEntityFlags.AffectIndirect;
+            bool gridFactChanged = ((entity.desc.flags ^ desc.flags) & gridFacts) != 0
                 || entity.desc.layerMask != desc.layerMask
                 || entity.desc.sceneCullingMask != desc.sceneCullingMask
                 || entity.desc.renderingLayerMask != desc.renderingLayerMask;

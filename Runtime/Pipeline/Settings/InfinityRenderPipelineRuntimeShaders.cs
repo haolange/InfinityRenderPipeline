@@ -59,6 +59,12 @@ namespace InfinityTech.Rendering.Pipeline
         [ResourcePath("Shaders/Pass/Shadow/Compute_ContactShadow.compute")]
         public ComputeShader contactShadowShader;
 
+        [ResourcePath("Shaders/Pass/GlobalIllumination/Compute_GlobalIlluminationSolve.compute")]
+        public ComputeShader globalIlluminationSolveShader;
+
+        [ResourcePath("Shaders/Pass/RayTracing/Compute_RayTracingGeometry.compute")]
+        public ComputeShader rayTracingGeometryShader;
+
         [ResourcePath("Shaders/Pass/Lighting/DeferredShading.shader")]
         public Shader deferredShadingShader;
 

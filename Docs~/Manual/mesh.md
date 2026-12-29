@@ -67,5 +67,6 @@ Ordinary material properties need no notification.
 - MeshComponent translucency and native translucent renderers are sorted in two lists. Each list is back to front, but there is no distance order between them.
 - Shader Graph Unlit and Decal materials have no mesh-instancing path and are not drawn by `MeshComponent`. Lit graphs are.
 - LOD selection works per object. There is no per-submesh or per-cluster LOD.
-- Receive Shadow and Affect Indirect Lighting are stored on the entity, but no pass reads them yet.
+- Receive Shadow is stored on the entity, but no pass reads it yet.
+- Affect Indirect Lighting puts the mesh into [Global Illumination](global-illumination.md). A Static mesh is baked: it bounces light and, with Cast Shadow, shadows it. A Dynamic mesh with Cast Shadow occludes at run time, and it bounces light when runtime transport is on.
 

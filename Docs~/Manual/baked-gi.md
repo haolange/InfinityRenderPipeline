@@ -5,7 +5,7 @@
 Each native Unity Renderer pixel takes its baked diffuse lighting from the first available source:
 
 1. **Lightmap** (static renderers with Contribute GI, including terrain).
-2. **Adaptive Probe Volumes** when the RP Asset's **Light Probe System** is Adaptive Probe Volumes.
+2. **Adaptive Probe Volumes** when the RP Asset's **Light Probe System** is Adaptive Probe Volumes, or the runtime [Global Illumination](global-illumination.md) field when it is Global Illumination (the two are exclusive).
 3. **Light Probe Proxy Volume** (renderer Light Probes = Use Proxy Volume).
 4. **Light probes** (Unity per-renderer interpolation).
 5. **Sky** ambient (the atmosphere's SH).

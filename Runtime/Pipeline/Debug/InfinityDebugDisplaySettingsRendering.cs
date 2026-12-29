@@ -73,6 +73,8 @@ namespace InfinityTech.Rendering.Pipeline
         public int lastLocalCount;
         public int lastUnsupportedShapeCount;
         public int lastDistanceCulledCount;
+        // Visible native Lights without InfinityAdditionalLightData, which InfinityRP does not render.
+        public int lastLightsWithoutData;
         // Mixed directional lights beyond the sideband's two baked-visibility slots.
         public int lastDroppedMixedLightCount;
         // Cached local shadow tiles drawn this frame (copied or re-rendered) and how many were re-rendered.
@@ -120,6 +122,7 @@ namespace InfinityTech.Rendering.Pipeline
             lastLocalCount = 0;
             lastUnsupportedShapeCount = 0;
             lastDistanceCulledCount = 0;
+            lastLightsWithoutData = 0;
             lastDroppedMixedLightCount = 0;
             lastCachedShadowTiles = 0;
             lastCachedShadowRenders = 0;

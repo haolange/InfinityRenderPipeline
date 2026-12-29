@@ -113,6 +113,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         {
             get;
         }
+        /// <summary>Advances with the live entities, their sets, flags, layers, material states and mobility; never with a pose.</summary>
         public int structuralRevision
         {
             get;
@@ -127,7 +128,10 @@ namespace InfinityTech.Rendering.MeshPipeline
             get;
             private set;
         }
-        /// <summary>Static cell-grid generation. Motion of a dynamic entity does not change it.</summary>
+        /// <summary>
+        /// Static cell-grid generation: the static entities' membership, poses, layers and visible, shadow and indirect flags.
+        /// Motion of a dynamic entity does not change it.
+        /// </summary>
         internal int staticGridRevision
         {
             get;
@@ -440,6 +444,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_DynamicToEntity.Add(entity);
             m_DynamicBounds.Add(bounds);
             WriteDerivedBounds(entity, bounds);
+            structuralRevision++;
             TouchBothGrids();
         }
 
@@ -475,6 +480,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 m_EntityToDynamic[moved] = slot;
             }
             m_EntityToDynamic[entity] = -1;
+            structuralRevision++;
             TouchBothGrids();
         }
 

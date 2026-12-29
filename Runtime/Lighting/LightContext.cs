@@ -104,6 +104,7 @@ namespace InfinityTech.Rendering.LightPipeline
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         private int m_UnsupportedShapeCount;
         private int m_DistanceCulledCount;
+        private int m_LightsWithoutDataCount;
 #endif
         private int m_OffscreenCount;
         private int m_SunRecordIndex;
@@ -119,10 +120,13 @@ namespace InfinityTech.Rendering.LightPipeline
         private GraphicsBuffer m_CookieBuffer;
         private int m_CookieCapacity;
         private readonly List<LightCookieGPU> m_Cookies = new List<LightCookieGPU>();
-        // InfinityAdditionalLightData of each visible light this frame, read once from the registry by visible index.
+        // InfinityAdditionalLightData of each visible light this frame, read once from the light table by visible index; null
+        // for a native Light without one, which InfinityRP does not render.
         private InfinityAdditionalLightData[] m_AdditionalData = System.Array.Empty<InfinityAdditionalLightData>();
+        // The world light set index of each visible light this frame, -1 when it is not in the set.
+        private int[] m_WorldIndices = System.Array.Empty<int>();
 
-        // The registered additional data of a visible light, or null for a plain Unity light.
+        // The light of a packed record's visible light (never null: only lights with additional data are packed).
         internal InfinityAdditionalLightData AdditionalData(int visibleLightIndex) => m_AdditionalData[visibleLightIndex];
         private LightCookieGPU[] m_CookieUpload = new LightCookieGPU[1];
         private static readonly int CookieStride = Marshal.SizeOf<LightCookieGPU>();
@@ -194,6 +198,8 @@ namespace InfinityTech.Rendering.LightPipeline
         internal int UnsupportedShapeCount => m_UnsupportedShapeCount;
         // Local lights culled this camera by their Maximum Distance.
         internal int DistanceCulledCount => m_DistanceCulledCount;
+        // Visible native Lights without InfinityAdditionalLightData; InfinityRP does not render them.
+        internal int LightsWithoutDataCount => m_LightsWithoutDataCount;
 #endif
         // Local lights Unity reported visible whose bounds project outside the screen.
         internal int OffscreenCount => m_OffscreenCount;
@@ -238,6 +244,7 @@ namespace InfinityTech.Rendering.LightPipeline
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             m_UnsupportedShapeCount = 0;
             m_DistanceCulledCount = 0;
+            m_LightsWithoutDataCount = 0;
 #endif
             m_OffscreenCount = 0;
             m_SunRecordIndex = -1;
@@ -253,7 +260,7 @@ namespace InfinityTech.Rendering.LightPipeline
         // Light-list indices are record indices of this camera; nothing here is keyed across frames.
         internal void Build(
             in CullingResults cullingResults,
-            SceneTable<InfinityAdditionalLightData> lights,
+            LightModule lights,
             Camera camera,
             in ShadowAllocatorSettings settings,
             int2 screenSize, MeshPipeline.MeshWorld meshWorld, MeshPipeline.MeshPassId shadowPass, int frame, double realtime, LocalShadowCache shadowCache = null)
@@ -282,21 +289,25 @@ namespace InfinityTech.Rendering.LightPipeline
                 m_ZBinParams = LightBinning.ZBinParams(near, far, LightBinning.ZBinCount);
             }
 
-            // The registry is the only source: InfinityAdditionalLightData registers itself before the frame's proxy update.
+            // The world light set is the only source: a visible Light it does not hold is not rendered (a bare Light, or a
+            // light whose shape is invalid). Its record is the light's world record.
+            NativeArray<LightRecord> worldRecords = lights.worldRecords;
             using (LightCpuMarkers.s_Registry.Auto())
             {
                 if (m_AdditionalData.Length < visibleLights.Length)
                 {
                     m_AdditionalData = new InfinityAdditionalLightData[math.ceilpow2(visibleLights.Length)];
                 }
+                if (m_WorldIndices.Length < m_AdditionalData.Length)
+                {
+                    m_WorldIndices = new int[m_AdditionalData.Length];
+                }
                 for (int i = 0; i < visibleLights.Length; ++i)
                 {
                     Light light = visibleLights[i].light;
-                    m_AdditionalData[i] = null;
-                    if (light != null)
-                    {
-                        lights.TryGet(UnityEntityId.ToUInt64(light), out m_AdditionalData[i]);
-                    }
+                    int worldIndex = light != null ? lights.ResolveWorldIndex(UnityEntityId.ToUInt64(light)) : -1;
+                    m_WorldIndices[i] = worldIndex;
+                    m_AdditionalData[i] = worldIndex >= 0 ? lights.worldLights[worldIndex] : null;
                 }
             }
 
@@ -319,20 +330,27 @@ namespace InfinityTech.Rendering.LightPipeline
                         continue;
                     }
 
-                    InfinityAdditionalLightData ext = m_AdditionalData[i];
-
-                    LightSourceShape shape = LightRecordPack.ResolveShape(light, ext);
-                    if (!LightRecordPack.TryPack(visible, light, ext, shape, i, cameraPosition, out LightRecord record))
+                    InfinityAdditionalLightData data = m_AdditionalData[i];
+                    if (data == null)
                     {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                        if (LightShapeUtility.IsValid(shape))
-                        {
-                            m_DistanceCulledCount++;
-                        }
-                        else
+                        if (lights.table.TryGet(UnityEntityId.ToUInt64(light), out _))
                         {
                             m_UnsupportedShapeCount++;
                         }
+                        else
+                        {
+                            m_LightsWithoutDataCount++;
+                        }
+#endif
+                        continue;
+                    }
+
+                    LightRecord record = worldRecords[m_WorldIndices[i]];
+                    if (!LightRecordPack.ApplyView(ref record, data, i, cameraPosition))
+                    {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        m_DistanceCulledCount++;
 #endif
                         continue;
                     }
@@ -413,7 +431,7 @@ namespace InfinityTech.Rendering.LightPipeline
         }
 
         // Assigns cookie / IES atlas blocks to this camera's records (record.cookieIndex) and queues the uploads of new or
-        // changed textures. The cookie texture is the Unity Light's; the IES profile is InfinityAdditionalLightData's.
+        // changed textures. The cookie and the IES profile are InfinityAdditionalLightData's.
         // Point lights need cubemap cookies (stored octahedral); every other shape takes a 2D cookie. Cube IES profiles
         // apply to every local shape by direction; 2D IES profiles to Cone, Pyramid, and Disk + Cone lights.
         internal void ResolveCookies(LightCookieAtlas atlas, in CullingResults cullingResults, int frame)
@@ -426,9 +444,8 @@ namespace InfinityTech.Rendering.LightPipeline
                 record.cookieIndex = -1;
                 if (atlas != null && atlas.Enabled && record.visibleLightIndex >= 0 && record.visibleLightIndex < visibleLights.Length)
                 {
-                    Light light = visibleLights[record.visibleLightIndex].light;
-                    InfinityAdditionalLightData ext = m_AdditionalData[record.visibleLightIndex];
-                    if (light != null && TryResolveCookie(atlas, record, light, ext, frame, out LightCookieGPU cookie))
+                    InfinityAdditionalLightData data = m_AdditionalData[record.visibleLightIndex];
+                    if (TryResolveCookie(atlas, record, data, frame, out LightCookieGPU cookie))
                     {
                         record.cookieIndex = m_Cookies.Count;
                         m_Cookies.Add(cookie);
@@ -445,14 +462,14 @@ namespace InfinityTech.Rendering.LightPipeline
             }
         }
 
-        private static bool TryResolveCookie(LightCookieAtlas atlas, in LightRecord record, Light light, InfinityAdditionalLightData ext, int frame, out LightCookieGPU cookie)
+        private static bool TryResolveCookie(LightCookieAtlas atlas, in LightRecord record, InfinityAdditionalLightData data, int frame, out LightCookieGPU cookie)
         {
             cookie = default;
             bool directional = record.IsDirectional;
             bool point = !directional && (record.flags & (LightRecordFlags.SpotCone | LightRecordFlags.SpotPyramid | LightRecordFlags.SpotBox | LightRecordFlags.Planar)) == 0;
             bool projectedSpot = (record.flags & (LightRecordFlags.SpotCone | LightRecordFlags.SpotPyramid)) != 0;
 
-            Texture texture = light.cookie;
+            Texture texture = data.cookie;
             if (texture != null)
             {
                 bool cube = texture.dimension == TextureDimension.Cube;
@@ -462,9 +479,9 @@ namespace InfinityTech.Rendering.LightPipeline
                     cookie.layout.y = mips;
                     if (directional)
                     {
-                        Vector2 size = light.cookieSize2D;
+                        Vector2 size = data.cookieSize;
                         float invX = 1.0f / Mathf.Max(size.x, 1e-4f), invY = 1.0f / Mathf.Max(size.y, 1e-4f);
-                        Vector3 position = light.transform.position;
+                        Vector3 position = new Vector3(record.positionRange.x, record.positionRange.y, record.positionRange.z);
                         Vector3 right = new Vector3(record.right.x, record.right.y, record.right.z);
                         Vector3 up = Vector3.Cross(new Vector3(record.forward.x, record.forward.y, record.forward.z), right);
                         cookie.tiling = new Vector4(invX, invY, Vector3.Dot(position, right) * invX, Vector3.Dot(position, up) * invY);
@@ -472,7 +489,7 @@ namespace InfinityTech.Rendering.LightPipeline
                 }
             }
 
-            Texture ies = ext != null && !directional ? ext.iesProfile : null;
+            Texture ies = !directional ? data.iesProfile : null;
             if (ies != null)
             {
                 bool cube = ies.dimension == TextureDimension.Cube;

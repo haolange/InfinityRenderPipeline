@@ -44,6 +44,90 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void CellWallRecord_MatchesHlslByteSize()
+        {
+            // CellWallRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(32, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.CellWallRecord>());
+        }
+
+        [Test]
+        public void GlobalIlluminationShadowView_MatchesHlslByteSize()
+        {
+            // GlobalIlluminationShadowView in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(96, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.GlobalIlluminationShadowView>());
+        }
+
+        [Test]
+        public void GlobalIlluminationUniform_MatchesHlslByteSize()
+        {
+            // GlobalIlluminationUniform in Shaders/Library/GlobalIllumination/GlobalIlluminationCommon.hlsl
+            Assert.AreEqual(80, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.GlobalIlluminationUniform>());
+        }
+
+        [Test]
+        public void ProbeBrickRecord_MatchesHlslByteSize()
+        {
+            // ProbeBrickRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(16, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ProbeBrickRecord>());
+        }
+
+        [Test]
+        public void ProbePageRecord_MatchesHlslByteSize()
+        {
+            // ProbePageRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(56, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ProbePageRecord>());
+        }
+
+        [Test]
+        public void ProbeSeamRecord_MatchesHlslByteSize()
+        {
+            // ProbeSeamRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(8, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ProbeSeamRecord>());
+        }
+
+        [Test]
+        public void ProbeSourceRecord_MatchesHlslByteSize()
+        {
+            // ProbeSourceRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(8, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ProbeSourceRecord>());
+        }
+
+        [Test]
+        public void ReflectionBinding_MatchesHlslByteSize()
+        {
+            // ReflectionBinding in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(8, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.ReflectionBinding>());
+        }
+
+        [Test]
+        public void SurfelCaptureRecord_MatchesHlslByteSize()
+        {
+            // SurfelCaptureRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(16, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.SurfelCaptureRecord>());
+        }
+
+        [Test]
+        public void SurfelClusterRecord_MatchesHlslByteSize()
+        {
+            // SurfelClusterRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(12, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.SurfelClusterRecord>());
+        }
+
+        [Test]
+        public void SurfelRecord_MatchesHlslByteSize()
+        {
+            // SurfelRecord in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(40, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.SurfelRecord>());
+        }
+
+        [Test]
+        public void SurfelVisibilityRun_MatchesHlslByteSize()
+        {
+            // SurfelVisibilityRun in Shaders/Library/GlobalIllumination/GlobalIlluminationRecords.hlsl
+            Assert.AreEqual(16, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.GlobalIllumination.SurfelVisibilityRun>());
+        }
+
+        [Test]
         public void LightCookieGPU_MatchesHlslByteSize()
         {
             // LightCookie in Shaders/Library/Lighting/LightCookie.hlsl
@@ -153,6 +237,20 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             // CBV_OcclusionParameters in Shaders/Pass/ScreenSpace/Common.hlsl
             Assert.AreEqual(96, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.OcclusionParameters>());
+        }
+
+        [Test]
+        public void RayTracingInstanceRecord_MatchesHlslByteSize()
+        {
+            // RayTracingInstanceRecord in Shaders/Library/RayTracing/RayTracingInstances.hlsl
+            Assert.AreEqual(36, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.RayTracingInstanceRecord>());
+        }
+
+        [Test]
+        public void RayTracingInstanceTransform_MatchesHlslByteSize()
+        {
+            // RayTracingInstanceTransform in Shaders/Library/RayTracing/RayTracingGeometry.hlsl
+            Assert.AreEqual(48, UnsafeUtility.SizeOf<global::InfinityTech.Rendering.Pipeline.RayTracingInstanceTransform>());
         }
 
         [Test]

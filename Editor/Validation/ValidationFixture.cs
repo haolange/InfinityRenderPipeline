@@ -116,14 +116,14 @@ namespace InfinityTech.Rendering.Editor.Validation
             var go = new GameObject(name);
             go.transform.SetPositionAndRotation(position, Quaternion.Euler(euler));
             Light light = go.AddComponent<Light>();
-            light.color = color;
-            light.intensity = intensity;
-            light.range = range;
-            light.spotAngle = 60;
-            light.shadows = LightShadows.None;
             InfinityAdditionalLightData data = InfinityAdditionalLightData.GetOrCreate(light, false);
             edit?.Invoke(ref shape);
             data.SetShape(shape);
+            data.color = color;
+            data.intensity = intensity;
+            data.range = range;
+            data.spotAngle = 60;
+            data.castShadows = false;
             return light;
         }
 

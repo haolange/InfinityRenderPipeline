@@ -1,6 +1,6 @@
 # Feature status
 
-This page states how far each feature is verified today. It is the only document that does; the others describe design and use. The dated sections it replaced are kept unchanged in the [log up to 2026-12-23](../../Record/History/FeatureStatus-log-2026-12-23.md).
+This page states how far each feature is verified today. It is the only document that does; the others describe design and use. The dated sections it replaced are kept unchanged in the [log up to 2026-12-23](../../Record/History/FeatureStatus-log-2026-12-23.md) and the [global illumination log](../../Record/History/FeatureStatus-log-global-illumination-2026-12-22.md).
 
 ## How to read and update it
 
@@ -20,11 +20,11 @@ This page states how far each feature is verified today. It is the only document
 
 | API | Machine | Date | Commit | Passed | Failed | Skipped |
 |---|---|---|---|---:|---:|---:|
-| Metal | Apple M3 Max | 2026-12-10 | `9a13e95` | 1,234 | 0 | 1 |
+| Metal | Apple M3 Max | 2026-12-28 | `83fa7462` | 1,529 | 3 | 2 |
 | Direct3D 12 | RTX 5090 | 2026-12-11 | not recorded | 1,233 | 3 | 0 |
 | Vulkan | — | — | — | — | — | — |
 
-- The Metal skip is `RenderGraphQueueGpuTests.CrossQueueHazardsAndPhysicalReuse_PreserveValues`: that device exposes no async compute.
+- Metal: three `ValidationFixtureSaveTests` fail because an unrelated Addressables asset is marked dirty; with its content confirmed unchanged and the mark cleared, they pass on their own. The skips have no hardware backend for Unified Ray Tracing or no async compute.
 - The Direct3D 12 failures are numeric and fail in every run there: `ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite` (1.791156 for 1.79119 ± 3e-5) and both cases of `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` (0.56934 for 0.5625).
 - GPU tests that wait for a readback can time out while the Windows Editor is in the background; they pass when its views repaint.
 
@@ -40,7 +40,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Mesh terrain | — | — | In development: no pass draws it |
 | Native terrain | Image 2026-11-27 | Image 2026-12-06 | |
 | Wind | Tests | Image 2026-12-06 | |
-| Infinity Shader compiler and importer | Tests | Tests; clean-`Library` import 2026-12-06 | Reimport of every composition at compiler version 5 |
+| Infinity Shader compiler and importer | Tests | Tests; clean-`Library` import 2026-12-06 | Reimport of every composition at compiler version 6 |
 | Material library: Surface presets, LayeredSurface, Hair, Skin, Unlit | Tests | Image 2026-12-06, without Unlit | |
 | Shader Graph Lit, Unlit and Decal | Image 2026-10-23 | Image 2026-12-06 | |
 | Shading lookup tables | Tests | Tests | |
@@ -53,6 +53,8 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | GBuffer, raster deferred and forward shading | Image 2026-11-27 `760e55a7` | Image 2026-12-06 | |
 | Decals: DBuffer, GBuffer and clustered | Image 2026-12-09 `a27ddee4` | Image 2026-12-06 | |
 | Light shapes, units and Inspector | Image 2026-11-25 | Tests, two failures | HDRP window comparison. Prefab partial Apply and Revert, reentrant Undo rollback, Undo of the first Scene handle edit. Half-ULP decoding of `RG16F` normals |
+| `InfinityAdditionalLightData` as the only light | Static | Static | The image of each light type is unchanged. `Tools/AssetUpgrade~` on the Example project, a second Apply without changes. `Tests/Editor/Fixtures/LightInspector.prefab` still holds the old fields |
+| Global Illumination: bake, solver, visibility, runtime transport, reflections | Image 2026-12-28 `83fa7462`: GI 259/259; five Standard payload 5 fixtures, Shadow Map; held occluder in Edit and Play | Static | Hardware RT transport and owner matching, other checks in the GI log, explicit Graphics Settings migration |
 | Lightmapper delegate | Image 2026-10-23 | — | |
 | Light cookies and IES | Image 2026-11-15 `10d2360` | Tests | |
 | Clustered light list | Image 2026-11-17 | Tests | |
@@ -61,7 +63,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Analytic shadows and occlusion | Tests | Tests | An image with an occluder in view |
 | Reflection probes | Image 2026-11-15 `10d2360` | Tests | Cause of the historical purple or black output, in Shader Graph frames too; not reproduced since |
 | Raster reflection volumes | Tests | Image 2026-12-06, judged by values | |
-| Sky light | Tests | Tests | An accepted image |
+| Sky light | Tests | Tests | An accepted image, since 2026-12-10 with the exact, about 2.6× dimmer sky ambient |
 | Atmosphere tables and sky lighting | Image 2026-11-17 | Tests | |
 | Volumetric fog | Image 2026-11-28 | Tests | |
 | Volumetric clouds | Tests | Tests | An accepted image of a visible cloud; the captures so far prove only finite, nonempty output |
@@ -72,6 +74,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Feature | Metal | Direct3D 12 | Open |
 |---|---|---|---|
 | GTAO | Image 2026-11-26 | Image 2026-12-03 | |
+| Frame-scope graph and ray tracing scene tables | Static | Static | RTAO unchanged on both backends. A fetched triangle matches its hit |
 | Ray-traced ambient occlusion | Image 2026-12-09 `49d1943a` | Image 2026-12-11 | Metal: SpeedTree reimport. An editable `.asset` mesh stays byte-identical after it is registered and the project saved. Shader load in a player |
 | SSR | Image 2026-11-26 | Image 2026-12-03 | |
 | SSGI | Image 2026-12-09 `a27ddee4` | Image 2026-12-03 | |
@@ -108,7 +111,7 @@ No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRec
 
 ## Open across features
 
-- Everything since the last full runs, in particular 2026-12-23: Editor compile and domain reload after the access modifiers (`b25664e`), a full EditMode run, `unity command global` against the changed CLI descriptions and `infinity_reload_status`. The mobility and transform-version fixes of 2026-12-24 and their tests, `MeshMotionHistoryTests.MobilityChange_OfAnUnmovedEntity_PublishesNoVersion`, `MeshMotionHistoryTests.FailedVersionAllocation_KeepsThePendingVersion` and `MeshComponentRegistrationTests.TurningStatic_TakesThePoseOfTheSameFrame`, have not been compiled. Neither has the static caster fix of 2026-12-25 with `NativeLightingContractTests.StaticShadowsComeFromTheBakeOnlyWithABakedVisibilitySlot`. Its image check, in Quality > Shadowmask mode with a baked Mixed point light: a renderer marked Static Shadow Caster casts its shadow, and so does a lightmapped renderer without that mark; if the second does not, Unity's culling drops it (`Light.lightShadowCasterMode`).
+- Static caster image check, in Quality > Shadowmask with a baked Mixed point light: a renderer marked Static Shadow Caster casts its shadow, and so does a lightmapped renderer without that mark; if the second does not, Unity's culling drops it (`Light.lightShadowCasterMode`).
 - DXC, FXC and Vulkan shader compile checks. The last DXC run is 2026-12-06.
 - `test_static_check.py` on Windows: five path-separator and symlink failures on 2026-12-06, not run there since.
 - Windows: single-event payloads in the Frame Debugger export, and a capture of the Editor window.

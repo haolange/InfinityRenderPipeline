@@ -1,6 +1,7 @@
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using InfinityTech.Component;
 using InfinityTech.Rendering.MaterialPipeline;
 
@@ -43,6 +44,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             LivenessMarker marker = LivenessMarkerUtility.EnsureInScene(camera);
             Material material = LivenessMarkerUtility.ApplyLitMaterial(marker.gameObject, new Color(0.85f, 0.15f, 0.05f, 1));
             MaterialRouteUtility.ApplyPassState(material);
+            marker.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             return marker;
         }
     }

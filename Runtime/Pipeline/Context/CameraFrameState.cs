@@ -173,7 +173,7 @@ namespace InfinityTech.Rendering.Pipeline
         // This camera threw while recording or executing.
         internal void CameraFailed(bool queueUncertain)
         {
-            historyCache?.CameraFailed(queueUncertain);
+            historyCache?.GraphFailed(queueUncertain);
             for (int i = 0; i < m_ExtensionHighWater; ++i)
             {
                 m_Extensions[i]?.CameraFailed(queueUncertain);

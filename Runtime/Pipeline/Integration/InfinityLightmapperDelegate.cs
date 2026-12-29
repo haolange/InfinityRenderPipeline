@@ -13,7 +13,10 @@ namespace InfinityTech.Rendering.Pipeline
     // Hands Unity's lightmapper the same light the realtime path renders: the Infinity shape (sphere radius, sun
     // angle, rect, disk, pyramid, box), inverse-square falloff and the inner spot angle. InfinityRP's BRDF already
     // divides diffuse by pi, so intensities are standard radiometric units and are not premultiplied by pi the way
-    // Unity's built-in delegate does for the Built-in pipeline. Line, Tube and Disk+Cone lights are realtime only.
+    // Unity's built-in delegate does for the Built-in pipeline. Line, Tube and Disk+Cone lights are realtime only. A Light
+    // without InfinityAdditionalLightData is not an InfinityRP light and bakes nothing. LightmapperUtils reads the native
+    // mirror (color, temperature, intensity, range, mode), which InfinityAdditionalLightData.ApplyToNative keeps equal to
+    // the component; the shape, the shadow toggle and the inner angle are read from the component directly.
     public static class InfinityLightmapperDelegate
     {
         public static readonly Lightmapping.RequestLightsDelegate Delegate = RequestLights;
@@ -36,8 +39,13 @@ namespace InfinityTech.Rendering.Pipeline
                     lightsOutput[i] = data;
                     continue;
                 }
-                light.TryGetComponent(out InfinityAdditionalLightData ext);
-                LightSourceShape shape = LightRecordPack.ResolveShape(light, ext);
+                if (!light.TryGetComponent(out InfinityAdditionalLightData lightData))
+                {
+                    data.InitNoBake(light.GetEntityId());
+                    lightsOutput[i] = data;
+                    continue;
+                }
+                LightSourceShape shape = lightData.shape;
                 bool valid = LightShapeUtility.IsValid(shape);
                 LightCapabilities capabilities = valid ? LightShapeUtility.GetCapabilities(shape) : default;
                 if (!valid || !capabilities.baking)
@@ -49,7 +57,7 @@ namespace InfinityTech.Rendering.Pipeline
                 }
 
                 ClearLoggedIssue(light);
-                bool shadow = light.shadows != LightShadows.None;
+                bool shadow = lightData.castShadows;
                 LightmapperUtils.Extract(light, out Cookie cookie);
                 switch (capabilities.resolvedShape)
                 {
@@ -68,7 +76,7 @@ namespace InfinityTech.Rendering.Pipeline
                     case EResolvedLightShape.SpotCone:
                         LightmapperUtils.Extract(light, ref spot);
                         spot.sphereRadius = shadow ? shape.sourceRadius : 0;
-                        spot.innerConeAngle = Mathf.Min(light.innerSpotAngle, light.spotAngle) * Mathf.Deg2Rad;
+                        spot.innerConeAngle = Mathf.Min(lightData.innerSpotAngle, lightData.spotAngle) * Mathf.Deg2Rad;
                         spot.falloff = FalloffType.InverseSquared;
                         spot.angularFalloff = AngularFalloffType.AnalyticAndInnerAngle;
                         data.Init(ref spot, ref cookie);
@@ -77,7 +85,7 @@ namespace InfinityTech.Rendering.Pipeline
                         var pyramid = new SpotLightPyramidShape();
                         FillCommon(light, ref pyramid.entityId, ref pyramid.shadow, ref pyramid.mode, ref pyramid.position, ref pyramid.orientation,
                             ref pyramid.color, ref pyramid.indirectColor, ref pyramid.indirectMultiplier, ref pyramid.range);
-                        pyramid.angle = light.spotAngle * Mathf.Deg2Rad;
+                        pyramid.angle = lightData.spotAngle * Mathf.Deg2Rad;
                         pyramid.aspectRatio = shape.pyramidAspect;
                         pyramid.sphereRadius = shadow ? shape.sourceRadius : 0;
                         pyramid.falloff = FalloffType.InverseSquared;

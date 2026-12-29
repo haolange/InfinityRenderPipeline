@@ -98,6 +98,37 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             }
         }
 
+        // Global illumination follows the static casters by the static grid's revision.
+        [Test]
+        public void ShadowAndIndirectFlagsOfAStaticEntity_AdvanceTheStaticGridRevision()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                MeshWorld world = fixture.world;
+                const EMeshEntityFlags all = EMeshEntityFlags.Visible | EMeshEntityFlags.CastShadow | EMeshEntityFlags.AffectIndirect;
+                MeshEntityId entity;
+                using (MeshWorldUpdate update = world.BeginUpdate())
+                {
+                    entity = MeshTestUtility.CreateEntity(update, float3.zero);
+                    update.SetEntityDesc(entity, MeshTestUtility.Desc(all));
+                    update.Commit();
+                }
+                bool Advances(EMeshEntityFlags flags)
+                {
+                    int revision = world.staticGridRevision;
+                    using (MeshWorldUpdate update = world.BeginUpdate())
+                    {
+                        update.SetEntityDesc(entity, MeshTestUtility.Desc(flags));
+                        update.Commit();
+                    }
+                    return world.staticGridRevision != revision;
+                }
+                Assert.IsTrue(Advances(all & ~EMeshEntityFlags.CastShadow));
+                Assert.IsTrue(Advances(EMeshEntityFlags.Visible));
+                Assert.IsFalse(Advances(EMeshEntityFlags.Visible | EMeshEntityFlags.ReceiveShadow), "Receiving shadows changes no caster.");
+            }
+        }
+
         [Test]
         public void Rollback_RestoresCountsSetsRevisionsAndLookups()
         {

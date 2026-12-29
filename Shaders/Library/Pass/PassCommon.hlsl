@@ -22,6 +22,14 @@
 #define InfinitySampleSurface2D(Tex, Sampler, UV) (Tex).Sample(Sampler, UV)
 #endif
 
+// The surfel capture draws one point per surfel: a map is filtered over the surfel's footprint in texture coordinates, which
+// the fragment sets before it evaluates the surface (SurfelCapturePass.hlsl).
+#if defined(INFINITY_PASS_CAPTURE)
+static float s_SurfelCaptureFootprint;
+#undef InfinitySampleSurface2D
+#define InfinitySampleSurface2D(Tex, Sampler, UV) (Tex).SampleGrad(Sampler, UV, float2(s_SurfelCaptureFootprint, 0.0), float2(0.0, s_SurfelCaptureFootprint))
+#endif
+
 // LOD cross-fade of a mesh-pipeline draw (INFINITY_LOD_DITHER); other draws and passes without the keyword skip it.
 void ApplyLODDither(uint2 positionSS)
 {

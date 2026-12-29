@@ -1,11 +1,43 @@
 using InfinityTech.Component;
+using InfinityTech.Rendering.Editor.Validation;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class LivenessMarkerPlacementTests
     {
+        [Test]
+        public void FixtureMarker_DoesNotCastShadows()
+        {
+            Assert.IsNull(GameObject.Find(LivenessMarkerUtility.ObjectName), "The test requires an isolated scene.");
+            var cameraObject = new GameObject("Marker shadow test camera");
+            var markerObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            markerObject.name = LivenessMarkerUtility.ObjectName;
+            Material original = markerObject.GetComponent<MeshRenderer>().sharedMaterial;
+            Material generated = null;
+            try
+            {
+                Camera camera = cameraObject.AddComponent<Camera>();
+                LivenessMarker marker = ValidationSceneUtility.EnsureLitLivenessMarker(camera);
+                MeshRenderer renderer = marker.GetComponent<MeshRenderer>();
+                generated = renderer.sharedMaterial;
+                Assert.AreSame(markerObject, marker.gameObject);
+                Assert.AreEqual(ShadowCastingMode.Off, renderer.shadowCastingMode);
+                Assert.IsTrue(renderer.enabled);
+            }
+            finally
+            {
+                Object.DestroyImmediate(markerObject);
+                Object.DestroyImmediate(cameraObject);
+                if (generated != null && generated != original)
+                {
+                    Object.DestroyImmediate(generated);
+                }
+            }
+        }
+
         [TestCase(false, 60f, 1.333333f, 0.3f, 100f)]
         [TestCase(false, 90f, 0.25f, 5f, 100f)]
         [TestCase(false, 30f, 4f, 0.01f, 0.2f)]

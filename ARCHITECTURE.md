@@ -11,7 +11,7 @@ InfinityRP is a Scriptable Render Pipeline in two layers:
 | Layer | Owns |
 |---|---|
 | `InfinityRenderPipelineBase`, the frame | global graphics state and HDR output, the render context, `Render`, camera preparation and culling, graph execution, submission, frame transactions, disposal |
-| a derived pipeline, what a camera records | one instance of each of its passes, and `RecordCamera`, the base's only hook |
+| a derived pipeline, what is recorded | one instance of each of its passes, and the base's two hooks: `RecordFrame` for the work no camera owns, `RecordCamera` for a camera |
 
 A derived pipeline hands the base constructor its `PipelineCapabilities`: the features it records, the producers every camera must produce, whether its graph may use the async compute queue, and its mesh pass table with the entry whose members cast shadows. `InfinityRenderPipeline` records every feature, allows async compute and requires Depth, GBuffer, DeferredShading and Display. `TestRenderPipeline` (`Tests/Editor/`) records depth and presents it. It is the base API's second reader: it is compiled and never instantiated.
 
@@ -50,11 +50,13 @@ The realtime clock advances in Edit mode and ignores time scale. The frame numbe
 | `Editor/` | `Unity.RenderPipelines.Infinity.Editor` | Inspectors, menus, Infinity Shader importers, stripper, validation |
 | `Editor/Cli/` | `Unity.RenderPipelines.Infinity.Cli.Editor` | Command adapter, compiled only with `INFINITY_UNITY_CLI` (com.unity.pipeline ≥ 0.8.0-exp.1). Command declarations depend only on `Unity.Pipeline.Attributes` from that package |
 | `Editor/ShaderComposition/Core/` | `Unity.RenderPipelines.Infinity.ShaderComposition` | Engine-free composition compiler (`noEngineReferences`): parser, resolver, material layout, pass specializer, snapshot hashing |
+| `Runtime/GlobalIllumination/Core/` | `Unity.RenderPipelines.Infinity.GlobalIllumination.Core` | Engine-free global illumination core (`noEngineReferences`): records and encodings shared with HLSL, addressing, residency, schedules, the cooked payload layout |
+| `Editor/GlobalIllumination/Core/` | `Unity.RenderPipelines.Infinity.GlobalIllumination.Bake` | Engine-free baker and the CPU reference solver (Editor only, `noEngineReferences`) |
 | `Runtime/Validation/` | `Unity.RenderPipelines.Infinity.Validation` | Validation scenarios; the assembly constraint is UNITY_EDITOR or UNITY_ENABLE_CHECKS |
 | `Editor/ShaderGraph/` | Compiled into `Unity.ShaderGraph.Editor` by one asmref | Shader Graph target only. It refers to Infinity by strings |
 | `Shaders/` | `Unity.RenderPipelines.Infinity.Shaders` | HLSL library, compositions (`.infinityshader`, `.infinityshaderlib`), compute shaders |
 | `Tests/Editor/` | `Unity.RenderPipelines.Infinity.Tests` | EditMode tests and `TestRenderPipeline` |
-| `Tools/` | None | Offline checks, texture-view generation, refresh and capture scripts; `Tools/*~` folders hold offline and one-time tools Unity does not import (the composition harness, the asset upgrade) |
+| `Tools/` | None | Offline checks, texture-view generation, refresh and capture scripts; `Tools/*~` folders hold offline and one-time tools Unity does not import (the composition and global illumination harnesses, the semantic check that compiles the package's C# without Unity, the asset upgrade) |
 
 A shader's `InfinityPipeline/` name does not follow its file path.
 
@@ -62,12 +64,12 @@ Dependencies in `Runtime/` point down. A directory names only what stands above 
 
 | Layer | Directories | Note |
 |---|---|---|
-| neutral types | `Core` | geometry, device conventions, entity identity, component registries |
+| neutral types | `Core`, `GlobalIllumination/Core` | geometry, device conventions, entity identity, component registries; the global illumination core is an assembly of its own |
 | GPU resources | `GPUResource` | |
 | render graph | `RenderGraph` | names no mesh, light or pipeline type; the mesh pipeline attaches as an extension (§5) |
 | shared mechanisms | `Spatial`, `Material` | depth-bin and cluster indices shared by lights, probes, decals and analytic occluders; material routing, which tells mesh components of a change through an event |
 | mesh mechanism | `Mesh`, except its component | §7 |
-| scene types | `Reflection`, `Decal`, `AnalyticShadow`, `Lighting`, `Temporal` | below the pipeline; only `Lighting` names the mesh pipeline |
+| scene types | `Reflection`, `Decal`, `AnalyticShadow`, `Lighting`, `GlobalIllumination`, `Temporal` | below the pipeline; only `Lighting` names the mesh pipeline |
 | scene world | `Scene/World` | one module per scene type |
 | pipeline | `Pipeline`, `Volume`, `Atmosphere`, `RayTracing`, `Terrain` (in development) | the frame, passes, settings |
 
@@ -78,12 +80,14 @@ Dependencies in `Runtime/` point down. A directory names only what stands above 
 | Module | Persistent layer | View layer |
 |---|---|---|
 | `meshes` (`MeshWorld`) | entities, elements, pass caches, GPU columns | the camera's mesh culling context, views and draw lists (§7) |
-| `lights` (`LightModule`) | light table by light entity id, cookie atlas, cached local shadow atlas | `LightContext`, rebuilt from the camera's visible lights |
-| `probes` (`ProbeModule`) | probe table by `ReflectionProbe` entity id, probe atlas | `ReflectionContext`: admitted, priority-sorted probes and their clusters |
+| `lights` (`LightModule`) | light table by light entity id, the world light set (§9), cookie atlas, cached local shadow atlas | `LightContext`, rebuilt from the camera's visible lights |
+| `probes` (`ProbeModule`) | probe table by `ReflectionProbe` entity id, probe atlas | `ReflectionContext`: admitted, priority-sorted probes, produced cubes (`ReflectionCubeSource`) included, and their clusters |
 | `decals` (`DecalModule`) | decal table, the clustered decal texture arrays | `DecalContext`: DBuffer and direct decal counts, clustered decal records |
 | `analyticShadows` (`AnalyticShadowModule`) | analytic occluder table | `AnalyticShadowContext`: occluder records and their clusters |
 | `skyLights` (`SkyLightModule`) | sky-light table by `SkyLight` entity id | the active sky light: highest `priority`, then lowest entity id |
 | `wind` (`WindModule`) | wind zone table by `WindZone` entity id; this frame's wind and the last committed frame's | none: the wind is scene state, the same for every camera |
+| `globalIllumination` (`GlobalIlluminationModule`) | volume table by `GlobalIlluminationComponent` entity id, page residency, light visibility runs, the field (§17) | none: the frame-scope graph stages it around the recent viewers |
+| `natives` (`NativeRendererTable`) | the loaded scenes' MeshRenderers, synced once per frame while ray tracing or global illumination reads them. An entry carries generation, content, record, pose and material versions, so each reader compares at its own rate | none |
 | `terrains` (`TerrainModule`, in development) | terrain table | per-camera section LOD for a component that has a live sector and TerrainData; no pass draws it yet |
 
 - A type's `ComponentRegistry` is the single authority for which components exist. A component registers itself there once per enable. The registry lives as long as the process, like the Unity objects it mirrors, and holds no work aimed at any world, so a new world rebuilds every module from it and a replaced pipeline loses no component.
@@ -99,8 +103,8 @@ Dependencies in `Runtime/` point down. A directory names only what stands above 
 | Default Volume profile | `InfinityDefaultVolumeProfileSettings` on Global Settings |
 | Quality Volume profile, render scale, depth-stencil format, rendering layers, shadows, atmosphere, diffusion profiles, output mode, frame settings, mesh backend | `InfinityRenderPipelineAsset` |
 | Per-camera Volume mask and trigger, super-resolution override, frame-setting overrides | `InfinityAdditionalCameraData` |
-| Analytic light shape and Infinity-only light fields | `InfinityAdditionalLightData` |
-| Physical light color, intensity, temperature, range, spot angles, shadows, cookie, culling mask, rendering-layer mask, bake type | Unity `Light` |
+| Light shape, physical light, shadow settings, cookie, caster layers and Infinity-only light fields | `InfinityAdditionalLightData`, mirrored to the native `Light` (§9) |
+| Light bake type and output, indirect multiplier, culling mask | Unity `Light` |
 | Scene-level dynamic sky IBL and optional cubemap background | `SkyLight` (`ESkyLightSource { Atmosphere, Cubemap }`) |
 | Feature quality parameters | Volume component, resolved through `QualityPresets` unless the level is Custom |
 | Debug view | `InfinityDebugDisplaySettings` at runtime. It is not serialized on the pipeline asset |
@@ -128,7 +132,7 @@ The Editor discovers Volume types by reflection. A Player builds its registry fr
 
 ## 4. Camera frame
 
-`Render` updates the scene once (§2, §7), then runs each camera through four stages, then submits. Each stage returns an immutable result that the later ones read.
+`Render` updates the scene once (§2, §7), runs the frame-scope graph, then runs each camera through four stages, then submits. Each stage returns an immutable result that the later ones read.
 
 | Stage | Settles | Result |
 |---|---|---|
@@ -136,6 +140,8 @@ The Editor discovers Volume types by reflection. A Player builds its registry fr
 | `CullCamera` | Unity camera setup and culling, the mesh culling context, the scene modules' view layers with their atlas slots, and the features that depend on what is visible | `SceneCullingResults` |
 | `RecordCamera` | the derived pipeline's passes, recorded from the `ViewContext`. Its command buffer takes constants uploaded ahead of the graph. The base then checks the required producers | the recorded graph |
 | execute | the graph compiles and queues its segments (§5) | work on the GPU queues |
+
+**Frame scope.** `RecordFrame(in FrameScopeContext, CommandBuffer)` records the work no camera owns, the ray tracing scene and global illumination (§17), into the render context's graph, which runs before the first camera when it holds a pass. `FrameScopeContext` names no camera, only the call's viewers (`ViewInterestPoint`: Game and Scene view cameras, not previews or probe faces). A failed frame-scope graph rolls back like a camera's, and the cameras render from the state published before it; a failed queue submission aborts the frame.
 
 **Features.** `FrameFeatureSet` decides twice what a camera records: `ResolveFrame` before culling, from settings, volumes and what the kernels support, and `ResolveContent` after the lights, probes and decals are built. `SceneColorKeys` follow from the result: the graph keys of the opaque, fogged, resolved and display scene color. A writer registers its own key, and a reader asks for a stage, not for the texture registered last.
 
@@ -199,7 +205,7 @@ A camera that throws while it prepares, culls, records or executes rolls its own
 
 ## 5. Render graph
 
-`RGBuilder` records the passes and resources of one camera's graph, then compiles and executes them on a `ScriptableRenderContext`. It names neither the pipeline nor a type of the mesh pipeline. Passes run in recorded order: compile only places declared passes, drops unused ones and groups the rest.
+`RGBuilder` records the passes and resources of one graph, a camera's or the frame scope's (§4), then compiles and executes them on a `ScriptableRenderContext`. It names neither the pipeline nor a type of the mesh pipeline. Passes run in recorded order: compile only places declared passes, drops unused ones and groups the rest.
 
 ### Passes and handles
 
@@ -306,15 +312,16 @@ Mesh transforms are the exception, because every camera shares them: `MeshWorldG
 
 ### Frame transactions
 
-GPU state written ahead of acceptance belongs to an `IFrameTransaction`. `Render` drives all of them in one order: `BeginFrame`; `CameraFailed` for a camera that threw; `CommitFrame` or `RollbackPending` by the frame's submission; `FlushRetired` with the fence behind which replaced resources return to the pool. Pipeline-wide owners are listed once on `RenderContext`, camera-owned ones on `CameraFrameState`, whose feature state registers through `CameraExtensionKey<T>` as an `ICameraStateExtension`.
+GPU state written ahead of acceptance belongs to an `IFrameTransaction`. `Render` drives all of them in one order: `BeginFrame`; `GraphFailed` for a camera graph or frame-scope graph that threw; `CommitFrame` or `RollbackPending` by the frame's submission; `FlushRetired` with the fence behind which replaced resources return to the pool. Pipeline-wide owners are listed once on `RenderContext`, camera-owned ones on `CameraFrameState`, whose feature state registers through `CameraExtensionKey<T>` as an `ICameraStateExtension`.
 
-| Owner | When a camera fails |
+| Owner | When a graph fails |
 |---|---|
 | a camera's history, atmosphere view cache, combine LUT and feature state | discards all of that camera's pending writes |
 | shared atmosphere cache, shading lookup tables | drop pending targets that no queued pass produced; what another camera produced stays |
 | cookie atlas, probe atlas, decal texture arrays: written in place | return the unproduced reservations. After a queue failure an accepted copy may still write, so they stay pending until completion invalidates them |
 | local shadow cache: written in place | nothing; commit invalidates every tile recorded but not queued |
 | scene wind | nothing; a frame's wind becomes the previous wind only when the frame commits |
+| global illumination | abandons the staged frame, so no page, run or version commits without its upload. A camera that fails later in the call abandons it too: the records are written again next frame, and only that frame's progress is lost |
 
 The mesh transform versions and the ray tracing environment complete with the frame outside this interface.
 
@@ -364,17 +371,17 @@ Readers do not subscribe to changes; they compare revisions:
 
 | Revision | Advances when | Readers |
 |---|---|---|
-| `staticGridRevision` | a static entity is created, removed or re-posed; its `Visible` flag or a mask changes; it gains its first or loses its last element set | cell grid, `ShadowCasterBounds` |
-| `dynamicGridRevision` | the same facts of a dynamic entity, and a change of its `MeshEntityBounds` | cell grid, `ShadowCasterBounds` |
+| `staticGridRevision` | a static entity is created, removed or re-posed; its `Visible`, `CastShadow` or `AffectIndirect` flag or a mask changes; it gains its first or loses its last element set | cell grid, `ShadowCasterBounds`, global illumination |
+| `dynamicGridRevision` | the same facts of a dynamic entity, and a change of its `MeshEntityBounds` | cell grid, `ShadowCasterBounds`, global illumination |
 | `transformRevision` | any pose or world box changes; an entity is created or removed. Never without a transform-dirty slot, so a change of mobility alone does not advance it | transform versions (§6), ray tracing |
-| `structuralRevision` | an entity is created or removed; its flags, masks or element set change; a material's state changes | ray tracing |
+| `structuralRevision` | an entity is created or removed; its flags, masks, element set or mobility change; a material's state changes | ray tracing, global illumination |
 
-- A change of mobility advances both grid revisions. Dynamic motion never advances the static one, so the static cells and the static half of every caster query survive it.
+- A change of mobility advances both grid revisions and `structuralRevision`: a static and a dynamic entity differ in their ray tracing mask and record. Dynamic motion never advances the static one, so the static cells and the static half of every caster query survive it.
 - The grid build and the culling jobs read the entity tables on workers. Whoever writes those tables calls `MeshEntityGrid.Complete` first. Culling depends on the build as a job; during recording only `ShadowCasterBounds` waits for it on the main thread.
 
 ### Pass
 
-The pass table is pipeline data (R1): `PipelineCapabilities.meshPasses` reaches the world at construction, and a `MeshPassId` is an index into it. The mesh code never names a pass; the desktop table is `InfinityMeshPasses`. Lighting learns which entry holds the casters from `PipelineCapabilities.shadowCasterPass`.
+The pass table is pipeline data (R1): `PipelineCapabilities.meshPasses` reaches the world at construction, and a `MeshPassId` is an index into it. The mesh code never names a pass; the desktop table is `InfinityMeshPasses`. Lighting learns which entry holds the casters from `PipelineCapabilities.shadowCasterPass`. Each entry has its own profiling token; entries with different filters may share a shader LightMode.
 
 An entity is in a pass when it has the flags the pass requires and its element set has an element that pass draws. That is evaluated from the entity and the set, and no per-entity result is stored, so spawning an entity whose set the pass already draws changes no command and uploads no pass table.
 
@@ -510,7 +517,7 @@ Scene Color is built in this order:
 | `RasterSubsurfaceScattering` | bit 2 | the diffuse share blurred (§11) |
 
 - Deferred shading rebuilds the Surface model from the GBuffer (`SurfaceFromProxy`) and reaches the stored indirect term only as its blend destination. The blend gives what `ComposeIndirectDiffuse` gives in forward; the two change together.
-- `EnvironmentIrradiance` is the surface's baked source, else the sky. A dynamic GI source replaces that one function.
+- `EnvironmentIrradiance` is what `FetchBakedLighting` found, a lightmap, probes or the global illumination field (§17), else the sky.
 - Material occlusion scales indirect diffuse only, in both routes. It is not stored, so specular occlusion comes from the screen signal.
 - The `DeferredLighting` capture sits between deferred shading and emission, so its image has no deferred emission.
 - `SurfaceLightingInputs` declares and binds the lighting inputs of the deferred, forward and translucent passes. `GBufferPass` binds its own: what `RasterGBuffer` needs for the baked and sky irradiance. A translucent surface reads no signal of the opaque depth: ambient occlusion, SSGI, SSR, contact shadows or raster reflection.
@@ -548,11 +555,17 @@ Lights, reflection probes and decals follow one pattern: a module of the scene w
 
 ### Light shape
 
-A light's shape is the `LightSourceShape` of its enabled `InfinityAdditionalLightData` once that is authored: by adding the component in the Editor, by an edit or by `SetShape`. Otherwise it is derived from the native `Light`.
+`InfinityAdditionalLightData` is the light. A native `Light` without it is not rendered in raster, ray tracing or global illumination, and is counted in the Rendering Debugger. The native `Light` mirrors the component, so that Unity's culling, the lightmapper and the gizmos match the renderer.
 
-- Unity keeps the native area size and sun angle only in the Editor, so a player cannot derive them. `LightShapeBuildProcessor` freezes the derived shape of every light in each scene a player build processes, in the built copy only. A light that a player renders without one, such as a spawned prefab that was never authored, has its type's default extent.
-- `Light.intensity` is stored in the canonical unit of its shape: Lux for directional and box lights, Nits for rectangles and disks (a disk cone included), Candela for the rest. `LightIntensityUtility` converts at the edges, in the inspector and the IES importer; record packing and the lightmapper read the stored value.
+- `ApplyToNative` is the only writer of the mirror. Setters, `Reset`, animation, the Inspector and `OnValidate` call it; loading never does. The renderer does not see a direct write to a mirrored native field. Adding the component adopts the native values (`Reset`), so the image does not change.
+- `intensity` is stored in the canonical unit of the light's shape: Lux for directional and box lights, Nits for rectangles and disks (a disk cone included), Candela for the rest. `LightIntensityUtility` converts at the edges, in the inspector and the IES importer; record packing and the lightmapper read the stored value. `ResolveRadiance` is linear color times temperature tint times intensity.
 - `LightRecord` has no shape enum. A shape is the combination of its parameters and `LightRecordFlags`, which mirror the `LIGHT_FLAG_*` defines of `LightRecord.hlsl`.
+
+### World light set
+
+`LightModule` packs one `LightRecord` per light with a valid shape once per frame, before any graph (`LightRecordPack.PackWorld`), off-screen lights included. A record is packed again when the table or `InfinityAdditionalLightData.s_Revision` changes, and posed every frame. It holds no per-view field: no distance fade, no shadow, cookie or baked-visibility slot. Global illumination reads this set.
+
+`LightContext.Build` copies the records of the camera's visible lights and patches those fields (`ApplyView`). It resolves the radiance again, so a `beginCameraRendering` callback can switch on or recolor a light for one camera; the pose stays the frame's.
 
 ### Light list
 
@@ -564,7 +577,7 @@ Two paths fill the specular environment. They share `ReflectionProbeRecord`, who
 
 | | Clustered probes | Raster reflection volumes |
 |---|---|---|
-| Source | Unity `ReflectionProbe` | `InfinityRasterReflectionVolume`: its own mesh, cube and material |
+| Source | Unity `ReflectionProbe`, and relit global illumination captures below them (§17) | `InfinityRasterReflectionVolume`: its own mesh, cube and material |
 | Limit | the atlas slots: probes around the camera first, then by importance, then the nearest | the atlas slots |
 | Order | importance, then the smaller volume; blended front to back | `drawOrder`; drawn over each other |
 | Evaluated | in the shading pass, through a `SpatialClusterIndex` | `RasterReflectionPass`, before deferred shading, into a premultiplied `R16G16B16A16_SFloat` target |
@@ -602,9 +615,9 @@ The cookie atlas (cookies and IES profiles), the probe atlas and the decal array
 
 ### Contracts
 
-- Unity `Light` owns color, emission unit, intensity, temperature, range, spot angles, shadow enable (`Cast Shadows`), strength, bias, near plane, culling mask, rendering layers, bake type, bounce intensity and the cookie.
-- `InfinityAdditionalLightData` owns `LightSourceShape`, intensity edit mode (`m_IntensityEditMode`), and the Infinity-only fields: shadow filter, update mode, shadow distance, contact shadow, diffuse, specular and volumetric weights, IES, draw distance and its fade, and light layer.
-- Derived native fields (`type`, `shapeRadius`, and in the Editor `areaSize` and `shadowAngle`) are written on user edits and API setters, never on load.
+- Unity `Light` owns the bake type and output, the indirect multiplier and the culling mask. A script that changes one at run time calls `InfinityAdditionalLightData.NotifyNativeLightsChanged`, as a completed bake does.
+- `InfinityAdditionalLightData` owns everything else: `LightSourceShape`, color, temperature, intensity and its unit and edit mode, range, spot angles, shadow casting, strength, biases, near plane, distance, filter and update mode, caster layers, cookie and IES, contact shadow, the diffuse, specular and volumetric weights, draw distance and its fade, and light layer.
+- An additional-data component of a scene object registers under its host's entity id, so a module joins it to an engine snapshot such as `VisibleLight.light` with one table lookup. A value derived from a table's members, such as the longest local shadow distance, lives on the module and is versioned by the table's revision.
 - Each visible light's `InfinityAdditionalLightData` is read once per camera from the light module's table into `LightContext.AdditionalData`, and each visible probe's `InfinityAdditionalReflectionProbeData` from the probe module's table; record packing, cookies, probes and shadow caching read them there and never call `TryGetComponent`.
 - Atmosphere and light-list outputs are consumer inputs; producers do not prebind them as globals.
 - Every light-loop consumer declares the z-bin and tile-mask buffers and binds them with `LightLoopInputs` (`LightLoopUniform`); reflection consumers bind `ReflectionInputs` (`ReflectionUniform`) independently.
@@ -657,7 +670,7 @@ A light packed below its desired tier is counted as downgraded, and a candidate 
 
 ### Filters
 
-`InfinityAdditionalLightData.shadowFilter` is the only authority for a light's filter. A bare light uses PCF; `Light.shadows` only switches casting. The asset holds the quality of each filter.
+`InfinityAdditionalLightData.shadowFilter` is the only authority for a light's filter. `castShadows` only switches casting. The asset holds the quality of each filter.
 
 | Filter | Reads | Needs |
 |---|---|---|
@@ -733,7 +746,7 @@ specular = (rasterReflection.rgb + environment · (1 − rasterReflection.a)) ·
 
 ### Ambient occlusion
 
-One producer owns `OcclusionBuffer` in a frame. Ray-traced occlusion takes it when the pipeline records it, the asset, the Frame Settings and its Volume enable it, and the Unified Ray Tracing environment is ready with at least one instance; the first condition that fails is shown in the Rendering Debugger. Otherwise ground-truth occlusion takes it on a camera with temporal reconstruction, when the Frame Settings and its own Volume enable it. Unified Ray Tracing uses its hardware backend where the device supports one and its compute backend elsewhere, Metal included. Both producers share `AmbientOcclusionDenoise`.
+One producer owns `OcclusionBuffer` in a frame. Ray-traced occlusion takes it when the pipeline records it, the asset, the Frame Settings and its Volume enable it, and the Unified Ray Tracing environment is ready with at least one instance; the first condition that fails is shown in the Rendering Debugger. Otherwise ground-truth occlusion takes it on a camera with temporal reconstruction, when the Frame Settings and its own Volume enable it. Unified Ray Tracing uses its hardware backend where the device supports one and its compute backend elsewhere, Metal included. Both producers share `AmbientOcclusionDenoise`. The scene it traces is in §17.
 
 ### Subsurface scattering
 
@@ -759,6 +772,8 @@ The Volume owns the enable flag and the sample count; the pipeline asset owns th
 | sun | the camera's sun record; without a directional light the sky and its irradiance are black | |
 | dynamic sky lighting | the enabled `SkyLight` with the highest priority, lowest entity ID on a tie | |
 | environment of a preview camera | `PreviewEnvironmentSource`; previews run no physical atmosphere | the scene's sky light |
+
+The sky SH stores radiance times the clamped-cosine band factors over π (1, 2/3, 1/4), so `SkyIrradiance` returns irradiance over π, as every stored irradiance of the pipeline does: a surface of albedo a reflects `a · stored`, and a constant sky of radiance L gives L. A frame-scope reader takes the last committed SH (`TryGetCommittedSkySH`), one frame behind the cameras.
 
 Lengths are meters. Scattering and absorption are authored per kilometer and converted when they are bound.
 
@@ -803,7 +818,7 @@ Coverage is how much of the pixel the surface covers. The transmittance `T` is h
 
 - The atmosphere compute shader uses one unit system, meters with scattering converted at bind; not both. Atmosphere tables are not produced with `Blit`, `SetRenderTarget` or `BuiltinRenderTextureType`.
 - The per-camera view cache (sky-view table, aerial-perspective volume, sun buffer) keys on the atmosphere parameters, the sun direction and illuminance, the camera position quantized to 1 m and the exact unjittered view direction and projection. The aerial-perspective volume is aligned to the frustum, so turning in place regenerates it.
-- Atlases that live across cameras and frames follow `AtmosphereSharedCache`: pending reservations, production marked by the queue observer of the recording pass (`MarkRecordedProduced` for the probe, cookie and decal atlases), unproduced reservations returned by `CameraFailed` (the local shadow atlas instead invalidates its unproduced tiles at commit), commit with the submitted frame, physical retirement after submit.
+- Atlases that live across cameras and frames follow `AtmosphereSharedCache`: pending reservations, production marked by the queue observer of the recording pass (`MarkRecordedProduced` for the probe, cookie and decal atlases), unproduced reservations returned by `GraphFailed` (the local shadow atlas instead invalidates its unproduced tiles at commit), commit with the submitted frame, physical retirement after submit.
 - Cross-frame keys are instance IDs, not per-frame record indices.
 
 ## 13. Temporal resolve and output
@@ -914,6 +929,8 @@ Native renderer content uses Unity culling and renderer lists. Custom mesh conte
 
 Adaptive Probe Volumes are bound with Core RP's `ProbeReferenceVolume` APIs on the pipeline command buffer before the graph records. One integration owns initialization and cleanup. A material samples probes in world space. The pipeline does not upload a per-instance probe record for mesh content.
 
+The asset's light probe system (`ELightProbeSystem`) is exclusive: Light Probe Groups, Adaptive Probe Volumes, or the pipeline's own Global Illumination (§17).
+
 Shader Graph access is confined to `Editor/ShaderGraph/`. Runtime code does not reference Shader Graph internals. No other assembly uses an asmref, reflection into Unity internals, or a spoofed friend name for this purpose.
 
 Custom VFX Graph outputs are unsupported. Transparent particle systems use the translucent renderer list.
@@ -923,15 +940,16 @@ Custom VFX Graph outputs are unsupported. Transparent particle systems use the t
 - Shader Graph 17.6 keeps `Target` and `SubTarget` internal. The Infinity target compiles into `Unity.ShaderGraph.Editor` through the single asmref at `Editor/ShaderGraph/` and references Infinity by strings, which `static_check.py` checks. Runtime does not depend on it.
 - Adaptive Probe Volumes are bound with `ProbeReferenceVolume.BindAPVRuntimeResources` and `UpdateShaderVariablesProbeVolumes` before the graph records; no graph encoder exposes a `CommandBuffer` for that bind. Enable and disable of an entity each pair with one unregister, including disable followed by destroy.
 - Native renderer content keeps lightmaps, legacy probes, light-probe proxy volumes, shadowmask and motion on Unity renderer lists. `MeshComponent` never discovers or changes a renderer and stores no lightmap or CPU per-instance probe data.
-- Additional-data components own only Infinity extensions. `ObjectFactory.componentWasAdded` adds them with Undo when a native camera, light or wind zone is created, and the camera inspector prepares its data.
-- The light inspector binds native settings, including color temperature, to `Light` and reads missing or unauthored extension data without changing it. An explicit Infinity edit adds or authors only the affected lights with Undo. The new data preserves a bare light's distance and shadow-filter behavior.
+- `ObjectFactory.componentWasAdded` adds additional data with Undo when a native camera, light or wind zone is created, and the camera inspector prepares its data.
+- The light inspector binds `InfinityAdditionalLightData`, and the native `Light` only for the facts that one owns (§9). For a Light without the component it offers to add it. An edit records the component and the native Light in one Undo group, since the mirror changes with it. Existing projects move with `Tools/AssetUpgrade~`.
 - Staged Infinity edits open one Undo group per edit or coalesce continuous drags while the same `hotControl` and Undo group stay active.
 - Editor load, reload and scene save do not regenerate hidden data.
 - Terrain sector regeneration is an explicit inspector action with Undo and prefab tracking.
-- Unified Ray Tracing's explicit-instance API is owned frame-once by `RenderContext.rayTracing` before the camera loop, maintaining dual-track incremental BVH residency (`MeshWorld` section cache + LOD0 handles, and native `MeshRenderer` tracking that is event-driven in Edit mode and scans the loaded scenes each sync in Play mode, zero per-frame `ClearInstances()`, and `ResourcePool` scratch buffer retirement via `FlushRetired`).
-- Instance handles are opaque (the compute backend obfuscates them, negative values included), so a native instance's handle is valid exactly while it is active and no handle value is a sentinel.
-- Importing a ModelImporter asset or a Mesh main asset updates its Mesh objects in place, invisible to reference tracking and to the backend's BLAS cache keyed by EntityId, so `MeshImportNotifier` advances an import epoch and the next sync calls `ClearInstances()` once and registers every instance again.
-- The ray-tracing environment's persistent-scene scope is transient and released with `RenderContext`; `InfinityRenderPipelineRayTracingShaders` holds serialized shader references and `RayTracingResourcesStripper` strips them in Player builds when ray tracing is disabled across active pipeline assets.
+- Unified Ray Tracing's explicit-instance API is owned frame-once by `RenderContext.rayTracing` before the camera loop. Its tracking is incremental: mesh-world instances follow the world's revisions, native ones `NativeRendererTable`, and scratch buffers retire through `FlushRetired`.
+- Hardware ray tracing can drop the instances of a destroyed Mesh and reuse their handles at once, so a sync retires every record whose Mesh is gone before it adds an instance.
+- Instance handles are opaque (the compute backend obfuscates them, negative values included), so a handle is valid exactly while its instance is tracked and no handle value is a sentinel.
+- Importing a model, SpeedTree or Mesh main asset updates its Mesh objects in place, invisible to reference tracking and to the backend's BLAS cache keyed by EntityId, so `MeshImportNotifier` advances an import epoch and the next sync calls `ClearInstances()` once and registers every instance again.
+- `InfinityRenderPipelineRayTracingShaders` holds serialized shader references, and `RayTracingResourcesStripper` strips them in Player builds when ray tracing is disabled across active pipeline assets.
 - Valid hardware ray-tracing assets that are not yet integrated are kept.
 - `SupportedRenderingFeatures.active.rendersUIOverlay` is true. Custom VFX Graph outputs stay unsupported: no friend-assembly shim and no Package Cache patch.
 
@@ -944,7 +962,7 @@ These are properties of the current implementation that no subsystem section sta
 | Topic | Native renderer | `MeshComponent` |
 |---|---|---|
 | Shader Graph Unlit and Decal materials | drawn | not drawn: they have no mesh-instancing path |
-| Receive Shadow, Affect Indirect Lighting | — | stored on the entity, and no pass reads them |
+| Receive Shadow | — | stored on the entity, and no pass reads it |
 | Occlusion | Unity's culling | Hi-Z under GPU Indirect only. CPU Direct tests no occluder and submits instances Hi-Z would reject; depth testing hides them, so only the draw count differs |
 | Translucent order | drawn second, sorted on its own | drawn first, by priority, then back to front. The two lists have no order between them |
 | Static Shadow Casters of a directional light with a baked-visibility slot, in Quality > Shadowmask mode | left out of its realtime shadow map (§10) | always drawn |
@@ -982,15 +1000,29 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 
 - In Quality > Shadowmask mode volumetric fog and clouds read the realtime shadow map of a directional light with a baked-visibility slot, but not its baked visibility, so native Static Shadow Casters cast no shadow from it there. Distance Shadowmask is not affected.
 - Forward shading tests each renderer's own light channels; deferred shading uses all channels when the asset disables Rendering Layers.
-- Indirect irradiance in the geometry draw is baked only (`EnvironmentIrradiance`: lightmap, APV, probes or sky). The pipeline asset has no Baked / APV / SSGI / ray-traced irradiance enum, no half-resolution irradiance target, and no keyword that strips the geometry write. Screen-space indirect diffuse still replaces the occluded indirect term inside deferred and forward shading. It is not that project mode. Lightmaps stay in effect.
+- Indirect irradiance in the geometry draw is baked or the global illumination field (`EnvironmentIrradiance`: lightmap, APV or field, probes or sky). The pipeline asset has no Baked / APV / SSGI / ray-traced irradiance enum, no half-resolution irradiance target, and no keyword that strips the geometry write. Screen-space indirect diffuse still replaces the occluded indirect term inside deferred and forward shading. It is not that project mode. Lightmaps stay in effect.
 - Deferred occlusion and SSGI scale the whole indirect term in the blend.
 - Screen-space scattering extracts diffuse as Scene Color times its diffuse share, so a scattering pixel's specular chroma enters the blurred diffuse in proportion to that share.
 - The forward diffuse share is 8-bit. Screen-space scattering and the `DiffuseRatio` debug view are its only readers. A deferred pixel stays at 0, so scattering does not use it.
 
 ### Ray tracing
 
-- Ray-traced ambient occlusion Player shader load is unverified.
-- Compute ray tracing (RTAO without hardware ray tracing) registers each mesh through CoreRP `ComputeRayTracingAccelStruct`, which adds `GraphicsBuffer.Target.Raw` to the mesh's index and vertex buffer targets so its kernels can read them. Unity then marks an imported FBX mesh subasset dirty in memory; such a subasset has no save path and its file stays byte-identical. The pipeline neither copies meshes nor clears the flag. Whether an editable `.asset` mesh is rewritten on the user's next save is unverified.
+- Loading the ray tracing shaders in a Player is unverified.
+- Ray tracing adds `GraphicsBuffer.Target.Raw` to the index and vertex buffer targets of every traced mesh, on both backends: CoreRP's `ComputeRayTracingAccelStruct` and the geometry table (§17) read them raw. Unity then marks an imported FBX mesh subasset dirty in memory; such a subasset has no save path and its file stays byte-identical. The pipeline never clears the flag. Whether an editable `.asset` mesh is rewritten on the user's next save, and whether a non-readable mesh in a Player can recreate its buffers with the flag, are unverified.
+
+### Global illumination
+
+- The Shadow Map backend refreshes one light per frame, so many moving lights take turns. A native occluder whose `ShadowCaster` pass does not project with `_ShadowCasterViewProj` is drawn at the wrong place in its views.
+- Every level of a native `LODGroup` occludes and is traced at run time; the bake keeps the finest level only.
+- The material capture covers the composed Surface and LayeredSurface shaders. Any other material keeps its color constants on its surfels. A map is filtered over the surfel's footprint in uv0 units, before the material's own scale and offset.
+- A probe reads distant surfaces as the mean of a cluster of 2 to 8 surfel spacings: a small patch of strong direct light is as bright as it should be but spread over its cluster, and a lamp turned on after the bake is spread over the surface around it until the next bake or runtime trace. Mobile's lists of 32 sources, and scenes with far more surfaces around a probe than its list holds, spread it farther.
+- Up to three walls keep a probe cell's light apart; beside a jog in a thin wall and in corners sharper than about 45° some light can still pass or lack, a riser of open stairs can lose its last probe and read black, and synthesized pages have only the probes' 4×4 depth moments, which leak beside thin walls.
+- L1 does not tell a lamp from half a sky. The second order it is taken to imply fits a lamp, so a surface facing away from an open sky reads up to 0.3 of the probe's mean radiance too much.
+- Runtime surfels bounce direct light and sky only: they take no probe feedback, and their color is the material's constant. Two instances whose IDs share their low 7 bits merge their surfels in a cell.
+- A cooked page traces at run time only into the pages its bake reads. A cooked brick that was traced again keeps its baked validity, relocation and cell classes.
+- Synthesized pages have one brick level, no seams and no reflection captures. Refinement and seams do not cross from one volume to another.
+- Reflection captures show diffuse surfel radiance: no glossy interreflection, and there is no ray-traced reflection pass. There are no second-order probes. Fog and clouds keep the sky ambient.
+- The solver reads the sky SH that a camera last committed, projected at that camera's altitude.
 
 ### Frame and graph
 
@@ -1000,13 +1032,14 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 - Custom depth is not allocated. A user pass that only marks pixels uses stencil bits 3–7. A depth target for marked renderers is not created.
 - A pipeline without `EFrameFeature.TemporalReconstruction` does not jitter, but the history of the features it records still runs: `CameraRenderPolicy.temporal` decides that history, not the capabilities. Only the desktop pipeline runs today.
 - Per-camera state of a pipeline is an extension of `CameraFrameState` created on first use, but the desktop pipeline's extensions (`LightingCameraState`, `AtmosphereCameraState`) are declared in the frame infrastructure (`Runtime/Pipeline/Context/`), which therefore names `ShadowUniform`, `LightLoopUniform` and `CombineLutCache`. `pipelinebase` lists these as the allowed exceptions.
+- The shared atmosphere cubemap, its prefilter and the sky SH are produced at the camera's altitude, but `AtmosphereIBLKey` holds none: cameras at different altitudes in one frame share whichever produced the key first, and a camera that only climbs keeps its environment.
 - Combine LUT writes Rec.709 linear and dispatches only when the grading key changes. The key holds only film and grading parameters: no output setting reaches the LUT shader.
 
 ### Editor
 
 - The light and reflection-probe complexity views count clustered-loop visits, not lights that shade the pixel.
 - The Scene view wireframe draws the opaque depth lists only: translucent surfaces and renderers whose shader has no `RasterDepthPass` have no lines, and its line color is Unity's default wireframe color, not the Preferences value.
-- Unity Prefab Overrides can apply or revert the native Light and additional light data independently; a partial shape override can leave the native carrier out of sync with the authored shape.
+- Unity Prefab Overrides can apply or revert the native Light and its additional data independently. Rendering reads only the component; a reverted native override leaves the mirror stale for Unity's culling and the lightmapper until the next component edit.
 - Light editor transaction rollback uses Unity's group-wide Undo API. Newer groups recorded by reentrant callbacks can be within the rollback range.
 - Image-regression baselines are per graphics API, not per GPU vendor, and are absent until recorded on a verified Editor.
 - Validation scenes for decals, local lights and translucency have shown sky bands, dark triangles and cube blotches. The cause is not established.
@@ -1014,3 +1047,99 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
   - The 2026-11-18 Scene_Spazon probe, Release, warmup 120, sample 30, recorded Game 1 and SceneView 7 allocations per call on GPU Indirect, camera still and moving, and Game 71 and SceneView 7 on CPU Direct. The longer CPU record covers more of the same profiler walk, which is why its Game count is higher.
   - Every stack is `ProfilerSession::EnablePlaymode` → `ScriptingProfiler::WalkScriptingMetaData` → `mono_string_new`, or `NativeInputSystem.NotifyBeforeUpdate`. A Game-only probe's steady windows are 0, and `nativeSubmitAllocations` is 0.
   - `EmitWorldGeometryForSceneView`, `CreateGizmoRendererList` and `Handles.ShouldRenderGizmos` remain Editor calls on the Scene-view path; they are not the owners of these bytes.
+
+## 17. Ray tracing scene and global illumination
+
+Both are frame-scope work (§4): they belong to no camera and record before the first one. Authoring is in the Manual ([Global Illumination](Docs~/Manual/global-illumination.md)). The engine-free half, `Runtime/GlobalIllumination/Core/` and `Editor/GlobalIllumination/Core/`, runs its tests without Unity (`Tools/GlobalIllumination~`).
+
+### Ray tracing scene
+
+`InfinityRayTracingEnvironment` keeps one acceleration structure with the mesh world's visible entities at level 0 and the native renderers. Beside it are tables a kernel reads to resolve a hit (`RayTracingGeometry.hlsl`), all indexed from the instance ID, which is the instance's slot:
+
+| Table | Holds | Uploaded when |
+|---|---|---|
+| `RayTracingInstanceRecord` | layers, surfel owner, flags (cooked geometry, two-sided), geometry bases, the material's color and emission constants | a record changes. A material is read when its record is built; `MaterialChanges.Notify` rebuilds them all |
+| `RayTracingInstanceTransform` | `localToWorld` | an instance moves |
+| `RayTracingGeometryTable` | object-space positions per mesh and triangle indices per submesh, copied on the GPU from the mesh's own buffers | the first instance that uses it appears |
+
+| Instance mask | Mesh entities | Native renderers | Traced by |
+|---|---|---|---|
+| `0x01` | all | all | RTAO, with every bit |
+| `0x02` static, `0x04` dynamic occluder | `AffectIndirect` and `CastShadow` | casts shadows; static when it is a static shadow caster | light visibility |
+| `0x08` transport | `AffectIndirect` | static shadow casters that cast shadows | transport |
+
+Cooked geometry is the static part of the transport set, which is what a bake reads. `RayTracingScenePass` uploads, copies and builds in the frame-scope graph when global illumination may trace; otherwise the first camera pass that traces builds the structure. Slots, geometry ranges and replaced pools are reused only behind the reuse fence.
+
+### The field
+
+A cooked volume holds pages of 32 m on a world-aligned grid. A page holds bricks of 5³ probes and the surfels of its surfaces. Each frame light goes round once, within budgets:
+
+```text
+lights · visibility + probe feedback + sky  →  surfel radiance  →  probe moments  →  receivers
+                       relight, cluster means             gather
+```
+
+| Fact | Stored as |
+|---|---|
+| probe radiance | linear moments (L0, L1) per color channel, `R16G16B16A16_SFloat`. Every filter works on the moments, so hardware may interpolate them; the evaluation then adds the zonal second order L1 implies, since two bands turn negative behind a strong light (`EvaluateProbeMoments`) |
+| probe depth | mean and mean square of the hit distance, 4×4 octahedral `R8G8_UNorm` |
+| cell walls | per probe cell, up to three planes of surfaces that keep its probes from seeing each other, and for each part they cut the cell into the probes to read there (`CellWallBake`, `CellWallRecord`): the depth moments of a probe beside a thin wall cannot tell its sides |
+| transport | per probe, a list of `ProbeSourceRecord`: a surfel, a cluster or the sky with the number and the mean direction of the rays that met it. A runtime surfel is named with its slot's generation, and a source of another generation absorbs |
+| surfel cluster | the mean radiance of surfels of one facing that see each other, in voxels of 2, 4 and 8 surfel spacings, averaged after each relight. Lamps cluster apart |
+| light visibility | one run per (page, light), at most 64 per page: a weight per surfel, valid for one `ResolveVisibilityHash` |
+| surfel material | diffuse reflectance and emission, evaluated by the surface shader itself (`RasterSurfelCapturePass`), in the bake and after a material change |
+
+A probe's transport is traced with 16 rays per entry of its list (`GatherSamples`). All rays that meet the same thing make one source, so every surface weighs its exact solid angle: a source per direction instead would miss a small bright patch or multiply it. A ray names a surfel or, with distance, a cluster about as large as one source's share of the sphere. When a list is full, the clusters that fewest rays meet replace what they hold; lamps and the sky keep their place (`ProbeSourceMerge`).
+
+A surfel holds the surface of one owner, a renderer's submesh, and a hit reads only surfels of its owner; without one nearby it absorbs. The payload numbers owners within its volume. Resident surfels and ray tracing instances name them by `SurfelOwner`, computed from the renderer's entity ID, so any volume and the ray tracing scene agree.
+
+A probe whose lattice point lies on or in geometry moves at most 0.45 spacing, off the surface or out through the nearest wall, else it is invalid (`ProbeStaticBake`). Grid-snapped levels put many probes on walls.
+
+The profile (`EGlobalIlluminationProfile`) fixes probe spacing, sources per probe and the largest pools. `GlobalIlluminationCapacity` lowers them to what the volumes in the directory can need.
+
+### Page life
+
+| Stage | A page enters it when | Read by |
+|---|---|---|
+| transport resident | it, or a page that reads it, is among the nearest to the viewers of the last 8 frames. Each view is its own `Render` call, so one call's cameras would move the set back and forth | the solver |
+| shading | it and every page its sources read are resident and were relit once | the solver |
+| published | all its bricks were gathered, in an earlier frame | receivers, probe feedback, reflections |
+
+- Relight and gather serve first the pages that owe a complete pass, then the page whose last pass is oldest, and continue a page where its last share stopped (`PageWorkSchedule`). No budget is ever exceeded to finish a page.
+- `GlobalIlluminationModule.solveIndex` is the module's clock: every version, turn and stamp compares it. `Time.frameCount` is shared by `Render` calls and frozen in Edit mode.
+- The page, dependency and run records of every resident page are rewritten each frame, so an abandoned frame needs no repair.
+- Seams between brick levels run after the gather, for every page a gathered brick touches, also across the faces of pages of one volume.
+
+### Light visibility
+
+One occluder set serves the bake and both runtime producers: the occluder masks above, filtered by the light's culling mask and caster layers. The bake cooks its static part.
+
+| Producer | Chosen when | Per frame |
+|---|---|---|
+| Ray (`GlobalIlluminationVisibility.urtshader`) | hardware ray tracing is ready and the asset enables it | runs of any light, up to the surfel budget |
+| Shadow Map (`GlobalIlluminationOccluder` mesh pass, `ShadowCaster` of native renderers) | otherwise | one light, at most six views in a transient atlas, up to the same budget |
+
+A moved light, an edited static entity or a changed occluder (`VisibilityDirty`, conservative) makes a run stale. A stale run keeps its weights until a complete sweep replaces them; a run that was never produced weighs nothing. Cooked values are taken as stale where an occluder the bake did not see may shadow them.
+
+### Runtime transport
+
+With a transport budget, hardware ray tracing traces the gather sources of changed bricks again (`GlobalIlluminationTransport.urtshader`), along the rays the bake traces. `BrickTransportTable` holds a brick as Valid, Stale (transport geometry changed within its reach, or a material there began or ceased to emit) or Unproduced. Unproduced bricks go first; stale ones take turns, the longest waiting page first, so constant motion starves no brick.
+
+- A hit on cooked geometry in a cooked page takes the nearest cooked surfel of its owner on the hit's side of the object, else one of an owner the volume cannot reference (another scene's renderer). Any other hit finds or allocates a runtime surfel, keyed by cell, facing axis and instance, whose constants the first hit of a frame writes again. A slot unused for long enough is freed and its generation advances.
+- A surface point's page and cell are chosen in front of the surface (`PageAddress.SurfaceBias`, `GI_SURFACE_BIAS`), for surfels and hits, in the bake and the shader. Otherwise a floor on a page face would lose its hits to the page below.
+- With Synthesize Pages, `PageSynthesis` adds the pages within two pages of a viewer that no volume cooks, and drops one half a page farther out. All their surfels are runtime surfels. They publish only after every brick was traced and gathered.
+
+### Readers
+
+- **Surfaces** sample it in `FetchBakedLighting` under `GLOBAL_ILLUMINATION_L1`, in the place of the probe volumes, from the first committed frame on (`fieldPublished`). A Fast cell is one hardware sample. A Boundary cell weights its corners by validity, the cell's walls, depth moments and facing (`ProbeInterpolation` is the reference), and yields nothing when no corner may be seen. A position outside the published pages goes on to the light probes and the sky.
+- **Reflections**: the bake places captures and binds each texel to a surfel. Up to 32 near the viewers are relit from the surfel radiance the gather reads, and enter the probe atlas as `ReflectionCubeSource`s below every authored probe.
+
+### Contracts
+
+- An explicit Ray backend, a transport budget or Synthesize Pages without ready hardware ray tracing is a configuration error: reported once, the module stages nothing and receivers stop sampling. No other backend takes its place.
+- A volume whose asset is missing, invalid, of another profile layout or payload format, or whose page another volume holds, contributes nothing and is counted.
+- Nothing is staged before a camera has committed the sky SH. No residency is published without its upload, and a page never publishes with cleared probes.
+- A page-table entry is trusted only when the slot's record holds the same coordinate and a resident flag.
+- Freed slots, ranges and generations return only behind the reuse fence. A reflection slot is reused only after the frame commits, since that frame's cameras still filter it.
+- The bake cooks what the runtime would compute: the same rays, light sampling (`VisibilityBake.SampleTarget`), quantized light hash, materials and two-sided rule. A change to one side changes the other.
+- A script that changes a material at run time calls `MaterialChanges.Notify`; each reader keeps its own cursor.

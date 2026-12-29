@@ -225,6 +225,13 @@ namespace InfinityTech.Rendering.GPUResource
             return texture != null && texture.rt != null;
         }
 
+        // The committed buffer of a slot without creating or resizing it (frame-scope readers use the last frame's result).
+        public bool TryGetCommittedBuffer(int id, out BufferHandle bufferHandle)
+        {
+            bufferHandle = m_Buffers.TryGetValue(id, out BufferSlot slot) ? slot.committedHandle : default;
+            return bufferHandle.buffer != null;
+        }
+
         public void DiscardPending(int id)
         {
             if (m_Textures.TryGetValue(id, out TextureSlot texture))
@@ -283,7 +290,7 @@ namespace InfinityTech.Rendering.GPUResource
         }
 
         // A camera-owned history holds only that camera's writes, so a failed camera discards all of them.
-        public void CameraFailed(bool queueUncertain) => RollbackPending();
+        public void GraphFailed(bool queueUncertain) => RollbackPending();
 
         // Returns every retired acquisition to the pool. The pool reuses or destroys it only after the fence and its own
         // recorded GPU uses complete.
@@ -310,6 +317,16 @@ namespace InfinityTech.Rendering.GPUResource
         // graph's own tracking; the owner disposes before the pool does.
         internal void Dispose(ResourceReuseFence fence)
         {
+            RetireAll();
+            FlushRetired(fence);
+        }
+
+        /// <summary>
+        /// Retires every slot: the next acquire of an id creates its resource again, and the old ones return to the pool with
+        /// the next FlushRetired fence. For an owner whose whole layout changed (a new capacity), outside a pending frame.
+        /// </summary>
+        internal void RetireAll()
+        {
             foreach (TextureSlot slot in m_Textures.Values)
             {
                 Retire(slot.committedHandle);
@@ -322,7 +339,6 @@ namespace InfinityTech.Rendering.GPUResource
                 Retire(slot.pendingHandle);
             }
             m_Buffers.Clear();
-            FlushRetired(fence);
         }
 
         private TextureSlot GetOrCreateTextureSlot(in int id)

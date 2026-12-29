@@ -17,6 +17,8 @@ namespace InfinityTech.Rendering.RenderGraph
 
         public void SetBufferData<T>(GraphicsBuffer buffer, Unity.Collections.NativeArray<T> data) where T : struct => m_Core.commands.SetBufferData(buffer, data);
         public void SetBufferData(GraphicsBuffer buffer, System.Array data, int sourceIndex, int destinationIndex, int count) => m_Core.commands.SetBufferData(buffer, data, sourceIndex, destinationIndex, count);
+        public void SetBufferData<T>(GraphicsBuffer buffer, Unity.Collections.NativeArray<T> data, int sourceIndex, int destinationIndex, int count) where T : struct
+            => m_Core.SetBufferData(buffer, data, sourceIndex, destinationIndex, count);
         public void CopyBuffer(GraphicsBuffer src, GraphicsBuffer dst) => m_Core.commands.CopyBuffer(src, dst);
         public void RequestAsyncReadback(GraphicsBuffer source, System.Action<AsyncGPUReadbackRequest> completion) => m_Core.commands.RequestAsyncReadback(source, completion);
         public void RequestAsyncReadback(Texture source, System.Action<AsyncGPUReadbackRequest> completion) => m_Core.commands.RequestAsyncReadback(source, 0, completion);
@@ -145,6 +147,9 @@ namespace InfinityTech.Rendering.RenderGraph
         public void SetUnifiedTexture(IRayTracingShader shader, int nameID, RGTextureHandle textureHandle) => m_Core.SetUnifiedTexture(shader, nameID, textureHandle);
         public void SetUnifiedTexture(IRayTracingShader shader, int nameID, RenderTargetIdentifier rt) => m_Core.SetUnifiedTexture(shader, nameID, rt);
         public void SetUnifiedTexture(IRayTracingShader shader, int nameID, RenderTargetIdentifier rt, in TextureView view) => m_Core.SetUnifiedTexture(shader, nameID, rt, in view);
+        public void SetUnifiedBuffer(IRayTracingShader shader, int nameID, RGBufferHandle bufferHandle) => m_Core.SetUnifiedBuffer(shader, nameID, bufferHandle);
+        public void SetUnifiedBuffer(IRayTracingShader shader, int nameID, GraphicsBuffer buffer) => shader.SetBufferParam(m_Core.commands, nameID, buffer);
+        public void SetUnifiedConstantBuffer(IRayTracingShader shader, int nameID, in RGConstantsHandle constantsHandle) => m_Core.SetUnifiedConstantBuffer(shader, nameID, constantsHandle);
         public void DispatchUnified(IRayTracingShader shader, GraphicsBuffer scratch, uint width, uint height, uint depth) => shader.Dispatch(m_Core.commands, scratch, width, height, depth);
     }
 

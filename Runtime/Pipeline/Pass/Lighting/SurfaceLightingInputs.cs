@@ -61,6 +61,8 @@ namespace InfinityTech.Rendering.Pipeline
         public RGTextureHandle shadingLookupHandle;
         public RGTextureHandle preIntegratedSkinHandle;
         public RGBufferHandle diffusionProfilesHandle;
+        // Set by a pass whose surfaces fetch baked lighting (Forward, Translucent); inactive otherwise.
+        public GlobalIlluminationInputs globalIllumination;
         // The renderer's baked lighting (forward and translucent).
         public bool directionalLightmap;
         public bool shadowmask;
@@ -160,6 +162,7 @@ namespace InfinityTech.Rendering.Pipeline
             lightLoop.Read(passHandle);
             reflections.Read(passHandle);
             analyticShadows.Read(passHandle);
+            globalIllumination.Read(passHandle);
             passHandle.ReadBuffer(lightRecordsHandle);
             passHandle.ReadTexture(skyPrefilterHandle);
             passHandle.ReadTexture(shadingLookupHandle);
@@ -183,6 +186,7 @@ namespace InfinityTech.Rendering.Pipeline
                 commands.SetKeyword(SurfaceLightingShaderIDs.RasterReflectionKeyword, hasRasterReflection);
             }
             commands.SetKeyword(SurfaceLightingShaderIDs.AnalyticShadowKeyword, hasAnalyticShadow);
+            globalIllumination.BindGlobal(commands);
             if (hasOcclusion)
             {
                 commands.SetGlobalTexture(PassShaderIDs.SRV_OcclusionTexture, occlusionHandle);

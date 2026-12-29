@@ -13,7 +13,7 @@ shader "InfinityPipeline/LayeredSurface"
     surface Layered;
     shading Surface;
     feature AlphaClip, LayerCount, LayerBlendMask, LayerNormalMaps, LayerMaskMaps, HeightBlend, Coating;
-    passes Opaque, Meta;
+    passes Opaque, Meta, SurfelCapture;
     meshinstancing;
     instancing "procedural:SetupInfinityInstance renderinglayer";
     tag "RenderType" = "Opaque";

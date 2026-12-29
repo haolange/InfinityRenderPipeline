@@ -1,0 +1,633 @@
+// The global illumination solver (frame scope): scatter uploads into the pool textures, the surfel relight and its clusters'
+// means, the probe gather and the seam fix-up. The relight reads the published probes and writes the surfels; the gather reads the surfels
+// and writes the probes; neither reads its own output, so any executed prefix of the queue is a valid iteration.
+
+#pragma kernel UploadPageTable
+#pragma kernel UploadProbeStatic
+#pragma kernel UploadSurfelState
+#pragma kernel UploadVisibility
+#pragma kernel SurfelRelight
+#pragma kernel AverageClusters
+#pragma kernel ProbeGather
+#pragma kernel SeamResolve
+#pragma kernel SeamApply
+#pragma kernel ResolveShadowVisibility
+#pragma kernel RelightReflection
+#pragma kernel SweepRuntimeSurfels
+
+#include "../../Library/Common.hlsl"
+#include "../../Library/SphericalHarmonic.hlsl"
+#include "../../Library/Lighting/LightShapes.hlsl"
+#include "../../Library/Lighting/PointShadowFace.hlsl"
+#include "../../Library/Lighting/SkyRotation.hlsl"
+#include "../../Library/AtmosphereCommon.hlsl"
+#include "../../Library/GlobalIllumination/GlobalIlluminationCommon.hlsl"
+
+// Per dispatch: the work list (page slots, brick slots or seam indices) and the upload element count.
+StructuredBuffer<uint> SRV_GlobalIlluminationWorkList;
+uint GlobalIlluminationUploadCount;
+
+StructuredBuffer<ProbePageRecord> SRV_GlobalIlluminationPages;
+StructuredBuffer<ProbeBrickRecord> SRV_GlobalIlluminationBricks;
+StructuredBuffer<ProbeSourceRecord> SRV_GlobalIlluminationSources;
+StructuredBuffer<SurfelClusterRecord> SRV_GlobalIlluminationSurfelClusters;
+RWStructuredBuffer<SurfelClusterRecord> UAV_GlobalIlluminationSurfelClusters;
+StructuredBuffer<uint> SRV_GlobalIlluminationDependencies;
+StructuredBuffer<SurfelRecord> SRV_GlobalIlluminationSurfels;
+StructuredBuffer<SurfelVisibilityRun> SRV_GlobalIlluminationRuns;
+StructuredBuffer<ProbeSeamRecord> SRV_GlobalIlluminationSeams;
+StructuredBuffer<LightRecord> SRV_GlobalIlluminationLights;
+// The committed sky SH (AtmosphereSharedCache): 9 coefficients of E / pi with the band factors 1, 2/3, 1/4. The active Sky
+// Light scales and turns it as it does for the cameras (SkyLightState): rgb the diffuse scale; x = sin, y = cos of its yaw.
+StructuredBuffer<float4> SRV_GlobalIlluminationSkySH;
+float4 GlobalIlluminationSkyScale;
+float4 GlobalIlluminationSkyRotation;
+
+// Upload streams.
+StructuredBuffer<uint2> SRV_GlobalIlluminationUploadPairs;
+StructuredBuffer<uint> SRV_GlobalIlluminationUploadWords;
+StructuredBuffer<uint4> SRV_GlobalIlluminationUploadQuads;
+
+Texture3D<float4> SRV_ProbeRadianceRed;
+Texture3D<float4> SRV_ProbeRadianceGreen;
+Texture3D<float4> SRV_ProbeRadianceBlue;
+Texture2D<float3> SRV_SurfelIncoming;
+Texture2D<float4> SRV_SurfelAlbedo;
+Texture2D<float3> SRV_SurfelEmissive;
+Texture2D<float> SRV_VisibilityCache;
+
+Texture3D<uint> SRV_GlobalIlluminationPageTable;
+RWTexture3D<uint> UAV_GlobalIlluminationPageTable;
+RWTexture3D<float4> UAV_ProbeRadianceRed;
+RWTexture3D<float4> UAV_ProbeRadianceGreen;
+RWTexture3D<float4> UAV_ProbeRadianceBlue;
+RWTexture3D<float4> UAV_ProbeStatic;
+RWTexture2D<float2> UAV_ProbeDepth;
+RWTexture2D<float3> UAV_SurfelIncoming;
+RWTexture2D<float4> UAV_SurfelAlbedo;
+RWTexture2D<float3> UAV_SurfelEmissive;
+RWTexture2D<float> UAV_VisibilityCache;
+
+// The ShadowMap visibility producer: two uint4 per segment, (page slot, first cache value of the run, world light index,
+// first view), (view count, first surfel, surfel count, 0); the light views and the frame's transient depth atlas.
+StructuredBuffer<uint4> SRV_GlobalIlluminationShadowWork;
+StructuredBuffer<GlobalIlluminationShadowView> SRV_GlobalIlluminationShadowViews;
+Texture2D<float> SRV_GlobalIlluminationShadowAtlas;
+
+// Runtime surfel slots (RUNTIME_SURFEL_* in GlobalIlluminationRecords.hlsl), which GlobalIlluminationTransport.urtshader
+// allocates. A gather marks what it reads; the sweep frees what no gather read for long.
+RWStructuredBuffer<uint2> UAV_GlobalIlluminationSurfelRuntime;
+RWStructuredBuffer<SurfelRecord> UAV_GlobalIlluminationSurfels;
+// One entry per swept page: x = page slot, y = least age of a freed surfel, z = frame.
+StructuredBuffer<uint4> SRV_GlobalIlluminationSweepWork;
+
+// The relit reflection captures: their texels' bindings, one work entry per relit slot (x = first binding, y = the capture's
+// page slot, z = mask of the faces relit this frame, w = face resolution), the entry of this dispatch and its slot's 6-slice
+// target (CubemapFaceDirection layout).
+StructuredBuffer<ReflectionBinding> SRV_GlobalIlluminationReflectionBindings;
+StructuredBuffer<uint4> SRV_GlobalIlluminationReflectionWork;
+uint GlobalIlluminationReflectionEntry;
+RWTexture2DArray<float3> UAV_GlobalIlluminationReflection;
+RWStructuredBuffer<float4> UAV_GlobalIlluminationSeamValues;
+
+// Element index of a scatter or seam dispatch: rows of 65536 threads (1024 groups of 64), so a list longer than the
+// 65535-group limit of one axis still fits (GlobalIlluminationPass.DispatchList).
+uint ListIndex(uint3 id) { return id.y * 65536u + id.x; }
+
+// The work entry of a group dispatched one per entry in rows of 1024 groups (GlobalIlluminationPass.DispatchGroups).
+uint GroupListIndex(uint3 groupId) { return groupId.y * 1024u + groupId.x; }
+
+float3 GISRGBToLinear(float3 value)
+{
+    return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4);
+}
+
+float4 UnpackUNorm4(uint bits) { return float4(bits & 0xFFu, (bits >> 8) & 0xFFu, (bits >> 16) & 0xFFu, bits >> 24) / 255.0; }
+
+float4 UnpackSNorm4(uint bits) { return float4(SNorm8(bits & 0xFFu), SNorm8((bits >> 8) & 0xFFu), SNorm8((bits >> 16) & 0xFFu), SNorm8(bits >> 24)); }
+
+// Sky radiance along a direction from the stored E / pi coefficients: radiance coefficients are stored / (1, 2/3, 1/4).
+float3 SkyRadiance(float3 direction)
+{
+    SphericalHarmonicTwoTable table = InitSH2Table(RotateSkyDirectionYaw(direction, GlobalIlluminationSkyRotation.x, GlobalIlluminationSkyRotation.y));
+    float3 radiance = 0;
+    [unroll]
+    for (int i = 0; i < 9; ++i)
+    {
+        float band = i == 0 ? 1.0 : (i < 4 ? 1.5 : 4.0);
+        radiance += table.coefficients[i] * band * SRV_GlobalIlluminationSkySH[i].rgb;
+    }
+    return max(radiance, 0) * GlobalIlluminationSkyScale.rgb;
+}
+
+// E / pi of the sky at a surfel through its transfer: sum T_i L_i over bands 0 and 1. The sky is read at the rotated
+// direction, so its band-1 coefficients meet the transfer's band-1 vector (y, z, x components) rotated the same way.
+float3 SkyThroughTransfer(float4 transfer)
+{
+    float3 band1 = RotateSkyDirectionYaw(float3(transfer.w, transfer.y, transfer.z), GlobalIlluminationSkyRotation.x, GlobalIlluminationSkyRotation.y);
+    float3 irradiance = transfer.x * SRV_GlobalIlluminationSkySH[0].rgb
+        + 1.5 * (band1.y * SRV_GlobalIlluminationSkySH[1].rgb + band1.z * SRV_GlobalIlluminationSkySH[2].rgb + band1.x * SRV_GlobalIlluminationSkySH[3].rgb);
+    return max(irradiance, 0) * GlobalIlluminationSkyScale.rgb;
+}
+
+ProbeMoments LoadProbe(uint3 texel)
+{
+    ProbeMoments moments;
+    moments.red = SRV_ProbeRadianceRed[texel];
+    moments.green = SRV_ProbeRadianceGreen[texel];
+    moments.blue = SRV_ProbeRadianceBlue[texel];
+    return moments;
+}
+
+void StoreProbe(uint3 texel, ProbeMoments moments)
+{
+    UAV_ProbeRadianceRed[texel] = moments.red;
+    UAV_ProbeRadianceGreen[texel] = moments.green;
+    UAV_ProbeRadianceBlue[texel] = moments.blue;
+}
+
+// E / pi of a published probe for a normal, never negative (EvaluateProbeMoments).
+float3 ProbeIrradiance(uint3 texel, float3 normal)
+{
+    return EvaluateProbeMoments(LoadProbe(texel), normal);
+}
+
+float2 UnpackDepthMoments(uint bits) { return float2(bits & 0xFFu, (bits >> 8) & 0xFFu) / 255.0; }
+
+// ---- Uploads -------------------------------------------------------------------------------------------------------------
+
+// (packed table texel, table entry) pairs.
+[numthreads(64, 1, 1)]
+void UploadPageTable(uint3 id : SV_DispatchThreadID)
+{
+    uint element = ListIndex(id);
+    if (element >= GlobalIlluminationUploadCount)
+    {
+        return;
+    }
+    uint2 pair = SRV_GlobalIlluminationUploadPairs[element];
+    UAV_GlobalIlluminationPageTable[UnpackTexel(pair.x)] = pair.y;
+}
+
+// One group per uploaded brick (work list = brick slots): its probes' statics and depth moments, and cleared radiance.
+[numthreads(5, 5, 5)]
+void UploadProbeStatic(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadID)
+{
+    uint listIndex = groupId.x;
+    uint brickSlot = SRV_GlobalIlluminationWorkList[listIndex];
+    uint probe = local.x + 5u * (local.y + 5u * local.z);
+    uint3 texel = BrickAtlasOrigin(brickSlot) + local;
+    uint element = listIndex * GI_PROBES_PER_BRICK + probe;
+    UAV_ProbeStatic[texel] = UnpackSNorm4(SRV_GlobalIlluminationUploadWords[element]);
+    StoreProbe(texel, (ProbeMoments)0);
+
+    // 4 x 4 octahedral depth moments per probe, probes in rows of 1024: two quads, each two rows of four RG8 texels.
+    uint globalProbe = brickSlot * GI_PROBES_PER_BRICK + probe;
+    uint2 origin = uint2(globalProbe % 1024u, globalProbe / 1024u) * 4u;
+    [unroll]
+    for (uint part = 0; part < 2u; ++part)
+    {
+        uint4 depth = SRV_GlobalIlluminationUploadQuads[element * 2u + part];
+        [unroll]
+        for (uint word = 0; word < 4u; ++word)
+        {
+            uint row = part * 2u + word / 2u;
+            uint column = (word & 1u) * 2u;
+            UAV_ProbeDepth[origin + uint2(column, row)] = UnpackDepthMoments(depth[word]);
+            UAV_ProbeDepth[origin + uint2(column + 1u, row)] = UnpackDepthMoments(depth[word] >> 16);
+        }
+    }
+}
+
+// (surfel index, sRGB albedo RGBA8, emission R11G11B10, unused): cooked surface attributes and no incoming light yet.
+[numthreads(64, 1, 1)]
+void UploadSurfelState(uint3 id : SV_DispatchThreadID)
+{
+    uint element = ListIndex(id);
+    if (element >= GlobalIlluminationUploadCount)
+    {
+        return;
+    }
+    uint4 entry = SRV_GlobalIlluminationUploadQuads[element];
+    uint2 texel = SurfelStateTexel(entry.x);
+    UAV_SurfelAlbedo[texel] = UnpackUNorm4(entry.y);
+    UAV_SurfelEmissive[texel] = DecodePackedRadiance(entry.z);
+    UAV_SurfelIncoming[texel] = 0;
+}
+
+// (first cache value, four packed values, value count 1-4, unused).
+[numthreads(64, 1, 1)]
+void UploadVisibility(uint3 id : SV_DispatchThreadID)
+{
+    uint element = ListIndex(id);
+    if (element >= GlobalIlluminationUploadCount)
+    {
+        return;
+    }
+    uint4 entry = SRV_GlobalIlluminationUploadQuads[element];
+    float4 values = UnpackUNorm4(entry.y);
+    for (uint i = 0; i < entry.z; ++i)
+    {
+        UAV_VisibilityCache[SurfelStateTexel(entry.x + i)] = values[i];
+    }
+}
+
+// ---- Relight -------------------------------------------------------------------------------------------------------------
+
+// One group per scheduled chunk of 64 surfels: the work list holds page slot (bits 0-11) and chunk (bits 12-31).
+[numthreads(64, 1, 1)]
+void SurfelRelight(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadID)
+{
+    uint entryIndex = GroupListIndex(groupId);
+    if (entryIndex >= GlobalIlluminationUploadCount)
+    {
+        return;
+    }
+    uint entry = SRV_GlobalIlluminationWorkList[entryIndex];
+    ProbePageRecord page = SRV_GlobalIlluminationPages[entry & 0xFFFu];
+    uint pageSurfel = (entry >> 12) * 64u + local.x;
+    if (pageSurfel >= page.surfelCount)
+    {
+        return;
+    }
+    uint surfelIndex = page.surfelBase + pageSurfel;
+    SurfelRecord surfel = SRV_GlobalIlluminationSurfels[surfelIndex];
+    uint2 stateTexel = SurfelStateTexel(surfelIndex);
+    if ((surfel.ownerFlags & SURFEL_DISABLED) != 0)
+    {
+        UAV_SurfelIncoming[stateTexel] = 0;
+        return;
+    }
+    float3 position = SurfelPosition(surfel, UnpackPageCoord(page.coordPacked));
+    float3 normal = SurfelNormal(surfel);
+    float radius = SurfelRadius(surfel);
+
+    float3 irradiance = 0;
+    for (uint r = 0; r < page.runCount; ++r)
+    {
+        SurfelVisibilityRun run = SRV_GlobalIlluminationRuns[page.runBase + r];
+        if ((run.countState & VISIBILITY_RUN_WEIGHT) == 0)
+        {
+            continue;
+        }
+        float visibility = (run.countState & VISIBILITY_RUN_CONSTANT) != 0 ? 1.0 : SRV_VisibilityCache[SurfelStateTexel(run.offset + pageSurfel)];
+        if (visibility <= 0)
+        {
+            continue;
+        }
+        LightRecord light = SRV_GlobalIlluminationLights[run.lightIndex];
+        float3 lightIrradiance;
+        if (IsDirectionalLight(light))
+        {
+            lightIrradiance = LightRadiance(light) * saturate(dot(normal, DirectionalLightL(light))) * LightDiffuseWeight(light);
+        }
+        else
+        {
+            float window = LocalLightWindow(light, position);
+            if (window <= 0)
+            {
+                continue;
+            }
+            LightSourceShapeSample shape = EvaluateLocalLightSourceShape(light, position, normal, normal, 1);
+            // A surfel is a disc: the inverse-square falloff of a compact emitter saturates within its radius. Collimated and
+            // planar emitters have no such singularity at their origin.
+            float discFalloff = 1.0;
+            if (!LightHasFlag(light, LIGHT_FLAG_SPOT_BOX) && !LightHasFlag(light, LIGHT_FLAG_PLANAR))
+            {
+                float3 toLight = light.positionRange.xyz - position;
+                float distanceSquared = dot(toLight, toLight);
+                discFalloff = distanceSquared / max(distanceSquared, radius * radius);
+            }
+            lightIrradiance = LightRadiance(light) * window * shape.diffuseIrradiance * LightDiffuseWeight(light) * discFalloff;
+        }
+        irradiance += lightIrradiance * (GI_INV_PI * visibility * light.radiance.a);
+    }
+
+    // Feedback from the published probes, which already hold the sky; the share of the binding no resident probe covers
+    // (a surfel the baker bound to fewer probes, a page that does not shade) reads the sky through the surfel's own transfer.
+    float covered = 0.0;
+    if ((page.flags & PROBE_PAGE_SHADING_RESIDENT) != 0)
+    {
+        uint references[4] = { surfel.probeRef0, surfel.probeRef1, surfel.probeRef2, surfel.probeRef3 };
+        float4 weights = UnpackUNorm4(surfel.probeWeights);
+        [unroll]
+        for (uint k = 0; k < 4u; ++k)
+        {
+            if (weights[k] > 0 && (references[k] & SURFEL_RESIDENT_PROBE_REF) != 0)
+            {
+                irradiance += weights[k] * ProbeIrradiance(UnpackTexel(references[k] & 0x3FFFFFFFu), normal);
+                covered += weights[k];
+            }
+        }
+    }
+    irradiance += saturate(1.0 - covered) * SkyThroughTransfer(SurfelSkyTransfer(surfel));
+    UAV_SurfelIncoming[stateTexel] = irradiance;
+}
+
+// ---- Clusters ------------------------------------------------------------------------------------------------------------
+
+// The outgoing radiance of a surfel of the pool.
+float3 SurfelRadiance(uint surfelIndex)
+{
+    uint2 texel = SurfelStateTexel(surfelIndex);
+    return GISRGBToLinear(SRV_SurfelAlbedo[texel].rgb) * SRV_SurfelIncoming[texel] + SRV_SurfelEmissive[texel];
+}
+
+// One group per 64 clusters of a page with relit surfels, packed as the relight's chunks: a cluster's radiance is its member
+// surfels' averaged by area (SurfelClusterRecord).
+[numthreads(64, 1, 1)]
+void AverageClusters(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadID)
+{
+    uint entryIndex = GroupListIndex(groupId);
+    if (entryIndex >= GlobalIlluminationUploadCount)
+    {
+        return;
+    }
+    uint entry = SRV_GlobalIlluminationWorkList[entryIndex];
+    ProbePageRecord page = SRV_GlobalIlluminationPages[entry & 0xFFFu];
+    uint cluster = (entry >> 12) * 64u + local.x;
+    if (cluster >= page.clusterCount)
+    {
+        return;
+    }
+    uint recordIndex = page.surfelBase + page.surfelCount + cluster;
+    uint members = UAV_GlobalIlluminationSurfelClusters[recordIndex].members;
+    uint first = members & 0xFFFFFu;
+    uint end = first + (members >> 20);
+    float3 sum = 0;
+    float area = 0;
+    for (uint i = first; i < end; ++i)
+    {
+        uint surfelIndex = page.surfelBase + UAV_GlobalIlluminationSurfelClusters[page.surfelBase + i].members;
+        float radius = SurfelRadius(SRV_GlobalIlluminationSurfels[surfelIndex]);
+        sum += radius * radius * SurfelRadiance(surfelIndex);
+        area += radius * radius;
+    }
+    UAV_GlobalIlluminationSurfelClusters[recordIndex].radiance = EncodePackedRadiance(sum / max(area, 1e-12));
+}
+
+// ---- Gather --------------------------------------------------------------------------------------------------------------
+
+// A runtime surfel source reads its slot: another generation, or a freed slot, absorbs; a match marks the surfel used this
+// frame.
+bool TouchRuntimeSurfel(uint source, uint surfelIndex)
+{
+    uint generation = SourceGeneration(source);
+    uint2 slot = UAV_GlobalIlluminationSurfelRuntime[surfelIndex];
+    if (slot.x == 0u || (slot.y >> RUNTIME_SURFEL_GENERATION_SHIFT) != generation)
+    {
+        return false;
+    }
+    UAV_GlobalIlluminationSurfelRuntime[surfelIndex].y = (generation << RUNTIME_SURFEL_GENERATION_SHIFT) | (frameParams.x & RUNTIME_SURFEL_FRAME_MASK);
+    return true;
+}
+
+// The outgoing radiance of a surface source, its page resolved through the reading page's dependency slots (0: itself).
+float3 SurfaceRadiance(uint source, ProbePageRecord page)
+{
+    ProbePageRecord sourcePage = SRV_GlobalIlluminationPages[SRV_GlobalIlluminationDependencies[page.dependencyBase + SourceDependency(source)]];
+    if (IsClusterSource(source))
+    {
+        return DecodePackedRadiance(SRV_GlobalIlluminationSurfelClusters[sourcePage.surfelBase + sourcePage.surfelCount + SourceIndex(source)].radiance);
+    }
+    if (IsRuntimeSurfelSource(source))
+    {
+        uint surfelIndex = sourcePage.surfelBase + sourcePage.runtimeSurfelFirst + SourceRuntimeSlot(source);
+        return TouchRuntimeSurfel(source, surfelIndex) ? SurfelRadiance(surfelIndex) : 0.0;
+    }
+    return SurfelRadiance(sourcePage.surfelBase + SourceIndex(source));
+}
+
+// One group per gathered brick (work list = brick slots), one thread per probe: the probe's moments are the sum of its
+// sources' radiance times the moments of the rays each stands for (ProbeGather is the CPU reference). The list ends at its
+// first absorbed source.
+[numthreads(5, 5, 5)]
+void ProbeGather(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadID)
+{
+    uint brickSlot = SRV_GlobalIlluminationWorkList[groupId.x];
+    ProbeBrickRecord brick = SRV_GlobalIlluminationBricks[brickSlot];
+    ProbePageRecord page = SRV_GlobalIlluminationPages[BrickPageSlot(brick)];
+    uint probe = local.x + 5u * (local.y + 5u * local.z);
+    uint count = (uint)atlasParams.w;
+
+    ProbeMoments sum = (ProbeMoments)0;
+    for (uint i = 0; i < count; ++i)
+    {
+        ProbeSourceRecord source = SRV_GlobalIlluminationSources[brick.sourceBase + probe * count + i];
+        if (source.reference == PROBE_SOURCE_ABSORB)
+        {
+            break;
+        }
+        float3 direction = SourceDirection(source);
+        float3 radiance = source.reference == PROBE_SOURCE_SKY ? SkyRadiance(direction) : SurfaceRadiance(source.reference, page);
+        float4 moments = SourceRayCount(source) * float4(1.0, direction * SourceSpread(source));
+        sum.red += radiance.r * moments;
+        sum.green += radiance.g * moments;
+        sum.blue += radiance.b * moments;
+    }
+    float inverseCount = 1.0 / (count * GI_RAYS_PER_SOURCE);
+    sum.red *= inverseCount;
+    sum.green *= inverseCount;
+    sum.blue *= inverseCount;
+    StoreProbe(BrickAtlasOrigin(brickSlot) + local, sum);
+}
+
+// ---- Seams ---------------------------------------------------------------------------------------------------------------
+
+// The brick slot of an atlas texel (BrickAtlasOrigin's inverse).
+uint BrickSlotOfTexel(uint3 texel)
+{
+    uint3 brick = texel / GI_PROBES_PER_AXIS;
+    return brick.x + atlasBricks.x * (brick.y + atlasBricks.y * brick.z);
+}
+
+// The slot of the shading page at a coordinate, or -1 when none shades there (the table entry and the record must agree).
+int ShadingPageSlot(int3 coord)
+{
+    int slot = PageSlotOf(SRV_GlobalIlluminationPageTable[PageTableTexel(coord)], coord);
+    if (slot < 0 || (uint)slot >= frameParams.y)
+    {
+        return -1;
+    }
+    ProbePageRecord page = SRV_GlobalIlluminationPages[slot];
+    return (page.flags & PROBE_PAGE_SHADING_RESIDENT) != 0 && page.coordPacked == PackPageCoord(coord) ? slot : -1;
+}
+
+// A fine face probe takes the trilinear value of the coarse brick it lies on (SeamSource), in its own page or the face
+// neighbour's; a neighbour that does not shade leaves the probe's own gather. Resolve reads the pool into a transient buffer,
+// Apply writes it back, so no seam reads another seam's output. The work list holds seam record indices.
+[numthreads(64, 1, 1)]
+void SeamResolve(uint3 id : SV_DispatchThreadID)
+{
+    uint element = ListIndex(id);
+    if (element >= GlobalIlluminationUploadCount)
+    {
+        return;
+    }
+    ProbeSeamRecord seam = SRV_GlobalIlluminationSeams[SRV_GlobalIlluminationWorkList[element]];
+    uint3 destination = UnpackTexel(seam.destinationTexel);
+    uint pageSlot = BrickPageSlot(SRV_GlobalIlluminationBricks[BrickSlotOfTexel(destination)]);
+    ProbePageRecord page = SRV_GlobalIlluminationPages[pageSlot];
+    uint neighbour = (seam.source >> 15) & 31u;
+    int3 offset = int3(neighbour % 3u, (neighbour / 3u) % 3u, neighbour / 9u) - 1;
+    // The page's own coarse brick is resident whether or not the page publishes yet; a neighbour's only while it shades.
+    int sourcePage = neighbour == 13u ? (int)pageSlot : ShadingPageSlot(UnpackPageCoord(page.coordPacked) + offset);
+    ProbeMoments value = (ProbeMoments)0;
+    if (sourcePage < 0)
+    {
+        value = LoadProbe(destination);
+    }
+    else
+    {
+        uint3 origin = BrickAtlasOrigin(SRV_GlobalIlluminationPages[sourcePage].brickBase + (seam.source & 0x7FFFu));
+        float3 position = float3((seam.source >> 20) & 15u, (seam.source >> 24) & 15u, (seam.source >> 28) & 15u) * 0.5;
+        uint3 base = min((uint3)floor(position), 3u);
+        float3 f = position - base;
+        [unroll]
+        for (uint corner = 0; corner < 8u; ++corner)
+        {
+            uint3 cornerOffset = uint3(corner & 1u, (corner >> 1) & 1u, corner >> 2);
+            float3 w3 = cornerOffset != 0u ? f : 1.0 - f;
+            AccumulateProbeMoments(value, LoadProbe(origin + base + cornerOffset), w3.x * w3.y * w3.z);
+        }
+    }
+    uint index = element * 3u;
+    UAV_GlobalIlluminationSeamValues[index] = value.red;
+    UAV_GlobalIlluminationSeamValues[index + 1u] = value.green;
+    UAV_GlobalIlluminationSeamValues[index + 2u] = value.blue;
+}
+
+[numthreads(64, 1, 1)]
+void SeamApply(uint3 id : SV_DispatchThreadID)
+{
+    uint element = ListIndex(id);
+    if (element >= GlobalIlluminationUploadCount)
+    {
+        return;
+    }
+    ProbeSeamRecord seam = SRV_GlobalIlluminationSeams[SRV_GlobalIlluminationWorkList[element]];
+    uint index = element * 3u;
+    ProbeMoments value;
+    value.red = UAV_GlobalIlluminationSeamValues[index];
+    value.green = UAV_GlobalIlluminationSeamValues[index + 1u];
+    value.blue = UAV_GlobalIlluminationSeamValues[index + 2u];
+    StoreProbe(UnpackTexel(seam.destinationTexel), value);
+}
+
+// ---- ShadowMap visibility ------------------------------------------------------------------------------------------------
+
+// One thread per surfel of a segment (x) and one row per segment (y): the fraction of a 3 x 3 footprint over the surfel's
+// disc in the light's depth that does not occlude the surfel, lifted 1.5 texels along its normal and one toward the light
+// (VisibilityResolve is the CPU reference). A surfel outside every view has no occluder recorded: 1.
+[numthreads(64, 1, 1)]
+void ResolveShadowVisibility(uint3 id : SV_DispatchThreadID)
+{
+    uint4 header = SRV_GlobalIlluminationShadowWork[id.y * 2u];
+    uint4 segment = SRV_GlobalIlluminationShadowWork[id.y * 2u + 1u];
+    if (id.x >= segment.z)
+    {
+        return;
+    }
+    ProbePageRecord page = SRV_GlobalIlluminationPages[header.x];
+    uint pageSurfel = segment.y + id.x;
+    SurfelRecord surfel = SRV_GlobalIlluminationSurfels[page.surfelBase + pageSurfel];
+    float3 normal = SurfelNormal(surfel);
+    float3 position = SurfelPosition(surfel, UnpackPageCoord(page.coordPacked));
+    LightRecord light = SRV_GlobalIlluminationLights[header.z];
+    bool directional = IsDirectionalLight(light);
+    float3 toLight = directional ? DirectionalLightL(light) : normalize(light.positionRange.xyz - position);
+    uint viewIndex = header.w + (segment.x == 6u ? (uint)SelectPointShadowFace(position - light.positionRange.xyz) : 0u);
+    GlobalIlluminationShadowView view = SRV_GlobalIlluminationShadowViews[viewIndex];
+    float texel = view.parameters.x * (view.parameters.y > 0.5 ? 1.0 : max(length(light.positionRange.xyz - position), 1e-3));
+    float3 receiver = position + normal * (1.5 * texel) + toLight * texel;
+    float4 clip = mul(view.worldToShadow, float4(receiver, 1.0));
+    float visibility = 1.0;
+    if (clip.w > 0.0)
+    {
+        float3 ndc = clip.xyz / clip.w;
+        float2 uv = ndc.xy * 0.5 + 0.5;
+        uint flags = (uint)view.parameters.w;
+        uv.y = (flags & 2u) != 0u ? 1.0 - uv.y : uv.y;
+        if (all(uv >= 0.0) && all(uv <= 1.0))
+        {
+            float resolution = view.parameters.z;
+            float2 tileOrigin = view.tileRect.xy;
+            float2 center = uv * resolution;
+            float footprint = clamp(SurfelRadius(surfel) / texel * 0.5, 1.0, 4.0);
+            bool reversed = (flags & 1u) != 0u;
+            float unoccluded = 0.0;
+            [unroll]
+            for (int j = -1; j <= 1; ++j)
+            {
+                [unroll]
+                for (int i = -1; i <= 1; ++i)
+                {
+                    float2 tap = clamp(center + float2(i, j) * footprint, 0.0, resolution - 1.0);
+                    float depth = SRV_GlobalIlluminationShadowAtlas.Load(int3((int2)(tileOrigin + tap), 0));
+                    unoccluded += (reversed ? ndc.z >= depth : ndc.z <= depth) ? 1.0 : 0.0;
+                }
+            }
+            visibility = unoccluded / 9.0;
+        }
+    }
+    UAV_VisibilityCache[SurfelStateTexel(header.y + pageSurfel)] = visibility;
+}
+
+// ---- Reflection captures -----------------------------------------------------------------------------------------------
+
+// One thread per texel of a relit face: the radiance its binding sees, as the gather reads a source (the surfel's outgoing
+// radiance with the texel's own albedo detail, the sky through its sky fraction, or nothing), so a capture reflects the same
+// lit surfaces the probes gather.
+[numthreads(8, 8, 1)]
+void RelightReflection(uint3 id : SV_DispatchThreadID)
+{
+    uint4 work = SRV_GlobalIlluminationReflectionWork[GlobalIlluminationReflectionEntry];
+    uint resolution = work.w;
+    uint face = id.z;
+    if (any(id.xy >= resolution) || ((work.z >> face) & 1u) == 0u)
+    {
+        return;
+    }
+    ReflectionBinding binding = SRV_GlobalIlluminationReflectionBindings[work.x + (face * resolution + id.y) * resolution + id.x];
+    float3 direction = CubemapFaceDirection(face, (float2(id.xy) + 0.5) / resolution);
+    float4 detail = UnpackUNorm4(binding.detail);
+    float3 radiance = detail.a * SkyRadiance(direction);
+    if (IsSurfaceSource(binding.surfelReference))
+    {
+        // A binding names a cooked surfel.
+        uint dependencyBase = SRV_GlobalIlluminationPages[work.y].dependencyBase;
+        ProbePageRecord sourcePage = SRV_GlobalIlluminationPages[SRV_GlobalIlluminationDependencies[dependencyBase + SourceDependency(binding.surfelReference)]];
+        uint2 texel = SurfelStateTexel(sourcePage.surfelBase + SourceIndex(binding.surfelReference));
+        float3 albedo = GISRGBToLinear(SRV_SurfelAlbedo[texel].rgb) * (2.0 * detail.rgb);
+        radiance += albedo * SRV_SurfelIncoming[texel] + SRV_SurfelEmissive[texel];
+    }
+    UAV_GlobalIlluminationReflection[uint3(id.xy, face)] = radiance;
+}
+
+// ---- Runtime surfel sweep ------------------------------------------------------------------------------------------------
+
+// One thread per runtime slot (x) of one swept page (y): a slot no trace or gather used for the entry's least age is freed and
+// advances its generation (1-63; a source of the old one then absorbs), and its record is disabled so the relight skips it.
+[numthreads(64, 1, 1)]
+void SweepRuntimeSurfels(uint3 id : SV_DispatchThreadID)
+{
+    uint4 work = SRV_GlobalIlluminationSweepWork[id.y];
+    ProbePageRecord page = SRV_GlobalIlluminationPages[work.x];
+    uint pageSurfel = page.runtimeSurfelFirst + id.x;
+    if (pageSurfel >= page.surfelCount)
+    {
+        return;
+    }
+    uint surfelIndex = page.surfelBase + pageSurfel;
+    uint2 slot = UAV_GlobalIlluminationSurfelRuntime[surfelIndex];
+    uint age = (work.z - (slot.y & RUNTIME_SURFEL_FRAME_MASK)) & RUNTIME_SURFEL_FRAME_MASK;
+    if (slot.x == 0u || age < work.y)
+    {
+        return;
+    }
+    uint next = (slot.y >> RUNTIME_SURFEL_GENERATION_SHIFT) % 63u + 1u;
+    UAV_GlobalIlluminationSurfelRuntime[surfelIndex] = uint2(0u, next << RUNTIME_SURFEL_GENERATION_SHIFT);
+    SurfelRecord surfel = UAV_GlobalIlluminationSurfels[surfelIndex];
+    surfel.ownerFlags |= SURFEL_DISABLED;
+    UAV_GlobalIlluminationSurfels[surfelIndex] = surfel;
+}

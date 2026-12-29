@@ -1,0 +1,129 @@
+#pragma only_renderers dx12 vulkan metal
+
+// The Ray producer of the global illumination light visibility cache: for each refreshed run (one light at the surfels of
+// one page) the fraction of shadow rays from each surfel that reach the light past the global illumination occluders
+// (static and dynamic, RAY_TRACING_MASK_OCCLUDERS). An occluder the light's culling mask or caster layers exclude is passed
+// through, at most four times.
+
+#define UNIFIED_RT_GROUP_SIZE_X 64
+#define UNIFIED_RT_GROUP_SIZE_Y 1
+#define UNIFIED_RT_RAYGEN_FUNC VisibilityTrace
+
+#include "Packages/com.unity.render-pipelines.core/Runtime/UnifiedRayTracing/TraceRayAndQueryHit.hlsl"
+#include "../Library/Common.hlsl"
+#include "../Library/Lighting/LightRecord.hlsl"
+#include "../Library/RayTracing/RayTracingInstances.hlsl"
+#include "../Library/GlobalIllumination/GlobalIlluminationCommon.hlsl"
+
+UNIFIED_RT_DECLARE_ACCEL_STRUCT(g_SceneAccelStruct);
+
+StructuredBuffer<ProbePageRecord> SRV_GlobalIlluminationPages;
+StructuredBuffer<SurfelRecord> SRV_GlobalIlluminationSurfels;
+StructuredBuffer<LightRecord> SRV_GlobalIlluminationLights;
+// Two uint4 per refreshed segment: (page slot, first cache value of the run, world light index, culling mask), (caster
+// layers, sample count, first surfel of the segment, surfel count of the segment).
+StructuredBuffer<uint4> SRV_GlobalIlluminationVisibilityWork;
+RWTexture2D<float> UAV_VisibilityCache;
+uint GlobalIlluminationFrameIndex;
+
+#define VISIBILITY_FILTER_PASSES 4
+
+// R2 sequence with a per-surfel offset. Indices are reduced in integers first, so the sequence keeps its resolution however
+// large the frame index and the surfel index grow.
+float2 VisibilitySample(uint surfel, uint sampleIndex)
+{
+    uint index = (sampleIndex + GlobalIlluminationFrameIndex * 7u) & 0xFFFFu;
+    uint hash = HashFinalize(surfel);
+    float2 offset = float2(hash & 0xFFFFu, hash >> 16) / 65536.0;
+    return frac(float2(0.7548776662, 0.5698402910) * index + offset);
+}
+
+// A point (or a direction for a directional light) on the emitter for one sample.
+void LightSampleTarget(LightRecord light, float3 position, float2 u, out float3 direction, out float distance)
+{
+    if (IsDirectionalLight(light))
+    {
+        float3 axis = -light.forward.xyz;
+        float3 tangent = normalize(abs(axis.y) < 0.99 ? cross(axis, float3(0, 1, 0)) : cross(axis, float3(1, 0, 0)));
+        float3 bitangent = cross(axis, tangent);
+        float radius = light.shape.w * sqrt(u.x);
+        float phi = 6.2831853 * u.y;
+        direction = normalize(axis + (tangent * cos(phi) + bitangent * sin(phi)) * radius);
+        distance = 1e6;
+        return;
+    }
+    if (LightHasFlag(light, LIGHT_FLAG_SPOT_BOX))
+    {
+        // A collimated emitter: every point is lit along the axis, from the emitter plane.
+        direction = -light.forward.xyz;
+        distance = max(dot(position - light.positionRange.xyz, light.forward.xyz), 0.0);
+        return;
+    }
+    float3 up = cross(light.forward.xyz, light.right.xyz);
+    float3 target = light.positionRange.xyz;
+    if (light.area.x > 0 && light.area.y > 0 && LightHasFlag(light, LIGHT_FLAG_PLANAR))
+    {
+        target += light.right.xyz * ((u.x - 0.5) * light.area.x) + up * ((u.y - 0.5) * light.area.y);
+    }
+    else if (light.shape.x > 0)
+    {
+        float radius = light.shape.x * sqrt(u.x);
+        float phi = 6.2831853 * u.y;
+        target += (light.right.xyz * cos(phi) + up * sin(phi)) * radius;
+    }
+    float3 toTarget = target - position;
+    distance = length(toTarget);
+    direction = toTarget / max(distance, 1e-5);
+}
+
+void VisibilityTrace(UnifiedRT::DispatchInfo dispatchInfo)
+{
+    uint local = dispatchInfo.dispatchThreadID.x;
+    uint work = dispatchInfo.dispatchThreadID.y;
+    uint4 header = SRV_GlobalIlluminationVisibilityWork[work * 2u];
+    uint4 filter = SRV_GlobalIlluminationVisibilityWork[work * 2u + 1u];
+    if (local >= filter.w)
+    {
+        return;
+    }
+    ProbePageRecord page = SRV_GlobalIlluminationPages[header.x];
+    uint pageSurfel = filter.z + local;
+    uint surfelIndex = page.surfelBase + pageSurfel;
+    SurfelRecord surfel = SRV_GlobalIlluminationSurfels[surfelIndex];
+    float3 normal = SurfelNormal(surfel);
+    float3 position = SurfelPosition(surfel, UnpackPageCoord(page.coordPacked)) + normal * (0.5 * SurfelRadius(surfel));
+    LightRecord light = SRV_GlobalIlluminationLights[header.z];
+    UnifiedRT::RayTracingAccelStruct accel = UNIFIED_RT_GET_ACCEL_STRUCT(g_SceneAccelStruct);
+
+    uint sampleCount = max(filter.y, 1u);
+    uint unoccluded = 0;
+    for (uint s = 0; s < sampleCount; ++s)
+    {
+        float3 direction;
+        float distance;
+        LightSampleTarget(light, position, VisibilitySample(surfelIndex, s), direction, distance);
+        UnifiedRT::Ray ray;
+        ray.origin = position;
+        ray.direction = direction;
+        ray.tMin = 0.0;
+        ray.tMax = distance;
+        bool blocked = false;
+        for (uint attempt = 0; attempt < VISIBILITY_FILTER_PASSES; ++attempt)
+        {
+            UnifiedRT::Hit hit = UnifiedRT::TraceRayClosestHit(dispatchInfo, accel, RAY_TRACING_MASK_OCCLUDERS, ray, 0u);
+            if (!hit.IsValid())
+            {
+                break;
+            }
+            if (RayTracingInstancePassesCasterFilter(SRV_RayTracingInstances[hit.instanceID], header.w, filter.x))
+            {
+                blocked = true;
+                break;
+            }
+            // An excluded caster: continue past it.
+            ray.tMin = hit.hitDistance + 1e-3;
+        }
+        unoccluded += blocked ? 0u : 1u;
+    }
+    UAV_VisibilityCache[SurfelStateTexel(header.y + pageSurfel)] = (float)unoccluded / sampleCount;
+}

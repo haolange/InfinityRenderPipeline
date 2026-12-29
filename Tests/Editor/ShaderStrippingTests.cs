@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         {
             Shader shader = Shader.Find(shaderName);
             Assert.IsNotNull(shader, shaderName);
-            foreach (string name in new[] { "PROBE_VOLUMES_L1", "PROBE_VOLUMES_L2" })
+            foreach (string name in new[] { "PROBE_VOLUMES_L1", "PROBE_VOLUMES_L2", "GLOBAL_ILLUMINATION_L1" })
             {
                 LocalKeyword keyword = shader.keywordSpace.FindKeyword(name);
                 Assert.IsTrue(keyword.isValid, shaderName + ": " + name);

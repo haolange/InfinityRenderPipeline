@@ -62,7 +62,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // A camera-owned cache: a failed camera discards all of its pending writes.
-        public void CameraFailed(bool queueUncertain) => RollbackPending();
+        public void GraphFailed(bool queueUncertain) => RollbackPending();
 
         public void RollbackPending()
         {

@@ -12,7 +12,9 @@
         "Unity.RenderPipelines.Infinity.ShaderComposition",
         "Unity.RenderPipelines.Infinity.Validation",
         "UnityEngine.UI",
-        "Unity.TextMeshPro"
+        "Unity.TextMeshPro",
+        "Unity.RenderPipelines.Infinity.GlobalIllumination.Core",
+        "Unity.RenderPipelines.Infinity.GlobalIllumination.Bake"
     ],
     "includePlatforms": [
         "Editor"

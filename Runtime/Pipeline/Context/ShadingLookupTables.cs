@@ -172,7 +172,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Writes land in pending targets, never in committed ones, so dropping what no queued pass produced is safe even
         // when the queue is uncertain; another camera's production stays pending.
-        public void CameraFailed(bool queueUncertain) => m_History.DiscardUnproducedPending();
+        public void GraphFailed(bool queueUncertain) => m_History.DiscardUnproducedPending();
 
         public void RollbackPending()
         {

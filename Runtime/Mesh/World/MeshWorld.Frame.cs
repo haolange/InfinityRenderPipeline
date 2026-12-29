@@ -50,9 +50,9 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
                 for (int j = 0; j < i; ++j)
                 {
-                    if (string.Equals(passes[j].lightMode, desc.lightMode, StringComparison.Ordinal))
+                    if (string.Equals(passes[j].token, desc.token, StringComparison.Ordinal))
                     {
-                        throw new ArgumentException($"Mesh pass '{desc.lightMode}' appears twice in the pass table.", nameof(passes));
+                        throw new ArgumentException($"Mesh pass token '{desc.token}' appears twice in the pass table.", nameof(passes));
                     }
                 }
             }

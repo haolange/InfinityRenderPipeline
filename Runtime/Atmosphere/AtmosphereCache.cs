@@ -120,6 +120,16 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
+        // The sky radiance SH (E / pi band factors applied) a frame-scope reader may use: the last committed result of the
+        // requested source, never this frame's pending one, so that reader lags the cameras by one frame. False until the
+        // source has committed once.
+        public bool TryGetCommittedSkySH(bool customSky, out BufferHandle handle)
+        {
+            handle = default;
+            bool committed = customSky ? m_HasCustomSkyIBL : m_HasIBL;
+            return committed && m_History.TryGetCommittedBuffer(customSky ? InfinityShaderIDs.CustomSkySH : InfinityShaderIDs.AtmosphereSkySH, out handle);
+        }
+
         public void MarkIBLProduced()
         {
             m_History.MarkProduced(InfinityShaderIDs.AtmosphereCubemap);
@@ -255,7 +265,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Writes land in pending ping-pong targets, never in committed ones, so dropping what no queued pass produced
         // is safe even when the queue is uncertain; the other cameras' production stays pending.
-        public void CameraFailed(bool queueUncertain) => m_History.DiscardUnproducedPending();
+        public void GraphFailed(bool queueUncertain) => m_History.DiscardUnproducedPending();
 
         // The committed atmosphere cubemap (6-slice Texture2DArray, CubemapFaceDirection layout), if one was produced.
         public bool TryGetCubemap(out RenderTexture cubemap)
@@ -367,7 +377,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // A camera-owned cache: a failed camera discards all of its pending writes.
-        public void CameraFailed(bool queueUncertain) => RollbackPending();
+        public void GraphFailed(bool queueUncertain) => RollbackPending();
 
         public void RollbackPending()
         {

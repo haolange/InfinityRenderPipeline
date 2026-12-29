@@ -220,7 +220,10 @@ def check_links(repo, out, historical_links=None):
     historical_links = historical_links or {}
     for dp, _, fns in os.walk(repo):
         relative = os.path.relpath(dp, repo).replace('\\', '/')
-        if relative == '.git' or relative.startswith(('.git/', 'Docs~/Record/History', 'Docs~/Record/Evidence')):
+        # A dot folder (.git, a tool's .claude worktrees) holds no package document.
+        if relative != '.' and (relative.startswith('.') or '/.' in relative):
+            continue
+        if relative.startswith(('Docs~/Record/History', 'Docs~/Record/Evidence')):
             continue
         for f in fns:
             if f.startswith('.') or not f.endswith('.md'): continue
@@ -502,7 +505,7 @@ def check_scalar_uploads(repo, out):
             out.append(('ERROR', 'scalarupload', f'{rel}: {unscoped} scalar SetCompute*Param calls (limit {SCALAR_UPLOAD_LIMIT}); write per-pass values as one record with WriteConstants'))
 
 FRAME_ALLOC_ROOTS = ('Runtime/Pipeline/', 'Runtime/Mesh/', 'Runtime/Lighting/', 'Runtime/RenderGraph/', 'Runtime/Atmosphere/', 'Runtime/GPUResource/',
-                     'Runtime/Decal/', 'Runtime/Reflection/')
+                     'Runtime/Decal/', 'Runtime/Reflection/', 'Runtime/GlobalIllumination/')
 FRAME_ALLOC_EXEMPT_FILES = re.compile(r'^Runtime/(?:Validation|Pipeline/Capture|Pipeline/Debug|Pipeline/Settings|Mesh/MeshComponent|Mesh/MeshAsset)')
 # Methods that run at frame or camera rate. Growth, construction and disposal run at change rate and are not scanned.
 FRAME_ALLOC_METHOD = re.compile(r'^(?:Record|Raster|Compute|Copy|Trace|Cull|Upload|Produce|Submit|Render|Prepare|Update|Execute|'
@@ -1282,6 +1285,9 @@ def check_sg_parity(repo, out):
         return
     graph = graph_pass_keywords(read(passes_path), read(subtarget_path))
     surface = snapshot_pass_keywords(read(surface_path))
+    # Global illumination's material capture evaluates composed surfaces only; a Shader Graph material keeps its cooked
+    # surfel values (ARCHITECTURE section 16), so the capture pass is not a pipeline draw both must share.
+    surface.pop('RasterSurfelCapturePass', None)
     for light in sorted(set(graph) ^ set(surface)):
         owner = 'Shader Graph Lit' if light in graph else 'InfinityPipeline/Surface'
         out.append(('ERROR', 'sgparity', f'{light} exists only in {owner}'))
@@ -1318,7 +1324,7 @@ def check_keyword_guards(repo, out):
 
 DOC_SIZE_LIMITS = {
     'AGENTS.md': 15 * 1024,
-    'ARCHITECTURE.md': 126 * 1024,
+    'ARCHITECTURE.md': 134 * 1024,
     'Docs~/Project/Status/FeatureStatus.md': 10 * 1024,
 }
 
@@ -1357,7 +1363,7 @@ DOC_EXTERNAL_SYMBOLS = {
     'placeholder': """NAME RasterXXXPass XxxPass XxxPassData XxxPassUtilityData _Bound _BoundProperty _FEATURE _KEYWORD _OtherTexture
         _PascalCase _Prop _Property _Texture _UPPER_SNAKE""",
     # A name fragment, a comment tag or a file the rules forbid.
-    'notation': 'DESIGN Handle RECORD Revision SFloat TODO UNorm',
+    'notation': 'DESIGN Handle RECORD SFloat TODO UNorm',
     # Content of the Example project.
     'project': 'Scene_Landscape',
 }
@@ -1680,6 +1686,8 @@ LAYERS['Runtime/Decal/'] = ('Pipeline', 'LightPipeline', 'Reflection', 'Volume',
 LAYERS['Runtime/AnalyticShadow/'] = ('Pipeline', 'LightPipeline', 'Reflection', 'Decal', 'Volume', 'Atmosphere')
 LAYERS['Runtime/Temporal/'] = ('Pipeline', 'LightPipeline', 'Reflection', 'Decal', 'AnalyticShadow', 'Volume', 'Atmosphere')
 LAYERS['Runtime/Scene/World/'] = ('Pipeline', 'Volume', 'Atmosphere')
+# Global illumination data, residency and the engine-free core sit below the pipeline like the lighting layer.
+LAYERS['Runtime/GlobalIllumination/'] = ('Pipeline', 'Volume', 'Atmosphere')
 
 
 STATIC_ID_INIT = re.compile(r'^\s*(?:(?:public|internal|private|protected)\s+)?static\s+(?!readonly\b)(?!const\b)[\w.<>\[\]]+\s+(\w+)\s*=\s*'
@@ -1692,7 +1700,8 @@ def check_static_ids(repo, out):
                 out.append(('ERROR', 'staticid', f'{os.path.relpath(p, repo)}: {m.group(1)} is a mutable static; make it static readonly'))
 
 
-HOT_PATH_DIRS = ('Runtime/Pipeline/Pass', 'Runtime/Mesh', 'Runtime/Lighting', 'Runtime/Reflection', 'Runtime/Decal', 'Runtime/AnalyticShadow', 'Runtime/Spatial', 'Runtime/Temporal')
+HOT_PATH_DIRS = ('Runtime/Pipeline/Pass', 'Runtime/Mesh', 'Runtime/Lighting', 'Runtime/Reflection', 'Runtime/Decal', 'Runtime/AnalyticShadow', 'Runtime/Spatial', 'Runtime/Temporal',
+                 'Runtime/GlobalIllumination')
 HOT_PATH_LOOKUPS = re.compile(r'\b(FindKernel|HasKernel|FindPass)\s*\(|\bnew\s+LocalKeyword\s*\(')
 DIAGNOSTICS_FILE = re.compile(r'^\ufeff?#if UNITY_EDITOR \|\| UNITY_ENABLE_CHECKS\s*$', re.M)
 

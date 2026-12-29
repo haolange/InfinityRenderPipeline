@@ -66,7 +66,7 @@ namespace InfinityTech.Rendering.GPUResource
 
         // An atlas is written in place. After a queue failure an accepted copy may still write its region, so the pending
         // state stays for frame completion to invalidate; otherwise the failed camera's reservations return.
-        public void CameraFailed<TEntry>(bool queueUncertain, Dictionary<TKey, TEntry> entries, List<TKey> scratch) where TEntry : struct, IAtlasEntry
+        public void GraphFailed<TEntry>(bool queueUncertain, Dictionary<TKey, TEntry> entries, List<TKey> scratch) where TEntry : struct, IAtlasEntry
         {
             if (!queueUncertain)
             {

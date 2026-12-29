@@ -143,7 +143,7 @@ pass TerrainGBuffer
     }
     pragmas "multi_compile _ _DBUFFER", "multi_compile _ _CLUSTERED_DECALS",
         "multi_compile _ LIGHTMAP_ON", "multi_compile _ DIRLIGHTMAP_COMBINED", "multi_compile _ SHADOWS_SHADOWMASK",
-        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2", "multi_compile _ INFINITY_SIDEBAND";
+        "multi_compile _ PROBE_VOLUMES_L1 PROBE_VOLUMES_L2 GLOBAL_ILLUMINATION_L1", "multi_compile _ INFINITY_SIDEBAND";
     stages surface, shading;
     include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
     include shading;

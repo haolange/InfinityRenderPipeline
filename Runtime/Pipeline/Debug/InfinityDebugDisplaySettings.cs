@@ -149,6 +149,7 @@ namespace InfinityTech.Rendering.Pipeline
             lighting.children.Add(new DebugUI.Value { displayName = "Analytic Occluders (Clusters Ind/Dir)", getter = () => (object)$"{state.lighting.lastAnalyticOccluderCount} ({state.lighting.lastAnalyticIndirectClusterEntries}/{state.lighting.lastAnalyticDirectClusterEntries})" });
             lighting.children.Add(new DebugUI.Value { displayName = "Invalid Light Shapes", getter = () => (object)state.lighting.lastUnsupportedShapeCount });
             lighting.children.Add(new DebugUI.Value { displayName = "Lights Beyond Max Distance", getter = () => (object)state.lighting.lastDistanceCulledCount });
+            lighting.children.Add(new DebugUI.Value { displayName = "Lights Without Infinity Light Data", getter = () => (object)state.lighting.lastLightsWithoutData });
             lighting.children.Add(new DebugUI.Value { displayName = "Mixed Lights Without Baked Visibility", getter = () => (object)state.lighting.lastDroppedMixedLightCount });
             lighting.children.Add(new DebugUI.Value { displayName = "Local Shadow Atlas Occupancy", getter = () => (object)$"{state.lighting.lastLocalShadowOccupancy * 100f:F1}%" });
             lighting.children.Add(new DebugUI.Value { displayName = "Local Shadow Tiles", getter = () => (object)$"{state.lighting.lastLocalShadowTiles} (1024:{state.lighting.lastLocalShadowTier1024} 512:{state.lighting.lastLocalShadowTier512} 256:{state.lighting.lastLocalShadowTier256} <=128:{state.lighting.lastLocalShadowTier128OrSmaller})" });

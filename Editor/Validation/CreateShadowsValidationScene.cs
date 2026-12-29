@@ -35,7 +35,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 Light spot = fixture.Light("Spot_" + filters[i], new Vector3(x + 0.8f, 4.5f, 1.2f), new Vector3(75, -15, 0),
                     LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone),
                     Color.white, 60, 12, (ref LightSourceShape s) => s.sourceRadius = filters[i] == EShadowFilter.PCSS ? 0.3f : 0.05f);
-                spot.shadows = LightShadows.Soft;
+                spot.GetComponent<InfinityAdditionalLightData>().castShadows = true;
                 spot.GetComponent<InfinityAdditionalLightData>().shadowFilter = filters[i];
             }
 
@@ -43,13 +43,13 @@ namespace InfinityTech.Rendering.Editor.Validation
             Light sphere = fixture.Light("Sphere Light PCSS", new Vector3(-6, 3, -5), Vector3.zero,
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional),
                 new Color(1, 0.8f, 0.6f), 40, 10, (ref LightSourceShape s) => s.sourceRadius = 0.4f);
-            sphere.shadows = LightShadows.Soft;
+            sphere.GetComponent<InfinityAdditionalLightData>().castShadows = true;
             sphere.GetComponent<InfinityAdditionalLightData>().shadowFilter = EShadowFilter.PCSS;
 
             fixture.Primitive(PrimitiveType.Cube, "Cached Box", new Vector3(6, 0.5f, -4), Vector3.one, pole);
             Light cached = fixture.Light("Spot OnDemand", new Vector3(6, 4, -5.5f), new Vector3(70, 0, 0),
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone), new Color(0.6f, 0.8f, 1), 50, 10);
-            cached.shadows = LightShadows.Soft;
+            cached.GetComponent<InfinityAdditionalLightData>().castShadows = true;
             var cachedData = cached.GetComponent<InfinityAdditionalLightData>();
             cachedData.shadowFilter = EShadowFilter.PCF;
             cachedData.shadowUpdateMode = EShadowUpdateMode.OnDemand;
@@ -66,7 +66,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Light sun = fixture.Light("Sun", Vector3.zero, new Vector3(35, 150, 0),
                 LightSourceShape.DefaultDirectional(), new Color(1, 0.95f, 0.88f), 1.5f, 10,
                 (ref LightSourceShape s) => s.sourceAngle = 2.0f);
-            sun.shadows = LightShadows.Soft;
+            sun.GetComponent<InfinityAdditionalLightData>().castShadows = true;
             var sunData = sun.GetComponent<InfinityAdditionalLightData>();
             sunData.shadowFilter = EShadowFilter.PCSS;
             sunData.enableContactShadow = true;
@@ -103,7 +103,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Light rectPcss = fixture.Light("Rect Elongated PCSS", new Vector3(-7.5f, 2.65f, 0f), new Vector3(90, 25, 0),
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Rectangle, ELocalLightDistribution.Hemisphere),
                 new Color(1f, 0.92f, 0.8f), 25f, 10f, (ref LightSourceShape s) => { s.sourceWidth = 2.4f; s.sourceHeight = 0.25f; });
-            rectPcss.shadows = LightShadows.Soft;
+            rectPcss.GetComponent<InfinityAdditionalLightData>().castShadows = true;
             rectPcss.GetComponent<InfinityAdditionalLightData>().shadowFilter = EShadowFilter.PCSS;
 
             // Rotated Line PCSS (6 tiles).
@@ -111,7 +111,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Light linePcss = fixture.Light("Line PCSS", new Vector3(-2.5f, 3.0f, -0.8f), new Vector3(0, 30, 0),
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional),
                 new Color(0.75f, 0.95f, 1f), 45f, 10f, (ref LightSourceShape s) => { s.sourceRadius = 0f; s.sourceLength = 2.2f; });
-            linePcss.shadows = LightShadows.Soft;
+            linePcss.GetComponent<InfinityAdditionalLightData>().castShadows = true;
             linePcss.GetComponent<InfinityAdditionalLightData>().shadowFilter = EShadowFilter.PCSS;
 
             // Tube PCSS with both length and transverse radius (6 tiles).
@@ -119,7 +119,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Light tubePcss = fixture.Light("Tube PCSS", new Vector3(2.5f, 3.0f, -0.8f), new Vector3(0, -30, 0),
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional),
                 new Color(0.95f, 0.8f, 1f), 45f, 10f, (ref LightSourceShape s) => { s.sourceRadius = 0.28f; s.sourceLength = 2.2f; });
-            tubePcss.shadows = LightShadows.Soft;
+            tubePcss.GetComponent<InfinityAdditionalLightData>().castShadows = true;
             tubePcss.GetComponent<InfinityAdditionalLightData>().shadowFilter = EShadowFilter.PCSS;
 
             // Disk PCSS with near occluder (1 tile).
@@ -127,7 +127,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Light diskPcss = fixture.Light("Disk PCSS", new Vector3(7.5f, 2.75f, 0f), new Vector3(90, 0, 0),
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Disk, ELocalLightDistribution.Hemisphere),
                 new Color(0.9f, 1f, 0.8f), 25f, 10f, (ref LightSourceShape s) => { s.sourceRadius = 0.7f; });
-            diskPcss.shadows = LightShadows.Soft;
+            diskPcss.GetComponent<InfinityAdditionalLightData>().castShadows = true;
             diskPcss.GetComponent<InfinityAdditionalLightData>().shadowFilter = EShadowFilter.PCSS;
 
             fixture.Camera(new Vector3(0, 5.5f, -11f), new Vector3(0, 0.7f, 0), new Color(0.05f, 0.05f, 0.06f));

@@ -34,7 +34,8 @@ namespace InfinityTech.Rendering.Pipeline
         FrameRendering,
         ProxyUpdate,
         RecordRG,
-        ExecuteRG
+        ExecuteRG,
+        FrameScope
     }
 
     internal class CameraUniform
@@ -354,7 +355,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
 #endif
 
-        // The frame belongs to the base; a derived pipeline contributes only its RecordCamera.
+        // The frame belongs to the base; a derived pipeline contributes only RecordFrame and RecordCamera.
         protected sealed override void Render(ScriptableRenderContext scriptableRenderContext, List<Camera> cameras)
         {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
@@ -379,10 +380,15 @@ namespace InfinityTech.Rendering.Pipeline
 
                     InvokeProxyUpdate();
                     renderContext.sceneWorld.meshes.UpdateResidency();
+                    // The native renderer scan has two readers: the ray tracing scene and global illumination's occluders.
+                    if (m_Settings.enableRayTrace || renderContext.sceneWorld.globalIllumination.enabled)
+                    {
+                        renderContext.sceneWorld.natives.Sync();
+                    }
                     if (m_Settings.enableRayTrace && renderContext.rayTracing != null)
                     {
                         renderContext.rayTracing.TryInitialize();
-                        renderContext.rayTracing.SyncGeometry(renderContext.sceneWorld.meshes);
+                        renderContext.rayTracing.SyncGeometry(renderContext.sceneWorld.meshes, renderContext.sceneWorld.natives);
                     }
                 CommandBuffer cmdBuffer = CommandBufferPool.Get();
                 cmdBuffer.SetExecutionFlags(CommandBufferExecutionFlags.None);
@@ -405,8 +411,12 @@ namespace InfinityTech.Rendering.Pipeline
                     // pass that draws a _WIND surface reads it.
                     renderContext.sceneWorld.wind.Update(frameContext.frame, WindModule.SceneTime());
                     renderContext.windUniform.Upload(cmdBuffer, renderContext.sceneWorld.wind.ResolveUniform());
+                    renderContext.globalIlluminationUniform.Upload(cmdBuffer, renderContext.sceneWorld.globalIllumination.ResolveUniform());
+                    // The world light set follows the committed light table once per frame, before any graph reads it.
+                    renderContext.sceneWorld.lights.UpdateWorld();
                     scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
                     cmdBuffer.Clear();
+                    RenderFrameScope(frameContext, cameras, cmdBuffer, ref firstCameraException);
                     for (int i = 0; i < cameras.Count; ++i)
                     {
                         RenderCamera(frameContext, cameras[i], cameras, cmdBuffer, ref firstCameraException);
@@ -486,6 +496,61 @@ namespace InfinityTech.Rendering.Pipeline
             return frameValid;
         }
 
+        // The frame-scope graph: work of the whole frame that no camera owns, recorded by the derived RecordFrame and run
+        // once before the first camera. A failure is a graph failure like a camera's: every frame transaction is told, the
+        // cameras still render from the state published before it, and a queue submission failure aborts the frame.
+        // The viewers of the current Render call (FrameScopeContext.interestPoints), reused per call.
+        private readonly List<ViewInterestPoint> m_InterestPoints = new List<ViewInterestPoint>(4);
+
+        private void RenderFrameScope(in FrameContext frameContext, List<Camera> cameras, CommandBuffer cmdBuffer, ref Exception firstCameraException)
+        {
+            RGBuilder graph = renderContext.graph;
+            m_InterestPoints.Clear();
+            for (int i = 0; i < cameras.Count; ++i)
+            {
+                Camera camera = cameras[i];
+                if (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.SceneView || camera.cameraType == CameraType.VR)
+                {
+                    m_InterestPoints.Add(new ViewInterestPoint(UnityEntityId.ToUInt64(camera), camera.transform.position));
+                }
+            }
+            var context = new FrameScopeContext(frameContext, renderContext.sceneWorld, cameras.Count, m_InterestPoints);
+            using (new ProfilingScope(cmdBuffer, ProfilingSampler.Get(EPipelineProfileId.FrameScope)))
+            {
+                // The graph's queue-failure flag is reset when an Execute starts: before that it still holds the previous
+                // Execute's result, which is not this graph's.
+                bool executeStarted = false;
+                try
+                {
+                    RecordFrame(context, cmdBuffer);
+                    if (graph.passCount > 0)
+                    {
+                        graph.debugLabel = RGDebugSession.captureEnabled ? "FrameScope" : null;
+                        executeStarted = true;
+                        graph.Execute(frameContext.scriptableRenderContext, cmdBuffer);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    bool queueUncertain = executeStarted && graph.HasQueueSubmissionFailure;
+                    IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
+                    for (int i = 0; i < frameTransactions.Length; ++i)
+                    {
+                        frameTransactions[i].GraphFailed(queueUncertain);
+                    }
+                    if (firstCameraException == null)
+                    {
+                        firstCameraException = exception;
+                    }
+                    if (queueUncertain) throw;
+                }
+                finally
+                {
+                    graph.ClearRecordedGraph();
+                }
+            }
+        }
+
         // One camera: PrepareCamera decides, CullCamera culls, the derived RecordCamera records the graph, Execute runs it.
         // A failure rolls this camera back and keeps the frame going; a queue submission failure aborts the frame.
         private void RenderCamera(in FrameContext frameContext, Camera camera, List<Camera> cameras, CommandBuffer cmdBuffer, ref Exception firstCameraException)
@@ -497,6 +562,7 @@ namespace InfinityTech.Rendering.Pipeline
             using (new ProfilingScope(cmdBuffer, renderContext.cameras.GetSampler(camera, cameraData)))
             {
                 BeginCameraRendering(scriptableRenderContext, camera);
+                bool executeStarted = false;
                 try
                 {
                     CameraSetup setup = PrepareCamera(frameContext, camera, cameras, cameraData, state, newlyCreated, previousSeenFrame);
@@ -514,6 +580,7 @@ namespace InfinityTech.Rendering.Pipeline
                     using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.ExecuteRG)))
                     {
                         graph.debugLabel = RGDebugSession.captureEnabled ? camera.name : null;
+                        executeStarted = true;
                         graph.Execute(scriptableRenderContext, cmdBuffer);
                         state.executeSucceeded = true;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
@@ -526,19 +593,20 @@ namespace InfinityTech.Rendering.Pipeline
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     PipelineDiagnostics.AfterCamera(camera, false, exception);
 #endif
-                    // A queue failure may follow an accepted write but precede OnQueued; each owner decides what it keeps.
-                    bool queueUncertain = graph.HasQueueSubmissionFailure;
+                    // A queue failure may follow an accepted write but precede OnQueued; each owner decides what it keeps. Only
+                    // this camera's Execute can have failed a submission: the flag is stale until an Execute starts.
+                    bool queueUncertain = executeStarted && graph.HasQueueSubmissionFailure;
                     state.CameraFailed(queueUncertain);
                     IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
                     for (int i = 0; i < frameTransactions.Length; ++i)
                     {
-                        frameTransactions[i].CameraFailed(queueUncertain);
+                        frameTransactions[i].GraphFailed(queueUncertain);
                     }
                     if (firstCameraException == null)
                     {
                         firstCameraException = exception;
                     }
-                    if (graph.HasQueueSubmissionFailure) throw;
+                    if (queueUncertain) throw;
                 }
                 finally
                 {
@@ -701,7 +769,7 @@ namespace InfinityTech.Rendering.Pipeline
                     bool castShadows = setup.policy.shadows;
                     // A local light may outrange the asset's Shadow Distance; casters are culled to the longest one in use.
                     cullingParameters.shadowDistance = castShadows && m_Settings.shadowDistance > 0f
-                        ? Mathf.Max(m_Settings.shadowDistance, InfinityAdditionalLightData.ResolveLongestShadowDistance()) : 0f;
+                        ? Mathf.Max(m_Settings.shadowDistance, sceneWorld.lights.ResolveLongestShadowDistance()) : 0f;
                     CullingOptions shadowCullingOption = castShadows ? CullingOptions.ShadowCasters : CullingOptions.None;
                     cullingParameters.cullingOptions = shadowCullingOption | CullingOptions.NeedsLighting |
                         CullingOptions.NeedsReflectionProbes | CullingOptions.DisablePerObjectCulling;
@@ -741,7 +809,7 @@ namespace InfinityTech.Rendering.Pipeline
                             }
                         }
                     }
-                    lightContext.Build(cullingResults, sceneWorld.lights.table, camera, shadowSettings, setup.dimensions.internalSize, sceneWorld.meshes,
+                    lightContext.Build(cullingResults, sceneWorld.lights, camera, shadowSettings, setup.dimensions.internalSize, sceneWorld.meshes,
                         sceneWorld.lights.shadowCasterPass, frameContext.frame, frameContext.realtime, setup.policy.shadows ? sceneWorld.lights.shadowCache : null);
                     using (PipelineCpuMarkers.s_ProcessLightResolveCookies.Auto())
                     {
@@ -757,7 +825,8 @@ namespace InfinityTech.Rendering.Pipeline
                         sceneWorld.probes.UpdateVolumes(frameContext.frame);
                         bool probesEnabled = setup.frameSettings.IsEnabled(EFrameSetting.ReflectionProbes);
                         sceneWorld.probes.context.Build(probesEnabled ? sceneWorld.probes.atlas : null, sceneWorld.probes.table,
-                            probesEnabled ? sceneWorld.probes.RasterReflectionCount : 0, cullingResults, camera, setup.dimensions.internalSize, frameContext.frame);
+                            probesEnabled ? sceneWorld.probes.RasterReflectionCount : 0, sceneWorld.globalIllumination.reflectionCubes, cullingResults, camera,
+                            setup.dimensions.internalSize, frameContext.frame);
                     }
                     sceneWorld.decals.textures.Configure(m_Settings.decalTextureResolution, m_Settings.decalTextureSlots);
                     sceneWorld.decals.context.Build(sceneWorld.decals.table, sceneWorld.decals.textures, camera, setup.dimensions.internalSize, frameContext.frame);
@@ -809,6 +878,7 @@ namespace InfinityTech.Rendering.Pipeline
                     lightingDebug.lastAnalyticDirectClusterEntries = analyticStats.directClusterEntries;
                     lightingDebug.lastUnsupportedShapeCount = lightContext.UnsupportedShapeCount;
                     lightingDebug.lastDistanceCulledCount = lightContext.DistanceCulledCount;
+                    lightingDebug.lastLightsWithoutData = lightContext.LightsWithoutDataCount;
                     lightingDebug.lastDroppedMixedLightCount = lightContext.DroppedMixedLightCount;
 #endif
 
@@ -837,6 +907,9 @@ namespace InfinityTech.Rendering.Pipeline
         // The derived pipeline's pass list in submission order, recorded into the render context's graph. cmdBuffer is the
         // camera command buffer for constants uploaded ahead of the graph. The base checks the required producers after it.
         private protected abstract void RecordCamera(in ViewContext context, CommandBuffer cmdBuffer);
+
+        // The derived pipeline's frame-scope passes, recorded into the render context's graph before the first camera.
+        private protected abstract void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer);
 
         private void BeginMeshCamera(Camera camera, EMeshDrawBackendPolicy assetPolicy)
         {
@@ -1035,7 +1108,8 @@ namespace InfinityTech.Rendering.Pipeline
                 lightmapBakeTypes = LightmapBakeType.Baked | LightmapBakeType.Mixed | LightmapBakeType.Realtime,
                 lightmapsModes = LightmapsMode.NonDirectional | LightmapsMode.CombinedDirectional,
                 lightProbeProxyVolumes = true,
-                overridesLightProbeSystem = m_Settings.supportProbeVolume,
+                // Both own light fields replace Light Probe Groups.
+                overridesLightProbeSystem = m_Settings.supportProbeVolume || m_Settings.supportGlobalIllumination,
                 skyOcclusion = m_Settings.supportProbeVolume,
                 motionVectors = true,
                 receiveShadows = true,

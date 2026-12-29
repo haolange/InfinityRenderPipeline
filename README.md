@@ -26,7 +26,7 @@ Assign an `InfinityRenderPipelineAsset` under Project Settings > Graphics and Qu
 
 ## What a frame records
 
-`InfinityRenderPipelineBase.Render` runs the frame and `InfinityRenderPipeline.RecordCamera`, the desktop pipeline's one hook, records each camera; writing a pass or another pipeline on the base is described in [Passes and pipelines](Docs~/Manual/architecture.md). Each producer runs only when its frame feature, volume activity and required resources allow it. The dependency order is specified in [ARCHITECTURE.md](ARCHITECTURE.md).
+`InfinityRenderPipelineBase.Render` runs the frame; `InfinityRenderPipeline.RecordFrame` records the work no camera owns and `RecordCamera` each camera; writing a pass or another pipeline on the base is described in [Passes and pipelines](Docs~/Manual/architecture.md). Each producer runs only when its frame feature, volume activity and required resources allow it. The dependency order is specified in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 - Mesh drawing through explicit views (`CullMeshViews`) and `CreateMeshDrawList`, `UseMeshDrawList` and `SubmitMeshDrawList`, with one pass cache per entry of the pipeline's mesh pass table (nine for the desktop pipeline), owned by the mesh world
 - One opaque color path for deferred and forward surfaces: two RGBA8 GBuffer targets, an R11G11B10 Scene Color that the geometry draw fills with indirect diffuse, and an optional RGBA8 sideband (diffuse share, two mixed-light visibilities, four light channels, skin profile). Raster deferred shading blends lighting over geometry's indirect diffuse, then `RasterEmissivePass` adds deferred emission. Forward shading writes its complete result in one draw

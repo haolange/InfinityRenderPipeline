@@ -35,15 +35,15 @@ namespace InfinityTech.Rendering.Editor.Validation
             Texture2D checker = CheckerTexture(fixture);
             Light spot = fixture.Light("Spot Cookie", new Vector3(-8, 5, 0), new Vector3(90, 0, 0),
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone), Color.white, 60, 10);
-            spot.cookie = checker;
+            spot.GetComponent<InfinityAdditionalLightData>().cookie = checker;
             Light pyramid = fixture.Light("Pyramid Cookie", new Vector3(-3, 5, 0), new Vector3(90, 0, 0),
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Pyramid), Color.white, 60, 10,
                 (ref LightSourceShape s) => s.pyramidAspect = 2);
-            pyramid.cookie = checker;
+            pyramid.GetComponent<InfinityAdditionalLightData>().cookie = checker;
 
             Light point = fixture.Light("Point Cube Cookie", new Vector3(3, 1.5f, 0), Vector3.zero,
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Omnidirectional), Color.white, 20, 8);
-            point.cookie = CubeTexture(fixture);
+            point.GetComponent<InfinityAdditionalLightData>().cookie = CubeTexture(fixture);
 
             Light iesLight = PlaceIesLight(fixture, new Vector3(8, 4, 0));
             if (iesLight == null)
@@ -53,8 +53,8 @@ namespace InfinityTech.Rendering.Editor.Validation
 
             Light sun = fixture.Light("Sun Tiled Cookie", Vector3.zero, new Vector3(60, 160, 0),
                 LightSourceShape.DefaultDirectional(), new Color(1, 0.95f, 0.9f), 0.5f);
-            sun.cookie = checker;
-            sun.cookieSize2D = new Vector2(4, 4);
+            sun.GetComponent<InfinityAdditionalLightData>().cookie = checker;
+            sun.GetComponent<InfinityAdditionalLightData>().cookieSize = new Vector2(4, 4);
             RenderSettings.sun = sun;
 
             fixture.Camera(new Vector3(0, 9, -12), new Vector3(0, 0, 1), new Color(0.04f, 0.04f, 0.05f));
@@ -126,7 +126,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
             Light light = fixture.Light("IES Spot", position, new Vector3(90, 0, 0),
                 LightSourceShape.DefaultLocal(ELocalLightEmitter.Round, ELocalLightDistribution.Cone), Color.white, 60, 10);
-            light.spotAngle = 120;
+            light.GetComponent<InfinityAdditionalLightData>().spotAngle = 120;
             light.GetComponent<InfinityAdditionalLightData>().iesProfile = profile;
             return light;
         }

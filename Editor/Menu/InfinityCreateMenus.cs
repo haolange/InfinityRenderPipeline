@@ -70,17 +70,17 @@ namespace InfinityTech.Rendering.Editor
         {
             GameObject go = Place(new GameObject(name), command);
             Light light = go.AddComponent<Light>();
+            InfinityAdditionalLightData data = InfinityAdditionalLightData.GetOrCreate(light, false);
             if (shape.kind == ELightKind.Directional)
             {
                 go.transform.rotation = Quaternion.Euler(50, -30, 0);
-                light.shadows = LightShadows.Soft;
+                data.castShadows = true;
             }
             else if (shape.distribution != ELocalLightDistribution.Omnidirectional)
             {
                 // Directional beams and planar emitters point down by default.
                 go.transform.rotation = Quaternion.Euler(90, 0, 0);
             }
-            InfinityAdditionalLightData data = InfinityAdditionalLightData.GetOrCreate(light, false);
             edit?.Invoke(ref shape);
             data.SetShape(shape);
             Finish(go, "Create " + name);

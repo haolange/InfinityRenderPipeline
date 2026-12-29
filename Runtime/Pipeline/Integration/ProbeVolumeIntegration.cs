@@ -11,6 +11,9 @@ namespace InfinityTech.Rendering.Pipeline
         LegacyLightProbes = 0,
         [InspectorName("Adaptive Probe Volumes")]
         ProbeVolumes = 1,
+        // The pipeline's own world-space light field (GlobalIlluminationComponent volumes), relit at runtime.
+        [InspectorName("Global Illumination")]
+        GlobalIllumination = 2,
     }
 
     /// <summary>

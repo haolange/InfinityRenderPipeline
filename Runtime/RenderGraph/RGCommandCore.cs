@@ -157,6 +157,22 @@ namespace InfinityTech.Rendering.RenderGraph
             shader.SetTextureParam(commands, nameID, texture);
         }
 
+        internal void SetUnifiedBuffer(IRayTracingShader shader, int nameID, in RGBufferHandle bufferHandle)
+        {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            resources.RequireDeclaredBinding(bufferHandle.handle);
+#endif
+            shader.SetBufferParam(commands, nameID, resources.ResolveBuffer(bufferHandle).resource);
+        }
+
+        internal void SetUnifiedConstantBuffer(IRayTracingShader shader, int nameID, in RGConstantsHandle constantsHandle)
+        {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            resources.RequireDeclaredBinding(constantsHandle.bufferHandle.handle);
+#endif
+            shader.SetConstantBufferParam(commands, nameID, resources.ResolveBuffer(constantsHandle.bufferHandle).resource, 0, constantsHandle.size);
+        }
+
         internal void SetGlobalBuffer(int nameID, in RGBufferHandle bufferHandle)
         {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS

@@ -1,13 +1,14 @@
 namespace InfinityTech.Rendering.GPUResource
 {
     // An owner of GPU state that a frame writes speculatively. Its owner registers it once and drives every owner in
-    // one order: BeginFrame; CameraFailed when a camera's recording or execution throws; CommitFrame when the frame's
+    // one order: BeginFrame; GraphFailed when a camera graph or the frame-scope graph throws; CommitFrame when the frame's
     // submission succeeded, RollbackPending otherwise; FlushRetired once the submission's reuse fence is known.
     internal interface IFrameTransaction
     {
         void BeginFrame();
-        // queueUncertain: a queue submission failed, so work accepted before the failure may still write.
-        void CameraFailed(bool queueUncertain);
+        // A camera graph or the frame-scope graph failed. queueUncertain: a queue submission failed, so work accepted before
+        // the failure may still write.
+        void GraphFailed(bool queueUncertain);
         void CommitFrame();
         void RollbackPending();
         void FlushRetired(ResourceReuseFence fence);

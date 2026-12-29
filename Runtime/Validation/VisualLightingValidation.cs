@@ -198,12 +198,12 @@ namespace InfinityTech.Rendering.Pipeline
                 GameObject lightObject = Object("FixtureMixedLight");
                 m_Light = lightObject.AddComponent<Light>();
                 m_LightExtension = lightObject.AddComponent<InfinityAdditionalLightData>();
-                m_Light.type = LightType.Directional;
-                m_Light.color = Color.white;
+                m_LightExtension.SetShape(LightSourceShape.DefaultDirectional());
+                m_LightExtension.color = Color.white;
                 m_Light.cullingMask = 1 << 31;
-                m_Light.shadows = LightShadows.Soft;
-                m_Light.shadowBias = 0.05f;
-                m_Light.shadowNormalBias = 0.4f;
+                m_LightExtension.castShadows = true;
+                m_LightExtension.shadowBias = 0.05f;
+                m_LightExtension.shadowNormalBias = 0.4f;
                 m_Light.bakingOutput = new LightBakingOutput { isBaked = true, lightmapBakeType = LightmapBakeType.Mixed,
                     mixedLightingMode = MixedLightingMode.Shadowmask, occlusionMaskChannel = 0 };
                 m_Maps = new LightmapData[m_PreviousMaps.Length + 2];
@@ -418,9 +418,9 @@ namespace InfinityTech.Rendering.Pipeline
                     caster.SetActive(casters);
                 }
                 m_Light.transform.rotation = casters ? Quaternion.LookRotation(new Vector3(0.35f, 0, 1)) : Quaternion.identity;
-                m_Light.shadows = LightShadows.Soft;
+                m_LightExtension.castShadows = true;
                 m_LightExtension.shadowFilter = lightingScenario == 8 ? EShadowFilter.Hard : EShadowFilter.PCF;
-                m_Light.shadowStrength = lightingScenario == 10 ? 0.5f : lightingScenario == 11 ? 0 : 1;
+                m_LightExtension.shadowStrength = lightingScenario == 10 ? 0.5f : lightingScenario == 11 ? 0 : 1;
                 m_LightExtension.lightLayer = lightingScenario == 17 ? ERenderingLayer.LightLayer1 : ERenderingLayer.LightLayerDefault;
                 m_LightExtension.shadowLayer = lightingScenario == 16 ? ERenderingLayer.LightLayer1 : ERenderingLayer.LightLayerDefault;
                 int channel = probes ? 0 : Math.Max(0, lightingScenario - 2) % 4;
@@ -428,7 +428,7 @@ namespace InfinityTech.Rendering.Pipeline
                     mixedLightingMode = lightingScenario == 12 ? MixedLightingMode.IndirectOnly : MixedLightingMode.Shadowmask, occlusionMaskChannel = channel };
                 LightmapSettings.lightmapsMode = lightingScenario == 1 ? LightmapsMode.CombinedDirectional : LightmapsMode.NonDirectional;
                 QualitySettings.shadowmaskMode = (distanceMode || casters) ? ShadowmaskMode.DistanceShadowmask : ShadowmaskMode.Shadowmask;
-                m_Light.intensity = lightingScenario < 2 ? 0 : 1;
+                m_LightExtension.intensity = lightingScenario < 2 ? 0 : 1;
                 float shadowDistance = ((InfinityRenderPipelineBase)RenderPipelineManager.currentPipeline).settings.shadowDistance;
                 float distance = far ? shadowDistance * 1.1f : distanceMode ? shadowDistance * 0.5f : 8;
                 if (lightingScenario >= 13 && lightingScenario <= 15)
@@ -478,7 +478,7 @@ namespace InfinityTech.Rendering.Pipeline
                 }
                 string name = s_Scenarios[scenario] + (gpu ? "-GPU" : "-CPU");
                 string directory = Path.Combine(m_Evidence.directory, name);
-                var expectation = new PhaseEvidence { name = name, backend = gpu ? "GPUIndirect" : "CPUDirect", mode = QualitySettings.shadowmaskMode.ToString(), maskChannel = channel, shadowStrength = m_Light.shadowStrength, casters = casters };
+                var expectation = new PhaseEvidence { name = name, backend = gpu ? "GPUIndirect" : "CPUDirect", mode = QualitySettings.shadowmaskMode.ToString(), maskChannel = channel, shadowStrength = m_LightExtension.shadowStrength, casters = casters };
                 for (int i = 0; i < m_Receivers.Count; i++)
                 {
                     var receiver = m_Receivers[i];

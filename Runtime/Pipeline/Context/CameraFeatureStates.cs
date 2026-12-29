@@ -142,8 +142,8 @@ namespace InfinityTech.Rendering.Pipeline
 
         public void CameraFailed(bool queueUncertain)
         {
-            atmosphereViewCache?.CameraFailed(queueUncertain);
-            combineLutCache?.CameraFailed(queueUncertain);
+            atmosphereViewCache?.GraphFailed(queueUncertain);
+            combineLutCache?.GraphFailed(queueUncertain);
         }
 
         public void FlushRetired(ResourceReuseFence fence)

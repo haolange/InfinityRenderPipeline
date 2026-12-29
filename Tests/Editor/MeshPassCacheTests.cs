@@ -431,8 +431,12 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 var depth = new MeshPassDesc("RasterDepthPass", "Depth", 0, InfinityMeshPasses.OpaqueQueueMax);
                 Assert.Throws<ArgumentException>(() => new MeshWorld(pool, shader, null));
                 Assert.Throws<ArgumentException>(() => new MeshWorld(pool, shader, new MeshPassDesc[0]));
-                Assert.Throws<ArgumentException>(() => new MeshWorld(pool, shader, new[] { depth, new MeshPassDesc("RasterDepthPass", "DepthAgain", 0, 10) }),
-                    "A LightMode appears once in a table.");
+                Assert.Throws<ArgumentException>(() => new MeshWorld(pool, shader, new[] { depth, new MeshPassDesc("RasterDepthPass", "Depth", 0, 10) }),
+                    "A pass token appears once in a table.");
+                using (var world = new MeshWorld(pool, shader, new[] { depth, new MeshPassDesc("RasterDepthPass", "DepthAgain", 0, 10) }))
+                {
+                    Assert.AreEqual(2, world.passes.Length, "Distinct passes can share a LightMode.");
+                }
                 Assert.Throws<ArgumentException>(() => new MeshWorld(pool, shader, new[] { new MeshPassDesc("RasterDepthPass", "Depth", 20, 10) }));
                 Assert.Throws<ArgumentException>(() => new MeshWorld(pool, shader, new[] { new MeshPassDesc("RasterDepthPass", "Depth", -1, 10) }));
                 Assert.Throws<ArgumentException>(() => new MeshWorld(pool, shader, new[] { new MeshPassDesc("RasterDepthPass", "Depth", 0, 5001) }));
@@ -451,7 +455,8 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 (InfinityMeshPasses.Shadow, "RasterShadowPass"), (InfinityMeshPasses.TranslucentDepth, "RasterTranslucentDepthPass"),
                 (InfinityMeshPasses.TranslucentT0, "RasterTranslucentT0Pass"), (InfinityMeshPasses.TranslucentT1, "RasterTranslucentT1Pass"),
                 (InfinityMeshPasses.TranslucentT2, "RasterTranslucentT2Pass"),
-                (InfinityMeshPasses.Emissive, "RasterEmissivePass")
+                (InfinityMeshPasses.Emissive, "RasterEmissivePass"),
+                (InfinityMeshPasses.GlobalIlluminationOccluder, "RasterShadowPass")
             };
             Assert.AreEqual(expected.Length, InfinityMeshPasses.all.Length);
             foreach ((MeshPassId pass, string lightMode) in expected)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using InfinityTech.Component;
 using InfinityTech.Rendering.GPUResource;
+using InfinityTech.Rendering.GlobalIllumination;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.LightPipeline;
 using InfinityTech.Rendering.Reflection;
@@ -33,12 +34,17 @@ namespace InfinityTech.Rendering.SceneModules
         public readonly SkyLightModule skyLights;
         public readonly TerrainModule terrains;
         public readonly WindModule wind;
+        public readonly GlobalIlluminationModule globalIllumination;
+        // The loaded scenes' native MeshRenderers, synced once per frame by the pipeline when a reader needs them.
+        public readonly NativeRendererTable natives = new NativeRendererTable();
 
         private readonly List<MeshEntityId> m_PendingRemovals = new List<MeshEntityId>(64);
 
         /// <param name="meshPasses">The pipeline's mesh pass table; the mesh world builds one pass cache per entry.</param>
         /// <param name="shadowCasterPass">The entry of that table whose members cast shadows.</param>
-        public SceneWorld(ResourcePool resourcePool, ComputeShader meshDrawShader, MeshPassDesc[] meshPasses, MeshPassId shadowCasterPass)
+        /// <param name="globalIlluminationEnabled">The asset's light probe system is Global Illumination.</param>
+        public SceneWorld(ResourcePool resourcePool, ComputeShader meshDrawShader, MeshPassDesc[] meshPasses, MeshPassId shadowCasterPass,
+            in GlobalIlluminationSettings globalIlluminationSettings, bool globalIlluminationEnabled)
         {
             meshes = new MeshWorld(resourcePool, meshDrawShader, meshPasses);
             lights = new LightModule(resourcePool, shadowCasterPass);
@@ -48,6 +54,7 @@ namespace InfinityTech.Rendering.SceneModules
             skyLights = new SkyLightModule();
             terrains = new TerrainModule();
             wind = new WindModule();
+            globalIllumination = new GlobalIlluminationModule(globalIlluminationSettings, globalIlluminationEnabled, resourcePool);
             // A new world knows none of the registered mesh components: every one syncs again from scratch. The tables
             // rebuild from their registries at the first Update because they start at no committed version.
             MeshComponent.ResyncAll();
@@ -66,6 +73,7 @@ namespace InfinityTech.Rendering.SceneModules
                 skyLights.Prepare();
                 terrains.Prepare();
                 wind.Prepare();
+                globalIllumination.Prepare();
                 CommitMeshEdits();
             }
             catch
@@ -77,6 +85,7 @@ namespace InfinityTech.Rendering.SceneModules
                 skyLights.Rollback();
                 terrains.Rollback();
                 wind.Rollback();
+                globalIllumination.Rollback();
                 throw;
             }
             lights.Commit();
@@ -86,6 +95,7 @@ namespace InfinityTech.Rendering.SceneModules
             skyLights.Commit();
             terrains.Commit();
             wind.Commit();
+            globalIllumination.Commit();
         }
 
         // An enable queued before a later disable must not resurrect the component: CompleteRegistration checks the epoch.
@@ -184,6 +194,7 @@ namespace InfinityTech.Rendering.SceneModules
 
         public void Dispose()
         {
+            natives.Dispose();
             foreach (MeshComponent component in MeshComponent.s_PendingPoses)
             {
                 if (component)
@@ -203,6 +214,7 @@ namespace InfinityTech.Rendering.SceneModules
                 try { action(); }
                 catch (Exception error) { failures.Add(error); }
             }
+            Release(globalIllumination.Dispose);
             Release(analyticShadows.Dispose);
             Release(decals.Dispose);
             Release(probes.Dispose);

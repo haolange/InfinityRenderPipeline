@@ -8,7 +8,8 @@
         "Unity.Profiling.Core",
         "Unity.VisualEffectGraph.Runtime",
         "Unity.RenderPipelines.Core.Runtime",
-        "Unity.UnifiedRayTracing.Runtime"
+        "Unity.UnifiedRayTracing.Runtime",
+        "Unity.RenderPipelines.Infinity.GlobalIllumination.Core"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -46,6 +46,7 @@ namespace InfinityTech.Component.Editor
                 foreach (InfinityAdditionalLightData data in root.GetComponentsInChildren<InfinityAdditionalLightData>(true))
                 {
                     clamped += ClampEnum(data, "lightLayer");
+                    clamped += ClampEnum(data, "m_ShadowLayer");
                 }
                 foreach (MeshComponent mesh in root.GetComponentsInChildren<MeshComponent>(true))
                 {
