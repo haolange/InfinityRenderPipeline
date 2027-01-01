@@ -17,15 +17,15 @@ def main():
     parser.add_argument("--scheme", help="Required only when the exported project has multiple schemes")
     args = parser.parse_args()
     run = args.run.resolve()
-    export = json.loads((run / "build-report.json").read_text())
+    export = json.loads((run / "build-report.json").read_text(encoding="utf-8"))
     if export["result"] != "Succeeded" or export["target"] != "StandaloneOSX":
         raise RuntimeError("A successful macOS Unity export is required.")
     output = Path(export["output"])
     project = output / (output.name + ".xcodeproj")
     if not project.is_dir():
         raise RuntimeError("The Unity-named Player Xcode project is missing from the export.")
-    listing = subprocess.run(["xcodebuild", "-list", "-json", "-project", str(project)], check=True, capture_output=True, text=True)
-    (run / "xcode-project.json").write_text(listing.stdout)
+    listing = subprocess.run(["xcodebuild", "-list", "-json", "-project", str(project)], check=True, capture_output=True, text=True, encoding="utf-8")
+    (run / "xcode-project.json").write_text(listing.stdout, encoding="utf-8")
     schemes = json.loads(listing.stdout)["project"]["schemes"]
     scheme = args.scheme or (schemes[0] if len(schemes) == 1 else None)
     if scheme not in schemes:
@@ -38,10 +38,10 @@ def main():
     receipt = {"status": "Building", "startedUtc": datetime.now(timezone.utc).isoformat(),
                "command": command, "beeCacheSalt": token, "derivedData": str(derived), "architecture": "arm64"}
     path = run / ("native-build-" + token + ".json")
-    path.write_text(json.dumps(receipt, indent=2))
+    path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
     try:
         environment = dict(os.environ, BEE_CACHE_SALT=token)
-        with (run / ("xcode-build-" + token + ".log")).open("w") as log:
+        with (run / ("xcode-build-" + token + ".log")).open("w", encoding="utf-8") as log:
             result = subprocess.run(command, env=environment, stdout=log, stderr=subprocess.STDOUT)
         receipt["exitCode"] = result.returncode
         if result.returncode != 0:
@@ -52,8 +52,8 @@ def main():
         app = apps[0]
         with (app / "Contents/Info.plist").open("rb") as stream:
             executable = app / "Contents/MacOS" / plistlib.load(stream)["CFBundleExecutable"]
-        signing = subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app)], capture_output=True, text=True)
-        (run / ("codesign-" + token + ".log")).write_text(signing.stdout + signing.stderr)
+        signing = subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        (run / ("codesign-" + token + ".log")).write_text(signing.stdout + signing.stderr, encoding="utf-8")
         if signing.returncode or not executable.is_file():
             raise RuntimeError("Built Player executable/signature verification failed.")
         receipt.update(status="Built", app=str(app), executable=str(executable))
@@ -62,7 +62,7 @@ def main():
         raise
     finally:
         receipt["finishedUtc"] = datetime.now(timezone.utc).isoformat()
-        path.write_text(json.dumps(receipt, indent=2))
+        path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
         print(path)
 
 

@@ -53,7 +53,7 @@ def analyze(root):
         receipt = directory / "capture.json"
         if not directory.is_dir() or not receipt.exists():
             continue
-        capture = json.loads(receipt.read_text())
+        capture = json.loads(receipt.read_text(encoding="utf-8"))
         if capture["status"] != "Completed" or capture["outstanding"] != 0:
             raise ValueError(f"Capture is not completed/drained: {directory}")
         phase = {"name": directory.name, "successfulFrames": capture["successfulFrames"], "capturedFrames": capture["capturedFrames"], "buffers": {}}
@@ -86,6 +86,6 @@ if __name__ == "__main__":
     if args.output.exists():
         raise FileExistsError("Use a new evidence output; previous analyses are immutable.")
     result = analyze(args.session.resolve())
-    args.output.write_text(json.dumps(result, indent=2))
+    args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
     for phase in result["phases"]:
         print(phase["name"], {name: {"mean": round(item["mean"], 6), "changed": item["changedPixelRatios"]} for name, item in phase["buffers"].items()})

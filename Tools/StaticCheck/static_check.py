@@ -1190,10 +1190,10 @@ def snapshot_header(text):
 def committed_text(repo, rel):
     import subprocess
     try:
-        root = subprocess.run(['git', '-C', repo, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, timeout=30)
+        root = subprocess.run(['git', '-C', repo, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
         if root.returncode != 0 or os.path.realpath(root.stdout.strip()) != os.path.realpath(repo):
             return None
-        result = subprocess.run(['git', '-C', repo, 'show', 'HEAD:' + rel], capture_output=True, text=True, timeout=30)
+        result = subprocess.run(['git', '-C', repo, 'show', 'HEAD:' + rel], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     return result.stdout if result.returncode == 0 else None

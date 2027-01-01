@@ -46,7 +46,7 @@ def run_dxc(dxc, src_path, entry, profile, defines, incdirs):
     for i in incdirs:
         cmd += ["-I", i]
     cmd.append(src_path)
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         errs = [l for l in (p.stderr or '').splitlines() if 'error' in l]
         return errs[:8] or [(p.stderr or 'unknown failure')[:400]]
