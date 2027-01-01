@@ -49,9 +49,9 @@ def inspect(source, reader, directory):
     for output, args in ((plain, []), (precise, ["-hexfloat"])):
         subprocess.run([str(reader), str(source), str(output), *args, "-largebinaryhashonly"], check=True, timeout=60,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    text = plain.read_text()
+    text = plain.read_text(encoding="utf-8")
     external = {int(index): guid.lower() for index, guid in re.findall(r"(?m)^path\((\d+)\): .* GUID: ([0-9a-fA-F]{32}) Type:", text)}
-    rows, exact_rows = blocks(text), blocks(precise.read_text())
+    rows, exact_rows = blocks(text), blocks(precise.read_text(encoding="utf-8"))
     if len(rows) != len(exact_rows):
         raise ValueError("Native/precise object counts differ")
     objects, exact = {}, {}
@@ -141,7 +141,7 @@ if __name__ == "__main__":
     report = {"status": "Inspecting", "project": str(args.project.resolve()), "assets": [], "errors": []}
     try:
         if args.targets_from:
-            previous = json.loads(args.targets_from.read_text())
+            previous = json.loads(args.targets_from.read_text(encoding="utf-8"))
             if Path(previous["project"]).resolve() != args.project.resolve():
                 raise ValueError("Target manifest belongs to another project")
             paths = sorted({Path(item["path"]).resolve() for item in previous["assets"]})
@@ -163,5 +163,5 @@ if __name__ == "__main__":
                 report["errors"].append({"path": str(source), "error": repr(error)})
         report["status"] = "Completed" if not report["errors"] else "Failed"
     finally:
-        (args.output / "manifest.json").write_text(json.dumps(report, indent=2, allow_nan=False))
+        (args.output / "manifest.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
     print(json.dumps({"status": report["status"], "assets": len(report["assets"]), "errors": report["errors"]}, indent=2))

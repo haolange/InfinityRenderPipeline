@@ -24,7 +24,7 @@ def main():
         raise RuntimeError("This tool prepares macOS build caches only.")
     project = args.project.resolve()
     version_file = project / "ProjectSettings/ProjectVersion.txt"
-    version = next(line.split(":", 1)[1].strip() for line in version_file.read_text().splitlines() if line.startswith("m_EditorVersion:"))
+    version = next(line.split(":", 1)[1].strip() for line in version_file.read_text(encoding="utf-8").splitlines() if line.startswith("m_EditorVersion:"))
     key = hashlib.sha256(str(project).encode()).hexdigest()[:16]
     cache = Path.home() / "Library/Caches/InfinityRP" / key / version
     run = project.parent / "InfinityRP-Validation" / ("mac-build-cache-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex)
@@ -33,7 +33,7 @@ def main():
               "cache": str(cache), "links": [], "changes": [], "sidecars": []}
 
     def save():
-        (run / "receipt.json").write_text(json.dumps(report, indent=2))
+        (run / "receipt.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     targets = {
         "Library/Bee/artifacts/MacStandalonePlayerBuildProgram": "PlayerBuildProgram",

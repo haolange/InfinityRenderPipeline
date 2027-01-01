@@ -37,5 +37,21 @@ namespace InfinityTech.Rendering.RenderGraph
         internal static readonly ProfilerMarker s_ExecuteCreate = Define("RG.Execute.Create");
         internal static readonly ProfilerMarker s_ExecuteRelease = Define("RG.Execute.Release");
         internal static readonly ProfilerMarker s_ExecuteClear = Define("RG.Execute.Clear");
+
+        // Declared after all markers so s_Names is populated during static initialization.
+        internal static readonly string[] CompileStageNames = BuildCompileStageNames();
+
+        private static string[] BuildCompileStageNames()
+        {
+            var stages = new List<string>();
+            for (int i = 0; i < s_Names.Count; ++i)
+            {
+                if (s_Names[i].StartsWith("RG.Compile.", System.StringComparison.Ordinal))
+                {
+                    stages.Add(s_Names[i]);
+                }
+            }
+            return stages.ToArray();
+        }
     }
 }

@@ -137,7 +137,7 @@ namespace InfinityTech.Rendering.RenderGraph
     public partial class RGBuilder
     {
         public string name;
-        // Label of the next Execute in the RenderGraph Viewer (the pipeline sets the camera name).
+        // Label of the next Execute in the RenderGraph Viewer (the pipeline sets "Frame").
         public string debugLabel;
         private RGResourceFactory m_Resources;
         private readonly List<RGProfileScope> m_ProfileScopes = new List<RGProfileScope>(8);
@@ -161,6 +161,21 @@ namespace InfinityTech.Rendering.RenderGraph
         internal int graphGeneration => m_GraphGeneration;
         internal int ScopeCount => m_ScopeRecords.Count;
         internal RGScopeRecord GetScopeRecord(int scopeId) => m_ScopeRecords[scopeId];
+
+        internal string GetScopeLabel(int scopeId)
+        {
+            if ((uint)scopeId >= (uint)m_ScopeRecords.Count)
+            {
+                return string.Empty;
+            }
+            ProfilingSampler sampler = m_ScopeRecords[scopeId].sampler;
+            if (sampler != null && !string.IsNullOrEmpty(sampler.name))
+            {
+                return sampler.name;
+            }
+            return scopeId == 0 ? "Frame" : "Scope " + scopeId;
+        }
+
         internal int passCount => m_PassList.Count;
         internal IRGPass GetPass(int index) => m_PassList[index];
         internal bool IsCulled(int passIndex) => m_PassCompileInfos[passIndex].culled;
@@ -645,10 +660,15 @@ namespace InfinityTech.Rendering.RenderGraph
             throw new InvalidOperationException("Capture source has no recorded producer.");
         }
 
+        private static string SanitizePipeField(string value)
+        {
+            return string.IsNullOrEmpty(value) ? string.Empty : value.Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ');
+        }
+
         internal string DescribeCompiledGraph()
         {
             var text = new System.Text.StringBuilder();
-            text.AppendLine("index|name|type|queue|culled|waitForPass|signalsToPass|reads|writes|creates|releases|fence");
+            text.AppendLine("index|name|type|queue|culled|waitForPass|signalsToPass|reads|writes|creates|releases|fence|segment|mergeGroup|declarationIndex|scopeId|scopeLabel|deps");
             for (int i = 0; i < m_PassCompileInfos.size; ++i)
             {
                 ref RGPassCompileInfo info = ref m_PassCompileInfos[i];
@@ -681,6 +701,22 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                 text.Append('|').Append(info.needGraphicsFence);
                 text.Append('|').Append(info.segment).Append('|').Append(info.mergeGroup);
+                text.Append('|').Append(pass.declarationIndex).Append('|').Append(pass.scopeId).Append('|')
+                    .Append(SanitizePipeField(GetScopeLabel(pass.scopeId))).Append('|');
+                for (int e = 0; e < m_DependencyGraph.EdgeCount; ++e)
+                {
+                    m_DependencyGraph.GetMappedEdge(e, out int fromPass, out int toPass, out ERGDependencyKind kind, out int resourceType, out int resourceIndex);
+                    if (toPass != i)
+                    {
+                        continue;
+                    }
+                    text.Append(fromPass).Append(':').Append(kind);
+                    if (resourceType >= 0 && resourceIndex >= 0)
+                    {
+                        text.Append(':').Append((ERGResourceType)resourceType).Append(':').Append(resourceIndex);
+                    }
+                    text.Append(',');
+                }
                 text.AppendLine();
             }
             return text.ToString();
@@ -699,7 +735,24 @@ namespace InfinityTech.Rendering.RenderGraph
         // The compiled graph for the RenderGraph Viewer; valid between CompilePass and ClearPass.
         internal RGGraphSnapshot CaptureDebugSnapshot()
         {
-            var snapshot = new RGGraphSnapshot { label = string.IsNullOrEmpty(debugLabel) ? name : debugLabel, frame = Time.frameCount };
+            var snapshot = new RGGraphSnapshot
+            {
+                label = string.IsNullOrEmpty(debugLabel) ? name : debugLabel,
+                frame = Time.frameCount,
+                compileMarkers = RGCpuMarkers.CompileStageNames
+            };
+            for (int scopeId = 0; scopeId < m_ScopeRecords.Count; ++scopeId)
+            {
+                RGScopeRecord scope = m_ScopeRecords[scopeId];
+                snapshot.scopes.Add(new RGScopeSnapshot
+                {
+                    id = scopeId,
+                    parentScopeId = scope.parentScopeId.value,
+                    label = GetScopeLabel(scopeId),
+                    boundary = scope.boundary,
+                    discarded = scope.discarded
+                });
+            }
             int[] offsets = new int[(int)ERGResourceType.Max];
             for (int type = 0; type < (int)ERGResourceType.Max; ++type)
             {
@@ -741,14 +794,17 @@ namespace InfinityTech.Rendering.RenderGraph
                 int[] writes = FlattenHandles(pass.resourceWriteLists, offsets, scratch);
                 int[] creates = FlattenIndices(info.resourceCreateList, offsets, scratch);
                 int[] releases = FlattenIndices(info.resourceReleaseList, offsets, scratch);
+                string scopeLabel = (uint)pass.scopeId < (uint)snapshot.scopes.Count ? snapshot.scopes[pass.scopeId].label : string.Empty;
                 snapshot.passes.Add(new RGPassSnapshot
                 {
+                    declarationIndex = pass.declarationIndex, scopeId = pass.scopeId, scopeLabel = scopeLabel,
                     name = pass.name, localName = pass.customSampler?.name, type = pass.passType, asyncCompute = info.enableAsyncCompute, culled = info.culled,
                     allowCulling = !info.hasSideEffect, waitsForPass = info.syncToPassIndex, signalsToPass = info.syncFromPassIndex,
                     graphicsFence = info.needGraphicsFence, segment = info.segment, mergeGroup = info.mergeGroup, subpass = info.subpass,
                     cullReason = info.cullReason, reads = reads, inputAttachments = inputAttachments,
                     nativeInputAttachments = info.useNativeInputAttachments, writes = writes, creates = creates, releases = releases
                 });
+                snapshot.recordOrder.Add(passIndex);
                 if (info.segment >= snapshot.segmentCount)
                 {
                     snapshot.segmentCount = info.segment + 1;
@@ -777,6 +833,29 @@ namespace InfinityTech.Rendering.RenderGraph
                         snapshot.resources[resource] = entry;
                     }
                 }
+            }
+            snapshot.recordOrder.Sort((a, b) =>
+            {
+                int cmp = snapshot.passes[a].declarationIndex.CompareTo(snapshot.passes[b].declarationIndex);
+                return cmp != 0 ? cmp : a.CompareTo(b);
+            });
+            for (int e = 0; e < m_DependencyGraph.EdgeCount; ++e)
+            {
+                m_DependencyGraph.GetMappedEdge(e, out int fromPass, out int toPass, out ERGDependencyKind kind, out int resourceType, out int resourceIndex);
+                if ((uint)fromPass >= (uint)snapshot.passes.Count || (uint)toPass >= (uint)snapshot.passes.Count)
+                {
+                    continue;
+                }
+                int resource = (resourceType >= 0 && resourceType < offsets.Length && resourceIndex >= 0)
+                    ? offsets[resourceType] + resourceIndex
+                    : -1;
+                snapshot.edges.Add(new RGDependencyEdgeSnapshot
+                {
+                    fromPass = fromPass,
+                    toPass = toPass,
+                    kind = kind,
+                    resource = resource
+                });
             }
             // Peak of the bytes of graph-owned resources live at the same pass; the pool may reuse allocations below it.
             long peak = 0;

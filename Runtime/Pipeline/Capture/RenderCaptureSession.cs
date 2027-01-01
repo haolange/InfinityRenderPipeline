@@ -435,7 +435,25 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 return;
             }
-            File.WriteAllText(Path.Combine(request.outputDirectory, "compiled-graph-" + m_CaptureIndex + "-" + frame + ".txt"), graph.DescribeCompiledGraph());
+            var report = new System.Text.StringBuilder();
+            report.Append("graph ").Append(string.IsNullOrEmpty(graph.debugLabel) ? graph.name : graph.debugLabel)
+                .Append(" frame ").Append(frame)
+                .Append(" camera ").Append(m_Camera != null ? m_Camera.name : string.Empty)
+                .Append(" scopes ").Append(graph.ScopeCount)
+                .Append(" compile ").Append(string.Join(",", RenderGraph.RGCpuMarkers.CompileStageNames))
+                .AppendLine();
+            for (int i = 0; i < graph.ScopeCount; ++i)
+            {
+                RenderGraph.RGScopeRecord scope = graph.GetScopeRecord(i);
+                report.Append("scope ").Append(i)
+                    .Append(" parent ").Append(scope.parentScopeId.value)
+                    .Append(" boundary ").Append(scope.boundary)
+                    .Append(" discarded ").Append(scope.discarded)
+                    .Append(" label ").Append(graph.GetScopeLabel(i))
+                    .AppendLine();
+            }
+            report.Append(graph.DescribeCompiledGraph());
+            File.WriteAllText(Path.Combine(request.outputDirectory, "compiled-graph-" + m_CaptureIndex + "-" + frame + ".txt"), report.ToString());
             m_LastGraphFrame = m_CaptureIndex;
         }
 

@@ -4,10 +4,30 @@ using System.Text;
 
 namespace InfinityTech.Rendering.RenderGraph
 {
+    internal struct RGScopeSnapshot
+    {
+        public int id;
+        public int parentScopeId;
+        public string label;
+        public ERGSchedulingBoundary boundary;
+        public bool discarded;
+    }
+
+    internal struct RGDependencyEdgeSnapshot
+    {
+        public int fromPass;
+        public int toPass;
+        public ERGDependencyKind kind;
+        public int resource;
+    }
+
     // One pass of a compiled graph as the RenderGraph Viewer shows it. Resource lists hold RGGraphSnapshot.resources
     // indices.
     internal struct RGPassSnapshot
     {
+        public int declarationIndex;
+        public int scopeId;
+        public string scopeLabel;
         public string localName;
         public string name;
         public EPassType type;
@@ -47,13 +67,17 @@ namespace InfinityTech.Rendering.RenderGraph
         public bool memoryless;
     }
 
-    // A compiled graph: passes in record order, then buffers and textures.
+    // A compiled graph: passes in compiled execution order, scope list, record order, dependency edges, then resources.
     internal sealed class RGGraphSnapshot
     {
         public string label;
         public int frame;
         public int segmentCount;
         public long peakLiveBytes;
+        public string[] compileMarkers = Array.Empty<string>();
+        public readonly List<RGScopeSnapshot> scopes = new List<RGScopeSnapshot>();
+        public readonly List<int> recordOrder = new List<int>();
+        public readonly List<RGDependencyEdgeSnapshot> edges = new List<RGDependencyEdgeSnapshot>();
         public readonly List<RGPassSnapshot> passes = new List<RGPassSnapshot>();
         public readonly List<RGResourceSnapshot> resources = new List<RGResourceSnapshot>();
 
@@ -83,14 +107,44 @@ namespace InfinityTech.Rendering.RenderGraph
             return count;
         }
 
+        public int CountReordered()
+        {
+            int count = 0;
+            for (int i = 0; i < passes.Count; i++)
+            {
+                if (passes[i].declarationIndex != i)
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
         public string ToText()
         {
             var text = new StringBuilder();
-            text.Append("graph ").Append(label).Append(" frame ").Append(frame).AppendLine();
+            text.Append("graph ").Append(label).Append(" frame ").Append(frame)
+                .Append(" scopes ").Append(scopes.Count);
+            if (compileMarkers != null && compileMarkers.Length > 0)
+            {
+                text.Append(" compile ").Append(string.Join(",", compileMarkers));
+            }
+            text.AppendLine();
+            for (int s = 0; s < scopes.Count; s++)
+            {
+                RGScopeSnapshot scope = scopes[s];
+                text.Append("scope ").Append(scope.id).Append(' ').Append(scope.label)
+                    .Append(" [parent ").Append(scope.parentScopeId)
+                    .Append(", ").Append(scope.boundary)
+                    .Append(scope.discarded ? ", discarded" : "")
+                    .Append(']').AppendLine();
+            }
             for (int i = 0; i < passes.Count; i++)
             {
                 RGPassSnapshot pass = passes[i];
-                text.Append(i).Append(' ').Append(pass.name).Append(" [").Append(pass.type).Append(pass.asyncCompute ? ", async" : "")
+                text.Append(i).Append(" (decl=").Append(pass.declarationIndex)
+                    .Append(" scope=").Append(pass.scopeId).Append(':').Append(pass.scopeLabel).Append(") ")
+                    .Append(pass.name).Append(" [").Append(pass.type).Append(pass.asyncCompute ? ", async" : "")
                     .Append(pass.culled ? ", culled" : "").Append(" segment ").Append(pass.segment);
                 if (pass.mergeGroup >= 0)
                 {
@@ -106,6 +160,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     text.Append(" waits ").Append(pass.waitsForPass);
                 }
                 text.AppendLine();
+                AppendIncomingDependencies(text, i);
                 AppendResources(text, "  reads", pass.reads);
                 if (pass.inputAttachments != null && pass.inputAttachments.Length > 0)
                 {
@@ -122,6 +177,34 @@ namespace InfinityTech.Rendering.RenderGraph
                 AppendResources(text, "  releases", pass.releases);
             }
             return text.ToString();
+        }
+
+        private void AppendIncomingDependencies(StringBuilder text, int passIndex)
+        {
+            bool wroteHeader = false;
+            for (int e = 0; e < edges.Count; e++)
+            {
+                RGDependencyEdgeSnapshot edge = edges[e];
+                if (edge.toPass != passIndex)
+                {
+                    continue;
+                }
+                if (!wroteHeader)
+                {
+                    text.Append("  deps:");
+                    wroteHeader = true;
+                }
+                text.Append(' ').Append(edge.fromPass).Append('(').Append(edge.kind);
+                if (edge.resource >= 0 && edge.resource < resources.Count)
+                {
+                    text.Append(':').Append(resources[edge.resource].name);
+                }
+                text.Append(')');
+            }
+            if (wroteHeader)
+            {
+                text.AppendLine();
+            }
         }
 
         private void AppendResources(StringBuilder text, string label, int[] list)

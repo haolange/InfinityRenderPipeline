@@ -79,7 +79,7 @@ def check_meta(repo, out):
     ignored = set()
     gi = os.path.join(repo, '.gitignore')
     if os.path.exists(gi):
-        with open(gi) as source:
+        with open(gi, encoding='utf-8') as source:
             ignored = {l.strip().lstrip('/') for l in source if l.strip().endswith('.meta')}
     for dp, dns, fns in walk(repo):
         rel = os.path.relpath(dp, repo)
@@ -156,7 +156,7 @@ def check_kernels(repo, out):
     fields = dict((f, path) for path, f in re.findall(r'ResourcePath\("([^"]+)"\)\]\s*public ComputeShader (\w+);', read(shaders))) if os.path.exists(shaders) else {}
     for p in all_files(repo, {'.cs'}):
         t = read(p)
-        rel = os.path.relpath(p, repo)
+        rel = os.path.relpath(p, repo).replace(os.sep, '/')
         for m in re.finditer(r'(?:FindKernel|HasKernel)\(\s*"(\w+)"\s*\)', t):
             if m.group(1) not in kernels:
                 out.append(('ERROR', 'kernels', f'{rel}: unknown kernel "{m.group(1)}"'))
@@ -420,7 +420,7 @@ def check_iterator_ref_locals(repo, out):
                 ref_local = REF_LOCAL.search(body) if re.search(r'\byield\b', body) else None
                 if ref_local:
                     line = text.count('\n', 0, start + ref_local.start()) + 1
-                    out.append(('ERROR', 'iteratorref', f'{os.path.relpath(p, repo)}:{line}: iterator {m.group(1)} holds a ref local (CS8176); move it into a separate method'))
+                    out.append(('ERROR', 'iteratorref', f"{os.path.relpath(p, repo).replace(os.sep, '/')}:{line}: iterator {m.group(1)} holds a ref local (CS8176); move it into a separate method"))
 
 SHADER_DECLARATION = r'\b(?:float|half|int|uint|bool)(?:[1-4](?:x[1-4])?)?\s+(\w+)\s*[;\[]'
 
@@ -601,7 +601,7 @@ def check_cbuffer_member_ids(repo, out):
             for m in re.finditer(r'PropertyToID\("(\w+)"\)', text):
                 if m.group(1) in members and m.group(1) not in loose:
                     line = text.count('\n', 0, m.start()) + 1
-                    out.append(('ERROR', 'cbuffermember', f'{os.path.relpath(p, repo)}:{line}: {m.group(1)} exists only inside a named cbuffer; write it into the record and bind the cbuffer'))
+                    out.append(('ERROR', 'cbuffermember', f"{os.path.relpath(p, repo).replace(os.sep, '/')}:{line}: {m.group(1)} exists only inside a named cbuffer; write it into the record and bind the cbuffer"))
 
 SILENT_FALLBACK = re.compile(r'\bTexture2D\.(whiteTexture|blackTexture|grayTexture|normalTexture|redTexture|linearGrayTexture)\b')
 # Core RP's Adaptive Probe Volume debug draw takes a texture argument it samples only in its own debug modes.
@@ -816,7 +816,7 @@ def check_texture_views(repo, out):
         return
     registry = runpy.run_path(generator, run_name='texture_view_registry')
     for path, expected in registry['outputs']().items():
-        if not path.exists() or path.read_text() != expected:
+        if not path.exists() or path.read_text(encoding='utf-8') != expected:
             out.append(('ERROR', 'textureviews', 'stale generated binding registry: ' + os.path.relpath(path, repo)))
 
 
@@ -1190,10 +1190,10 @@ def snapshot_header(text):
 def committed_text(repo, rel):
     import subprocess
     try:
-        root = subprocess.run(['git', '-C', repo, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, timeout=30)
+        root = subprocess.run(['git', '-C', repo, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
         if root.returncode != 0 or os.path.realpath(root.stdout.strip()) != os.path.realpath(repo):
             return None
-        result = subprocess.run(['git', '-C', repo, 'show', 'HEAD:' + rel], capture_output=True, text=True, timeout=30)
+        result = subprocess.run(['git', '-C', repo, 'show', 'HEAD:' + rel], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     return result.stdout if result.returncode == 0 else None
@@ -1320,7 +1320,7 @@ def check_keyword_guards(repo, out):
     for path in all_files(repo, {'.hlsl'}):
         match = guard.search(read(path))
         if match and match.group(1) == match.group(2) and match.group(1) in keywords:
-            out.append(('ERROR', 'keywordguard', f'{os.path.relpath(path, repo)}: include guard {match.group(1)} is also a shader keyword'))
+            out.append(('ERROR', 'keywordguard', f"{os.path.relpath(path, repo).replace(os.sep, '/')}: include guard {match.group(1)} is also a shader keyword"))
 
 
 DOC_SIZE_LIMITS = {
@@ -1981,7 +1981,7 @@ def main():
         path = os.path.join(repo, GPU_RECORD_LAYOUT)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         if not os.path.exists(path) or read(path) != text:
-            with open(path, 'w', newline='\n') as handle:
+            with open(path, 'w', encoding='utf-8', newline='\n') as handle:
                 handle.write(text)
             print('wrote', GPU_RECORD_LAYOUT)
     global _SOURCE_CACHE
@@ -2003,7 +2003,9 @@ def main():
             if name == 'links': fn(repo, out, historical_links)
             else: fn(repo, out)
     for sev, chk, msg in out: print(f'{sev} [{chk}] {msg}')
-    if a.json: json.dump(out, open(a.json, 'w'), indent=1)
+    if a.json:
+        with open(a.json, 'w', encoding='utf-8') as handle:
+            json.dump(out, handle, indent=1)
     errs = sum(1 for o in out if o[0] == 'ERROR')
     print(f'static_check: {errs} error(s), {len(out) - errs} warning(s)')
     sys.exit(1 if errs else 0)

@@ -22,7 +22,7 @@ class StaticCheckTests(unittest.TestCase):
     def write(self, path, text):
         target = self.repo / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text)
+        target.write_text(text, encoding='utf-8')
 
     def test_profiling_cpu_marker_identity_and_recording(self):
         self.write('Runtime/InfinityRenderPipeline.cs', '''
@@ -823,7 +823,7 @@ internal partial class Shape : IShape, IEquatable<Shape>
         compiler_hash = compiler_hash or static_check.composition_compiler_hash(str(self.repo))
         header = ['// Infinity Shader composition snapshot.', '// compiler ' + compiler_hash, '// version %d' % version]
         for path in inputs:
-            text = (self.repo / path).read_text()
+            text = (self.repo / path).read_text(encoding='utf-8')
             header.append('// input Packages/com.infinity.render-pipeline/%s %s' % (path, hashlib.sha256(text.encode()).hexdigest()))
         self.write('Tests/Editor/ShaderComposition/Snapshots~/Surface.shader', '\n'.join(header) + '\n\nShader "InfinityPipeline/Surface" { }\n')
 
@@ -987,7 +987,7 @@ Tags { "LightMode" = "UnknownPass" }
 
     def test_texture_view_registry_rejects_missing_or_stale_bindings(self):
         generator = pathlib.Path(__file__).resolve().parent.parent / 'TextureViews.py'
-        self.write('Tools/TextureViews.py', generator.read_text())
+        self.write('Tools/TextureViews.py', generator.read_text(encoding='utf-8'))
         self.write('Shaders/Test.hlsl', 'Texture2D SRV_Test;')
         out = []
         static_check.check_texture_views(str(self.repo), out)
@@ -995,7 +995,7 @@ Tags { "LightMode" = "UnknownPass" }
         registry = static_check.runpy.run_path(str(self.repo / 'Tools/TextureViews.py'), run_name='registry_test')
         for path, text in registry['outputs']().items():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
+            path.write_text(text, encoding='utf-8')
         out = []
         static_check.check_texture_views(str(self.repo), out)
         self.assertEqual([], out)
@@ -1012,7 +1012,7 @@ Tags { "LightMode" = "UnknownPass" }
         self.assertEqual('gpurecordlayout', out[0][1])
         generated = self.repo / 'Tests/Editor/GpuRecordLayout.generated.cs'
         generated.parent.mkdir(parents=True, exist_ok=True)
-        generated.write_text(static_check.gpu_record_layout_text(str(self.repo)))
+        generated.write_text(static_check.gpu_record_layout_text(str(self.repo)), encoding='utf-8')
         out = []
         static_check.check_gpu_record_layout(str(self.repo), out)
         self.assertEqual([], out)
@@ -1025,7 +1025,7 @@ Tags { "LightMode" = "UnknownPass" }
         receipt = self.repo / '.receipt.json'
         receipt.write_text(json.dumps([{'path': 'old.md',
             'sha256': hashlib.sha256((self.repo / 'old.md').read_bytes()).hexdigest(),
-            'links': ['missing.md'], 'reason': 'Immutable historical evidence; not current acceptance.'}]))
+            'links': ['missing.md'], 'reason': 'Immutable historical evidence; not current acceptance.'}]), encoding='utf-8')
         return receipt
 
     def test_historical_receipt_warns_only_for_exact_link(self):
@@ -1048,7 +1048,12 @@ Tags { "LightMode" = "UnknownPass" }
     def test_symlinked_repository_root_preserves_exact_link_matching(self):
         receipt = self.historical_receipt()
         alias = self.repo / '.alias'
-        alias.symlink_to(self.repo, target_is_directory=True)
+        try:
+            alias.symlink_to(self.repo, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            if isinstance(error, NotImplementedError) or getattr(error, 'winerror', None) == 1314:
+                self.skipTest('Windows symlink privilege unavailable (enable Developer Mode or run elevated).')
+            raise
         out = []
         accepted = static_check.load_historical_links(str(alias), receipt, out)
         static_check.check_links(str(alias), out, accepted)

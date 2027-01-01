@@ -1,20 +1,18 @@
 # Feature status
 
-This page states how far each feature is verified today. It is the only document that does; the others describe design and use. The dated sections it replaced are kept unchanged in the [log up to 2026-12-23](../../Record/History/FeatureStatus-log-2026-12-23.md) and the [global illumination log](../../Record/History/FeatureStatus-log-global-illumination-2026-12-22.md).
+Verification status for each feature. Older logs: [2026-12-23](../../Record/History/FeatureStatus-log-2026-12-23.md), [GI](../../Record/History/FeatureStatus-log-global-illumination-2026-12-22.md).
 
 ## How to read and update it
 
 | Level | Meaning |
 |---|---|
-| `Static` | The static gate passes. No Editor compiled it. |
-| `Compiles` | An Editor compiled its C# and shaders on that API. |
-| `Tests` | Its EditMode tests pass in the last full run of that API (next section). |
-| `Image` | A captured frame that shows the feature was inspected and accepted on that API. |
+| `Static` | Static gate passes; no Editor compile. |
+| `Compiles` | Editor compiled C# and shaders on that API. |
+| `Tests` | EditMode tests pass in last full run (below). |
+| `Image` | Captured frame inspected and accepted on that API. |
 
-- A cell holds the highest level reached, with the date and, where one was recorded, the commit. To see what changed since, run `git log <commit>.. -- <path>`.
-- A new result replaces its cell; it never adds a section. A later failure replaces an earlier pass. Remove an `Open` entry in the change that closes it.
-- Write only what a run showed. A result on one API says nothing about another; `—` means nothing was recorded.
-- Run details belong in the commit message. Write a report in `Docs~/Record/History` only when someone will cite its numbers.
+- Cell = highest level, date, optional commit (`git log <commit>.. -- <path>`). Replace cells on new results; drop closed `Open` items.
+- Record only observed runs; `—` = unrecorded. Details go in commits; `Docs~/Record/History` only when cited.
 
 ## Last full EditMode run
 
@@ -24,11 +22,11 @@ This page states how far each feature is verified today. It is the only document
 | Direct3D 12 | RTX 5090 | 2026-12-11 | not recorded | 1,233 | 3 | 0 |
 | Vulkan | — | — | — | — | — | — |
 
-- Metal: three `ValidationFixtureSaveTests` fail because an unrelated Addressables asset is marked dirty; with its content confirmed unchanged and the mark cleared, they pass on their own. The skips have no hardware backend for Unified Ray Tracing or no async compute.
-- The Direct3D 12 failures are numeric and fail in every run there: `ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite` (1.791156 for 1.79119 ± 3e-5) and both cases of `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` (0.56934 for 0.5625).
-- GPU tests that wait for a readback can time out while the Windows Editor is in the background; they pass when its views repaint.
+- Metal: 3 `ValidationFixtureSaveTests` fail only from an unrelated dirty Addressables asset (pass once cleared). 2 skips lack URT hardware backend or async compute.
+- D3D12 numeric failures (every run): `ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite` (1.791156 vs 1.79119±3e-5) and `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` ×2 (0.56934 vs 0.5625).
+- Readback GPU tests may time out when Windows Editor is backgrounded; pass when repainted.
 
-No feature has run on Vulkan, so the tables have no Vulkan column; the first result adds one.
+No Vulkan runs recorded yet (no Vulkan column).
 
 ## Features
 
@@ -36,7 +34,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 
 | Feature | Metal | Direct3D 12 | Open |
 |---|---|---|---|
-| Mesh pipeline, CPU Direct and GPU Indirect | Image 2026-12-04 | Tests | PlayMode since `c659cd7f` on GPU Indirect and on Windows. Windows on `c659cd7f`: caster query and churn grid missed their budgets and churn allocated 1,089 bytes per frame against 0; not measured again since the caster cache was split. Count, allocate and write job times. Cause of a Burst `NullReferenceException` in `MeshStateAllocateCore`, of "A CPU draw list outgrew its record-time instance capacity" and of one SIGBUS in the source Editor (2026-12-05). Cause of moving-camera frames that differed between runs (2026-11-21). Bounds that shrink under `Dynamic` mobility |
+| Mesh pipeline, CPU Direct and GPU Indirect | Image 2026-12-04 | Tests | PlayMode (`c659cd7f`, GPU Indirect/Win); `c659cd7f` Win caster/churn missed budgets & churn alloc 1,089 B/f (unretested post-split); job times; Burst NRE (`MeshStateAllocateCore`), CPU list overflow, 1 SIGBUS (2026-12-05); moving-cam diff (2026-11-21); shrinking `Dynamic` bounds |
 | Mesh terrain | — | — | In development: no pass draws it |
 | Native terrain | Image 2026-11-27 | Image 2026-12-06 | |
 | Wind | Tests | Image 2026-12-06 | |
@@ -53,7 +51,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | GBuffer, raster deferred and forward shading | Image 2026-11-27 `760e55a7` | Image 2026-12-06 | |
 | Decals: DBuffer, GBuffer and clustered | Image 2026-12-09 `a27ddee4` | Image 2026-12-06 | |
 | Light shapes, units and Inspector | Image 2026-11-25 | Tests, two failures | HDRP window comparison. Prefab partial Apply and Revert, reentrant Undo rollback, Undo of the first Scene handle edit. Half-ULP decoding of `RG16F` normals |
-| `InfinityAdditionalLightData` as the only light | Static | Static | The image of each light type is unchanged. `Tools/AssetUpgrade~` on the Example project, a second Apply without changes. `Tests/Editor/Fixtures/LightInspector.prefab` still holds the old fields |
+| `InfinityAdditionalLightData` as the only light | Static | Static | Per-light images; `Tools/AssetUpgrade~` idempotent Apply; `Tests/Editor/Fixtures/LightInspector.prefab` holds old fields |
 | Global Illumination: bake, solver, visibility, runtime transport, reflections | Image 2026-12-28 `83fa7462`: GI 259/259; five Standard payload 5 fixtures, Shadow Map; held occluder in Edit and Play | Image 2026-12-29 仅反射：`Scene_Spazon_Dynamic` 固定机位 A/B、SSR 开关对照、光场补偿与共墙 GPU 测试。其他项 Static | Hardware RT transport and owner matching, other checks in the GI log, explicit Graphics Settings migration |
 | Lightmapper delegate | Image 2026-10-23 | — | |
 | Light cookies and IES | Image 2026-11-15 `10d2360` | Tests | |
@@ -90,10 +88,10 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Scene view upscaling | Image 2026-12-09 `49d1943a` | Image 2026-12-10 `0bbbf1e` | Gizmo occlusion and picking while upscaled, continuous resize, independent histories and previews, mip-bias appearance |
 | Scene view wireframe | Image 2026-12-10 `4337c4e` | Image 2026-12-10 `0bbbf1e` | |
 | Debug views and Rendering Debugger | Image 2026-11-26 | Image 2026-12-01, SSR and SSGI views only | |
-| Render Graph Viewer | Image 2026-10-23 | Tests | |
-| Material conversion | Image 2026-10-23 | Tests | Only part of the 17 registered converters was exercised |
-| Image regression tool | Image 2026-10-23 | Tests | A run since the capture shaders moved to Global Settings |
-| Render graph | Tests | Tests; native passes checked in RenderDoc 2026-12-04 | Recovery from a failed native submit. Memoryless attachments on Metal. A Play frame that culls a pass |
+| Render Graph Viewer | Static; Image 2026-10-23 | Image 2027-01-02 `44c8db48` | Non-DX12 unified viewer |
+| Material conversion | Image 2026-10-23 | Tests | Only part of 17 converters run |
+| Image regression tool | Image 2026-10-23 | Tests | Run since capture shaders moved |
+| Render graph | Static (B1-5); Tests | Image 2027-01-02 `feb14bfc`; RenderDoc 2026-12-04 | Failed submit, Metal memoryless, Play cull, B1-5 open below |
 
 ### Players
 
@@ -107,7 +105,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 
 ## GPU time
 
-No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRecorder` returned zero for the pass markers in the Editor, and Windows was not measured.
+No per-feature GPU time: Metal reports whole encoders, `ProfilerRecorder` returned 0 in Editor, Windows unmeasured.
 
 | Frame | Metal, Apple M3 Max | Against | Method |
 |---|---|---|---|
@@ -115,11 +113,11 @@ No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRec
 
 ## Open across features
 
-- Static caster image check, in Quality > Shadowmask with a baked Mixed point light: a renderer marked Static Shadow Caster casts its shadow, and so does a lightmapped renderer without that mark; if the second does not, Unity's culling drops it (`Light.lightShadowCasterMode`).
-- DXC, FXC and Vulkan shader compile checks. The last DXC run is 2026-12-06.
-- `test_static_check.py` on Windows: five path-separator and symlink failures on 2026-12-06, not run there since.
+- Batches 1-5 DX12 (`6000.7.1f1`, RTX 5090, `Scene_Spazon_Dynamic`, 2027-01-02, `feb14bfc`): Win GBK `static_check.py` 0/0, `unittest` 78 OK (skipped=1 symlink); 0 compile/shader/runtime errors; EditMode 273/273 unique (`RenderGraph*` 155/155 incl. `AsyncComputeOverride_False_DisablesHoisting_AndCannotForceUnsupportedAsync`, `LightLoopInputs_IncludeCookiesFalse_OmitsCookieReadEdges`, initial bg 180s timeout on `CrossQueueHazardsAndPhysicalReuse_PreserveValues` passed on repaint; 9 suites 118/118); async ON/OFF A/B (300f ea): 6/6 hoisted (GTAO 34→30, SSR 41→31, SSGI 42→32) before `RasterCascadeShadow` (40→42), `100.53` vs `111.82 MB` (-10.76 MiB), +0.42 ms `ExecuteRG` / +0.08 ms `CompileRG` / +0.09 ms `NativeSubmit` CPU, `0/0/0` `GC.Alloc`, ON/OFF/ON 0 fence errors; active `ComputeContactShadow` (`idx=30`, `decl=35`, `seg=14`, 0 cookie edges); `GameView`+floating `SceneView` 50/50/50 calls, `0/0/0` `GC.Alloc`, dock kept; 18.09 MB cleaned (R6; 29.29 MB R1-5). R5 `f1daa6f0`: dual-cam split capture (`1/1/1/1`, `0/0/0`). R3 `44c8db48`: Frame Debugger 186/186, `InfinityRenderGraphViewer` (64 pass, 6 async, 42 reordered, 2 scope, 35 seg, 278 dep, 234 res). Open (P8): Metal, Vulkan (host `1.4.341` ready, untested), D3D11, Player (needs user approval), standalone GPU async-overlap timing (Editor `gpuFrameTime` ~0.029 ms), no PlayMode asm.
+- Static caster check (Quality>Shadowmask, Mixed point): Static Shadow Caster & lightmapped caster both cast (`Light.lightShadowCasterMode`).
+- DXC, FXC, Vulkan compile checks (last DXC: 2026-12-06).
+- `test_static_check.py` Win GBK (`feb14bfc`): 78 OK (skipped=1 symlink priv; 0 fail/err).
 
 ## Out of scope
 
-Hardware ray tracing outside UnifiedRayTracing, depth of field, motion blur, other new post effects, XR, MSAA,
-and dynamic resolution scaling.
+Hardware RT outside UnifiedRayTracing, DoF, motion blur, other new post effects, XR, MSAA, DRS.

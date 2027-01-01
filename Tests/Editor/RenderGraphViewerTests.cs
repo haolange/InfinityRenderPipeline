@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using NUnit.Framework;
 using UnityEngine;
@@ -12,6 +13,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class RenderGraphViewerTests
     {
+        private static readonly int s_FrameDataKey = Shader.PropertyToID("ViewerUnifiedFrameData");
+
         private struct ViewerPassData { public RGTextureHandle textureHandle; }
 
         [Test]
@@ -59,6 +62,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             return new TextureDescriptor(size, size)
             {
                 name = name, dimension = TextureDimension.Tex2D, colorFormat = GraphicsFormat.R16G16B16A16_SFloat, enableRandomWrite = true
+            };
+        }
+
+        private static TextureDescriptor DepthDescriptor(string name, int size)
+        {
+            return new TextureDescriptor(size, size)
+            {
+                name = name, dimension = TextureDimension.Tex2D, depthStencilFormat = GraphicsFormat.D32_SFloat
             };
         }
 
@@ -127,7 +138,21 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(2, resource.releasePass);
                 StringAssert.Contains("8x8", resource.description);
                 Assert.AreEqual(-1, captured.resources[dropped].firstUse, "Resources of culled passes are never live.");
+                Assert.AreEqual(1, captured.scopes.Count);
+                Assert.AreEqual("Frame", captured.scopes[0].label);
+                Assert.AreEqual(ERGSchedulingBoundary.None, captured.scopes[0].boundary);
+                Assert.AreEqual(0, captured.passes[0].declarationIndex);
+                Assert.AreEqual(1, captured.passes[1].declarationIndex);
+                Assert.AreEqual(2, captured.passes[2].declarationIndex);
+                Assert.AreEqual(0, captured.passes[0].scopeId);
+                Assert.AreEqual("Frame", captured.passes[0].scopeLabel);
+                CollectionAssert.AreEqual(new[] { 0, 1, 2 }, captured.recordOrder);
+                Assert.IsTrue(captured.edges.Exists(e => e.fromPass == 0 && e.toPass == 2 && e.kind == ERGDependencyKind.RAW && e.resource == written));
+                CollectionAssert.Contains(captured.compileMarkers, "RG.Compile.Dependencies");
+                CollectionAssert.Contains(captured.compileMarkers, "RG.Compile.Schedule");
                 StringAssert.Contains("ViewerConsumer", captured.ToText());
+                StringAssert.Contains("RG.Compile.Dependencies", captured.ToText());
+                StringAssert.Contains("RG.Compile.Schedule", captured.ToText());
             }
             finally
             {
@@ -151,6 +176,162 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         RGDebugSession.paused = previousPause;
                     }
                 }
+            }
+        }
+
+        [Test]
+        public void Snapshot_UnifiedFrame_CapturesScopesOrderingAndDependencies()
+        {
+            var graph = new RGBuilder("UnifiedViewerFrame", null, true) { debugLabel = "Frame" };
+            try
+            {
+                RGTextureHandle frameTextureHandle = graph.scoper.CreateAndRegisterTexture(s_FrameDataKey, Descriptor("FrameData", 4));
+                {
+                    RGComputePassHandle<ViewerPassData> passHandle = graph.AddComputePass<ViewerPassData>(new ProfilingSampler("FrameProducer"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.WriteTexture(frameTextureHandle);
+                    passHandle.SetExecuteFunc((in ViewerPassData data, in RGComputeEncoder commands) => { });
+                }
+
+                using (RGScopeHandle cameraAScopeHandle = graph.BeginScope(new ProfilingSampler("CameraA"), ERGSchedulingBoundary.OrderedScope))
+                {
+                    RGTextureHandle depthHandle = graph.CreateTexture(DepthDescriptor("DepthA", 4));
+                    RGTextureHandle gBufferHandle = graph.CreateTexture(Descriptor("GBufferA", 4));
+                    RGTextureHandle shadowHandle = graph.CreateTexture(DepthDescriptor("ShadowA", 4));
+                    RGTextureHandle ssrHandle = graph.CreateTexture(Descriptor("SSRA", 4));
+                    RGTextureHandle litHandle = graph.CreateTexture(Descriptor("LitA", 4));
+                    {
+                        RGTransferPassHandle<ViewerPassData> passHandle = graph.AddTransferPass<ViewerPassData>(new ProfilingSampler("CameraAPreamble"));
+                        passHandle.SetScopeEntryBarrier();
+                        passHandle.SetExecuteFunc((in ViewerPassData data, in RGTransferEncoder commands) => { });
+                    }
+                    {
+                        RGRasterPassHandle<ViewerPassData> passHandle = graph.AddRasterPass<ViewerPassData>(new ProfilingSampler("RasterDepth"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                        passHandle.SetExecuteFunc((in ViewerPassData data, in RGRasterEncoder commands) => { });
+                    }
+                    {
+                        RGRasterPassHandle<ViewerPassData> passHandle = graph.AddRasterPass<ViewerPassData>(new ProfilingSampler("RasterGBuffer"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.SetColorAttachment(gBufferHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                        passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+                        passHandle.SetExecuteFunc((in ViewerPassData data, in RGRasterEncoder commands) => { });
+                    }
+                    {
+                        RGRasterPassHandle<ViewerPassData> passHandle = graph.AddRasterPass<ViewerPassData>(new ProfilingSampler("RasterShadow"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.SetDepthStencilAttachment(shadowHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                        passHandle.SetExecuteFunc((in ViewerPassData data, in RGRasterEncoder commands) => { });
+                    }
+                    {
+                        RGComputePassHandle<ViewerPassData> passHandle = graph.AddComputePass<ViewerPassData>(new ProfilingSampler("ComputeSSR"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.EnableAsyncCompute(true);
+                        passHandle.ReadTexture(depthHandle);
+                        passHandle.ReadTexture(gBufferHandle);
+                        passHandle.ReadTexture(graph.scoper.QueryTexture(s_FrameDataKey));
+                        passHandle.WriteTexture(ssrHandle);
+                        passHandle.SetExecuteFunc((in ViewerPassData data, in RGComputeEncoder commands) => { });
+                    }
+                    {
+                        RGRasterPassHandle<ViewerPassData> passHandle = graph.AddRasterPass<ViewerPassData>(new ProfilingSampler("RasterDeferred"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.SetColorAttachment(litHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                        passHandle.ReadTexture(depthHandle);
+                        passHandle.ReadTexture(gBufferHandle);
+                        passHandle.ReadTexture(shadowHandle);
+                        passHandle.ReadTexture(ssrHandle);
+                        passHandle.SetExecuteFunc((in ViewerPassData data, in RGRasterEncoder commands) => { });
+                    }
+                }
+
+                using (RGScopeHandle cameraBScopeHandle = graph.BeginScope(new ProfilingSampler("CameraB"), ERGSchedulingBoundary.OrderedScope))
+                {
+                    RGTextureHandle outputHandle = graph.CreateTexture(Descriptor("CameraBOut", 4));
+                    {
+                        RGTransferPassHandle<ViewerPassData> passHandle = graph.AddTransferPass<ViewerPassData>(new ProfilingSampler("CameraBPreamble"));
+                        passHandle.SetScopeEntryBarrier();
+                        passHandle.SetExecuteFunc((in ViewerPassData data, in RGTransferEncoder commands) => { });
+                    }
+                    {
+                        RGComputePassHandle<ViewerPassData> passHandle = graph.AddComputePass<ViewerPassData>(new ProfilingSampler("CameraBReadFrame"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.ReadTexture(graph.scoper.QueryTexture(s_FrameDataKey));
+                        passHandle.WriteTexture(outputHandle);
+                        passHandle.SetExecuteFunc((in ViewerPassData data, in RGComputeEncoder commands) => { });
+                    }
+                }
+
+                typeof(RGBuilder).GetMethod("CompilePass", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(graph, null);
+                RGGraphSnapshot snapshot = graph.CaptureDebugSnapshot();
+
+                Assert.AreEqual("Frame", snapshot.label);
+                Assert.AreEqual(3, snapshot.scopes.Count);
+                Assert.AreEqual("Frame", snapshot.scopes[0].label);
+                Assert.AreEqual(ERGSchedulingBoundary.None, snapshot.scopes[0].boundary);
+                Assert.AreEqual("CameraA", snapshot.scopes[1].label);
+                Assert.AreEqual(ERGSchedulingBoundary.OrderedScope, snapshot.scopes[1].boundary);
+                Assert.AreEqual("CameraB", snapshot.scopes[2].label);
+                Assert.AreEqual(ERGSchedulingBoundary.OrderedScope, snapshot.scopes[2].boundary);
+
+                int frameProducer = snapshot.passes.FindIndex(p => p.name == "FrameProducer");
+                int cameraAPreamble = snapshot.passes.FindIndex(p => p.name == "CameraAPreamble");
+                int ssr = snapshot.passes.FindIndex(p => p.name == "ComputeSSR");
+                int shadow = snapshot.passes.FindIndex(p => p.name == "RasterShadow");
+                int deferred = snapshot.passes.FindIndex(p => p.name == "RasterDeferred");
+                int cameraBPreamble = snapshot.passes.FindIndex(p => p.name == "CameraBPreamble");
+                int cameraBRead = snapshot.passes.FindIndex(p => p.name == "CameraBReadFrame");
+
+                Assert.Less(ssr, shadow, "Async compute pass should hoist ahead of Shadow raster.");
+                Assert.AreEqual(5, snapshot.passes[ssr].declarationIndex);
+                Assert.AreNotEqual(ssr, snapshot.passes[ssr].declarationIndex, "declarationIndex stays distinct from compiled execution index.");
+                Assert.AreEqual(4, snapshot.passes[shadow].declarationIndex);
+                Assert.AreEqual(1, snapshot.passes[ssr].scopeId);
+                Assert.AreEqual("CameraA", snapshot.passes[ssr].scopeLabel);
+                Assert.AreEqual(2, snapshot.passes[cameraBRead].scopeId);
+                Assert.AreEqual("CameraB", snapshot.passes[cameraBRead].scopeLabel);
+                Assert.GreaterOrEqual(snapshot.CountReordered(), 2);
+
+                Assert.AreEqual(snapshot.passes.Count, snapshot.recordOrder.Count);
+                for (int r = 1; r < snapshot.recordOrder.Count; ++r)
+                {
+                    Assert.Less(
+                        snapshot.passes[snapshot.recordOrder[r - 1]].declarationIndex,
+                        snapshot.passes[snapshot.recordOrder[r]].declarationIndex);
+                }
+
+                int frameRes = snapshot.resources.FindIndex(r => r.name == "FrameData");
+                Assert.IsTrue(snapshot.edges.Exists(e => e.fromPass == frameProducer && e.toPass == ssr && e.kind == ERGDependencyKind.RAW && e.resource == frameRes));
+                Assert.IsTrue(snapshot.edges.Exists(e => e.fromPass == cameraAPreamble && e.toPass == ssr && e.kind == ERGDependencyKind.ScopeEntry));
+                Assert.IsTrue(snapshot.edges.Exists(e => e.fromPass == deferred && e.toPass == cameraBPreamble && e.kind == ERGDependencyKind.OrderedScope));
+                CollectionAssert.Contains(snapshot.compileMarkers, "RG.Compile.Dependencies");
+                CollectionAssert.Contains(snapshot.compileMarkers, "RG.Compile.Schedule");
+
+                string[] lines = graph.DescribeCompiledGraph().Split('\n');
+                string[] header = lines[0].TrimEnd('\r').Split('|');
+                Assert.AreEqual("declarationIndex", header[14]);
+                Assert.AreEqual("scopeId", header[15]);
+                Assert.AreEqual("scopeLabel", header[16]);
+                Assert.AreEqual("deps", header[17]);
+
+                string[] ssrRow = lines[ssr + 1].TrimEnd('\r').Split('|');
+                Assert.AreEqual(ssr.ToString(), ssrRow[0]);
+                Assert.AreEqual("5", ssrRow[14]);
+                Assert.AreEqual("1", ssrRow[15]);
+                Assert.AreEqual("CameraA", ssrRow[16]);
+                StringAssert.Contains(frameProducer + ":RAW:Texture:", ssrRow[17]);
+
+                string text = snapshot.ToText();
+                StringAssert.Contains("scope 1 CameraA", text);
+                StringAssert.Contains("scope 2 CameraB", text);
+                StringAssert.Contains("decl=5 scope=1:CameraA", text);
+                StringAssert.Contains("RG.Compile.Dependencies", text);
+                StringAssert.Contains("RG.Compile.Schedule", text);
+            }
+            finally
+            {
+                graph.Dispose();
             }
         }
     }
