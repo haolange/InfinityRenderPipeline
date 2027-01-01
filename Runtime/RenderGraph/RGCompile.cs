@@ -11,15 +11,19 @@ namespace InfinityTech.Rendering.RenderGraph
     // One instance per builder. Contribute runs once per compile after liveness and does not reorder passes.
     // A declared pass is inserted by PlaceDeclaredPasses before liveness. Clear runs whenever the recorded graph is dropped.
     // The builder owns its extension and disposes it after clearing the recorded graph.
+    // TODO: Implement checkpoint rollback on MeshGraphExtension once MeshViewRegistry supports TruncateScope (Batch 2/3).
     internal interface IRGGraphExtension : IDisposable
     {
         void Contribute(RGBuilder builder);
         void Clear();
+        int CaptureScopeCheckpoint() => 0;
+        void TruncateScope(int checkpoint) { }
     }
 
     internal sealed class RGProfileScope
     {
         public ProfilingSampler sampler;
+        public int token;
         public readonly List<IRGPass> passes = new List<IRGPass>(8);
     }
 
@@ -1945,6 +1949,26 @@ namespace InfinityTech.Rendering.RenderGraph
 
         private void BakeProfileMarkers()
         {
+            // Emit outer graph scope samplers before feature profiling ranges so begin/end nesting stays LIFO.
+            for (int scopeIndex = 0; scopeIndex < m_ScopeRecords.Count; ++scopeIndex)
+            {
+                RGScopeRecord scope = m_ScopeRecords[scopeIndex];
+                if (scope.discarded || scope.sampler == null)
+                {
+                    continue;
+                }
+                m_ProfileIndices.Clear();
+                for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
+                {
+                    ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
+                    if (!info.culled && IsPassInScope(info.pass.scopeId, scope.id.value))
+                    {
+                        m_ProfileIndices.Add(passIndex);
+                    }
+                }
+                EmitProfileRuns(m_ProfileIndices, scope.sampler);
+            }
+
             for (int scopeIndex = 0; scopeIndex < m_ProfileScopes.Count; ++scopeIndex)
             {
                 RGProfileScope scope = m_ProfileScopes[scopeIndex];
@@ -1960,32 +1984,55 @@ namespace InfinityTech.Rendering.RenderGraph
                         m_ProfileIndices.Add(pass.index);
                     }
                 }
-                if (m_ProfileIndices.Count == 0)
+                EmitProfileRuns(m_ProfileIndices, scope.sampler);
+            }
+        }
+
+        private void EmitProfileRuns(List<int> indices, ProfilingSampler sampler)
+        {
+            if (indices.Count == 0)
+            {
+                return;
+            }
+            indices.Sort();
+            int runStart = indices[0];
+            int previous = indices[0];
+            for (int i = 1; i <= indices.Count; ++i)
+            {
+                bool boundary = i == indices.Count
+                    || indices[i] != previous + 1
+                    || m_PassCompileInfos[indices[i]].segment != m_PassCompileInfos[previous].segment;
+                if (boundary)
                 {
-                    continue;
+                    EmitProfileRun(runStart, previous, sampler);
+                    if (i < indices.Count)
+                    {
+                        runStart = indices[i];
+                    }
                 }
-                m_ProfileIndices.Sort();
-                int runStart = m_ProfileIndices[0];
-                int previous = m_ProfileIndices[0];
-                for (int i = 1; i <= m_ProfileIndices.Count; ++i)
+                if (i < indices.Count)
                 {
-                    bool boundary = i == m_ProfileIndices.Count
-                        || m_ProfileIndices[i] != previous + 1
-                        || m_PassCompileInfos[m_ProfileIndices[i]].segment != m_PassCompileInfos[previous].segment;
-                    if (boundary)
-                    {
-                        EmitProfileRun(runStart, previous, scope.sampler);
-                        if (i < m_ProfileIndices.Count)
-                        {
-                            runStart = m_ProfileIndices[i];
-                        }
-                    }
-                    if (i < m_ProfileIndices.Count)
-                    {
-                        previous = m_ProfileIndices[i];
-                    }
+                    previous = indices[i];
                 }
             }
+        }
+
+        private bool IsPassInScope(int passScopeId, int targetScopeId)
+        {
+            int cursor = passScopeId;
+            while (cursor >= 0 && cursor < m_ScopeRecords.Count)
+            {
+                if (cursor == targetScopeId)
+                {
+                    return true;
+                }
+                if (cursor == 0)
+                {
+                    break;
+                }
+                cursor = m_ScopeRecords[cursor].parentScopeId.value;
+            }
+            return false;
         }
 
         // Keep BeginSample/EndSample strictly outside native render pass boundaries unless a run begins and ends inside the same subpass.
@@ -2205,17 +2252,71 @@ namespace InfinityTech.Rendering.RenderGraph
                 m_OpenScopes[i].passes.Add(pass);
         }
 
-        internal void BeginProfileRange(ProfilingSampler sampler)
+        internal int BeginProfileRange(ProfilingSampler sampler)
         {
             if (sampler == null)
             {
-                return;
+                return 0;
             }
             RGProfileScope scope = m_ScopePool.Count > 0 ? m_ScopePool.Pop() : new RGProfileScope();
             scope.sampler = sampler;
+            unchecked
+            {
+                if (++m_NextProfileScopeToken == 0)
+                {
+                    m_NextProfileScopeToken = 1;
+                }
+            }
+            scope.token = m_NextProfileScopeToken;
             scope.passes.Clear();
             m_ProfileScopes.Add(scope);
             m_OpenScopes.Add(scope);
+            return scope.token;
+        }
+
+        internal void EndProfileRangeByToken(int token, ProfilingSampler sampler)
+        {
+            if (token == 0)
+            {
+                return;
+            }
+            for (int i = m_OpenScopes.Count - 1; i >= 0; --i)
+            {
+                if (m_OpenScopes[i].token == token)
+                {
+                    EndProfileRange(sampler);
+                    return;
+                }
+            }
+        }
+
+        private void TruncateProfileScopes(int profileScopeStart, int openProfileScopeStart, int declarationIndexStart)
+        {
+            for (int i = m_ProfileScopes.Count - 1; i >= profileScopeStart; --i)
+            {
+                RGProfileScope scope = m_ProfileScopes[i];
+                scope.sampler = null;
+                scope.token = 0;
+                scope.passes.Clear();
+                m_ScopePool.Push(scope);
+                m_ProfileScopes.RemoveAt(i);
+            }
+            if (openProfileScopeStart < m_OpenScopes.Count)
+            {
+                m_OpenScopes.RemoveRange(openProfileScopeStart, m_OpenScopes.Count - openProfileScopeStart);
+            }
+            for (int i = 0; i < m_ProfileScopes.Count; ++i)
+            {
+                List<IRGPass> passes = m_ProfileScopes[i].passes;
+                for (int k = passes.Count - 1; k >= 0; --k)
+                {
+                    IRGPass pass = passes[k];
+                    if (pass.declarationIndex < 0 || pass.declarationIndex >= declarationIndexStart)
+                    {
+                        passes.RemoveAt(k);
+                    }
+                }
+            }
         }
 
         // A null sampler (non-development players have none) opened no scope, so it closes none.

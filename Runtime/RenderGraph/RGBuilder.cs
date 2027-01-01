@@ -138,10 +138,19 @@ namespace InfinityTech.Rendering.RenderGraph
         private RGResourceFactory m_Resources;
         private readonly List<RGProfileScope> m_ProfileScopes = new List<RGProfileScope>(8);
         private readonly List<RGProfileScope> m_OpenScopes = new List<RGProfileScope>(4);
+        private readonly List<RGScopeRecord> m_ScopeRecords = new List<RGScopeRecord>(8);
+        private readonly List<int> m_OpenScopeStack = new List<int>(4);
+        private int m_ActiveScopeId;
+        private int m_GraphGeneration = 1;
+        private int m_NextDeclarationIndex;
+        private int m_NextProfileScopeToken;
         private readonly List<RGNativePassGroup> m_NativeGroups = new List<RGNativePassGroup>(8);
         // Set by the owner of graph-level work that the core does not model, such as mesh draw lists.
         internal IRGGraphExtension extension;
         private bool m_ExtensionContributed;
+        public RGScopeId currentScopeId => new RGScopeId(m_ActiveScopeId);
+        internal int ScopeCount => m_ScopeRecords.Count;
+        internal RGScopeRecord GetScopeRecord(int scopeId) => m_ScopeRecords[scopeId];
         internal int passCount => m_PassList.Count;
         internal IRGPass GetPass(int index) => m_PassList[index];
         internal bool IsCulled(int passIndex) => m_PassCompileInfos[passIndex].culled;
@@ -193,6 +202,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 this.m_ResourcesCompileInfos[i] = new DynamicArray<RGResourceCompileInfo>();
             }
             scoper = new RGScoper(this);
+            ResetRootScope();
         }
 
         // Semantic names of this graph's resources; they live exactly as long as the recorded graph and clear with it.
@@ -201,7 +211,256 @@ namespace InfinityTech.Rendering.RenderGraph
             get;
         }
 
-        public void SetTextureCapacity(TextureCapacityContext capacity) => m_Resources.textureCapacity = capacity;
+        public void SetTextureCapacity(TextureCapacityContext capacity)
+        {
+            m_Resources.textureCapacity = capacity;
+            RGScopeRecord current = m_ScopeRecords[m_ActiveScopeId];
+            current.textureCapacity = capacity;
+            m_ScopeRecords[m_ActiveScopeId] = current;
+        }
+
+        public RGScopeHandle BeginScope(ProfilingSampler sampler, ERGSchedulingBoundary boundary = ERGSchedulingBoundary.None, Action<bool> onCompleted = null)
+        {
+            return BeginScope(sampler, m_Resources.textureCapacity, boundary, onCompleted);
+        }
+
+        public RGScopeHandle BeginScope(ProfilingSampler sampler, TextureCapacityContext textureCapacity, ERGSchedulingBoundary boundary = ERGSchedulingBoundary.None, Action<bool> onCompleted = null)
+        {
+            int scopeId = m_ScopeRecords.Count;
+            var record = new RGScopeRecord
+            {
+                id = new RGScopeId(scopeId),
+                parentScopeId = new RGScopeId(m_ActiveScopeId),
+                sampler = sampler,
+                textureCapacity = textureCapacity,
+                boundary = boundary,
+                passStart = m_PassList.Count,
+                declaredPassStart = m_DeclaredPasses.Count,
+                declarationIndexStart = m_NextDeclarationIndex,
+                bufferStart = m_Resources.GetResourceCount((int)ERGResourceType.Buffer),
+                textureStart = m_Resources.GetResourceCount((int)ERGResourceType.Texture),
+                constantUnitStart = m_Resources.constants.Length,
+                rendererListStart = m_RendererListRecords.Count,
+                profileScopeStart = m_ProfileScopes.Count,
+                openProfileScopeStart = m_OpenScopes.Count,
+                extensionCheckpoint = extension != null ? extension.CaptureScopeCheckpoint() : 0,
+                onCompleted = onCompleted
+            };
+            m_ScopeRecords.Add(record);
+            m_OpenScopeStack.Add(scopeId);
+            m_ActiveScopeId = scopeId;
+            m_Resources.textureCapacity = textureCapacity;
+            return new RGScopeHandle(this, record.id, m_GraphGeneration);
+        }
+
+        public void EndScope(RGScopeId scopeId)
+        {
+            int id = scopeId.value;
+            if (id <= 0 || id >= m_ScopeRecords.Count)
+            {
+                throw new InvalidOperationException($"RGBuilder.EndScope: scope {id} is not an active child scope.");
+            }
+            RGScopeRecord record = m_ScopeRecords[id];
+            if (record.discarded)
+            {
+                return;
+            }
+            if (record.closed)
+            {
+                throw new InvalidOperationException($"RGBuilder.EndScope: scope {id} is already closed.");
+            }
+            if (m_OpenScopeStack.Count == 0 || m_OpenScopeStack[m_OpenScopeStack.Count - 1] != id)
+            {
+                throw new InvalidOperationException($"RGBuilder.EndScope: scope {id} ended out of order (active scope is {m_ActiveScopeId}).");
+            }
+            record.closed = true;
+            m_ScopeRecords[id] = record;
+            m_OpenScopeStack.RemoveAt(m_OpenScopeStack.Count - 1);
+            m_ActiveScopeId = m_OpenScopeStack.Count > 0 ? m_OpenScopeStack[m_OpenScopeStack.Count - 1] : 0;
+            m_Resources.textureCapacity = m_ScopeRecords[m_ActiveScopeId].textureCapacity;
+        }
+
+        internal void EndScope(RGScopeId scopeId, int graphGeneration)
+        {
+            if (graphGeneration != m_GraphGeneration)
+            {
+                return;
+            }
+            int id = scopeId.value;
+            if (id <= 0 || id >= m_ScopeRecords.Count)
+            {
+                return;
+            }
+            RGScopeRecord record = m_ScopeRecords[id];
+            if (record.discarded || record.closed)
+            {
+                return;
+            }
+            EndScope(scopeId);
+        }
+
+        internal void MarkScopeCompleted(int scopeId, bool succeeded)
+        {
+            if (scopeId < 0 || scopeId >= m_ScopeRecords.Count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(scopeId));
+            }
+            RGScopeRecord record = m_ScopeRecords[scopeId];
+            if (record.discarded || record.completed)
+            {
+                return;
+            }
+            Action<bool> callback = record.onCompleted;
+            record.completed = true;
+            record.onCompleted = null;
+            m_ScopeRecords[scopeId] = record;
+            callback?.Invoke(succeeded);
+        }
+
+        public void DiscardScope(int scopeId)
+        {
+            if (scopeId < 0 || scopeId >= m_ScopeRecords.Count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(scopeId), scopeId, $"Scope {scopeId} is outside [0, {m_ScopeRecords.Count - 1}].");
+            }
+            RGScopeRecord record = m_ScopeRecords[scopeId];
+            if (scopeId > 0 && record.discarded)
+            {
+                return;
+            }
+
+            Exception failure = null;
+            for (int i = m_PassList.Count - 1; i >= record.passStart; --i)
+            {
+                try
+                {
+                    m_PassList[i].Release(m_ObjectPool);
+                }
+                catch (Exception error)
+                {
+                    CaptureRollbackFailure(ref failure, error);
+                }
+                m_PassList.RemoveAt(i);
+            }
+            for (int i = m_DeclaredPasses.Count - 1; i >= record.declaredPassStart; --i)
+            {
+                try
+                {
+                    m_DeclaredPasses[i].Release(m_ObjectPool);
+                }
+                catch (Exception error)
+                {
+                    CaptureRollbackFailure(ref failure, error);
+                }
+                m_DeclaredPasses.RemoveAt(i);
+            }
+            try
+            {
+                m_RendererListRecords.TruncateFrom(record.rendererListStart);
+            }
+            catch (Exception error)
+            {
+                CaptureRollbackFailure(ref failure, error);
+            }
+            try
+            {
+                extension?.TruncateScope(record.extensionCheckpoint);
+            }
+            catch (Exception error)
+            {
+                CaptureRollbackFailure(ref failure, error);
+            }
+            try
+            {
+                m_Resources.TruncateFrom(record.bufferStart, record.textureStart);
+                m_Resources.constants.TruncateFrom(record.constantUnitStart);
+            }
+            catch (Exception error)
+            {
+                CaptureRollbackFailure(ref failure, error);
+            }
+            for (int i = scopeId; i < m_ScopeRecords.Count; ++i)
+            {
+                if (i == 0 || !m_ScopeRecords[i].discarded)
+                {
+                    scoper.DiscardScope(i);
+                }
+            }
+            TruncateProfileScopes(record.profileScopeStart, record.openProfileScopeStart, record.declarationIndexStart);
+            m_NextDeclarationIndex = record.declarationIndexStart;
+            m_ExtensionContributed = false;
+
+            if (scopeId == 0)
+            {
+                // Keep root scope 0 usable for subsequent scopes after rolling back frame-scope work.
+                m_OpenScopeStack.Clear();
+                m_ActiveScopeId = 0;
+                for (int i = 1; i < m_ScopeRecords.Count; ++i)
+                {
+                    RGScopeRecord child = m_ScopeRecords[i];
+                    child.closed = true;
+                    child.discarded = true;
+                    child.onCompleted = null;
+                    m_ScopeRecords[i] = child;
+                }
+                m_ScopeRecords[0] = new RGScopeRecord
+                {
+                    id = RGScopeId.Root,
+                    parentScopeId = new RGScopeId(-1),
+                    textureCapacity = m_ScopeRecords[0].textureCapacity,
+                    boundary = ERGSchedulingBoundary.None
+                };
+                m_Resources.textureCapacity = m_ScopeRecords[0].textureCapacity;
+            }
+            else
+            {
+                for (int i = scopeId; i < m_ScopeRecords.Count; ++i)
+                {
+                    RGScopeRecord discarded = m_ScopeRecords[i];
+                    discarded.closed = true;
+                    discarded.discarded = true;
+                    discarded.onCompleted = null;
+                    m_ScopeRecords[i] = discarded;
+                }
+                while (m_OpenScopeStack.Count > 0 && m_OpenScopeStack[m_OpenScopeStack.Count - 1] >= scopeId)
+                {
+                    m_OpenScopeStack.RemoveAt(m_OpenScopeStack.Count - 1);
+                }
+                m_ActiveScopeId = m_OpenScopeStack.Count > 0 ? m_OpenScopeStack[m_OpenScopeStack.Count - 1] : 0;
+                m_Resources.textureCapacity = m_ScopeRecords[m_ActiveScopeId].textureCapacity;
+            }
+
+            if (failure != null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            }
+        }
+
+        private void ResetRootScope()
+        {
+            m_ScopeRecords.Clear();
+            m_OpenScopeStack.Clear();
+            m_ActiveScopeId = 0;
+            m_ScopeRecords.Add(new RGScopeRecord
+            {
+                id = RGScopeId.Root,
+                parentScopeId = new RGScopeId(-1),
+                textureCapacity = m_Resources.textureCapacity,
+                boundary = ERGSchedulingBoundary.None
+            });
+        }
+
+        private static void CaptureRollbackFailure(ref Exception failure, Exception error)
+        {
+            if (failure == null)
+            {
+                failure = error;
+            }
+            else
+            {
+                Debug.LogException(error);
+            }
+        }
 
         /// <summary>
         /// Record renderer list parameters. The native list is created after pass culling, only for a consumed list.
@@ -545,6 +804,8 @@ namespace InfinityTech.Rendering.RenderGraph
             RGPass<T> pass = m_ObjectPool.Get<RGPass<T>>();
             pass.Clear();
             pass.Prepare(passType);
+            pass.scopeId = m_ActiveScopeId;
+            pass.declarationIndex = m_NextDeclarationIndex++;
             pass.name = PassName(profilerSampler);
             pass.customSampler = profilerSampler;
             return pass;
@@ -750,10 +1011,20 @@ namespace InfinityTech.Rendering.RenderGraph
             m_ObjectPool.Reset();
             for (int i = 0; i < m_ProfileScopes.Count; ++i)
             {
-                m_ScopePool.Push(m_ProfileScopes[i]);
+                RGProfileScope scope = m_ProfileScopes[i];
+                scope.sampler = null;
+                scope.token = 0;
+                scope.passes.Clear();
+                m_ScopePool.Push(scope);
             }
             m_ProfileScopes.Clear();
             m_OpenScopes.Clear();
+            ResetRootScope();
+            m_NextDeclarationIndex = 0;
+            unchecked
+            {
+                ++m_GraphGeneration;
+            }
             for (int i = 0; i < m_NativeGroups.Count; ++i)
             {
                 m_NativeGroups[i].Clear();
@@ -817,14 +1088,15 @@ namespace InfinityTech.Rendering.RenderGraph
     {
         private RGBuilder m_Builder;
         private ProfilingSampler m_Sampler;
+        private int m_Token;
         private bool m_Disposed;
 
         public RGProfilingScope(RGBuilder builder, ProfilingSampler sampler)
         {
             m_Builder = builder;
             m_Sampler = sampler;
+            m_Token = m_Builder.BeginProfileRange(sampler);
             m_Disposed = false;
-            m_Builder.BeginProfilingSampler(sampler);
         }
 
         public void Dispose()
@@ -835,7 +1107,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
 
             m_Disposed = true;
-            m_Builder.EndProfilingSampler(m_Sampler);
+            m_Builder.EndProfileRangeByToken(m_Token, m_Sampler);
         }
     }
 }

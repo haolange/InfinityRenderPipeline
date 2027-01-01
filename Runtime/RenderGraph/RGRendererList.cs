@@ -230,6 +230,23 @@ namespace InfinityTech.Rendering.RenderGraph
             cmdBuffer.DrawRendererList(record.created);
         }
 
+        public void TruncateFrom(int count)
+        {
+            if (count < 0 || count > m_Records.Count)
+            {
+                throw new System.ArgumentOutOfRangeException(nameof(count), count, $"Renderer list count {count} is outside [0, {m_Records.Count}].");
+            }
+            for (int i = m_Records.Count - 1; i >= count; --i)
+            {
+                RGRendererListRecord record = m_Records[i];
+                record.consumerPassIndices.Clear();
+                m_Consumers.Push(record.consumerPassIndices);
+                record.created = RendererList.nullRendererList;
+                record.state = ERGRendererListCompileState.Released;
+                m_Records.RemoveAt(i);
+            }
+        }
+
         public void ReleaseAll()
         {
             for (int i = 0; i < m_Records.Count; ++i)

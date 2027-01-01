@@ -52,6 +52,8 @@ namespace InfinityTech.Rendering.RenderGraph
         internal const int kMaxInputAttachments = 8;
         internal abstract bool hasExecuteAction { get; }
         public int index;
+        public int scopeId;
+        public int declarationIndex;
         public string name;
         public ProfilingSampler customSampler;
         internal IRGPassQueueObserver queueObserver;
@@ -250,6 +252,8 @@ namespace InfinityTech.Rendering.RenderGraph
         {
             name = "";
             index = -1;
+            scopeId = 0;
+            declarationIndex = -1;
             customSampler = null;
             queueObserver = null;
             importedWritesAreSideEffects = true;
