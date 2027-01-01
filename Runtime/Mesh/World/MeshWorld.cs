@@ -11,7 +11,7 @@ using InfinityTech.Rendering.GPUResource;
 
 namespace InfinityTech.Rendering.MeshPipeline
 {
-    /// <summary>Counters for the debugger, tests and the runtime probe. Frame counters reset in <see cref="MeshWorld.BeginCamera"/>.</summary>
+    /// <summary>Counters for the debugger, tests and the runtime probe. Frame counters reset in <see cref="MeshWorld.BeginFrame"/>.</summary>
     public sealed class MeshWorldStats
     {
         public int passCacheCount;
@@ -21,7 +21,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public int viewProductions;
         public int drawListProductions;
         public int drawListKernelDispatches;
-        // CPU multi-view culling jobs scheduled for the last camera: one per view batch with any live list.
+        // CPU multi-view culling jobs scheduled this frame: one per view batch with any live list.
         public int viewCullingJobs;
         public long uploadedBytes;
         internal Camera camera;
@@ -33,9 +33,9 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal readonly List<MeshListDrawStat> listDrawStats = new List<MeshListDrawStat>(64);
 #endif
 
-        internal void BeginCamera(Camera camera)
+        internal void BeginFrame()
         {
-            this.camera = camera;
+            camera = null;
             viewProductions = 0;
             drawListProductions = 0;
             drawListKernelDispatches = 0;
@@ -48,6 +48,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             listDrawStats.Clear();
 #endif
         }
+
+        internal void BeginCamera(Camera camera) => this.camera = camera;
 
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal void RecordDrawList(string passToken, string backend, int viewIndex, int drawCount, int instanceCount,

@@ -45,7 +45,6 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly ProfilerMarker s_FrameInitializeRayTracing = Define("Frame.InitializeRayTracing");
         internal static readonly ProfilerMarker s_FrameNativeSubmit = Define("Frame.NativeSubmit");
         internal static readonly ProfilerMarker s_FrameQueueFences = Define("Frame.QueueFences");
-        internal static readonly ProfilerMarker s_FrameQueueUniforms = Define("Frame.QueueUniforms");
         internal static readonly ProfilerMarker s_FrameRecoverQueues = Define("Frame.RecoverQueues");
         internal static readonly ProfilerMarker s_FrameRetireResources = Define("Frame.RetireResources");
         internal static readonly ProfilerMarker s_FrameSubmit = Define("Frame.Submit");
@@ -119,6 +118,5 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly ProfilerMarker s_LightResolveCookies = Define("Light.ResolveCookies");
         internal static readonly ProfilerMarker s_CameraResolveProbes = Define("Camera.ResolveProbes");
         internal static readonly ProfilerMarker s_CameraResolveContentFeatures = Define("Camera.ResolveContentFeatures");
-        internal static readonly ProfilerMarker s_CameraQueueSetupCommands = Define("Camera.QueueSetupCommands");
     }
 }

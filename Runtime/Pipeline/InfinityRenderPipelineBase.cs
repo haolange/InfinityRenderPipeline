@@ -29,10 +29,8 @@ namespace InfinityTech.Rendering.Pipeline
     {
         FrameRendering,
         RecordRG,
+        CompileRG,
         ExecuteRG,
-        UploadFrameUniforms,
-        UploadViewUniforms,
-        UploadCameraUniforms,
         CopyReplayInputs
     }
 
@@ -279,7 +277,32 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly InfinityRenderPipelineAsset.Settings m_Settings;
         // What the derived pipeline records and requires; fixed for the pipeline's lifetime.
         private readonly PipelineCapabilities m_Capabilities;
+        private struct ActiveCameraEntry
+        {
+            public Camera camera;
+            public CameraFrameState state;
+            public int scopeId;
+            public bool endCallbackInvoked;
+        }
+
+        private struct FramePreamblePassData
+        {
+            public UniformBuffer<WindUniform> windBuffer;
+            public WindUniform windUniform;
+            public UniformBuffer<GlobalIllumination.GlobalIlluminationUniform> globalIlluminationBuffer;
+            public GlobalIllumination.GlobalIlluminationUniform globalIlluminationUniform;
+        }
+
+        private static readonly RGTransferPassExecuteAction<FramePreamblePassData> s_ExecuteFramePreamble =
+            static (in FramePreamblePassData data, in RGTransferEncoder encoder) =>
+            {
+                data.windBuffer.Upload(encoder.m_Core.commands, data.windUniform);
+                data.globalIlluminationBuffer.Upload(encoder.m_Core.commands, data.globalIlluminationUniform);
+            };
+
         private readonly List<AnalyticShadowLight> m_AnalyticLights = new List<AnalyticShadowLight>(64);
+        private readonly List<ActiveCameraEntry> m_ActiveCameras = new List<ActiveCameraEntry>(4);
+        private readonly Action<int, bool> m_OnScopeCompleted;
         private readonly CameraPreamblePass m_CameraPreamblePass = new CameraPreamblePass();
         private InfinityRenderPipelineGlobalSettings m_GlobalSettings;
         internal InfinityRenderPipelineResources resources;
@@ -322,6 +345,8 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
 
                 renderContext = new RenderContext(m_Settings, shaders.meshDrawPipelineCS, capabilities);
+                m_OnScopeCompleted = OnScopeCompleted;
+                renderContext.graph.onScopeCompleted = m_OnScopeCompleted;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 renderContext.graph.profiles.passRegistered = InfinityDebugDisplaySettings.current.timings.Register;
 #endif
@@ -427,19 +452,13 @@ namespace InfinityTech.Rendering.Pipeline
                             frameTransactions[i].BeginFrame();
                         }
                     }
-                    // The scene wind is built once per frame and uploaded once per render call, before the cameras: every
-                    // pass that draws a _WIND surface reads it.
+                    // The scene wind is built once per frame and uploaded inside the root frame-preamble pass before any
+                    // frame-scope or camera pass that reads it.
                     using (PipelineCpuMarkers.s_FrameUpdateWind.Auto())
                     {
                         renderContext.sceneWorld.wind.Update(frameContext.frame, frameContext.clock.sceneTime);
                     }
-                    using (new ProfilingScope(cmdBuffer, renderContext.graph.profiles.localLabels
-                            ? ProfilingSampler.Get(EPipelineProfileId.UploadFrameUniforms)
-                            : PipelineProfiles.s_FrameUploadUniforms))
-                    {
-                        renderContext.windUniform.Upload(cmdBuffer, renderContext.sceneWorld.wind.ResolveUniform());
-                        renderContext.globalIlluminationUniform.Upload(cmdBuffer, renderContext.sceneWorld.globalIllumination.ResolveUniform());
-                    }
+                    renderContext.sceneWorld.meshes.BeginFrame();
                     // The world light set follows the committed light table once per frame, before any graph reads it.
                     if (sampleScene)
                     {
@@ -447,15 +466,77 @@ namespace InfinityTech.Rendering.Pipeline
                         renderContext.sceneWorld.lights.UpdateWorld();
                         m_FrameClock = clock;
                     }
-                    using (PipelineCpuMarkers.s_FrameQueueUniforms.Auto())
+                    WindUniform windUniform = renderContext.sceneWorld.wind.ResolveUniform();
+                    GlobalIllumination.GlobalIlluminationUniform giUniform = renderContext.sceneWorld.globalIllumination.ResolveUniform();
+
+                    RGBuilder graph = renderContext.graph;
+                    bool frameScopeSucceeded = false;
+                    bool hasSurvivingCamera = false;
+                    m_ActiveCameras.Clear();
+                    try
                     {
-                        scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
-                        cmdBuffer.Clear();
+                        using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.RecordRG)))
+                        {
+                            RecordFrameScope(frameContext, cameras, cmdBuffer, windUniform, giUniform, ref firstCameraException, out frameScopeSucceeded);
+                            for (int i = 0; i < cameras.Count; ++i)
+                            {
+                                if (RecordCameraScope(frameContext, cameras[i], cameras, ref firstCameraException))
+                                {
+                                    hasSurvivingCamera = true;
+                                }
+                            }
+                        }
+
+                        if ((frameScopeSucceeded || hasSurvivingCamera) && graph.passCount > 0)
+                        {
+                            bool executeStarted = false;
+                            try
+                            {
+                                graph.debugLabel = RGDebugSession.captureEnabled ? "Frame" : null;
+                                using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.CompileRG)))
+                                {
+                                    graph.Compile();
+                                }
+                                executeStarted = true;
+                                using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.ExecuteRG)))
+                                {
+                                    graph.ExecuteCompiled(scriptableRenderContext, cmdBuffer);
+                                }
+                            }
+                            catch (Exception exception)
+                            {
+                                bool queueUncertain = executeStarted && graph.HasQueueSubmissionFailure;
+                                FailPendingCameras(exception, queueUncertain);
+                                IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
+                                for (int t = 0; t < frameTransactions.Length; ++t)
+                                {
+                                    frameTransactions[t].GraphFailed(queueUncertain);
+                                }
+                                if (firstCameraException == null)
+                                {
+                                    firstCameraException = exception;
+                                }
+                            }
+                        }
                     }
-                    RenderFrameScope(frameContext, cameras, cmdBuffer, ref firstCameraException);
-                    for (int i = 0; i < cameras.Count; ++i)
+                    finally
                     {
-                        RenderCamera(frameContext, cameras[i], cameras, cmdBuffer, ref firstCameraException);
+                        try
+                        {
+                            graph.ClearRecordedGraph();
+                        }
+                        catch (Exception cleanupError)
+                        {
+                            if (firstCameraException == null)
+                            {
+                                firstCameraException = cleanupError;
+                            }
+                            else
+                            {
+                                Debug.LogException(cleanupError);
+                            }
+                        }
+                        ClosePendingCameras(scriptableRenderContext, ref firstCameraException);
                     }
                 }
                 catch (Exception exception)
@@ -553,13 +634,26 @@ namespace InfinityTech.Rendering.Pipeline
             return frameValid;
         }
 
-        // The frame-scope graph: work of the whole frame that no camera owns, recorded by the derived RecordFrame and run
-        // once before the first camera. A failure is a graph failure like a camera's: every frame transaction is told, the
-        // cameras still render from the state published before it, and a queue submission failure aborts the frame.
+        // The frame-scope work recorded inside root scope 0 alongside the frame-preamble uniform upload.
+        // A failure discards root scope 0, notifies shared frame transactions, and re-records the preamble for cameras.
         // The viewers of the current Render call (FrameScopeContext.interestPoints), reused per call.
         private readonly List<ViewInterestPoint> m_InterestPoints = new List<ViewInterestPoint>(4);
 
-        private void RenderFrameScope(in FrameContext frameContext, List<Camera> cameras, CommandBuffer cmdBuffer, ref Exception firstCameraException)
+        private void RecordFramePreamble(RGBuilder graph, in WindUniform windUniform, in GlobalIllumination.GlobalIlluminationUniform giUniform)
+        {
+            RGTransferPassHandle<FramePreamblePassData> passHandle = graph.AddTransferPass<FramePreamblePassData>(PipelineProfiles.Get(CustomSamplerId.UploadFramePreamble));
+            passHandle.EnablePassCulling(false);
+            ref FramePreamblePassData data = ref passHandle.GetPassData();
+            data.windBuffer = renderContext.windUniform;
+            data.windUniform = windUniform;
+            data.globalIlluminationBuffer = renderContext.globalIlluminationUniform;
+            data.globalIlluminationUniform = giUniform;
+            passHandle.SetExecuteFunc(s_ExecuteFramePreamble);
+        }
+
+        private void RecordFrameScope(in FrameContext frameContext, List<Camera> cameras, CommandBuffer cmdBuffer,
+            in WindUniform windUniform, in GlobalIllumination.GlobalIlluminationUniform giUniform,
+            ref Exception firstCameraException, out bool succeeded)
         {
             RGBuilder graph = renderContext.graph;
             using (PipelineCpuMarkers.s_FrameCollectViewers.Auto())
@@ -575,129 +669,197 @@ namespace InfinityTech.Rendering.Pipeline
                 }
             }
             var context = new FrameScopeContext(frameContext, renderContext.sceneWorld, m_Settings.meshBackendPolicy, cameras.Count, m_InterestPoints);
-            // The graph's queue-failure flag is reset when an Execute starts: before that it still holds the previous
-            // Execute's result, which is not this graph's.
-            bool executeStarted = false;
             try
             {
-                using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.RecordRG)))
-                {
-                    RecordFrame(context, cmdBuffer);
-                }
-                if (graph.passCount > 0)
-                {
-                    graph.debugLabel = RGDebugSession.captureEnabled ? "FrameScope" : null;
-                    executeStarted = true;
-                    using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.ExecuteRG)))
-                    {
-                        graph.Execute(frameContext.scriptableRenderContext, cmdBuffer);
-                    }
-                }
+                RecordFramePreamble(graph, in windUniform, in giUniform);
+                RecordFrame(context, cmdBuffer);
+                succeeded = true;
             }
             catch (Exception exception)
             {
-                bool queueUncertain = executeStarted && graph.HasQueueSubmissionFailure;
+                succeeded = false;
+                cmdBuffer.Clear();
+                graph.DiscardScope(RGScopeId.Root);
                 IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
                 for (int i = 0; i < frameTransactions.Length; ++i)
                 {
-                    frameTransactions[i].GraphFailed(queueUncertain);
+                    frameTransactions[i].GraphFailed(false);
                 }
                 if (firstCameraException == null)
                 {
                     firstCameraException = exception;
                 }
-                if (queueUncertain) throw;
-            }
-            finally
-            {
-                graph.ClearRecordedGraph();
+                if (cameras.Count > 0)
+                {
+                    RecordFramePreamble(graph, in windUniform, in giUniform);
+                }
             }
         }
 
-        // One camera: PrepareCamera decides, CullCamera culls, the derived RecordCamera records the graph, Execute runs it.
-        // A failure rolls this camera back and keeps the frame going; a queue submission failure aborts the frame.
-        private void RenderCamera(in FrameContext frameContext, Camera camera, List<Camera> cameras, CommandBuffer cmdBuffer, ref Exception firstCameraException)
+        // One camera recorded into its own OrderedScope inside the frame-wide graph.
+        // A failure rolls this camera's scope back, closes its BeginCameraRendering pairing immediately, and keeps the frame going.
+        private bool RecordCameraScope(in FrameContext frameContext, Camera camera, List<Camera> cameras, ref Exception firstCameraException)
         {
             ScriptableRenderContext scriptableRenderContext = frameContext.scriptableRenderContext;
             RGBuilder graph = renderContext.graph;
             camera.TryGetComponent(out InfinityAdditionalCameraData cameraData);
-            using (new ProfilingScope(cmdBuffer, renderContext.cameras.GetSampler(camera, cameraData)))
+            CameraFrameState state = BeginCameraState(frameContext.clock, camera, out bool newlyCreated, out int previousSeenFrame);
+            using (PipelineCpuMarkers.s_CameraBeginRendering.Auto())
             {
-                CameraFrameState state = BeginCameraState(frameContext.clock, camera, out bool newlyCreated, out int previousSeenFrame);
-                using (PipelineCpuMarkers.s_CameraBeginRendering.Auto())
+                BeginCameraRendering(scriptableRenderContext, camera);
+            }
+            int activeIndex = m_ActiveCameras.Count;
+            m_ActiveCameras.Add(new ActiveCameraEntry
+            {
+                camera = camera,
+                state = state,
+                scopeId = -1,
+                endCallbackInvoked = false
+            });
+
+            int cameraScopeId = -1;
+            try
+            {
+                CameraSetup setup = PrepareCamera(frameContext, camera, cameras, cameraData, state, newlyCreated, previousSeenFrame);
+                ProfilingSampler cameraSampler = renderContext.cameras.GetSampler(camera, cameraData);
+                using (RGScopeHandle cameraScope = graph.BeginScope(cameraSampler, setup.dimensions.textureCapacity, ERGSchedulingBoundary.OrderedScope))
                 {
-                    BeginCameraRendering(scriptableRenderContext, camera);
-                }
-                bool executeStarted = false;
-                try
-                {
-                    CameraSetup setup = PrepareCamera(frameContext, camera, cameras, cameraData, state, newlyCreated, previousSeenFrame);
+                    cameraScopeId = cameraScope.id;
+                    ActiveCameraEntry entry = m_ActiveCameras[activeIndex];
+                    entry.scopeId = cameraScopeId;
+                    m_ActiveCameras[activeIndex] = entry;
+
                     SceneCullingResults scene = CullCamera(frameContext, setup);
                     var context = new ViewContext(frameContext, setup, scene);
-                    using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.RecordRG)))
+                    using (PipelineCpuMarkers.s_RecordUploadCameraUniforms.Auto())
                     {
-                        using (PipelineCpuMarkers.s_RecordUploadCameraUniforms.Auto())
-                        {
-                            m_CameraPreamblePass.Record(graph, context, renderContext.probeVolumes, ResolveLightingUniforms(context));
-                        }
-                        RecordCamera(context, cmdBuffer);
-                        using (PipelineCpuMarkers.s_RecordEnsureRequiredProducers.Auto())
-                        {
-                            context.features.EnsureRequiredProducers(m_Capabilities.requiredProducers, context.temporalActive);
-                        }
+                        m_CameraPreamblePass.Record(graph, context, renderContext.probeVolumes, ResolveLightingUniforms(context));
                     }
-
-                    using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.ExecuteRG)))
+                    RecordCamera(context, null);
+                    using (PipelineCpuMarkers.s_RecordEnsureRequiredProducers.Auto())
                     {
-                        graph.debugLabel = RGDebugSession.captureEnabled ? camera.name : null;
-                        // SetupCameraProperties writes directly into the ScriptableRenderContext stream; flush any open
-                        // camera marker commands first so it lands strictly between command buffers right before CameraPreamblePass.
-                        using (PipelineCpuMarkers.s_CameraQueueSetupCommands.Auto())
-                        {
-                            if (cmdBuffer.sizeInBytes != 0)
-                            {
-                                scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
-                                cmdBuffer.Clear();
-                            }
-                        }
-                        CameraPreamblePass.SetupCameraProperties(scriptableRenderContext, camera);
-                        executeStarted = true;
-                        graph.Execute(scriptableRenderContext, cmdBuffer);
-                        state.executeSucceeded = true;
-#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                        PipelineDiagnostics.AfterCamera(camera, true, null);
-#endif
+                        context.features.EnsureRequiredProducers(m_Capabilities.requiredProducers, context.temporalActive);
                     }
                 }
-                catch (Exception exception)
+                return true;
+            }
+            catch (Exception exception)
+            {
+                if (cameraScopeId >= 0)
                 {
+                    graph.DiscardScope(cameraScopeId);
+                }
+                ActiveCameraEntry entry = m_ActiveCameras[activeIndex];
+                entry.scopeId = -1;
+                entry.endCallbackInvoked = true;
+                m_ActiveCameras[activeIndex] = entry;
+                state.CameraFailed(false);
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                    PipelineDiagnostics.AfterCamera(camera, false, exception);
+                PipelineDiagnostics.AfterCamera(camera, false, exception);
 #endif
-                    // A queue failure may follow an accepted write but precede OnQueued; each owner decides what it keeps. Only
-                    // this camera's Execute can have failed a submission: the flag is stale until an Execute starts.
-                    bool queueUncertain = executeStarted && graph.HasQueueSubmissionFailure;
-                    state.CameraFailed(queueUncertain);
-                    IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
-                    for (int i = 0; i < frameTransactions.Length; ++i)
+                IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
+                for (int i = 0; i < frameTransactions.Length; ++i)
+                {
+                    frameTransactions[i].GraphFailed(false);
+                }
+                try
+                {
+                    using (PipelineCpuMarkers.s_CameraEndRendering.Auto())
                     {
-                        frameTransactions[i].GraphFailed(queueUncertain);
+                        EndCameraRendering(scriptableRenderContext, camera);
                     }
+                }
+                catch (Exception endError)
+                {
                     if (firstCameraException == null)
                     {
-                        firstCameraException = exception;
+                        firstCameraException = endError;
                     }
-                    if (queueUncertain) throw;
+                    else
+                    {
+                        Debug.LogException(endError);
+                    }
                 }
-                finally
+                if (firstCameraException == null)
                 {
-                    // If recording aborted before Execute, still free DrawList visibility / GPU payloads.
-                    graph.ClearRecordedGraph();
+                    firstCameraException = exception;
                 }
-                using (PipelineCpuMarkers.s_CameraEndRendering.Auto())
+                return false;
+            }
+        }
+
+        private void OnScopeCompleted(int scopeId, bool succeeded)
+        {
+            if (!succeeded)
+            {
+                return;
+            }
+            for (int i = 0; i < m_ActiveCameras.Count; ++i)
+            {
+                ActiveCameraEntry entry = m_ActiveCameras[i];
+                if (entry.scopeId == scopeId && !entry.endCallbackInvoked)
                 {
-                    EndCameraRendering(scriptableRenderContext, camera);
+                    entry.state.executeSucceeded = true;
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                    PipelineDiagnostics.AfterCamera(entry.camera, true, null);
+#endif
+                    return;
                 }
+            }
+        }
+
+        private void FailPendingCameras(Exception exception, bool queueUncertain)
+        {
+            for (int i = 0; i < m_ActiveCameras.Count; ++i)
+            {
+                ActiveCameraEntry entry = m_ActiveCameras[i];
+                if (entry.endCallbackInvoked || entry.state.executeSucceeded)
+                {
+                    continue;
+                }
+                entry.state.CameraFailed(queueUncertain);
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                PipelineDiagnostics.AfterCamera(entry.camera, false, exception);
+#endif
+            }
+        }
+
+        private void ClosePendingCameras(ScriptableRenderContext scriptableRenderContext, ref Exception firstCameraException)
+        {
+            try
+            {
+                for (int i = 0; i < m_ActiveCameras.Count; ++i)
+                {
+                    ActiveCameraEntry entry = m_ActiveCameras[i];
+                    if (entry.endCallbackInvoked)
+                    {
+                        continue;
+                    }
+                    entry.endCallbackInvoked = true;
+                    m_ActiveCameras[i] = entry;
+                    try
+                    {
+                        using (PipelineCpuMarkers.s_CameraEndRendering.Auto())
+                        {
+                            EndCameraRendering(scriptableRenderContext, entry.camera);
+                        }
+                    }
+                    catch (Exception endError)
+                    {
+                        if (firstCameraException == null)
+                        {
+                            firstCameraException = endError;
+                        }
+                        else
+                        {
+                            Debug.LogException(endError);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                m_ActiveCameras.Clear();
             }
         }
 
@@ -746,7 +908,6 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     state.preparedDimensions = dimensions;
                 }
-                renderContext.graph.SetTextureCapacity(dimensions.textureCapacity);
                 state.historyCache.SetTextureCapacity(dimensions.textureCapacity);
                 state.BeginFrame();
             }
@@ -998,8 +1159,9 @@ namespace InfinityTech.Rendering.Pipeline
         // The derived pipeline's camera-level lighting constant buffers uploaded by CameraPreamblePass.
         private protected virtual CameraLightingUniforms ResolveLightingUniforms(in ViewContext context) => default;
 
-        // The derived pipeline's pass list in submission order, recorded into the render context's graph. cmdBuffer is the
-        // camera command buffer for constants uploaded ahead of the graph. The base checks the required producers after it.
+        // The derived pipeline's pass list in submission order, recorded into the render context's graph. cmdBuffer is null
+        // in unified frame-graph recording because camera state uploads happen inside CameraPreamblePass. The base checks
+        // the required producers after it.
         private protected abstract void RecordCamera(in ViewContext context, CommandBuffer cmdBuffer);
 
         // The derived pipeline's frame-scope passes, recorded into the render context's graph before the first camera.

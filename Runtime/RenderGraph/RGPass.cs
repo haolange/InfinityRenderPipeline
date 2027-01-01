@@ -28,6 +28,7 @@ namespace InfinityTech.Rendering.RenderGraph
     }
 
     public delegate void RGTransferPassExecuteAction<T>(in T passData, in RGTransferEncoder cmdEncoder) where T : struct;
+    public delegate void RGPreGraphicsExecuteAction<T>(in T passData, ScriptableRenderContext scriptableRenderContext) where T : struct;
     public delegate void RGComputePassExecuteAction<T>(in T passData, in RGComputeEncoder cmdEncoder) where T : struct;
     public delegate void RGRayTracingPassExecuteAction<T>(in T passData, in RGRaytracingEncoder cmdEncoder) where T : struct;
     public delegate void RGRasterPassExecuteAction<T>(in T passData, in RGRasterEncoder cmdEncoder) where T : struct;
@@ -51,6 +52,8 @@ namespace InfinityTech.Rendering.RenderGraph
     {
         internal const int kMaxInputAttachments = 8;
         internal abstract bool hasExecuteAction { get; }
+        internal virtual bool hasBeforeGraphicsExecute => false;
+        internal virtual void ExecuteBeforeGraphics(ScriptableRenderContext scriptableRenderContext) { }
         public int index;
         public int scopeId;
         public int declarationIndex;
@@ -302,7 +305,9 @@ namespace InfinityTech.Rendering.RenderGraph
     {
         internal T passData;
         internal object execute;
+        internal RGPreGraphicsExecuteAction<T> beforeGraphicsExecute;
         internal override bool hasExecuteAction => execute != null;
+        internal override bool hasBeforeGraphicsExecute => beforeGraphicsExecute != null;
 
         public RGPass() : base()
         {
@@ -311,7 +316,13 @@ namespace InfinityTech.Rendering.RenderGraph
         internal void Prepare(EPassType type)
         {
             execute = null;
+            beforeGraphicsExecute = null;
             passType = type;
+        }
+
+        internal override void ExecuteBeforeGraphics(ScriptableRenderContext scriptableRenderContext)
+        {
+            beforeGraphicsExecute?.Invoke(in passData, scriptableRenderContext);
         }
 
         public override void Execute(ref RGContext graphContext)
@@ -337,6 +348,7 @@ namespace InfinityTech.Rendering.RenderGraph
         {
             Clear();
             execute = null;
+            beforeGraphicsExecute = null;
             objectPool.Release(this);
         }
     }
@@ -482,6 +494,7 @@ namespace InfinityTech.Rendering.RenderGraph
         RGResourceFactory IPassHandle.Resources => m_Resources;
 
         internal void KeepImportedWritesLocal() => RGPassHandleExtensions.KeepImportedWritesLocal(m_Pass);
+        internal void SetBeforeGraphicsExecuteFunc(RGPreGraphicsExecuteAction<TData> callback) => m_Pass.beforeGraphicsExecute = callback;
         public ref TData GetPassData() => ref m_Pass.passData;
         public void SetExecuteFunc(RGTransferPassExecuteAction<TData> execute) => m_Pass.execute = execute;
     }

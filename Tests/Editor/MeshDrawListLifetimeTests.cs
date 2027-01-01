@@ -1447,5 +1447,68 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 finally { MeshTestUtility.Release(graph); }
             }
         }
+
+        [Test]
+        public void DiscardScope_ReconcilesScheduledVersionsAndPreservesEarlierScope()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                AddMember(fixture);
+                RGBuilder graph = CreateGraph(fixture, "ScheduledVersionRollback", EMeshDrawBackendPolicy.CPUDirect);
+                try
+                {
+                    MeshViewRegistry registry = Registry(graph);
+                    MeshTransformVersion version1;
+                    using (graph.BeginScope(new ProfilingSampler("Scope1")))
+                    {
+                        RGMeshViewHandle view1Handle = View(graph, MeshTestUtility.CameraContext());
+                        graph.CreateMeshDrawList(view1Handle, InfinityMeshPasses.GBuffer);
+                        version1 = fixture.world.transformVersions.current;
+                        Assert.IsTrue(registry.scheduledVersions.Contains(version1));
+                        Assert.AreEqual(1, registry.scheduledVersionOrder.Count);
+                    }
+
+                    using (MeshWorldUpdate update = fixture.world.BeginUpdate())
+                    {
+                        Mesh mesh = fixture.Mesh(0);
+                        Material opaque = fixture.Material(0, 0);
+                        MeshEntityId entity = MeshTestUtility.CreateEntity(update, new float3(3, 0, 0));
+                        MeshTestUtility.SetSingleElement(update, entity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(opaque), MeshTestUtility.StateOf(opaque));
+                        update.Commit();
+                    }
+                    fixture.world.UpdateResidency();
+                    MeshTransformVersion version2 = fixture.world.transformVersions.current;
+                    Assert.AreNotSame(version1, version2);
+
+                    int scope2Id;
+                    using (RGScopeHandle scope2 = graph.BeginScope(new ProfilingSampler("Scope2")))
+                    {
+                        scope2Id = scope2.id;
+                        RGMeshViewHandle view2Handle = View(graph, MeshTestUtility.CameraContext(new float3(2, 0, 0)));
+                        graph.CreateMeshDrawList(view2Handle, InfinityMeshPasses.GBuffer);
+                        Assert.IsTrue(registry.scheduledVersions.Contains(version2));
+                        Assert.AreEqual(2, registry.scheduledVersionOrder.Count);
+                    }
+
+                    graph.DiscardScope(scope2Id);
+                    Assert.IsTrue(registry.scheduledVersions.Contains(version1), "Earlier scope's scheduled version must stay recorded.");
+                    Assert.IsFalse(registry.scheduledVersions.Contains(version2), "Discarded scope's newly scheduled version must be removed.");
+                    Assert.AreEqual(1, registry.scheduledVersionOrder.Count);
+
+                    using (graph.BeginScope(new ProfilingSampler("Scope3")))
+                    {
+                        RGMeshViewHandle view3Handle = View(graph, MeshTestUtility.CameraContext(new float3(4, 0, 0)));
+                        graph.CreateMeshDrawList(view3Handle, InfinityMeshPasses.GBuffer);
+                        Assert.IsTrue(registry.scheduledVersions.Contains(version2), "A later scope must be able to re-record the rolled-back version.");
+                        Assert.AreEqual(2, registry.scheduledVersionOrder.Count);
+                    }
+
+                    graph.DiscardScope(RGScopeId.Root);
+                    Assert.AreEqual(0, registry.scheduledVersions.Count);
+                    Assert.AreEqual(0, registry.scheduledVersionOrder.Count);
+                }
+                finally { MeshTestUtility.Release(graph); }
+            }
+        }
     }
 }

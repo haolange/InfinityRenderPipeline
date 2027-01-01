@@ -142,6 +142,7 @@ namespace InfinityTech.Rendering.RenderGraph
         private readonly List<RGProfileScope> m_OpenScopes = new List<RGProfileScope>(4);
         private readonly List<RGScopeRecord> m_ScopeRecords = new List<RGScopeRecord>(8);
         private readonly List<int> m_OpenScopeStack = new List<int>(4);
+        private int[] m_ScopeRemainingPasses = Array.Empty<int>();
         private int m_ActiveScopeId;
         private int m_GraphGeneration = 1;
         private int m_NextDeclarationIndex;
@@ -150,8 +151,10 @@ namespace InfinityTech.Rendering.RenderGraph
         private readonly List<RGNativePassGroup> m_NativeGroups = new List<RGNativePassGroup>(8);
         // Set by the owner of graph-level work that the core does not model, such as mesh draw lists.
         internal IRGGraphExtension extension;
+        internal Action<int, bool> onScopeCompleted;
         private bool m_ExtensionContributed;
         public RGScopeId currentScopeId => new RGScopeId(m_ActiveScopeId);
+        internal int graphGeneration => m_GraphGeneration;
         internal int ScopeCount => m_ScopeRecords.Count;
         internal RGScopeRecord GetScopeRecord(int scopeId) => m_ScopeRecords[scopeId];
         internal int passCount => m_PassList.Count;
@@ -318,6 +321,35 @@ namespace InfinityTech.Rendering.RenderGraph
             record.onCompleted = null;
             m_ScopeRecords[scopeId] = record;
             callback?.Invoke(succeeded);
+            onScopeCompleted?.Invoke(scopeId, succeeded);
+        }
+
+        private void PrepareScopeCompletion()
+        {
+            int scopeCount = m_ScopeRecords.Count;
+            if (m_ScopeRemainingPasses.Length < scopeCount)
+            {
+                m_ScopeRemainingPasses = new int[Mathf.NextPowerOfTwo(Mathf.Max(scopeCount, 1))];
+            }
+            Array.Clear(m_ScopeRemainingPasses, 0, scopeCount);
+            for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
+            {
+                ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
+                if (info.culled)
+                {
+                    continue;
+                }
+                int cursor = info.pass.scopeId;
+                while (cursor >= 0 && cursor < scopeCount)
+                {
+                    m_ScopeRemainingPasses[cursor]++;
+                    if (cursor == 0)
+                    {
+                        break;
+                    }
+                    cursor = m_ScopeRecords[cursor].parentScopeId.value;
+                }
+            }
         }
 
         public void DiscardScope(int scopeId)
@@ -863,10 +895,19 @@ namespace InfinityTech.Rendering.RenderGraph
             ClearPass();
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void Execute(ScriptableRenderContext scriptableRenderContext, CommandBuffer cmdBuffer)
+        internal void Compile()
         {
             m_QueueSubmissionFailed = false;
+            using (RGCpuMarkers.s_ExecutePrepare.Auto())
+            {
+                m_Resources.BeginRender();
+            }
+            CompilePass();
+            PrepareScopeCompletion();
+        }
+
+        internal void ExecuteCompiled(ScriptableRenderContext scriptableRenderContext, CommandBuffer cmdBuffer)
+        {
             // Keep frame/camera scopes separate from commands that may be abandoned by a failed pass.
             CommandBuffer graphCommands = CommandBufferPool.Get();
             graphCommands.SetExecutionFlags(CommandBufferExecutionFlags.None);
@@ -877,19 +918,16 @@ namespace InfinityTech.Rendering.RenderGraph
                 rendererLists = m_RendererListRecords,
                 extension = extension
             };
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo failure = null;
             try
             {
                 using (RGCpuMarkers.s_ExecutePrepare.Auto())
                 {
-                    if (cmdBuffer.sizeInBytes != 0)
+                    if (cmdBuffer != null && cmdBuffer.sizeInBytes != 0)
                     {
                         QueueGraphics(scriptableRenderContext, cmdBuffer);
                         cmdBuffer.Clear();
                     }
-                    m_Resources.BeginRender();
                 }
-                CompilePass();
                 using (RGCpuMarkers.s_ExecuteRendererLists.Auto())
                 {
                     if (RGDebugSession.captureEnabled)
@@ -906,14 +944,28 @@ namespace InfinityTech.Rendering.RenderGraph
                     ExecutePass(ref graphContext);
                 }
             }
+            finally
+            {
+                graphCommands.Clear();
+                CommandBufferPool.Release(graphCommands);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Execute(ScriptableRenderContext scriptableRenderContext, CommandBuffer cmdBuffer)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo failure = null;
+            try
+            {
+                Compile();
+                ExecuteCompiled(scriptableRenderContext, cmdBuffer);
+            }
             catch (Exception exception)
             {
                 failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
             }
             finally
             {
-                graphCommands.Clear();
-                CommandBufferPool.Release(graphCommands);
                 try
                 {
                     using (RGCpuMarkers.s_ExecuteClear.Auto())

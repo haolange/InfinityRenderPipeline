@@ -114,6 +114,7 @@ namespace InfinityTech.Rendering.Pipeline
         CopyCaptureNormalFrame,
 #endif
         UploadCameraPreamble,
+        UploadFramePreamble,
         Max,
     }
 

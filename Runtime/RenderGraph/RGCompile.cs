@@ -11,13 +11,12 @@ namespace InfinityTech.Rendering.RenderGraph
     // One instance per builder. Contribute runs once per compile after liveness and does not reorder passes.
     // A declared pass is inserted by PlaceDeclaredPasses before liveness. Clear runs whenever the recorded graph is dropped.
     // The builder owns its extension and disposes it after clearing the recorded graph.
-    // TODO: Implement checkpoint rollback on MeshGraphExtension once MeshViewRegistry supports TruncateScope (Batch 2/3).
     internal interface IRGGraphExtension : IDisposable
     {
         void Contribute(RGBuilder builder);
         void Clear();
-        int CaptureScopeCheckpoint() => 0;
-        void TruncateScope(int checkpoint) { }
+        int CaptureScopeCheckpoint();
+        void TruncateScope(int checkpoint);
     }
 
     internal sealed class RGProfileScope
@@ -1474,7 +1473,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     info.segment = -1;
                     continue;
                 }
-                bool split = !open || info.enableAsyncCompute != openAsync || info.syncToPassIndex >= 0 || CreatesReleasedPhysical(passIndex, ref createCursor);
+                bool split = !open || info.enableAsyncCompute != openAsync || info.syncToPassIndex >= 0 || info.pass.hasBeforeGraphicsExecute || CreatesReleasedPhysical(passIndex, ref createCursor);
                 if (split)
                 {
                     segment++;
@@ -2055,6 +2054,8 @@ namespace InfinityTech.Rendering.RenderGraph
                 }
                 if (!info.pass.hasExecuteAction)
                     throw new InvalidOperationException($"Render graph pass '{info.pass.name}' was recorded without an execute function.");
+                if (info.enableAsyncCompute && info.pass.hasBeforeGraphicsExecute)
+                    throw new InvalidOperationException($"Render graph pass '{info.pass.name}' cannot combine async compute with a pre-graphics execute callback.");
                 ValidatePassLocal(info.pass, passIndex);
                 ValidateReads(info.pass, passIndex);
                 if (info.pass.passType == EPassType.Raster)

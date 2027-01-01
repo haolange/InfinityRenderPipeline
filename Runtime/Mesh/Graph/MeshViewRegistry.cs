@@ -154,13 +154,15 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal readonly int viewStart;
         internal readonly int listStart;
         internal readonly int contextStart;
+        internal readonly int scheduledStart;
 
-        internal MeshScopeCheckpoint(int batchStart, int viewStart, int listStart, int contextStart)
+        internal MeshScopeCheckpoint(int batchStart, int viewStart, int listStart, int contextStart, int scheduledStart = 0)
         {
             this.batchStart = batchStart;
             this.viewStart = viewStart;
             this.listStart = listStart;
             this.contextStart = contextStart;
+            this.scheduledStart = scheduledStart;
         }
     }
 
@@ -178,6 +180,8 @@ namespace InfinityTech.Rendering.MeshPipeline
         private readonly List<int2> m_ListKeys = new List<int2>(64);
         private readonly Stack<List<int>> m_ConsumerLists = new Stack<List<int>>();
         private readonly HashSet<MeshTransformVersion> m_ScheduledVersions = new HashSet<MeshTransformVersion>();
+        private readonly List<MeshTransformVersion> m_ScheduledVersionOrder = new List<MeshTransformVersion>(8);
+        private readonly List<MeshScopeCheckpoint> m_ScopeCheckpoints = new List<MeshScopeCheckpoint>(8);
         // Pooled CPU batch arrays handed out in schedule order and taken back by count in ReleaseAll (R17).
         private NativeList<MeshCullingContext> m_BatchContexts;
         private readonly List<NativeList<uint>> m_BatchViewMasks = new List<NativeList<uint>>(8);
@@ -199,6 +203,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal int listCount => m_Lists.Count;
         internal int graphGeneration => m_GraphGeneration;
         internal HashSet<MeshTransformVersion> scheduledVersions => m_ScheduledVersions;
+        internal List<MeshTransformVersion> scheduledVersionOrder => m_ScheduledVersionOrder;
 
         internal bool IsLive(in RGMeshViewHandle viewHandle)
             => viewHandle.registry == this && viewHandle.generation == m_GraphGeneration && (uint)viewHandle.index < (uint)m_Views.Count;
@@ -771,23 +776,61 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         internal MeshScopeCheckpoint CaptureScopeCheckpoint()
-            => new MeshScopeCheckpoint(m_Batches.Count, m_Views.Count, m_Lists.Count, m_BatchContexts.Length);
+            => new MeshScopeCheckpoint(m_Batches.Count, m_Views.Count, m_Lists.Count, m_BatchContexts.Length, m_ScheduledVersionOrder.Count);
+
+        internal int CaptureExtensionCheckpoint()
+        {
+            m_ScopeCheckpoints.Add(CaptureScopeCheckpoint());
+            return m_ScopeCheckpoints.Count;
+        }
+
+        internal void TruncateExtensionCheckpoint(int checkpoint)
+        {
+            if (checkpoint < 0 || checkpoint > m_ScopeCheckpoints.Count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(checkpoint), checkpoint, $"Mesh scope checkpoint {checkpoint} is outside [0, {m_ScopeCheckpoints.Count}].");
+            }
+            MeshScopeCheckpoint target;
+            if (checkpoint == 0)
+            {
+                target = new MeshScopeCheckpoint(0, 0, 0, 0, 0);
+                m_ScopeCheckpoints.Clear();
+            }
+            else
+            {
+                target = m_ScopeCheckpoints[checkpoint - 1];
+                m_ScopeCheckpoints.RemoveRange(checkpoint - 1, m_ScopeCheckpoints.Count - (checkpoint - 1));
+            }
+            TruncateScope(in target);
+        }
 
         /// <summary>
-        /// Rolls back batches, views, draw lists, and batch culling contexts appended after <paramref name="checkpoint"/>.
-        /// Earlier scopes' handles stay live because <see cref="m_GraphGeneration"/> is preserved; truncated indices fail
-        /// <see cref="IsLive(in RGMeshViewHandle)"/> and <see cref="IsLive(in RGMeshDrawListHandle)"/>.
-        /// Note: m_ScheduledVersions is graph-wide and must be reconciled by the caller when DiscardScope drops a
-        /// transform-version pass recorded inside the discarded scope.
+        /// Rolls back batches, views, draw lists, batch culling contexts, and scheduled transform versions appended after
+        /// <paramref name="checkpoint"/>. Earlier scopes' handles stay live because <see cref="m_GraphGeneration"/> is preserved;
+        /// truncated indices fail <see cref="IsLive(in RGMeshViewHandle)"/> and <see cref="IsLive(in RGMeshDrawListHandle)"/>.
         /// </summary>
         internal void TruncateScope(in MeshScopeCheckpoint checkpoint)
         {
             if ((uint)checkpoint.batchStart > (uint)m_Batches.Count
                 || (uint)checkpoint.viewStart > (uint)m_Views.Count
                 || (uint)checkpoint.listStart > (uint)m_Lists.Count
-                || (uint)checkpoint.contextStart > (uint)m_BatchContexts.Length)
+                || (uint)checkpoint.contextStart > (uint)m_BatchContexts.Length
+                || (uint)checkpoint.scheduledStart > (uint)m_ScheduledVersionOrder.Count)
             {
                 throw new ArgumentOutOfRangeException(nameof(checkpoint), "Mesh scope checkpoint exceeds current registry counts.");
+            }
+            for (int i = m_ScheduledVersionOrder.Count - 1; i >= checkpoint.scheduledStart; --i)
+            {
+                MeshTransformVersion version = m_ScheduledVersionOrder[i];
+                m_ScheduledVersions.Remove(version);
+                if (version.count == 0 && !version.submitted)
+                {
+                    version.queued = false;
+                }
+            }
+            if (m_ScheduledVersionOrder.Count > checkpoint.scheduledStart)
+            {
+                m_ScheduledVersionOrder.RemoveRange(checkpoint.scheduledStart, m_ScheduledVersionOrder.Count - checkpoint.scheduledStart);
             }
             ReleaseFrom(checkpoint.batchStart, checkpoint.listStart, checkpoint.viewStart, checkpoint.contextStart);
         }
@@ -805,6 +848,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             m_BatchBufferCount = 0;
             m_ScheduledVersions.Clear();
+            m_ScheduledVersionOrder.Clear();
+            m_ScopeCheckpoints.Clear();
             unchecked
             {
                 ++m_GraphGeneration;

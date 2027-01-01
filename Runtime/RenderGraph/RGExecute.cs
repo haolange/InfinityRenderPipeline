@@ -551,6 +551,14 @@ namespace InfinityTech.Rendering.RenderGraph
                     ExecuteSegment(ref graphContext, graphicsCommands, passIndex, segmentEnd, ref hasQueuedAsync, ref lastAsyncFence);
                     passIndex = segmentEnd;
                 }
+                for (int scopeIndex = 0; scopeIndex < m_ScopeRecords.Count; ++scopeIndex)
+                {
+                    if (!m_ScopeRecords[scopeIndex].discarded && !m_ScopeRecords[scopeIndex].completed
+                        && scopeIndex < m_ScopeRemainingPasses.Length && m_ScopeRemainingPasses[scopeIndex] == 0)
+                    {
+                        MarkScopeCompleted(scopeIndex, true);
+                    }
+                }
             }
             catch (Exception error)
             {
@@ -621,6 +629,20 @@ namespace InfinityTech.Rendering.RenderGraph
                     if (info.culled)
                     {
                         continue;
+                    }
+                    if (!async && info.pass.hasBeforeGraphicsExecute)
+                    {
+                        if (m_SegmentPasses.Count > 0)
+                        {
+                            QueueAcceptedPasses(ref graphContext, graphicsCommands, asyncCommands, false, m_SegmentPasses, ref hasQueuedAsync, ref lastAsyncFence);
+                            m_SegmentPasses.Clear();
+                        }
+                        else if (graphicsCommands.sizeInBytes != 0)
+                        {
+                            QueueGraphics(graphContext.scriptableRenderContext, graphicsCommands);
+                            graphicsCommands.Clear();
+                        }
+                        info.pass.ExecuteBeforeGraphics(graphContext.scriptableRenderContext);
                     }
                     bool nativeGrouped = info.pass.passType == EPassType.Raster && info.pass.enableNativeRenderPass && info.mergeGroup >= 0;
                     BeginSamples(info.beginSamples, graphContext.cmdBuffer);
@@ -831,6 +853,31 @@ namespace InfinityTech.Rendering.RenderGraph
                 using (RGCpuMarkers.s_ExecuteRelease.Auto())
                 {
                     ReleasePassResources(ref m_PassCompileInfos[passes[i]]);
+                }
+            }
+            CompleteQueuedScopes(passes);
+        }
+
+        private void CompleteQueuedScopes(List<int> passes)
+        {
+            if (m_ScopeRemainingPasses.Length < m_ScopeRecords.Count)
+            {
+                return;
+            }
+            for (int i = 0; i < passes.Count; ++i)
+            {
+                int cursor = m_PassCompileInfos[passes[i]].pass.scopeId;
+                while (cursor >= 0 && cursor < m_ScopeRecords.Count)
+                {
+                    if (m_ScopeRemainingPasses[cursor] > 0 && --m_ScopeRemainingPasses[cursor] == 0)
+                    {
+                        MarkScopeCompleted(cursor, true);
+                    }
+                    if (cursor == 0)
+                    {
+                        break;
+                    }
+                    cursor = m_ScopeRecords[cursor].parentScopeId.value;
                 }
             }
         }

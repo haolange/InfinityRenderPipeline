@@ -101,6 +101,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             return GetPassCache(pass).IsMember(entities[entityIndex]);
         }
 
+        public void BeginFrame() => stats.BeginFrame();
+
         public void BeginCamera(Camera camera) => stats.BeginCamera(camera);
 
         /// <summary>Backend for the draw lists of one pass; see <see cref="SelectBackend(EMeshSortKey, EMeshDrawBackendPolicy)"/>.</summary>

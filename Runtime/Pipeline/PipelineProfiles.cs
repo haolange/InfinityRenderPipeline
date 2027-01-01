@@ -5,9 +5,6 @@ namespace InfinityTech.Rendering.Pipeline
     // Public IDs describe the work independently of the display hierarchy.
     internal static class PipelineProfiles
     {
-        internal static readonly ProfilingSampler s_FrameUploadUniforms = new ProfilingSampler("Frame.UploadUniforms");
-        internal static readonly ProfilingSampler s_CameraUploadViewUniforms = new ProfilingSampler("Camera.UploadViewUniforms");
-
 #if ENABLE_PROFILER
         private static readonly ProfilingSampler[] s_Labels = CreateLabels();
 

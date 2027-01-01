@@ -23,6 +23,10 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
 
             public void Clear() => clears++;
 
+            public int CaptureScopeCheckpoint() => 0;
+
+            public void TruncateScope(int checkpoint) { }
+
             public void Dispose() => disposals++;
         }
 

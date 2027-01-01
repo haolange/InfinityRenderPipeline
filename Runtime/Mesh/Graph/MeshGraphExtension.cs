@@ -67,6 +67,10 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         public void Clear() => registry.ReleaseAll();
 
+        public int CaptureScopeCheckpoint() => registry.CaptureExtensionCheckpoint();
+
+        public void TruncateScope(int checkpoint) => registry.TruncateExtensionCheckpoint(checkpoint);
+
         public void Dispose() => registry.Dispose();
 
         public void Contribute(RGBuilder builder)
@@ -129,7 +133,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
                 if (!empty)
                 {
-                    record.tables.version.owner.Record(builder, record.tables.version, registry.scheduledVersions);
+                    record.tables.version.owner.Record(builder, record.tables.version, registry.scheduledVersions, registry.scheduledVersionOrder);
                     if (gpu)
                     {
                         int slotCount = ViewSlotCount(record.tables.entityCount);
@@ -268,7 +272,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                     if (history)
                     {
                         MeshTransformVersion current = view.motion.current, previous = view.motion.previous;
-                        current.owner.Record(builder, current, registry.scheduledVersions);
+                        current.owner.Record(builder, current, registry.scheduledVersions, registry.scheduledVersionOrder);
                         data.occluder.currentCount = current.count;
                         data.occluder.previousCount = previous.count;
                         data.occluder.currentTransformsHandle = passHandle.ReadBuffer(builder.ImportBuffer(current.matricesHandle));
