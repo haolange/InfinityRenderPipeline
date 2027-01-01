@@ -882,5 +882,72 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 graph.Dispose();
             }
         }
+
+        private sealed class DiscardTrackingObserver : IRGPassQueueObserver, IRGPassDiscardObserver
+        {
+            public int discarded;
+            public void OnQueued() { }
+            public void OnQueueFailed() { }
+            public void OnDiscarded() => discarded++;
+        }
+
+        [Test]
+        public void DiscardScope_KeepsTruncatedRendererListHandlesStale_AndNotifiesDiscardObserver()
+        {
+            var graph = new RGBuilder("DiscardObserverAndRendererList");
+            var survivingObserver = new DiscardTrackingObserver();
+            var discardedObserver = new DiscardTrackingObserver();
+            try
+            {
+                using (graph.BeginScope(new ProfilingSampler("Surviving")))
+                {
+                    RGTransferPassHandle<PassData> survivingPassHandle = graph.AddTransferPass<PassData>(new ProfilingSampler("SurvivingPass"));
+                    survivingPassHandle.SetQueueObserver(survivingObserver);
+                    survivingPassHandle.SetExecuteFunc((in PassData d, in RGTransferEncoder encoder) => { });
+                    graph.CreateRendererList(default(RendererListParams));
+                }
+
+                int discardedScopeId;
+                RGRendererListHandle discardedListHandle;
+                using (RGScopeHandle discardedScope = graph.BeginScope(new ProfilingSampler("Discarded")))
+                {
+                    discardedScopeId = discardedScope.id;
+                    RGTransferPassHandle<PassData> discardedPassHandle = graph.AddTransferPass<PassData>(new ProfilingSampler("DiscardedPass"));
+                    discardedPassHandle.SetQueueObserver(discardedObserver);
+                    discardedPassHandle.SetExecuteFunc((in PassData d, in RGTransferEncoder encoder) => { });
+                    discardedListHandle = graph.CreateRendererList(default(RendererListParams));
+                }
+
+                graph.DiscardScope(discardedScopeId);
+                Assert.AreEqual(0, survivingObserver.discarded);
+                Assert.AreEqual(1, discardedObserver.discarded);
+
+                RGRendererListHandle replacementListHandle = graph.CreateRendererList(default(RendererListParams));
+                Assert.AreEqual(discardedListHandle.index, replacementListHandle.index, "Replacement renderer list reuses the truncated slot.");
+                Assert.AreNotEqual(discardedListHandle.generation, replacementListHandle.generation, "Discarded handle must not match replacement record generation.");
+                var records = (RGRendererListContext)typeof(RGBuilder).GetField("m_RendererListRecords", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(graph);
+                Assert.IsFalse(records.IsLive(discardedListHandle), "Discarded renderer list handle must remain stale after slot reuse.");
+                Assert.IsTrue(records.IsLive(replacementListHandle));
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
+        [Test]
+        public void CompilePrepareMarker_IsRegisteredUnderCompileNamespace()
+        {
+            bool found = false;
+            for (int i = 0; i < RGCpuMarkers.Names.Count; ++i)
+            {
+                if (RGCpuMarkers.Names[i] == "RG.Compile.Prepare")
+                {
+                    found = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(found, "RGBuilder.Compile() must emit RG.Compile.Prepare rather than RG.Execute.Prepare.");
+        }
     }
 }

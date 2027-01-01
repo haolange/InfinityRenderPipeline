@@ -67,6 +67,7 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     internal struct MeshViewRecord
     {
+        public int generation;
         public MeshCullingContext cullingContext;
         public MeshMotionBinding motion;
         public MeshOccluder occluder;
@@ -128,6 +129,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
     internal struct MeshDrawListRecord
     {
+        public int generation;
         public MeshPassCache cache;
         public EMeshDrawBackendPolicy backend;
         public MeshWorldGPUTables tables;
@@ -191,6 +193,19 @@ namespace InfinityTech.Rendering.MeshPipeline
         private readonly List<NativeList<int>> m_BatchCounters = new List<NativeList<int>>(8);
 #endif
         private int m_GraphGeneration = 1;
+        private int m_NextHandleGeneration = 1;
+
+        private int NextHandleGeneration()
+        {
+            unchecked
+            {
+                if (++m_NextHandleGeneration == 0)
+                {
+                    m_NextHandleGeneration = 1;
+                }
+            }
+            return m_NextHandleGeneration;
+        }
 
         internal MeshViewRegistry(MeshWorld world)
         {
@@ -206,10 +221,10 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal List<MeshTransformVersion> scheduledVersionOrder => m_ScheduledVersionOrder;
 
         internal bool IsLive(in RGMeshViewHandle viewHandle)
-            => viewHandle.registry == this && viewHandle.generation == m_GraphGeneration && (uint)viewHandle.index < (uint)m_Views.Count;
+            => viewHandle.registry == this && (uint)viewHandle.index < (uint)m_Views.Count && m_Views[viewHandle.index].generation == viewHandle.generation;
 
         internal bool IsLive(in RGMeshDrawListHandle drawsHandle)
-            => drawsHandle.registry == this && drawsHandle.generation == m_GraphGeneration && (uint)drawsHandle.index < (uint)m_Lists.Count;
+            => drawsHandle.registry == this && (uint)drawsHandle.index < (uint)m_Lists.Count && m_Lists[drawsHandle.index].generation == drawsHandle.generation;
 
         internal MeshDrawListRecord GetListCopy(int index) => m_Lists[index];
         internal MeshViewRecord GetViewCopy(int index) => m_Views[index];
@@ -297,8 +312,10 @@ namespace InfinityTech.Rendering.MeshPipeline
                     MeshViewDesc desc = views[cursor + i];
                     m_BatchContexts.Add(desc.cullingContext);
                     int viewIndex = m_Views.Count;
+                    int viewGeneration = NextHandleGeneration();
                     m_Views.Add(new MeshViewRecord
                     {
+                        generation = viewGeneration,
                         cullingContext = desc.cullingContext,
                         motion = desc.motion,
                         requestedBackend = desc.requestedBackend,
@@ -309,7 +326,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                         currentView = -1,
                         remainderView = -1
                     });
-                    results[cursor + i] = new RGMeshViewHandle(this, viewIndex, m_GraphGeneration);
+                    results[cursor + i] = new RGMeshViewHandle(this, viewIndex, viewGeneration);
                 }
 
                 m_Batches.Add(new MeshViewBatch
@@ -345,8 +362,10 @@ namespace InfinityTech.Rendering.MeshPipeline
                 throw new InvalidOperationException("A history occluder needs the view's accepted transform version.");
             }
             int index = m_Views.Count;
+            int generation = NextHandleGeneration();
             m_Views.Add(new MeshViewRecord
             {
+                generation = generation,
                 cullingContext = baseView.cullingContext,
                 motion = baseView.motion,
                 occluder = occluder,
@@ -358,7 +377,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 currentView = -1,
                 remainderView = -1
             });
-            return new RGMeshViewHandle(this, index, m_GraphGeneration);
+            return new RGMeshViewHandle(this, index, generation);
         }
 
         /// <summary>
@@ -390,8 +409,10 @@ namespace InfinityTech.Rendering.MeshPipeline
                 throw new InvalidOperationException("A remainder view derives from a history view and a current view of the same mesh motion.");
             }
             int index = m_Views.Count;
+            int generation = NextHandleGeneration();
             m_Views.Add(new MeshViewRecord
             {
+                generation = generation,
                 cullingContext = drawn.cullingContext,
                 motion = drawn.motion,
                 requestedBackend = drawn.requestedBackend,
@@ -404,7 +425,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             });
             drawn.remainderView = index;
             m_Views[drawnViewHandle.index] = drawn;
-            return new RGMeshViewHandle(this, index, m_GraphGeneration);
+            return new RGMeshViewHandle(this, index, generation);
         }
 
         private static unsafe bool SameCullingContext(MeshCullingContext a, MeshCullingContext b)
@@ -436,9 +457,11 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             tables.version.Retain();
             int index = m_Lists.Count;
+            int generation = NextHandleGeneration();
             m_ListKeys.Add(new int2(view, pass.index));
             m_Lists.Add(new MeshDrawListRecord
             {
+                generation = generation,
                 cache = cache,
                 backend = backend,
                 tables = tables,
@@ -459,7 +482,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
                 m_Lists[index] = record;
             }
-            return new RGMeshDrawListHandle(this, index, m_GraphGeneration);
+            return new RGMeshDrawListHandle(this, index, generation);
         }
 
         internal void SetReads(int index, in MeshDrawListReads reads)

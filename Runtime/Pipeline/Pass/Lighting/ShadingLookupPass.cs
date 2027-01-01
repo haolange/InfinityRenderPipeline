@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using InfinityTech.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -21,8 +22,35 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly InfinityRenderPipelineResources m_Resources;
         private readonly InfinityRenderPipelineAsset.Settings m_Settings;
         private readonly ShadingLookupTables m_Tables;
-        // One observer for the pipeline's lifetime; each record rewrites its fields before the graph queues it.
-        private readonly ShadingLookupProduction m_Production = new ShadingLookupProduction();
+        // One pooled observer per recorded pass in the current graph generation so multi-camera graphs never overwrite each other.
+        private readonly List<ShadingLookupProduction> m_Productions = new List<ShadingLookupProduction>(4);
+        private int m_ProductionCount;
+        private int m_LastGraphGeneration;
+
+        private ShadingLookupProduction AcquireProduction(bool generateLookup, bool generateProfiles)
+        {
+            int generation = m_RGBuilder.graphGeneration;
+            if (generation != m_LastGraphGeneration)
+            {
+                m_LastGraphGeneration = generation;
+                m_ProductionCount = 0;
+            }
+            ShadingLookupProduction observer;
+            if (m_ProductionCount == m_Productions.Count)
+            {
+                observer = new ShadingLookupProduction();
+                m_Productions.Add(observer);
+            }
+            else
+            {
+                observer = m_Productions[m_ProductionCount];
+            }
+            m_ProductionCount++;
+            observer.tables = m_Tables;
+            observer.generateLookup = generateLookup;
+            observer.generateProfiles = generateProfiles;
+            return observer;
+        }
 
         internal ShadingLookupPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings, ShadingLookupTables tables)
         {
@@ -82,10 +110,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             RGComputePassHandle<ShadingLookupPassData> passHandle = m_RGBuilder.AddComputePass<ShadingLookupPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeShadingLookup));
-            m_Production.tables = m_Tables;
-            m_Production.generateLookup = !lookupHit;
-            m_Production.generateProfiles = !profilesHit;
-            passHandle.SetQueueObserver(m_Production);
+            passHandle.SetQueueObserver(AcquireProduction(!lookupHit, !profilesHit));
             ref ShadingLookupPassData passData = ref passHandle.GetPassData();
             passData = default;
             passData.generateLookup = lookupHit ? 0 : 1;

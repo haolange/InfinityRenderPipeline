@@ -487,7 +487,15 @@ namespace InfinityTech.Rendering.Pipeline
                             }
                         }
 
-                        if ((frameScopeSucceeded || hasSurvivingCamera) && graph.passCount > 0)
+                        if (!frameScopeSucceeded && !hasSurvivingCamera)
+                        {
+                            IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
+                            for (int t = 0; t < frameTransactions.Length; ++t)
+                            {
+                                frameTransactions[t].GraphFailed(false);
+                            }
+                        }
+                        else if (graph.passCount > 0)
                         {
                             bool executeStarted = false;
                             try
@@ -757,11 +765,7 @@ namespace InfinityTech.Rendering.Pipeline
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 PipelineDiagnostics.AfterCamera(camera, false, exception);
 #endif
-                IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
-                for (int i = 0; i < frameTransactions.Length; ++i)
-                {
-                    frameTransactions[i].GraphFailed(false);
-                }
+                // Shared frame transactions stay alive for surviving scopes; if nothing survives RecordRG, Render() calls GraphFailed(false).
                 try
                 {
                     using (PipelineCpuMarkers.s_CameraEndRendering.Auto())

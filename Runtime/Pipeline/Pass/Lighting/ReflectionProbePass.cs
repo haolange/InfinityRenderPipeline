@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using InfinityTech.Core;
 using UnityEngine.Rendering;
@@ -83,14 +84,39 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly RGBuilder m_RGBuilder;
         private readonly InfinityRenderPipelineResources m_Resources;
         private readonly ReflectionProbeAtlas m_ReflectionProbeAtlas;
-        private readonly ReflectionProbeProduction m_ReflectionProbeProduction;
+        private readonly List<ReflectionProbeProduction> m_ReflectionProbeProductions = new List<ReflectionProbeProduction>(4);
+        private int m_ReflectionProbeProductionCount;
+        private int m_LastGraphGeneration;
 
         internal ReflectionProbePass(RGBuilder graph, InfinityRenderPipelineResources resources, ReflectionProbeAtlas reflectionProbeAtlas)
         {
             m_RGBuilder = graph;
             m_Resources = resources;
             m_ReflectionProbeAtlas = reflectionProbeAtlas;
-            m_ReflectionProbeProduction = new ReflectionProbeProduction { atlas = reflectionProbeAtlas };
+        }
+
+        private ReflectionProbeProduction AcquireReflectionProbeProduction(int batchIndex)
+        {
+            int generation = m_RGBuilder.graphGeneration;
+            if (generation != m_LastGraphGeneration)
+            {
+                m_LastGraphGeneration = generation;
+                m_ReflectionProbeProductionCount = 0;
+            }
+            ReflectionProbeProduction observer;
+            if (m_ReflectionProbeProductionCount == m_ReflectionProbeProductions.Count)
+            {
+                observer = new ReflectionProbeProduction();
+                m_ReflectionProbeProductions.Add(observer);
+            }
+            else
+            {
+                observer = m_ReflectionProbeProductions[m_ReflectionProbeProductionCount];
+            }
+            m_ReflectionProbeProductionCount++;
+            observer.atlas = m_ReflectionProbeAtlas;
+            observer.batchIndex = batchIndex;
+            return observer;
         }
 
         private struct ReflectionUploadPassData
@@ -119,11 +145,13 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle atlasHandle;
         }
 
-        private sealed class ReflectionProbeProduction : IRGPassQueueObserver
+        private sealed class ReflectionProbeProduction : IRGPassQueueObserver, IRGPassDiscardObserver
         {
             public ReflectionProbeAtlas atlas;
+            public int batchIndex;
             public void OnQueueFailed() { }
-            public void OnQueued() => atlas.MarkRecordedProduced();
+            public void OnQueued() => atlas.MarkBatchProduced(batchIndex);
+            public void OnDiscarded() => atlas.RequeueBatch(batchIndex);
         }
 
         internal void UploadReflectionData(ReflectionContext context)
@@ -149,7 +177,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle atlasHandle = m_RGBuilder.ImportTexture(m_ReflectionProbeAtlas.GetAtlas());
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.ReflectionProbeAtlas, atlasHandle);
 
-            if (m_ReflectionProbeAtlas.TakeUploads(out ProbeCubeUpload[] uploads, out int uploadCount))
+            if (m_ReflectionProbeAtlas.TakeUploads(out ProbeCubeUpload[] uploads, out int uploadCount, out int batchIndex))
             {
                 RGComputePassHandle<ReflectionProbeFilterPassData> passHandle = m_RGBuilder.AddComputePass<ReflectionProbeFilterPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeReflectionProbes));
                 ref ReflectionProbeFilterPassData passData = ref passHandle.GetPassData();
@@ -161,7 +189,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.mipCount = m_ReflectionProbeAtlas.MipCount;
                 passData.atlasHandle = passHandle.WriteTexture(atlasHandle);
                 passHandle.EnablePassCulling(false);
-                passHandle.SetQueueObserver(m_ReflectionProbeProduction);
+                passHandle.SetQueueObserver(AcquireReflectionProbeProduction(batchIndex));
                 passHandle.SetExecuteFunc((in ReflectionProbeFilterPassData passData, in RGComputeEncoder cmdEncoder) =>
                 {
                     int count = passData.uploadCount;

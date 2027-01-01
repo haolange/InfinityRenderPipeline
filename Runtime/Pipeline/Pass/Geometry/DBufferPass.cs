@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Experimental.Rendering;
@@ -83,7 +84,9 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly RGBuilder m_RGBuilder;
         private readonly InfinityRenderPipelineAsset.Settings m_Settings;
         private readonly DecalTextureArray m_Textures;
-        private readonly DecalTextureProduction m_TextureProduction;
+        private readonly List<DecalTextureProduction> m_TextureProductions = new List<DecalTextureProduction>(4);
+        private int m_TextureProductionCount;
+        private int m_LastGraphGeneration;
         private readonly Material m_CopyMaterial;
 
         internal DBufferPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings, DecalTextureArray textures)
@@ -91,13 +94,36 @@ namespace InfinityTech.Rendering.Pipeline
             m_RGBuilder = graph;
             m_Settings = settings;
             m_Textures = textures;
-            m_TextureProduction = new DecalTextureProduction { textures = textures };
             Shader copyShader = resources.shaders.decalTextureCopyShader;
             if (copyShader == null)
             {
                 throw new InvalidOperationException("The decal texture copy shader is not assigned.");
             }
             m_CopyMaterial = CoreUtils.CreateEngineMaterial(copyShader);
+        }
+
+        private DecalTextureProduction AcquireTextureProduction(int batchIndex)
+        {
+            int generation = m_RGBuilder.graphGeneration;
+            if (generation != m_LastGraphGeneration)
+            {
+                m_LastGraphGeneration = generation;
+                m_TextureProductionCount = 0;
+            }
+            DecalTextureProduction observer;
+            if (m_TextureProductionCount == m_TextureProductions.Count)
+            {
+                observer = new DecalTextureProduction();
+                m_TextureProductions.Add(observer);
+            }
+            else
+            {
+                observer = m_TextureProductions[m_TextureProductionCount];
+            }
+            m_TextureProductionCount++;
+            observer.textures = m_Textures;
+            observer.batchIndex = batchIndex;
+            return observer;
         }
 
         public void Dispose()
@@ -118,12 +144,14 @@ namespace InfinityTech.Rendering.Pipeline
             public Vector4 parameters;
         }
 
-        // The copies of one camera are produced once its last copy pass is queued.
-        private sealed class DecalTextureProduction : IRGPassQueueObserver
+        // The copies of one camera are produced once its last copy pass is queued, or requeued if its scope is discarded.
+        private sealed class DecalTextureProduction : IRGPassQueueObserver, IRGPassDiscardObserver
         {
             public DecalTextureArray textures;
+            public int batchIndex;
             public void OnQueueFailed() { }
-            public void OnQueued() => textures.MarkRecordedProduced();
+            public void OnQueued() => textures.MarkBatchProduced(batchIndex);
+            public void OnDiscarded() => textures.RequeueBatch(batchIndex);
         }
 
         private struct DBufferPassData
@@ -163,7 +191,7 @@ namespace InfinityTech.Rendering.Pipeline
                 RGTextureHandle arrayHandle = m_RGBuilder.ImportTexture(m_Textures.GetArray((EDecalTextureChannel)channel));
                 m_RGBuilder.scoper.RegisterTexture(DecalShaderIDs.DecalTextureArrays[channel], arrayHandle);
             }
-            if (!m_Textures.TakeUploads(out DecalTextureUpload[] uploads, out int uploadCount))
+            if (!m_Textures.TakeUploads(out DecalTextureUpload[] uploads, out int uploadCount, out int batchIndex))
             {
                 return;
             }
@@ -208,7 +236,7 @@ namespace InfinityTech.Rendering.Pipeline
             // Passes queue in order, so the last copy pass being queued means every copy of this camera is.
             if (recorded)
             {
-                lastPassHandle.SetQueueObserver(m_TextureProduction);
+                lastPassHandle.SetQueueObserver(AcquireTextureProduction(batchIndex));
             }
         }
 

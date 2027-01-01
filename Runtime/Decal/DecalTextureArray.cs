@@ -127,7 +127,7 @@ namespace InfinityTech.Rendering.Decal
         public void BeginFrame()
         {
             m_History.BeginFrame();
-            m_Uploads.Pending.Clear();
+            m_Uploads.BeginFrame();
         }
 
         // Resolution 0 or no slots disables the arrays. Changing either empties them.
@@ -283,10 +283,16 @@ namespace InfinityTech.Rendering.Decal
             return true;
         }
 
-        // Takes this camera's pending copies for its copy passes; the arrays keep them for its queue observer.
+        // Takes this camera's pending copies for its copy passes; each batch stays isolated until queued or discarded.
         public bool TakeUploads(out DecalTextureUpload[] uploads, out int count) => m_Uploads.Take(out uploads, out count);
 
+        public bool TakeUploads(out DecalTextureUpload[] uploads, out int count, out int batchIndex) => m_Uploads.Take(out uploads, out count, out batchIndex);
+
         public void MarkRecordedProduced() => m_Uploads.MarkRecordedProduced(m_Entries);
+
+        public void MarkBatchProduced(int batchIndex) => m_Uploads.MarkBatchProduced(batchIndex, m_Entries);
+
+        public void RequeueBatch(int batchIndex) => m_Uploads.RequeueBatch(batchIndex);
 
         public void GraphFailed(bool queueUncertain) => m_Uploads.GraphFailed(queueUncertain, m_Entries, m_Scratch);
 

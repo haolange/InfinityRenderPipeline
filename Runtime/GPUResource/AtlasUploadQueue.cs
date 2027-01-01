@@ -13,39 +13,71 @@ namespace InfinityTech.Rendering.GPUResource
     }
 
     /// <summary>
-    /// The copies an atlas queued this frame and the ones a camera's recording took: that camera's queue observer marks
-    /// them produced after recording (MarkRecordedProduced), a failed camera returns its reservations (DiscardUnproduced),
-    /// and the next camera's Take reuses the array, which grows by doubling.
+    /// The copies an atlas queued this frame and the batches recorded by each camera's pass: each batch keeps its own
+    /// upload array and count until its queue observer marks it produced (MarkBatchProduced) or a discarded scope returns
+    /// it to Pending (RequeueBatch). BeginFrame resets batch count so arrays reuse across frames without allocation.
     /// </summary>
     internal sealed class AtlasUploadQueue<TKey, TUpload> where TUpload : struct, IAtlasUpload<TKey>
     {
+        private struct Batch
+        {
+            public TUpload[] uploads;
+            public int count;
+        }
+
         private readonly List<TUpload> m_Pending = new List<TUpload>();
-        private TUpload[] m_Recorded;
-        private int m_RecordedCount;
+        private readonly List<Batch> m_Batches = new List<Batch>(4);
+        private int m_BatchCount;
 
         public List<TUpload> Pending => m_Pending;
 
-        public bool Take(out TUpload[] uploads, out int count)
+        public void BeginFrame()
+        {
+            m_Pending.Clear();
+            for (int i = 0; i < m_BatchCount; ++i)
+            {
+                Batch batch = m_Batches[i];
+                if (batch.uploads != null)
+                {
+                    Array.Clear(batch.uploads, 0, batch.count);
+                }
+                batch.count = 0;
+                m_Batches[i] = batch;
+            }
+            m_BatchCount = 0;
+        }
+
+        public bool Take(out TUpload[] uploads, out int count) => Take(out uploads, out count, out _);
+
+        public bool Take(out TUpload[] uploads, out int count, out int batchIndex)
         {
             count = m_Pending.Count;
             if (count == 0)
             {
                 uploads = null;
+                batchIndex = -1;
                 return false;
             }
-            if (m_Recorded == null || m_Recorded.Length < count)
+            if (m_BatchCount == m_Batches.Count)
             {
-                int capacity = m_Recorded == null ? 4 : m_Recorded.Length;
+                m_Batches.Add(default);
+            }
+            batchIndex = m_BatchCount++;
+            Batch batch = m_Batches[batchIndex];
+            if (batch.uploads == null || batch.uploads.Length < count)
+            {
+                int capacity = batch.uploads == null ? 4 : batch.uploads.Length;
                 while (capacity < count)
                 {
                     capacity *= 2;
                 }
-                m_Recorded = new TUpload[capacity];
+                batch.uploads = new TUpload[capacity];
             }
-            m_Pending.CopyTo(0, m_Recorded, 0, count);
+            m_Pending.CopyTo(0, batch.uploads, 0, count);
             m_Pending.Clear();
-            m_RecordedCount = count;
-            uploads = m_Recorded;
+            batch.count = count;
+            m_Batches[batchIndex] = batch;
+            uploads = batch.uploads;
             return true;
         }
 
@@ -53,8 +85,22 @@ namespace InfinityTech.Rendering.GPUResource
         // source was destroyed wrote nothing, so its region keeps an unproduced reservation.
         public void MarkRecordedProduced<TEntry>(Dictionary<TKey, TEntry> entries) where TEntry : struct, IAtlasEntry
         {
-            var recorded = new ReadOnlySpan<TUpload>(m_Recorded, 0, m_RecordedCount);
-            m_RecordedCount = 0;
+            if (m_BatchCount > 0)
+            {
+                MarkBatchProduced(m_BatchCount - 1, entries);
+            }
+        }
+
+        public void MarkBatchProduced<TEntry>(int batchIndex, Dictionary<TKey, TEntry> entries) where TEntry : struct, IAtlasEntry
+        {
+            if ((uint)batchIndex >= (uint)m_BatchCount)
+            {
+                return;
+            }
+            Batch batch = m_Batches[batchIndex];
+            var recorded = new ReadOnlySpan<TUpload>(batch.uploads, 0, batch.count);
+            batch.count = 0;
+            m_Batches[batchIndex] = batch;
             foreach (TUpload upload in recorded)
             {
                 if (upload.Source != null)
@@ -62,6 +108,22 @@ namespace InfinityTech.Rendering.GPUResource
                     AtlasContentTable.MarkProduced(entries, upload.Key);
                 }
             }
+        }
+
+        // Returns a discarded pass's uploads to Pending so a later camera of the same frame still copies them.
+        public void RequeueBatch(int batchIndex)
+        {
+            if ((uint)batchIndex >= (uint)m_BatchCount)
+            {
+                return;
+            }
+            Batch batch = m_Batches[batchIndex];
+            for (int i = 0; i < batch.count; ++i)
+            {
+                m_Pending.Add(batch.uploads[i]);
+            }
+            batch.count = 0;
+            m_Batches[batchIndex] = batch;
         }
 
         // An atlas is written in place. After a queue failure an accepted copy may still write its region, so the pending

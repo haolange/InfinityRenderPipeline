@@ -367,9 +367,21 @@ namespace InfinityTech.Rendering.RenderGraph
             Exception failure = null;
             for (int i = m_PassList.Count - 1; i >= record.passStart; --i)
             {
+                IRGPass pass = m_PassList[i];
                 try
                 {
-                    m_PassList[i].Release(m_ObjectPool);
+                    if (pass.queueObserver is IRGPassDiscardObserver discardObserver)
+                    {
+                        discardObserver.OnDiscarded();
+                    }
+                }
+                catch (Exception error)
+                {
+                    CaptureRollbackFailure(ref failure, error);
+                }
+                try
+                {
+                    pass.Release(m_ObjectPool);
                 }
                 catch (Exception error)
                 {
@@ -379,9 +391,21 @@ namespace InfinityTech.Rendering.RenderGraph
             }
             for (int i = m_DeclaredPasses.Count - 1; i >= record.declaredPassStart; --i)
             {
+                IRGPass pass = m_DeclaredPasses[i];
                 try
                 {
-                    m_DeclaredPasses[i].Release(m_ObjectPool);
+                    if (pass.queueObserver is IRGPassDiscardObserver discardObserver)
+                    {
+                        discardObserver.OnDiscarded();
+                    }
+                }
+                catch (Exception error)
+                {
+                    CaptureRollbackFailure(ref failure, error);
+                }
+                try
+                {
+                    pass.Release(m_ObjectPool);
                 }
                 catch (Exception error)
                 {
@@ -898,7 +922,7 @@ namespace InfinityTech.Rendering.RenderGraph
         internal void Compile()
         {
             m_QueueSubmissionFailed = false;
-            using (RGCpuMarkers.s_ExecutePrepare.Auto())
+            using (RGCpuMarkers.s_CompilePrepare.Auto())
             {
                 m_Resources.BeginRender();
             }

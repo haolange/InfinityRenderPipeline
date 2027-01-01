@@ -44,6 +44,7 @@ namespace InfinityTech.Rendering.RenderGraph
     internal struct RGRendererListRecord
     {
         public ERGRendererListKind kind;
+        public int generation;
         public RendererListParams parameters;
         public ShadowDrawingSettings shadowSettings;
         public List<int> consumerPassIndices;
@@ -84,6 +85,19 @@ namespace InfinityTech.Rendering.RenderGraph
         private readonly int m_ContextId;
         private readonly List<RGRendererListRecord> m_Records = new List<RGRendererListRecord>(16);
         private int m_GraphGeneration = 1;
+        private int m_NextRecordGeneration = 1;
+
+        private int NextRecordGeneration()
+        {
+            unchecked
+            {
+                if (++m_NextRecordGeneration == 0)
+                {
+                    m_NextRecordGeneration = 1;
+                }
+            }
+            return m_NextRecordGeneration;
+        }
 
         private readonly Stack<List<int>> m_Consumers = new Stack<List<int>>();
         private List<int> RentConsumers() => m_Consumers.Count > 0 ? m_Consumers.Pop() : new List<int>(4);
@@ -110,37 +124,41 @@ namespace InfinityTech.Rendering.RenderGraph
         public bool IsLive(in RGRendererListHandle listHandle)
         {
             return listHandle.contextId == m_ContextId
-                && listHandle.generation == m_GraphGeneration
                 && listHandle.index >= 0
-                && listHandle.index < m_Records.Count;
+                && listHandle.index < m_Records.Count
+                && m_Records[listHandle.index].generation == listHandle.generation;
         }
 
         public RGRendererListHandle Declare(in RendererListParams parameters)
         {
             int index = m_Records.Count;
+            int generation = NextRecordGeneration();
             m_Records.Add(new RGRendererListRecord
             {
                 kind = ERGRendererListKind.Renderers,
+                generation = generation,
                 parameters = parameters,
                 consumerPassIndices = RentConsumers(),
                 state = ERGRendererListCompileState.Declared,
                 created = RendererList.nullRendererList
             });
-            return new RGRendererListHandle(m_ContextId, index, m_GraphGeneration);
+            return new RGRendererListHandle(m_ContextId, index, generation);
         }
 
         public RGRendererListHandle DeclareShadow(in ShadowDrawingSettings settings)
         {
             int index = m_Records.Count;
+            int generation = NextRecordGeneration();
             m_Records.Add(new RGRendererListRecord
             {
                 kind = ERGRendererListKind.Shadow,
+                generation = generation,
                 shadowSettings = settings,
                 consumerPassIndices = RentConsumers(),
                 state = ERGRendererListCompileState.Declared,
                 created = RendererList.nullRendererList
             });
-            return new RGRendererListHandle(m_ContextId, index, m_GraphGeneration);
+            return new RGRendererListHandle(m_ContextId, index, generation);
         }
 
         public ERGRendererListCompileState GetState(in RGRendererListHandle listHandle)

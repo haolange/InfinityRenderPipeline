@@ -1481,11 +1481,13 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Assert.AreNotSame(version1, version2);
 
                     int scope2Id;
+                    RGMeshViewHandle view2Handle;
+                    RGMeshDrawListHandle list2Handle;
                     using (RGScopeHandle scope2 = graph.BeginScope(new ProfilingSampler("Scope2")))
                     {
                         scope2Id = scope2.id;
-                        RGMeshViewHandle view2Handle = View(graph, MeshTestUtility.CameraContext(new float3(2, 0, 0)));
-                        graph.CreateMeshDrawList(view2Handle, InfinityMeshPasses.GBuffer);
+                        view2Handle = View(graph, MeshTestUtility.CameraContext(new float3(2, 0, 0)));
+                        list2Handle = graph.CreateMeshDrawList(view2Handle, InfinityMeshPasses.GBuffer);
                         Assert.IsTrue(registry.scheduledVersions.Contains(version2));
                         Assert.AreEqual(2, registry.scheduledVersionOrder.Count);
                     }
@@ -1498,7 +1500,13 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     using (graph.BeginScope(new ProfilingSampler("Scope3")))
                     {
                         RGMeshViewHandle view3Handle = View(graph, MeshTestUtility.CameraContext(new float3(4, 0, 0)));
-                        graph.CreateMeshDrawList(view3Handle, InfinityMeshPasses.GBuffer);
+                        RGMeshDrawListHandle list3Handle = graph.CreateMeshDrawList(view3Handle, InfinityMeshPasses.GBuffer);
+                        Assert.AreEqual(view2Handle.index, view3Handle.index, "Replacement view reuses the truncated slot.");
+                        Assert.AreEqual(list2Handle.index, list3Handle.index, "Replacement draw list reuses the truncated slot.");
+                        Assert.IsFalse(registry.IsLive(view2Handle), "Discarded view handle must stay stale after slot reuse.");
+                        Assert.IsFalse(registry.IsLive(list2Handle), "Discarded draw-list handle must stay stale after slot reuse.");
+                        Assert.IsTrue(registry.IsLive(view3Handle));
+                        Assert.IsTrue(registry.IsLive(list3Handle));
                         Assert.IsTrue(registry.scheduledVersions.Contains(version2), "A later scope must be able to re-record the rolled-back version.");
                         Assert.AreEqual(2, registry.scheduledVersionOrder.Count);
                     }
