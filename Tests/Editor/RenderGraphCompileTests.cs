@@ -1623,6 +1623,68 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        [Test]
+        public void UpdateResource_ShiftingOwnershipAcrossPasses_AllocatesNoManagedMemory()
+        {
+            var graph = Graph();
+            try
+            {
+                const int resourceCount = 24;
+                var handles = new RGTextureHandle[resourceCount];
+                for (int i = 0; i < resourceCount; ++i)
+                {
+                    handles[i] = graph.CreateTexture(Color("Res" + i));
+                }
+                {
+                    RGComputePassHandle<PassData> passAHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PassA"));
+                    passAHandle.EnablePassCulling(false);
+                    for (int i = 0; i < resourceCount; ++i) passAHandle.WriteTexture(handles[i]);
+                    passAHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passBHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PassB"));
+                    passBHandle.EnablePassCulling(false);
+                    passBHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                Compile(graph);
+                for (int t = 0; t < (int)ERGResourceType.Max; ++t)
+                {
+                    Assert.GreaterOrEqual(graph.CompiledPass(1).resourceCreateList[t].Capacity, 32);
+                    Assert.GreaterOrEqual(graph.CompiledPass(1).resourceReleaseList[t].Capacity, 32);
+                }
+
+                // Shift ownership from PassA to PassB (simulating camera movement changing active writers/readers).
+                graph.ClearRecordedGraph();
+                for (int i = 0; i < resourceCount; ++i)
+                {
+                    handles[i] = graph.CreateTexture(Color("Res" + i));
+                }
+                {
+                    RGComputePassHandle<PassData> passAHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PassA"));
+                    passAHandle.EnablePassCulling(false);
+                    passAHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passBHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PassB"));
+                    passBHandle.EnablePassCulling(false);
+                    for (int i = 0; i < resourceCount; ++i) passBHandle.WriteTexture(handles[i]);
+                    passBHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                var runLiveness = typeof(RGBuilder).GetMethod("RunLiveness", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var updateResource = (Action)Delegate.CreateDelegate(typeof(Action), graph,
+                    typeof(RGBuilder).GetMethod("UpdateResource", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance));
+                runLiveness.Invoke(graph, null);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                updateResource();
+                long after = GC.GetAllocatedBytesForCurrentThread();
+                Assert.AreEqual(before, after, "UpdateResource must not grow backing lists when ownership shifts across passes.");
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
         private static bool HasSampler(System.Collections.Generic.List<ProfilingSampler> samples, ProfilingSampler sampler)
         {
             if (samples == null) return false;

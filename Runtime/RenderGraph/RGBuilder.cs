@@ -47,6 +47,8 @@ namespace InfinityTech.Rendering.RenderGraph
         public List<ProfilingSampler> subpassBeginSamples;
         public List<ProfilingSampler> subpassEndSamples;
 
+        private const int DefaultResourceListCapacity = 32;
+
         public void Reset(IRGPass pass, bool asyncComputeSupported)
         {
             this.pass = pass;
@@ -59,8 +61,10 @@ namespace InfinityTech.Rendering.RenderGraph
                 resourceReleaseList = new List<int>[resourceTypeCount];
                 for (int i = 0; i < resourceTypeCount; ++i)
                 {
-                    resourceCreateList[i] = new List<int>();
-                    resourceReleaseList[i] = new List<int>();
+                    // Pre-size per-pass create/release lists so shifting first-write / last-use ownership
+                    // as the camera moves does not trigger lazy 0->4->8->16->32 backing-array growth (R17).
+                    resourceCreateList[i] = new List<int>(DefaultResourceListCapacity);
+                    resourceReleaseList[i] = new List<int>(DefaultResourceListCapacity);
                 }
             }
 
