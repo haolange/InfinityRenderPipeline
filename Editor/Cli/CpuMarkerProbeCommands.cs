@@ -115,7 +115,7 @@ namespace InfinityTech.Rendering.Editor
         private readonly long[] m_TimeNs;
         private readonly long[] m_Calls;
         private readonly long[] m_CoverageTimeNs;
-        private static readonly string[] s_ParentNames = { "Inl_RecordRG", "Inl_ExecuteRG", "Camera.ProcessLights", "Mesh.UpdateResidency" };
+        private static readonly string[] s_ParentNames = { "Inl_RecordRG", "Inl_CompileRG", "Inl_ExecuteRG", "Camera.ProcessLights", "Mesh.UpdateResidency" };
         private readonly int[] m_TableParents;
         private readonly long[] m_ParentTimeNs;
         private readonly long[] m_ParentCalls;
@@ -184,7 +184,7 @@ namespace InfinityTech.Rendering.Editor
             m_WindowAllocations = new long[WindowCount * s_CameraTypeBuckets.Length];
             m_WindowSubmitAllocations = new long[WindowCount * s_CameraTypeBuckets.Length];
             m_WindowFrames = new int[WindowCount * s_CameraTypeBuckets.Length];
-            m_Parents = new[] { Inline(EPipelineProfileId.RecordRG), Inline(EPipelineProfileId.ExecuteRG) };
+            m_Parents = new[] { Inline(EPipelineProfileId.RecordRG), Inline(EPipelineProfileId.CompileRG), Inline(EPipelineProfileId.ExecuteRG) };
             m_TableParents = new int[s_ParentNames.Length - m_Parents.Length];
             for (int i = 0; i < m_TableParents.Length; ++i)
             {
@@ -397,19 +397,23 @@ namespace InfinityTech.Rendering.Editor
             {
                 return 0;
             }
-            if (name.StartsWith("RG.Compile.", StringComparison.Ordinal) || name == "RG.Execute.Prepare" || name == "RG.Execute.RendererLists"
-                || name == "RG.Execute.Submit" || name == "RG.Execute.Clear")
+            if (name.StartsWith("RG.Compile.", StringComparison.Ordinal))
             {
                 return 1;
+            }
+            if (name == "RG.Execute.Prepare" || name == "RG.Execute.RendererLists"
+                || name == "RG.Execute.Submit" || name == "RG.Execute.Clear")
+            {
+                return 2;
             }
             if ((name.StartsWith("Shadow.", StringComparison.Ordinal) && name != "Shadow.CasterQuery")
                 || (name.StartsWith("Light.", StringComparison.Ordinal) && name != "Light.TileRect"))
             {
-                return 2;
+                return 3;
             }
             if (name == "Mesh.ResidencyGate")
             {
-                return 3;
+                return 4;
             }
             return -1;
         }
@@ -716,7 +720,7 @@ namespace InfinityTech.Rendering.Editor
             for (int i = 0; i < path.Count; ++i)
             {
                 string name = path[i];
-                if (name == "Inl_RecordRG" || name == "Inl_ExecuteRG" || name.StartsWith("Record.", StringComparison.Ordinal) || name.StartsWith("RG.", StringComparison.Ordinal))
+                if (name == "Inl_RecordRG" || name == "Inl_CompileRG" || name == "Inl_ExecuteRG" || name.StartsWith("Record.", StringComparison.Ordinal) || name.StartsWith("RG.", StringComparison.Ordinal))
                 {
                     return true;
                 }

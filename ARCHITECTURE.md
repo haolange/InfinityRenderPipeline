@@ -275,13 +275,13 @@ These passes run outside native render passes:
 - A full-screen raster pass draws one procedural triangle: `DrawProcedural(identity, material, pass, Triangles, 3)` with the vertex position from `SV_VertexID` (`Shaders/Library/FullScreenTriangle.hlsl`). `IRasterCommands` has no mesh draw and the package has no full-screen mesh.
 - A color-only target uses the color-only `SetRenderTarget` overload; an empty depth identifier is never put in a `RenderTargetBinding`.
 - Attachment Load is a read. Depth that a later effect or capture consumes is stored.
-- Frame Debugger 根即整帧，`FrameScope` 仅标识图。`GlobalIllumination` 与 Camera 平级。共享更新随可见性按需补充、同版复用。
+- Frame Debugger 根即整帧，整帧统一编译与执行（`Frame` 标识图）。`GlobalIllumination` 与 Camera 平级。共享更新随可见性按需补充、同版复用。
 - 多 Pass 功能用 `graph.Profile` 和 `EFeatureProfileId` 名词分组，单 Pass 直列。`Add*Pass`、`Declare*Pass` 自带标记。`PipelineProfiles` 将稳定 ID 映射为局部名，保留 RG 类型前缀（Transfer 用 Copy/Upload），省父级、留对象与算法。Stage 用 `encoder.Profile`，嵌套用 `encoder.Group`，沿用 Unity 绘制域。
 - `RGProfiles` 按父级与局部 Sampler 引用缓存 Feature/Pass/Stage，仅注册时构造路径。同路径跨相机累计，异父同名分开。Profiler 与图导出用全路径，单独重放用局部名。Unity 同名 Marker 共享，Profiler 或计时同时开启时优先全路径。`Pass Sum` 只加已注册 Pass，队列可重叠。
 - 编译按存活 Pass 的连续区间、队列与原生边界拆分，按嵌套进入、逆序退出，失败补关并保留原异常和事务。标记不影响调度和裁剪。非开发 Player 跳过空采样器。
 - `CommandBufferPool.Get()` 留空。Camera 和图外工作用 `ProfilingScope(cmd, sampler)` 同记 CPU Inline 与命令流，上传可无叶事件。纯 CPU 用无 cmd 的 Scope 或静态只读 ProfilerMarker，禁同名字符串 Sample。
 - CPU 用 `域.操作`。Frame、Scene 管帧与场景，Camera 从相机内的 BeginState 开始。Light、Shadow、Mesh 各计本域，探针、贴花与解析阴影独立于灯光。
-- 帧图和相机图共用 `RecordRG`、`ExecuteRG`。录制用 `Record.*`，上传和绘制分开。编译、执行用 `RG.Compile.*`、`RG.Execute.*`。`Frame.NativeSubmit` 仅计最终 Submit。CPU 统计在 EndFrame 读闭合样本，覆盖率只加直接子项。
+- 整帧共用一次 `RecordRG`、`CompileRG`、`ExecuteRG`。录制用 `Record.*`，上传和绘制分开。编译、执行用 `RG.Compile.*`、`RG.Execute.*`。`Frame.NativeSubmit` 仅计最终 Submit。CPU 统计在 EndFrame 读闭合样本，覆盖率只加直接子项。
 - Native Group 按并发高水位保留，清图归零有效数量。Scope 按最终 Pass 索引有序插入并去重。
 - RAW, WAR and WAW hazards compile on the effective queue, gated by device async-compute and fence support. An async-queue fence is never queried as a CPU completion signal on a Metal device that does not support it.
 - Native submit, queueing the final fence and accepting the frame transaction are three results. A fence that was never queued acknowledges no work.

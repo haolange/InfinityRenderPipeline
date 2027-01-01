@@ -462,6 +462,22 @@ namespace InfinityTech.Rendering.RenderGraph
                 passCompileInfo.completionFence = graphContext.cmdBuffer.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation, SynchronisationStageFlags.AllGPUOperations);
         }
 
+        // A ResourceReuseFence promises both the cross-queue sync fence and the CPU completion fence.
+        // Sync-only passes (needGraphicsFence without needResourceFence) construct only fence, never completionFence.
+        internal static InfinityTech.Rendering.GPUResource.ResourceReuseFence BuildPassReuseFence(in RGPassCompileInfo info)
+        {
+            bool hasResourceFence = info.needGraphicsFence && info.needResourceFence;
+            return new InfinityTech.Rendering.GPUResource.ResourceReuseFence
+            {
+                hasGraphics = !info.enableAsyncCompute && hasResourceFence,
+                hasCompute = info.enableAsyncCompute && hasResourceFence,
+                graphics = hasResourceFence ? info.fence : default,
+                compute = hasResourceFence ? info.fence : default,
+                graphicsCompletion = hasResourceFence ? info.completionFence : default,
+                computeCompletion = hasResourceFence ? info.completionFence : default
+            };
+        }
+
         private void ReleasePassResources(ref RGPassCompileInfo passCompileInfo)
         {
             foreach (int buffer in passCompileInfo.resourceReleaseList[(int)ERGResourceType.Buffer])
@@ -523,6 +539,7 @@ namespace InfinityTech.Rendering.RenderGraph
         {
             CommandBuffer graphicsCommands = graphContext.cmdBuffer;
             bool hasQueuedAsync = false;
+            bool needsAsyncEntryFence = true;
             GraphicsFence lastAsyncFence = default;
             System.Runtime.ExceptionServices.ExceptionDispatchInfo failure = null;
             try
@@ -548,8 +565,16 @@ namespace InfinityTech.Rendering.RenderGraph
                         }
                         segmentEnd++;
                     }
-                    ExecuteSegment(ref graphContext, graphicsCommands, passIndex, segmentEnd, ref hasQueuedAsync, ref lastAsyncFence);
+                    ExecuteSegment(ref graphContext, graphicsCommands, passIndex, segmentEnd, ref hasQueuedAsync, ref needsAsyncEntryFence, ref lastAsyncFence);
                     passIndex = segmentEnd;
+                }
+                for (int scopeIndex = 0; scopeIndex < m_ScopeRecords.Count; ++scopeIndex)
+                {
+                    if (!m_ScopeRecords[scopeIndex].discarded && !m_ScopeRecords[scopeIndex].completed
+                        && scopeIndex < m_ScopeRemainingPasses.Length && m_ScopeRemainingPasses[scopeIndex] == 0)
+                    {
+                        MarkScopeCompleted(scopeIndex, true);
+                    }
                 }
             }
             catch (Exception error)
@@ -588,7 +613,7 @@ namespace InfinityTech.Rendering.RenderGraph
             failure?.Throw();
         }
 
-        private void ExecuteSegment(ref RGContext graphContext, CommandBuffer graphicsCommands, int first, int end, ref bool hasQueuedAsync, ref GraphicsFence lastAsyncFence)
+        private void ExecuteSegment(ref RGContext graphContext, CommandBuffer graphicsCommands, int first, int end, ref bool hasQueuedAsync, ref bool needsAsyncEntryFence, ref GraphicsFence lastAsyncFence)
         {
             ref RGPassCompileInfo firstInfo = ref m_PassCompileInfos[first];
             bool async = firstInfo.enableAsyncCompute;
@@ -603,7 +628,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     asyncCommands.SetExecutionFlags(CommandBufferExecutionFlags.AsyncCompute);
                     commands = asyncCommands;
                     graphContext.cmdBuffer = asyncCommands;
-                    if (!hasQueuedAsync)
+                    if (needsAsyncEntryFence)
                     {
                         GraphicsFence entryFence = graphicsCommands.CreateAsyncGraphicsFence();
                         asyncCommands.WaitOnAsyncGraphicsFence(entryFence);
@@ -621,6 +646,22 @@ namespace InfinityTech.Rendering.RenderGraph
                     if (info.culled)
                     {
                         continue;
+                    }
+                    if (!async && info.pass.hasBeforeGraphicsExecute)
+                    {
+                        if (m_SegmentPasses.Count > 0)
+                        {
+                            QueueAcceptedPasses(ref graphContext, graphicsCommands, asyncCommands, false, m_SegmentPasses, ref hasQueuedAsync, ref needsAsyncEntryFence, ref lastAsyncFence);
+                            m_SegmentPasses.Clear();
+                        }
+                        else if (graphicsCommands.sizeInBytes != 0)
+                        {
+                            QueueGraphics(graphContext.scriptableRenderContext, graphicsCommands);
+                            graphicsCommands.Clear();
+                        }
+                        info.pass.ExecuteBeforeGraphics(graphContext.scriptableRenderContext);
+                        // Subsequent async passes in this scope may read global uniforms uploaded by the preamble.
+                        needsAsyncEntryFence = true;
                     }
                     bool nativeGrouped = info.pass.passType == EPassType.Raster && info.pass.enableNativeRenderPass && info.mergeGroup >= 0;
                     BeginSamples(info.beginSamples, graphContext.cmdBuffer);
@@ -705,7 +746,7 @@ namespace InfinityTech.Rendering.RenderGraph
                         // Passes that already finished stay queued. The failing pass has not been accepted.
                         try
                         {
-                            QueueAcceptedPasses(ref graphContext, graphicsCommands, asyncCommands, async, m_SegmentPasses, ref hasQueuedAsync, ref lastAsyncFence);
+                            QueueAcceptedPasses(ref graphContext, graphicsCommands, asyncCommands, async, m_SegmentPasses, ref hasQueuedAsync, ref needsAsyncEntryFence, ref lastAsyncFence);
                         }
                         catch (Exception queueError)
                         {
@@ -719,13 +760,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     bool groupedNative = info.pass.passType == EPassType.Raster && info.pass.enableNativeRenderPass && info.mergeGroup >= 0;
                     if (!groupedNative || info.mergeLast)
                     {
-                        var useFence = new InfinityTech.Rendering.GPUResource.ResourceReuseFence
-                        {
-                            hasGraphics = !info.enableAsyncCompute && info.needGraphicsFence,
-                            hasCompute = info.enableAsyncCompute && info.needGraphicsFence,
-                            graphics = info.fence, compute = info.fence,
-                            graphicsCompletion = info.completionFence, computeCompletion = info.completionFence
-                        };
+                        var useFence = BuildPassReuseFence(in info);
                         if (groupedNative)
                         {
                             RGNativePassGroup group = m_NativeGroups[info.mergeGroup];
@@ -742,7 +777,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                 }
 
-                QueueAcceptedPasses(ref graphContext, graphicsCommands, asyncCommands, async, m_SegmentPasses, ref hasQueuedAsync, ref lastAsyncFence);
+                QueueAcceptedPasses(ref graphContext, graphicsCommands, asyncCommands, async, m_SegmentPasses, ref hasQueuedAsync, ref needsAsyncEntryFence, ref lastAsyncFence);
             }
             finally
             {
@@ -755,7 +790,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        private void QueueAcceptedPasses(ref RGContext graphContext, CommandBuffer graphicsCommands, CommandBuffer asyncCommands, bool async, List<int> passes, ref bool hasQueuedAsync, ref GraphicsFence lastAsyncFence)
+        private void QueueAcceptedPasses(ref RGContext graphContext, CommandBuffer graphicsCommands, CommandBuffer asyncCommands, bool async, List<int> passes, ref bool hasQueuedAsync, ref bool needsAsyncEntryFence, ref GraphicsFence lastAsyncFence)
         {
             if (passes.Count == 0)
             {
@@ -783,10 +818,11 @@ namespace InfinityTech.Rendering.RenderGraph
                 {
                     completion = asyncCommands.CreateAsyncGraphicsFence();
                 }
-                if (!hasQueuedAsync)
+                if (needsAsyncEntryFence)
                 {
                     QueueGraphics(graphContext.scriptableRenderContext, graphicsCommands);
                     graphicsCommands.Clear();
+                    needsAsyncEntryFence = false;
                 }
                 try
                 {
@@ -831,6 +867,31 @@ namespace InfinityTech.Rendering.RenderGraph
                 using (RGCpuMarkers.s_ExecuteRelease.Auto())
                 {
                     ReleasePassResources(ref m_PassCompileInfos[passes[i]]);
+                }
+            }
+            CompleteQueuedScopes(passes);
+        }
+
+        private void CompleteQueuedScopes(List<int> passes)
+        {
+            if (m_ScopeRemainingPasses.Length < m_ScopeRecords.Count)
+            {
+                return;
+            }
+            for (int i = 0; i < passes.Count; ++i)
+            {
+                int cursor = m_PassCompileInfos[passes[i]].pass.scopeId;
+                while (cursor >= 0 && cursor < m_ScopeRecords.Count)
+                {
+                    if (m_ScopeRemainingPasses[cursor] > 0 && --m_ScopeRemainingPasses[cursor] == 0)
+                    {
+                        MarkScopeCompleted(cursor, true);
+                    }
+                    if (cursor == 0)
+                    {
+                        break;
+                    }
+                    cursor = m_ScopeRecords[cursor].parentScopeId.value;
                 }
             }
         }

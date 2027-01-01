@@ -181,5 +181,60 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 pool.Dispose();
             }
         }
+
+        [Test]
+        public void TakeUploads_IsolatesMultipleBatchesPerFrame_AndRequeuesDiscardedBatch()
+        {
+            var pool = new ResourcePool();
+            var atlas = new LightCookieAtlas(pool);
+            Texture2D texA = new Texture2D(4, 4, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            Texture2D texB = new Texture2D(4, 4, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                atlas.Configure(256, 128);
+                var keyA = new CookieKey(11, ECookieLayout.Projected);
+                var keyB = new CookieKey(12, ECookieLayout.Projected);
+                atlas.BeginFrame();
+
+                Assert.IsTrue(atlas.Acquire(texA, ECookieLayout.Projected, ECookieChannels.RGB, 11, 1, 64, 64, 1, out _));
+                Assert.IsTrue(atlas.TakeUploads(out CookieUpload[] batchAUploads, out int batchACount, out int batchA));
+                Assert.AreEqual(1, batchACount);
+
+                Assert.IsTrue(atlas.Acquire(texB, ECookieLayout.Projected, ECookieChannels.RGB, 12, 1, 64, 64, 1, out _));
+                Assert.IsTrue(atlas.TakeUploads(out CookieUpload[] batchBUploads, out int batchBCount, out int batchB));
+                Assert.AreEqual(1, batchBCount);
+
+                Assert.AreNotEqual(batchA, batchB);
+                Assert.AreNotSame(batchAUploads, batchBUploads);
+                Assert.AreEqual(keyA, batchAUploads[0].key, "A second TakeUploads in the same frame must not overwrite the first batch.");
+                Assert.AreEqual(keyB, batchBUploads[0].key);
+
+                atlas.RequeueBatch(batchB);
+                Assert.IsTrue(atlas.TakeUploads(out CookieUpload[] retryUploads, out int retryCount, out _));
+                Assert.AreEqual(1, retryCount);
+                Assert.AreEqual(keyB, retryUploads[0].key);
+
+                atlas.MarkBatchProduced(batchA);
+                atlas.CommitFrame();
+                Assert.IsTrue(atlas.IsValid(keyA));
+                Assert.IsFalse(atlas.IsValid(keyB), "Unqueued requeued batch must not commit.");
+
+                atlas.BeginFrame();
+                Assert.IsTrue(atlas.Acquire(texB, ECookieLayout.Projected, ECookieChannels.RGB, 12, 1, 64, 64, 2, out _));
+                Assert.IsTrue(atlas.TakeUploads(out CookieUpload[] nextFrameUploads, out int nextFrameCount, out int nextFrameBatch));
+                Assert.AreEqual(1, nextFrameCount);
+                Assert.AreEqual(keyB, nextFrameUploads[0].key);
+                atlas.MarkBatchProduced(nextFrameBatch);
+                atlas.CommitFrame();
+                Assert.IsTrue(atlas.IsValid(keyB));
+            }
+            finally
+            {
+                atlas.Dispose();
+                pool.Dispose();
+                UnityEngine.Object.DestroyImmediate(texA);
+                UnityEngine.Object.DestroyImmediate(texB);
+            }
+        }
     }
 }

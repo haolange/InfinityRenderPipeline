@@ -1513,6 +1513,178 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        [Test]
+        public void BuildPassReuseFence_OmitsQueueFlagsWhenCompletionFenceIsAbsent()
+        {
+            foreach (bool asyncCompute in new[] { false, true })
+            {
+                var syncOnly = new RGPassCompileInfo
+                {
+                    enableAsyncCompute = asyncCompute,
+                    needGraphicsFence = true,
+                    needResourceFence = false
+                };
+                ResourceReuseFence syncFence = RGBuilder.BuildPassReuseFence(in syncOnly);
+                Assert.IsFalse(syncFence.hasGraphics, "Sync-only pass has no CPU completion fence; hasGraphics must be false.");
+                Assert.IsFalse(syncFence.hasCompute, "Sync-only pass has no CPU completion fence; hasCompute must be false.");
+                Assert.IsTrue(syncFence.passed, "Querying passed on a sync-only reuse fence must not validate default(GraphicsFence).");
+
+                var withResourceFence = new RGPassCompileInfo
+                {
+                    enableAsyncCompute = asyncCompute,
+                    needGraphicsFence = true,
+                    needResourceFence = true
+                };
+                ResourceReuseFence resourceFence = RGBuilder.BuildPassReuseFence(in withResourceFence);
+                Assert.AreEqual(!asyncCompute, resourceFence.hasGraphics);
+                Assert.AreEqual(asyncCompute, resourceFence.hasCompute);
+            }
+        }
+
+        [Test]
+        public void GetResourceReuseFence_ThrowsWhenLastQueueUseLacksResourceFence()
+        {
+            var graph = Graph();
+            try
+            {
+                RGTextureHandle targetHandle = graph.CreateTexture(Color("MissingFence"));
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("Writer"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.WriteTexture(targetHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                Compile(graph);
+
+                var resourceInfos = (DynamicArray<RGResourceCompileInfo>[])typeof(RGBuilder)
+                    .GetField("m_ResourcesCompileInfos", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    .GetValue(graph);
+                ref RGResourceCompileInfo resourceInfo = ref resourceInfos[(int)ERGResourceType.Texture][targetHandle.handle.index];
+                resourceInfo.lastGraphicsUse = 0;
+
+                Assert.Throws<InvalidOperationException>(() => graph.GetResourceReuseFence(ERGResourceType.Texture, targetHandle.handle.index));
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
+        [Test]
+        public void ConformGroupsToSegments_SplitsAcrossNonNativePassInRange()
+        {
+            var graph = Graph();
+            try
+            {
+                RGTextureHandle colorHandle = graph.CreateTexture(Color("Target"));
+                for (int i = 0; i < 3; ++i)
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("Pass" + i));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.SetColorAttachment(colorHandle, 0, i == 0 ? RenderBufferLoadAction.Clear : RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+                    if (i == 1)
+                    {
+                        passHandle.EnableNativeRenderPass(false);
+                    }
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+                Compile(graph);
+
+                var passInfos = (DynamicArray<RGPassCompileInfo>)typeof(RGBuilder)
+                    .GetField("m_PassCompileInfos", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    .GetValue(graph);
+                var ranges = (System.Collections.Generic.List<(int first, int last)>)typeof(RGBuilder)
+                    .GetField("m_SegmentRanges", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    .GetValue(graph);
+
+                // Rebuild directly from a single range (0, 2) containing the non-native middle pass 1,
+                // verifying pass 0 and pass 2 split into separate groups and stale flags on pass 1 clear.
+                passInfos[0].segment = 0;
+                passInfos[1].segment = 0;
+                passInfos[2].segment = 0;
+                passInfos[1].mergeFirst = true;
+                passInfos[1].mergeLast = true;
+                passInfos[1].subpass = 2;
+                ranges.Clear();
+                ranges.Add((0, 2));
+                typeof(RGBuilder).GetMethod("RebuildNativeGroupsFromRanges", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    .Invoke(graph, null);
+
+                Assert.AreEqual(0, graph.CompiledPass(0).mergeGroup);
+                Assert.AreEqual(-1, graph.CompiledPass(1).mergeGroup);
+                Assert.IsFalse(graph.CompiledPass(1).mergeFirst);
+                Assert.IsFalse(graph.CompiledPass(1).mergeLast);
+                Assert.AreEqual(0, graph.CompiledPass(1).subpass);
+                Assert.AreEqual(1, graph.CompiledPass(2).mergeGroup);
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
+        [Test]
+        public void UpdateResource_ShiftingOwnershipAcrossPasses_AllocatesNoManagedMemory()
+        {
+            var graph = Graph();
+            try
+            {
+                const int resourceCount = 24;
+                var handles = new RGTextureHandle[resourceCount];
+                for (int i = 0; i < resourceCount; ++i)
+                {
+                    handles[i] = graph.CreateTexture(Color("Res" + i));
+                }
+                {
+                    RGComputePassHandle<PassData> passAHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PassA"));
+                    passAHandle.EnablePassCulling(false);
+                    for (int i = 0; i < resourceCount; ++i) passAHandle.WriteTexture(handles[i]);
+                    passAHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passBHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PassB"));
+                    passBHandle.EnablePassCulling(false);
+                    passBHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                Compile(graph);
+                for (int t = 0; t < (int)ERGResourceType.Max; ++t)
+                {
+                    Assert.GreaterOrEqual(graph.CompiledPass(1).resourceCreateList[t].Capacity, 32);
+                    Assert.GreaterOrEqual(graph.CompiledPass(1).resourceReleaseList[t].Capacity, 32);
+                }
+
+                // Shift ownership from PassA to PassB (simulating camera movement changing active writers/readers).
+                graph.ClearRecordedGraph();
+                for (int i = 0; i < resourceCount; ++i)
+                {
+                    handles[i] = graph.CreateTexture(Color("Res" + i));
+                }
+                {
+                    RGComputePassHandle<PassData> passAHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PassA"));
+                    passAHandle.EnablePassCulling(false);
+                    passAHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passBHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PassB"));
+                    passBHandle.EnablePassCulling(false);
+                    for (int i = 0; i < resourceCount; ++i) passBHandle.WriteTexture(handles[i]);
+                    passBHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                var runLiveness = typeof(RGBuilder).GetMethod("RunLiveness", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var updateResource = (Action)Delegate.CreateDelegate(typeof(Action), graph,
+                    typeof(RGBuilder).GetMethod("UpdateResource", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance));
+                runLiveness.Invoke(graph, null);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                updateResource();
+                long after = GC.GetAllocatedBytesForCurrentThread();
+                Assert.AreEqual(before, after, "UpdateResource must not grow backing lists when ownership shifts across passes.");
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
         private static bool HasSampler(System.Collections.Generic.List<ProfilingSampler> samples, ProfilingSampler sampler)
         {
             if (samples == null) return false;

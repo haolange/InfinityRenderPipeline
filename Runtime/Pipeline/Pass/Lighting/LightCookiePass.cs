@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using InfinityTech.Core;
 using UnityEngine.Rendering;
@@ -22,14 +23,39 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly RGBuilder m_RGBuilder;
         private readonly InfinityRenderPipelineResources m_Resources;
         private readonly LightCookieAtlas m_LightCookieAtlas;
-        private readonly CookieProduction m_CookieProduction;
+        private readonly List<CookieProduction> m_CookieProductions = new List<CookieProduction>(4);
+        private int m_CookieProductionCount;
+        private int m_LastGraphGeneration;
 
         internal LightCookiePass(RGBuilder graph, InfinityRenderPipelineResources resources, LightCookieAtlas lightCookieAtlas)
         {
             m_RGBuilder = graph;
             m_Resources = resources;
             m_LightCookieAtlas = lightCookieAtlas;
-            m_CookieProduction = new CookieProduction { atlas = lightCookieAtlas };
+        }
+
+        private CookieProduction AcquireCookieProduction(int batchIndex)
+        {
+            int generation = m_RGBuilder.graphGeneration;
+            if (generation != m_LastGraphGeneration)
+            {
+                m_LastGraphGeneration = generation;
+                m_CookieProductionCount = 0;
+            }
+            CookieProduction observer;
+            if (m_CookieProductionCount == m_CookieProductions.Count)
+            {
+                observer = new CookieProduction();
+                m_CookieProductions.Add(observer);
+            }
+            else
+            {
+                observer = m_CookieProductions[m_CookieProductionCount];
+            }
+            m_CookieProductionCount++;
+            observer.atlas = m_LightCookieAtlas;
+            observer.batchIndex = batchIndex;
+            return observer;
         }
 
         private struct LightCookiePassData
@@ -40,11 +66,13 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle atlasHandle;
         }
 
-        private sealed class CookieProduction : IRGPassQueueObserver
+        private sealed class CookieProduction : IRGPassQueueObserver, IRGPassDiscardObserver
         {
             public LightCookieAtlas atlas;
+            public int batchIndex;
             public void OnQueueFailed() { }
-            public void OnQueued() => atlas.MarkRecordedProduced();
+            public void OnQueued() => atlas.MarkBatchProduced(batchIndex);
+            public void OnDiscarded() => atlas.RequeueBatch(batchIndex);
         }
 
         // Imports the cookie atlas when this camera's records reference it and uploads the textures that are new or
@@ -60,7 +88,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle atlasHandle = m_RGBuilder.ImportTexture(m_LightCookieAtlas.GetAtlas());
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.LightCookieAtlas, atlasHandle);
 
-            if (m_LightCookieAtlas.TakeUploads(out CookieUpload[] uploads, out int uploadCount))
+            if (m_LightCookieAtlas.TakeUploads(out CookieUpload[] uploads, out int uploadCount, out int batchIndex))
             {
                 {
                     RGComputePassHandle<LightCookiePassData> passHandle = m_RGBuilder.AddComputePass<LightCookiePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeLightCookies));
@@ -72,7 +100,7 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.uploadCount = uploadCount;
                     passData.atlasHandle = passHandle.WriteTexture(atlasHandle);
                     passHandle.EnablePassCulling(false);
-                    passHandle.SetQueueObserver(m_CookieProduction);
+                    passHandle.SetQueueObserver(AcquireCookieProduction(batchIndex));
                     passHandle.SetExecuteFunc((in LightCookiePassData passData, in RGComputeEncoder cmdEncoder) =>
                     {
                         ComputeShader shader = passData.copy2D.shader;

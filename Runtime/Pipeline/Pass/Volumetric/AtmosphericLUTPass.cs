@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using InfinityTech.Core;
 using UnityEngine;
@@ -189,8 +190,40 @@ namespace InfinityTech.Rendering.Pipeline
             };
         }
 
-        // One observer for the pipeline's lifetime; each record rewrites its fields before the graph queues it.
-        private readonly AtmosphereProduction m_AtmosphereProduction = new AtmosphereProduction();
+        // One pooled observer per recorded pass in the current graph generation so multi-camera graphs never overwrite each other.
+        private readonly List<AtmosphereProduction> m_AtmosphereProductions = new List<AtmosphereProduction>(4);
+        private int m_AtmosphereProductionCount;
+        private int m_LastGraphGeneration;
+
+        private AtmosphereProduction AcquireAtmosphereProduction(AtmosphereSharedCache shared, AtmosphereViewCache view,
+            bool generateShared, bool generateView, bool generateIBL, bool generateCustomSkyIBL, bool generatePreviewIBL)
+        {
+            int generation = m_RGBuilder.graphGeneration;
+            if (generation != m_LastGraphGeneration)
+            {
+                m_LastGraphGeneration = generation;
+                m_AtmosphereProductionCount = 0;
+            }
+            AtmosphereProduction observer;
+            if (m_AtmosphereProductionCount == m_AtmosphereProductions.Count)
+            {
+                observer = new AtmosphereProduction();
+                m_AtmosphereProductions.Add(observer);
+            }
+            else
+            {
+                observer = m_AtmosphereProductions[m_AtmosphereProductionCount];
+            }
+            m_AtmosphereProductionCount++;
+            observer.shared = shared;
+            observer.view = view;
+            observer.generateShared = generateShared;
+            observer.generateView = generateView;
+            observer.generateIBL = generateIBL;
+            observer.generateCustomSkyIBL = generateCustomSkyIBL;
+            observer.generatePreviewIBL = generatePreviewIBL;
+            return observer;
+        }
 
         private sealed class AtmosphereProduction : IRGPassQueueObserver
         {
@@ -324,14 +357,9 @@ namespace InfinityTech.Rendering.Pipeline
 
             {
                 RGComputePassHandle<AtmosphericLUTPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericLUTPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeAtmosphericLUT));
-                m_AtmosphereProduction.shared = m_AtmosphereSharedCache;
-                m_AtmosphereProduction.view = atmosphereState.atmosphereViewCache;
-                m_AtmosphereProduction.generateShared = generateShared;
-                m_AtmosphereProduction.generateView = generateView;
-                m_AtmosphereProduction.generateIBL = generateIBL;
-                m_AtmosphereProduction.generateCustomSkyIBL = generateCustomSkyIBL;
-                m_AtmosphereProduction.generatePreviewIBL = false;
-                passHandle.SetQueueObserver(m_AtmosphereProduction);
+                passHandle.SetQueueObserver(AcquireAtmosphereProduction(
+                    m_AtmosphereSharedCache, atmosphereState.atmosphereViewCache,
+                    generateShared, generateView, generateIBL, generateCustomSkyIBL, generatePreviewIBL: false));
                 ref AtmosphericLUTPassData passData = ref passHandle.GetPassData();
                 passData.parameter = parameter;
                 AtmosphereConstants constants = CreateAtmosphereConstants(parameter, sunDirection, sunIlluminance);
@@ -538,14 +566,9 @@ namespace InfinityTech.Rendering.Pipeline
             RGBufferHandle shPartialHandle = m_RGBuilder.CreateBuffer(partialDsc);
 
             RGComputePassHandle<AtmosphericLUTPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericLUTPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeAtmosphericLUT));
-            m_AtmosphereProduction.shared = m_AtmosphereSharedCache;
-            m_AtmosphereProduction.view = null;
-            m_AtmosphereProduction.generateShared = false;
-            m_AtmosphereProduction.generateView = false;
-            m_AtmosphereProduction.generateIBL = false;
-            m_AtmosphereProduction.generateCustomSkyIBL = false;
-            m_AtmosphereProduction.generatePreviewIBL = true;
-            passHandle.SetQueueObserver(m_AtmosphereProduction);
+            passHandle.SetQueueObserver(AcquireAtmosphereProduction(
+                m_AtmosphereSharedCache, null,
+                generateShared: false, generateView: false, generateIBL: false, generateCustomSkyIBL: false, generatePreviewIBL: true));
 
             ref AtmosphericLUTPassData passData = ref passHandle.GetPassData();
             passData.parameter = parameter;

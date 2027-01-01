@@ -208,18 +208,19 @@ namespace InfinityTech.Rendering.MeshPipeline
             public int copyKernel, patchKernel;
             public RGBufferHandle matricesHandle, generationsHandle, sourceMatricesHandle, sourceGenerationsHandle, patchesHandle;
         }
-        internal void Record(RGBuilder graph, MeshTransformVersion version, HashSet<MeshTransformVersion> scheduled, bool externallyObserved = false)
+        internal void Record(RGBuilder graph, MeshTransformVersion version, HashSet<MeshTransformVersion> scheduled, List<MeshTransformVersion> scheduledOrder = null, bool externallyObserved = false)
         {
             if (version == null || version.queued || !scheduled.Add(version))
             {
                 return;
             }
+            scheduledOrder?.Add(version);
             if (version.count == 0)
             {
                 version.queued = true;
                 return;
             }
-            Record(graph, version.source, scheduled);
+            Record(graph, version.source, scheduled, scheduledOrder);
             RGBufferHandle patchesHandle = default;
             if (version.changeCount > 0)
             {

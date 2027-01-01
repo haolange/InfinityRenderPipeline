@@ -11,13 +11,12 @@ namespace InfinityTech.Rendering.RenderGraph
     // One instance per builder. Contribute runs once per compile after liveness and does not reorder passes.
     // A declared pass is inserted by PlaceDeclaredPasses before liveness. Clear runs whenever the recorded graph is dropped.
     // The builder owns its extension and disposes it after clearing the recorded graph.
-    // TODO: Implement checkpoint rollback on MeshGraphExtension once MeshViewRegistry supports TruncateScope (Batch 2/3).
     internal interface IRGGraphExtension : IDisposable
     {
         void Contribute(RGBuilder builder);
         void Clear();
-        int CaptureScopeCheckpoint() => 0;
-        void TruncateScope(int checkpoint) { }
+        int CaptureScopeCheckpoint();
+        void TruncateScope(int checkpoint);
     }
 
     internal sealed class RGProfileScope
@@ -921,13 +920,23 @@ namespace InfinityTech.Rendering.RenderGraph
         internal ResourceReuseFence GetResourceReuseFence(ERGResourceType type, int index)
         {
             ref RGResourceCompileInfo info = ref m_ResourcesCompileInfos[(int)type][index];
+            bool hasGraphics = info.lastGraphicsUse >= 0;
+            bool hasCompute = info.lastComputeUse >= 0;
+            if (hasGraphics && (!m_PassCompileInfos[info.lastGraphicsUse].needGraphicsFence || !m_PassCompileInfos[info.lastGraphicsUse].needResourceFence))
+            {
+                throw new InvalidOperationException($"Resource ({type}:{index}) last graphics use '{m_PassCompileInfos[info.lastGraphicsUse].pass.name}' lacks a resource reuse fence.");
+            }
+            if (hasCompute && (!m_PassCompileInfos[info.lastComputeUse].needGraphicsFence || !m_PassCompileInfos[info.lastComputeUse].needResourceFence))
+            {
+                throw new InvalidOperationException($"Resource ({type}:{index}) last compute use '{m_PassCompileInfos[info.lastComputeUse].pass.name}' lacks a resource reuse fence.");
+            }
             return new ResourceReuseFence
             {
-                hasGraphics = info.lastGraphicsUse >= 0, hasCompute = info.lastComputeUse >= 0,
-                graphics = info.lastGraphicsUse >= 0 ? m_PassCompileInfos[info.lastGraphicsUse].fence : default,
-                compute = info.lastComputeUse >= 0 ? m_PassCompileInfos[info.lastComputeUse].fence : default,
-                graphicsCompletion = info.lastGraphicsUse >= 0 ? m_PassCompileInfos[info.lastGraphicsUse].completionFence : default,
-                computeCompletion = info.lastComputeUse >= 0 ? m_PassCompileInfos[info.lastComputeUse].completionFence : default
+                hasGraphics = hasGraphics, hasCompute = hasCompute,
+                graphics = hasGraphics ? m_PassCompileInfos[info.lastGraphicsUse].fence : default,
+                compute = hasCompute ? m_PassCompileInfos[info.lastComputeUse].fence : default,
+                graphicsCompletion = hasGraphics ? m_PassCompileInfos[info.lastGraphicsUse].completionFence : default,
+                computeCompletion = hasCompute ? m_PassCompileInfos[info.lastComputeUse].completionFence : default
             };
         }
 
@@ -1380,14 +1389,23 @@ namespace InfinityTech.Rendering.RenderGraph
             return m_NativeGroups[m_NativeGroupCount++];
         }
 
-        private void BuildNativeGroups()
+        private void ResetNativeGroupState()
         {
             ClearNativeGroups();
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
-                m_PassCompileInfos[passIndex].mergeGroup = -1;
-                m_PassCompileInfos[passIndex].useNativeInputAttachments = false;
+                ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
+                info.mergeGroup = -1;
+                info.subpass = 0;
+                info.mergeFirst = false;
+                info.mergeLast = false;
+                info.useNativeInputAttachments = false;
             }
+        }
+
+        private void BuildNativeGroups()
+        {
+            ResetNativeGroupState();
             RGNativePassGroup current = null;
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
@@ -1474,7 +1492,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     info.segment = -1;
                     continue;
                 }
-                bool split = !open || info.enableAsyncCompute != openAsync || info.syncToPassIndex >= 0 || CreatesReleasedPhysical(passIndex, ref createCursor);
+                bool split = !open || info.enableAsyncCompute != openAsync || info.syncToPassIndex >= 0 || info.pass.hasBeforeGraphicsExecute || CreatesReleasedPhysical(passIndex, ref createCursor);
                 if (split)
                 {
                     segment++;
@@ -1649,28 +1667,34 @@ namespace InfinityTech.Rendering.RenderGraph
                     m_SegmentRanges.Add((runFirst, previous));
                 }
             }
-            ClearNativeGroups();
-            for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
-            {
-                m_PassCompileInfos[passIndex].mergeGroup = -1;
-                m_PassCompileInfos[passIndex].useNativeInputAttachments = false;
-            }
+            RebuildNativeGroupsFromRanges();
+        }
+
+        private void RebuildNativeGroupsFromRanges()
+        {
+            ResetNativeGroupState();
             foreach ((int first, int last) range in m_SegmentRanges)
             {
-                RGNativePassGroup group = RentGroup();
+                RGNativePassGroup group = null;
                 for (int passIndex = range.first; passIndex <= range.last; ++passIndex)
                 {
                     if (!IsNativeRaster(passIndex))
                     {
+                        group = null;
                         continue;
                     }
-                    if (group.subpasses.Count > 0 && !TryJoinGroup(group, passIndex))
+                    bool joined = group != null && TryJoinGroup(group, passIndex);
+                    if (!joined)
                     {
                         group = RentGroup();
-                        TryJoinGroup(group, passIndex);
+                        if (!TryJoinGroup(group, passIndex))
+                        {
+                            group.Clear();
+                            --m_NativeGroupCount;
+                            group = null;
+                            continue;
+                        }
                     }
-                    else if (group.subpasses.Count == 0)
-                        TryJoinGroup(group, passIndex);
                     PushSubpass(group, passIndex);
                 }
             }
@@ -2055,6 +2079,8 @@ namespace InfinityTech.Rendering.RenderGraph
                 }
                 if (!info.pass.hasExecuteAction)
                     throw new InvalidOperationException($"Render graph pass '{info.pass.name}' was recorded without an execute function.");
+                if (info.enableAsyncCompute && info.pass.hasBeforeGraphicsExecute)
+                    throw new InvalidOperationException($"Render graph pass '{info.pass.name}' cannot combine async compute with a pre-graphics execute callback.");
                 ValidatePassLocal(info.pass, passIndex);
                 ValidateReads(info.pass, passIndex);
                 if (info.pass.passType == EPassType.Raster)

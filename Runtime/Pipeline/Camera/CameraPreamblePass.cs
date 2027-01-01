@@ -22,12 +22,14 @@ namespace InfinityTech.Rendering.Pipeline
     /// <summary>
     /// Scope-entry graphics pass encapsulating per-camera global state (ViewUniform, _ScreenParams, the five
     /// LightingCameraState constant buffers, APV runtime resources, and VFX camera commands).
-    /// SetupCameraProperties(camera) must execute on ScriptableRenderContext strictly between flushed command buffers
-    /// right before this pass records; call <see cref="SetupCameraProperties"/> via the pipeline today and from the
-    /// graph segment flush hook once Batch 3 unifies multiple cameras into one Execute.
+    /// SetupCameraProperties(camera) runs via the pass's pre-graphics hook strictly between flushed command buffers
+    /// inside RGExecute.ExecuteSegment right before this pass executes.
     /// </summary>
     internal sealed class CameraPreamblePass
     {
+        private static readonly RGPreGraphicsExecuteAction<CameraPreamblePassData> s_BeforeGraphicsExecute =
+            static (in CameraPreamblePassData data, ScriptableRenderContext scriptableRenderContext) =>
+                scriptableRenderContext.SetupCameraProperties(data.camera);
         private static readonly RGTransferPassExecuteAction<CameraPreamblePassData> s_Execute =
             static (in CameraPreamblePassData data, in RGTransferEncoder encoder) => Execute(in data, encoder.m_Core.commands);
 
@@ -46,15 +48,11 @@ namespace InfinityTech.Rendering.Pipeline
             public CullingResults cullingResults;
         }
 
-        internal static void SetupCameraProperties(ScriptableRenderContext scriptableRenderContext, Camera camera)
-        {
-            scriptableRenderContext.SetupCameraProperties(camera);
-        }
-
         internal void Record(RGBuilder graph, in ViewContext context, ProbeVolumeIntegration probeVolumes, in CameraLightingUniforms lightingUniforms)
         {
             RGTransferPassHandle<CameraPreamblePassData> passHandle = graph.AddTransferPass<CameraPreamblePassData>(PipelineProfiles.Get(CustomSamplerId.UploadCameraPreamble));
             passHandle.EnablePassCulling(false);
+            passHandle.SetBeforeGraphicsExecuteFunc(s_BeforeGraphicsExecute);
             ref CameraPreamblePassData passData = ref passHandle.GetPassData();
             passData.camera = context.camera;
             passData.internalSize = context.dimensions.internalSize;

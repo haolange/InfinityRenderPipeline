@@ -105,7 +105,7 @@ namespace InfinityTech.Rendering.Reflection
         public void BeginFrame()
         {
             m_History.BeginFrame();
-            m_Uploads.Pending.Clear();
+            m_Uploads.BeginFrame();
             RejectedThisFrame = 0;
         }
 
@@ -269,10 +269,16 @@ namespace InfinityTech.Rendering.Reflection
             return m_Scratch.Count;
         }
 
-        // Takes this camera's pending filters for its filter pass; the atlas keeps them for its queue observer.
+        // Takes this camera's pending filters for its filter pass; each batch stays isolated until queued or discarded.
         public bool TakeUploads(out ProbeCubeUpload[] uploads, out int count) => m_Uploads.Take(out uploads, out count);
 
+        public bool TakeUploads(out ProbeCubeUpload[] uploads, out int count, out int batchIndex) => m_Uploads.Take(out uploads, out count, out batchIndex);
+
         public void MarkRecordedProduced() => m_Uploads.MarkRecordedProduced(m_Entries);
+
+        public void MarkBatchProduced(int batchIndex) => m_Uploads.MarkBatchProduced(batchIndex, m_Entries);
+
+        public void RequeueBatch(int batchIndex) => m_Uploads.RequeueBatch(batchIndex);
 
         public void GraphFailed(bool queueUncertain) => m_Uploads.GraphFailed(queueUncertain, m_Entries, m_Scratch);
 

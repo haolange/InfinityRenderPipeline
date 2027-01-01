@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Unity.Mathematics;
 using UnityEngine.Rendering;
@@ -75,9 +76,35 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle sourceHandle;
         }
 
-        // One observer for the pipeline's lifetime: the graph that queues it is executed and cleared before the next
-        // camera records and rewrites its fields.
-        private readonly CachedShadowProduction m_CachedShadowProduction = new CachedShadowProduction();
+        // One pooled observer per recorded pass in the current graph generation so multi-camera graphs never overwrite each other.
+        private readonly List<CachedShadowProduction> m_CachedShadowProductions = new List<CachedShadowProduction>(4);
+        private int m_CachedShadowProductionCount;
+        private int m_LastGraphGeneration;
+
+        private CachedShadowProduction AcquireCachedShadowProduction(LocalShadowCache cache, ShadowCacheKey[] keys, int count)
+        {
+            int generation = m_RGBuilder.graphGeneration;
+            if (generation != m_LastGraphGeneration)
+            {
+                m_LastGraphGeneration = generation;
+                m_CachedShadowProductionCount = 0;
+            }
+            CachedShadowProduction observer;
+            if (m_CachedShadowProductionCount == m_CachedShadowProductions.Count)
+            {
+                observer = new CachedShadowProduction();
+                m_CachedShadowProductions.Add(observer);
+            }
+            else
+            {
+                observer = m_CachedShadowProductions[m_CachedShadowProductionCount];
+            }
+            m_CachedShadowProductionCount++;
+            observer.cache = cache;
+            observer.keys = keys;
+            observer.count = count;
+            return observer;
+        }
 
         private sealed class CachedShadowProduction : IRGPassQueueObserver
         {
@@ -408,10 +435,8 @@ namespace InfinityTech.Rendering.Pipeline
             // sampling and attaching the same physical atlas in one pass would be a feedback hazard.
             if (saveCount > 0)
             {
-                m_CachedShadowProduction.cache = m_LocalShadowCache;
-                m_CachedShadowProduction.keys = keys;
-                m_CachedShadowProduction.count = saveCount;
-                RecordShadowDepthCopies(shadowMapTextureHandle, cacheAtlasHandle, frameRects, cacheRects, 0, saveCount, shaderPass, m_CachedShadowProduction);
+                CachedShadowProduction observer = AcquireCachedShadowProduction(m_LocalShadowCache, keys, saveCount);
+                RecordShadowDepthCopies(shadowMapTextureHandle, cacheAtlasHandle, frameRects, cacheRects, 0, saveCount, shaderPass, observer);
             }
             if (loadCount > 0)
                 RecordShadowDepthCopies(cacheAtlasHandle, shadowMapTextureHandle, cacheRects, frameRects, saveCount, loadCount, shaderPass, null);

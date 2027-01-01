@@ -67,6 +67,7 @@ namespace InfinityTech.Rendering.MeshPipeline
     /// </summary>
     internal struct MeshViewRecord
     {
+        public int generation;
         public MeshCullingContext cullingContext;
         public MeshMotionBinding motion;
         public MeshOccluder occluder;
@@ -128,6 +129,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
     internal struct MeshDrawListRecord
     {
+        public int generation;
         public MeshPassCache cache;
         public EMeshDrawBackendPolicy backend;
         public MeshWorldGPUTables tables;
@@ -154,13 +156,15 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal readonly int viewStart;
         internal readonly int listStart;
         internal readonly int contextStart;
+        internal readonly int scheduledStart;
 
-        internal MeshScopeCheckpoint(int batchStart, int viewStart, int listStart, int contextStart)
+        internal MeshScopeCheckpoint(int batchStart, int viewStart, int listStart, int contextStart, int scheduledStart = 0)
         {
             this.batchStart = batchStart;
             this.viewStart = viewStart;
             this.listStart = listStart;
             this.contextStart = contextStart;
+            this.scheduledStart = scheduledStart;
         }
     }
 
@@ -178,6 +182,8 @@ namespace InfinityTech.Rendering.MeshPipeline
         private readonly List<int2> m_ListKeys = new List<int2>(64);
         private readonly Stack<List<int>> m_ConsumerLists = new Stack<List<int>>();
         private readonly HashSet<MeshTransformVersion> m_ScheduledVersions = new HashSet<MeshTransformVersion>();
+        private readonly List<MeshTransformVersion> m_ScheduledVersionOrder = new List<MeshTransformVersion>(8);
+        private readonly List<MeshScopeCheckpoint> m_ScopeCheckpoints = new List<MeshScopeCheckpoint>(8);
         // Pooled CPU batch arrays handed out in schedule order and taken back by count in ReleaseAll (R17).
         private NativeList<MeshCullingContext> m_BatchContexts;
         private readonly List<NativeList<uint>> m_BatchViewMasks = new List<NativeList<uint>>(8);
@@ -187,6 +193,19 @@ namespace InfinityTech.Rendering.MeshPipeline
         private readonly List<NativeList<int>> m_BatchCounters = new List<NativeList<int>>(8);
 #endif
         private int m_GraphGeneration = 1;
+        private int m_NextHandleGeneration = 1;
+
+        private int NextHandleGeneration()
+        {
+            unchecked
+            {
+                if (++m_NextHandleGeneration == 0)
+                {
+                    m_NextHandleGeneration = 1;
+                }
+            }
+            return m_NextHandleGeneration;
+        }
 
         internal MeshViewRegistry(MeshWorld world)
         {
@@ -199,12 +218,13 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal int listCount => m_Lists.Count;
         internal int graphGeneration => m_GraphGeneration;
         internal HashSet<MeshTransformVersion> scheduledVersions => m_ScheduledVersions;
+        internal List<MeshTransformVersion> scheduledVersionOrder => m_ScheduledVersionOrder;
 
         internal bool IsLive(in RGMeshViewHandle viewHandle)
-            => viewHandle.registry == this && viewHandle.generation == m_GraphGeneration && (uint)viewHandle.index < (uint)m_Views.Count;
+            => viewHandle.registry == this && (uint)viewHandle.index < (uint)m_Views.Count && m_Views[viewHandle.index].generation == viewHandle.generation;
 
         internal bool IsLive(in RGMeshDrawListHandle drawsHandle)
-            => drawsHandle.registry == this && drawsHandle.generation == m_GraphGeneration && (uint)drawsHandle.index < (uint)m_Lists.Count;
+            => drawsHandle.registry == this && (uint)drawsHandle.index < (uint)m_Lists.Count && m_Lists[drawsHandle.index].generation == drawsHandle.generation;
 
         internal MeshDrawListRecord GetListCopy(int index) => m_Lists[index];
         internal MeshViewRecord GetViewCopy(int index) => m_Views[index];
@@ -292,8 +312,10 @@ namespace InfinityTech.Rendering.MeshPipeline
                     MeshViewDesc desc = views[cursor + i];
                     m_BatchContexts.Add(desc.cullingContext);
                     int viewIndex = m_Views.Count;
+                    int viewGeneration = NextHandleGeneration();
                     m_Views.Add(new MeshViewRecord
                     {
+                        generation = viewGeneration,
                         cullingContext = desc.cullingContext,
                         motion = desc.motion,
                         requestedBackend = desc.requestedBackend,
@@ -304,7 +326,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                         currentView = -1,
                         remainderView = -1
                     });
-                    results[cursor + i] = new RGMeshViewHandle(this, viewIndex, m_GraphGeneration);
+                    results[cursor + i] = new RGMeshViewHandle(this, viewIndex, viewGeneration);
                 }
 
                 m_Batches.Add(new MeshViewBatch
@@ -340,8 +362,10 @@ namespace InfinityTech.Rendering.MeshPipeline
                 throw new InvalidOperationException("A history occluder needs the view's accepted transform version.");
             }
             int index = m_Views.Count;
+            int generation = NextHandleGeneration();
             m_Views.Add(new MeshViewRecord
             {
+                generation = generation,
                 cullingContext = baseView.cullingContext,
                 motion = baseView.motion,
                 occluder = occluder,
@@ -353,7 +377,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 currentView = -1,
                 remainderView = -1
             });
-            return new RGMeshViewHandle(this, index, m_GraphGeneration);
+            return new RGMeshViewHandle(this, index, generation);
         }
 
         /// <summary>
@@ -385,8 +409,10 @@ namespace InfinityTech.Rendering.MeshPipeline
                 throw new InvalidOperationException("A remainder view derives from a history view and a current view of the same mesh motion.");
             }
             int index = m_Views.Count;
+            int generation = NextHandleGeneration();
             m_Views.Add(new MeshViewRecord
             {
+                generation = generation,
                 cullingContext = drawn.cullingContext,
                 motion = drawn.motion,
                 requestedBackend = drawn.requestedBackend,
@@ -399,7 +425,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             });
             drawn.remainderView = index;
             m_Views[drawnViewHandle.index] = drawn;
-            return new RGMeshViewHandle(this, index, m_GraphGeneration);
+            return new RGMeshViewHandle(this, index, generation);
         }
 
         private static unsafe bool SameCullingContext(MeshCullingContext a, MeshCullingContext b)
@@ -431,9 +457,11 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             tables.version.Retain();
             int index = m_Lists.Count;
+            int generation = NextHandleGeneration();
             m_ListKeys.Add(new int2(view, pass.index));
             m_Lists.Add(new MeshDrawListRecord
             {
+                generation = generation,
                 cache = cache,
                 backend = backend,
                 tables = tables,
@@ -454,7 +482,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
                 m_Lists[index] = record;
             }
-            return new RGMeshDrawListHandle(this, index, m_GraphGeneration);
+            return new RGMeshDrawListHandle(this, index, generation);
         }
 
         internal void SetReads(int index, in MeshDrawListReads reads)
@@ -771,23 +799,61 @@ namespace InfinityTech.Rendering.MeshPipeline
         }
 
         internal MeshScopeCheckpoint CaptureScopeCheckpoint()
-            => new MeshScopeCheckpoint(m_Batches.Count, m_Views.Count, m_Lists.Count, m_BatchContexts.Length);
+            => new MeshScopeCheckpoint(m_Batches.Count, m_Views.Count, m_Lists.Count, m_BatchContexts.Length, m_ScheduledVersionOrder.Count);
+
+        internal int CaptureExtensionCheckpoint()
+        {
+            m_ScopeCheckpoints.Add(CaptureScopeCheckpoint());
+            return m_ScopeCheckpoints.Count;
+        }
+
+        internal void TruncateExtensionCheckpoint(int checkpoint)
+        {
+            if (checkpoint < 0 || checkpoint > m_ScopeCheckpoints.Count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(checkpoint), checkpoint, $"Mesh scope checkpoint {checkpoint} is outside [0, {m_ScopeCheckpoints.Count}].");
+            }
+            MeshScopeCheckpoint target;
+            if (checkpoint == 0)
+            {
+                target = new MeshScopeCheckpoint(0, 0, 0, 0, 0);
+                m_ScopeCheckpoints.Clear();
+            }
+            else
+            {
+                target = m_ScopeCheckpoints[checkpoint - 1];
+                m_ScopeCheckpoints.RemoveRange(checkpoint - 1, m_ScopeCheckpoints.Count - (checkpoint - 1));
+            }
+            TruncateScope(in target);
+        }
 
         /// <summary>
-        /// Rolls back batches, views, draw lists, and batch culling contexts appended after <paramref name="checkpoint"/>.
-        /// Earlier scopes' handles stay live because <see cref="m_GraphGeneration"/> is preserved; truncated indices fail
-        /// <see cref="IsLive(in RGMeshViewHandle)"/> and <see cref="IsLive(in RGMeshDrawListHandle)"/>.
-        /// Note: m_ScheduledVersions is graph-wide and must be reconciled by the caller when DiscardScope drops a
-        /// transform-version pass recorded inside the discarded scope.
+        /// Rolls back batches, views, draw lists, batch culling contexts, and scheduled transform versions appended after
+        /// <paramref name="checkpoint"/>. Earlier scopes' handles stay live because <see cref="m_GraphGeneration"/> is preserved;
+        /// truncated indices fail <see cref="IsLive(in RGMeshViewHandle)"/> and <see cref="IsLive(in RGMeshDrawListHandle)"/>.
         /// </summary>
         internal void TruncateScope(in MeshScopeCheckpoint checkpoint)
         {
             if ((uint)checkpoint.batchStart > (uint)m_Batches.Count
                 || (uint)checkpoint.viewStart > (uint)m_Views.Count
                 || (uint)checkpoint.listStart > (uint)m_Lists.Count
-                || (uint)checkpoint.contextStart > (uint)m_BatchContexts.Length)
+                || (uint)checkpoint.contextStart > (uint)m_BatchContexts.Length
+                || (uint)checkpoint.scheduledStart > (uint)m_ScheduledVersionOrder.Count)
             {
                 throw new ArgumentOutOfRangeException(nameof(checkpoint), "Mesh scope checkpoint exceeds current registry counts.");
+            }
+            for (int i = m_ScheduledVersionOrder.Count - 1; i >= checkpoint.scheduledStart; --i)
+            {
+                MeshTransformVersion version = m_ScheduledVersionOrder[i];
+                m_ScheduledVersions.Remove(version);
+                if (version.count == 0 && !version.submitted)
+                {
+                    version.queued = false;
+                }
+            }
+            if (m_ScheduledVersionOrder.Count > checkpoint.scheduledStart)
+            {
+                m_ScheduledVersionOrder.RemoveRange(checkpoint.scheduledStart, m_ScheduledVersionOrder.Count - checkpoint.scheduledStart);
             }
             ReleaseFrom(checkpoint.batchStart, checkpoint.listStart, checkpoint.viewStart, checkpoint.contextStart);
         }
@@ -805,6 +871,8 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
             m_BatchBufferCount = 0;
             m_ScheduledVersions.Clear();
+            m_ScheduledVersionOrder.Clear();
+            m_ScopeCheckpoints.Clear();
             unchecked
             {
                 ++m_GraphGeneration;

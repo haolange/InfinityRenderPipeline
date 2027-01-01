@@ -1,12 +1,15 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
 using Unity.Mathematics;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RendererUtils;
+using UnityEngine.TestTools;
 using InfinityTech.Rendering.GPUResource;
 
 namespace InfinityTech.Rendering.RenderGraph.Tests
@@ -597,6 +600,355 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             {
                 graph.Dispose();
             }
+        }
+
+        private static void AddHookTransferPass(RGBuilder graph, string name, List<string> events, string beforeTag, string executeTag)
+        {
+            RGTransferPassHandle<HookPassData> passHandle = graph.AddTransferPass<HookPassData>(new ProfilingSampler(name));
+            passHandle.EnablePassCulling(false);
+            ref HookPassData data = ref passHandle.GetPassData();
+            data.events = events;
+            data.tag = executeTag;
+            if (beforeTag != null)
+            {
+                data.beforeTag = beforeTag;
+                passHandle.SetBeforeGraphicsExecuteFunc((in HookPassData d, ScriptableRenderContext ctx) => d.events.Add(d.beforeTag));
+            }
+            passHandle.SetExecuteFunc((in HookPassData d, in RGTransferEncoder encoder) => d.events.Add(d.tag));
+        }
+
+        private static void AddHookComputePass(RGBuilder graph, string name, List<string> events, string executeTag, Exception error = null)
+        {
+            RGComputePassHandle<HookPassData> passHandle = graph.AddComputePass<HookPassData>(new ProfilingSampler(name));
+            passHandle.EnablePassCulling(false);
+            ref HookPassData data = ref passHandle.GetPassData();
+            data.events = events;
+            data.tag = executeTag;
+            data.shouldThrow = error != null;
+            data.error = error;
+            passHandle.SetExecuteFunc((in HookPassData d, in RGComputeEncoder encoder) =>
+            {
+                if (d.shouldThrow) throw d.error;
+                d.events?.Add(d.tag);
+            });
+        }
+
+        private struct HookPassData
+        {
+            public List<string> events;
+            public string beforeTag;
+            public string tag;
+            public bool shouldThrow;
+            public Exception error;
+        }
+
+        [Test]
+        public void Compile_SplitsSegmentsAtBeforeGraphicsExecuteHook_AndValidatesNoAsync()
+        {
+            var graph = new RGBuilder("BeforeGraphicsSegments", null, asyncComputeSupported: true);
+            var events = new List<string>();
+            try
+            {
+                AddHookTransferPass(graph, "FramePass", events, null, "Frame");
+                using (graph.BeginScope(new ProfilingSampler("CameraA"), ERGSchedulingBoundary.OrderedScope))
+                {
+                    AddHookTransferPass(graph, "CamAPreamble", events, "CamA.Before", "CamA.Preamble");
+                    AddHookComputePass(graph, "CamAWork", events, "CamA.Work");
+                }
+                using (graph.BeginScope(new ProfilingSampler("CameraB"), ERGSchedulingBoundary.OrderedScope))
+                {
+                    AddHookTransferPass(graph, "CamBPreamble", events, "CamB.Before", "CamB.Preamble");
+                }
+
+                graph.Compile();
+                Assert.AreEqual(4, graph.CompiledPassCount);
+                Assert.AreEqual(0, graph.CompiledPass(0).segment);
+                Assert.AreEqual(1, graph.CompiledPass(1).segment);
+                Assert.AreEqual(1, graph.CompiledPass(2).segment);
+                Assert.AreEqual(2, graph.CompiledPass(3).segment);
+                graph.ClearRecordedGraph();
+                Assert.AreEqual(0, graph.passCount);
+
+                AddHookTransferPass(graph, "InvalidAsyncHook", events, "Invalid.Before", "Invalid.Run");
+                graph.GetPass(0).EnableAsyncCompute(true);
+                Assert.Throws<InvalidOperationException>(() => graph.Compile());
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
+        [Test]
+        public void RecordTimeScopeDiscard_CompilesSurvivingFrameAndCameraScopes()
+        {
+            var graph = new RGBuilder("DiscardKeepsSurvivors");
+            try
+            {
+                {
+                    RGTransferPassHandle<PassData> framePassHandle = graph.AddTransferPass<PassData>(new ProfilingSampler("FramePass"));
+                    framePassHandle.EnablePassCulling(false);
+                    framePassHandle.SetExecuteFunc((in PassData data, in RGTransferEncoder encoder) => { });
+                }
+                int abortedId;
+                using (RGScopeHandle aborted = graph.BeginScope(new ProfilingSampler("AbortedCamera"), ERGSchedulingBoundary.OrderedScope))
+                {
+                    abortedId = aborted.id;
+                    RGTransferPassHandle<PassData> camAPassHandle = graph.AddTransferPass<PassData>(new ProfilingSampler("AbortedPass"));
+                    camAPassHandle.EnablePassCulling(false);
+                    camAPassHandle.SetExecuteFunc((in PassData data, in RGTransferEncoder encoder) => { });
+                }
+                graph.DiscardScope(abortedId);
+
+                using (graph.BeginScope(new ProfilingSampler("SurvivingCamera"), ERGSchedulingBoundary.OrderedScope))
+                {
+                    RGTransferPassHandle<PassData> preambleHandle = graph.AddTransferPass<PassData>(new ProfilingSampler("SurvivingPreamble"));
+                    preambleHandle.EnablePassCulling(false);
+                    preambleHandle.SetBeforeGraphicsExecuteFunc((in PassData data, ScriptableRenderContext ctx) => { });
+                    preambleHandle.SetExecuteFunc((in PassData data, in RGTransferEncoder encoder) => { });
+                }
+
+                graph.Compile();
+                Assert.AreEqual(2, graph.CompiledPassCount);
+                Assert.AreEqual("FramePass", graph.CompiledPass(0).pass.name);
+                Assert.AreEqual("SurvivingPreamble", graph.CompiledPass(1).pass.name);
+                Assert.AreEqual(0, graph.CompiledPass(0).segment);
+                Assert.AreEqual(1, graph.CompiledPass(1).segment);
+                graph.ClearRecordedGraph();
+                Assert.AreEqual(0, graph.passCount);
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator UnifiedCompileAndExecute_SplitsBeforeGraphicsExecuteHookAndCompletesScopesInOrder()
+        {
+            var graph = new RGBuilder("UnifiedOrder", null, asyncComputeSupported: false);
+            var events = new List<string>();
+            int camAId = -1;
+            int camBId = -1;
+            graph.onScopeCompleted = (scopeId, succeeded) =>
+            {
+                if (scopeId == camAId) events.Add("CamA.Completed:" + succeeded);
+                else if (scopeId == camBId) events.Add("CamB.Completed:" + succeeded);
+            };
+            AddHookTransferPass(graph, "FramePass", events, null, "Frame");
+            using (RGScopeHandle camA = graph.BeginScope(new ProfilingSampler("CameraA"), ERGSchedulingBoundary.OrderedScope))
+            {
+                camAId = camA.id;
+                AddHookTransferPass(graph, "CamAPreamble", events, "CamA.BeforeGraphics", "CamA.Preamble");
+                AddHookComputePass(graph, "CamAConsumer", events, "CamA.Consumer");
+            }
+            using (RGScopeHandle camB = graph.BeginScope(new ProfilingSampler("CameraB"), ERGSchedulingBoundary.OrderedScope))
+            {
+                camBId = camB.id;
+                AddHookTransferPass(graph, "CamBPreamble", events, "CamB.BeforeGraphics", "CamB.Preamble");
+                AddHookComputePass(graph, "CamBConsumer", events, "CamB.Consumer");
+            }
+
+            bool executed = false;
+            Exception failure = null;
+            Action<ScriptableRenderContext, List<Camera>> render = (context, cameras) =>
+            {
+                if (executed) return;
+                executed = true;
+                try
+                {
+                    using (var commands = new CommandBuffer())
+                    {
+                        graph.Compile();
+                        graph.ExecuteCompiled(context, commands);
+                        context.Submit();
+                    }
+                }
+                catch (Exception error) { failure = error; }
+                finally { graph.ClearRecordedGraph(); }
+            };
+            RenderPipelineManager.beginContextRendering += render;
+            EditorWindow gameView = null;
+            foreach (var window in Resources.FindObjectsOfTypeAll<EditorWindow>())
+                if (window.GetType().FullName == "UnityEditor.GameView") { gameView = window; break; }
+            try
+            {
+                double deadline = EditorApplication.timeSinceStartup + 15;
+                while (!executed && EditorApplication.timeSinceStartup < deadline)
+                {
+                    gameView?.Repaint();
+                    SceneView.RepaintAll();
+                    EditorApplication.QueuePlayerLoopUpdate();
+                    yield return null;
+                }
+                Assert.IsTrue(executed, "No real rendering context was available.");
+                if (failure != null) throw failure;
+                CollectionAssert.AreEqual(new[]
+                {
+                    "Frame",
+                    "CamA.BeforeGraphics",
+                    "CamA.Preamble",
+                    "CamA.Consumer",
+                    "CamA.Completed:True",
+                    "CamB.BeforeGraphics",
+                    "CamB.Preamble",
+                    "CamB.Consumer",
+                    "CamB.Completed:True"
+                }, events);
+                Assert.AreEqual(0, graph.passCount);
+            }
+            finally
+            {
+                RenderPipelineManager.beginContextRendering -= render;
+                graph.Dispose();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator UnifiedExecute_PartialScopeFailure_PreservesCompletedEarlierScope()
+        {
+            var graph = new RGBuilder("PartialScopeFailure", null, asyncComputeSupported: false);
+            var completedScopes = new List<int>();
+            var events = new List<string>();
+            var injected = new InvalidOperationException("Injected CameraB failure");
+            int camAId = -1;
+            int camBId = -1;
+            bool camACompleted = false;
+            bool camBCompleted = false;
+            graph.onScopeCompleted = (scopeId, succeeded) =>
+            {
+                if (succeeded) completedScopes.Add(scopeId);
+            };
+            using (RGScopeHandle camA = graph.BeginScope(new ProfilingSampler("CameraA"), ERGSchedulingBoundary.OrderedScope, ok => camACompleted = ok))
+            {
+                camAId = camA.id;
+                AddHookTransferPass(graph, "CamAPreamble", events, "CamA.Before", "CamA.Preamble");
+            }
+            using (RGScopeHandle camB = graph.BeginScope(new ProfilingSampler("CameraB"), ERGSchedulingBoundary.OrderedScope, ok => camBCompleted = ok))
+            {
+                camBId = camB.id;
+                AddHookTransferPass(graph, "CamBPreamble", events, "CamB.Before", "CamB.Preamble");
+                AddHookComputePass(graph, "CamBFail", events, "CamB.Fail", injected);
+            }
+
+            bool executed = false;
+            Exception caught = null;
+            bool camARecordCompleted = false;
+            bool camBRecordCompleted = false;
+            Action<ScriptableRenderContext, List<Camera>> render = (context, cameras) =>
+            {
+                if (executed) return;
+                executed = true;
+                try
+                {
+                    using (var commands = new CommandBuffer())
+                    {
+                        graph.Compile();
+                        graph.ExecuteCompiled(context, commands);
+                    }
+                }
+                catch (Exception error)
+                {
+                    caught = error;
+                    camARecordCompleted = graph.GetScopeRecord(camAId).completed;
+                    camBRecordCompleted = graph.GetScopeRecord(camBId).completed;
+                }
+                finally { graph.ClearRecordedGraph(); }
+            };
+            RenderPipelineManager.beginContextRendering += render;
+            EditorWindow gameView = null;
+            foreach (var window in Resources.FindObjectsOfTypeAll<EditorWindow>())
+                if (window.GetType().FullName == "UnityEditor.GameView") { gameView = window; break; }
+            try
+            {
+                double deadline = EditorApplication.timeSinceStartup + 15;
+                while (!executed && EditorApplication.timeSinceStartup < deadline)
+                {
+                    gameView?.Repaint();
+                    SceneView.RepaintAll();
+                    EditorApplication.QueuePlayerLoopUpdate();
+                    yield return null;
+                }
+                Assert.IsTrue(executed, "No real rendering context was available.");
+                Assert.AreSame(injected, caught);
+                Assert.IsTrue(camACompleted, "Earlier completed camera scope must report success.");
+                Assert.IsTrue(camARecordCompleted);
+                Assert.IsFalse(camBCompleted, "Failing camera scope must not report completion.");
+                Assert.IsFalse(camBRecordCompleted);
+                CollectionAssert.AreEqual(new[] { camAId }, completedScopes);
+            }
+            finally
+            {
+                RenderPipelineManager.beginContextRendering -= render;
+                graph.Dispose();
+            }
+        }
+
+        private sealed class DiscardTrackingObserver : IRGPassQueueObserver, IRGPassDiscardObserver
+        {
+            public int discarded;
+            public void OnQueued() { }
+            public void OnQueueFailed() { }
+            public void OnDiscarded() => discarded++;
+        }
+
+        [Test]
+        public void DiscardScope_KeepsTruncatedRendererListHandlesStale_AndNotifiesDiscardObserver()
+        {
+            var graph = new RGBuilder("DiscardObserverAndRendererList");
+            var survivingObserver = new DiscardTrackingObserver();
+            var discardedObserver = new DiscardTrackingObserver();
+            try
+            {
+                using (graph.BeginScope(new ProfilingSampler("Surviving")))
+                {
+                    RGTransferPassHandle<PassData> survivingPassHandle = graph.AddTransferPass<PassData>(new ProfilingSampler("SurvivingPass"));
+                    survivingPassHandle.SetQueueObserver(survivingObserver);
+                    survivingPassHandle.SetExecuteFunc((in PassData d, in RGTransferEncoder encoder) => { });
+                    graph.CreateRendererList(default(RendererListParams));
+                }
+
+                int discardedScopeId;
+                RGRendererListHandle discardedListHandle;
+                using (RGScopeHandle discardedScope = graph.BeginScope(new ProfilingSampler("Discarded")))
+                {
+                    discardedScopeId = discardedScope.id;
+                    RGTransferPassHandle<PassData> discardedPassHandle = graph.AddTransferPass<PassData>(new ProfilingSampler("DiscardedPass"));
+                    discardedPassHandle.SetQueueObserver(discardedObserver);
+                    discardedPassHandle.SetExecuteFunc((in PassData d, in RGTransferEncoder encoder) => { });
+                    discardedListHandle = graph.CreateRendererList(default(RendererListParams));
+                }
+
+                graph.DiscardScope(discardedScopeId);
+                Assert.AreEqual(0, survivingObserver.discarded);
+                Assert.AreEqual(1, discardedObserver.discarded);
+
+                RGRendererListHandle replacementListHandle = graph.CreateRendererList(default(RendererListParams));
+                Assert.AreEqual(discardedListHandle.index, replacementListHandle.index, "Replacement renderer list reuses the truncated slot.");
+                Assert.AreNotEqual(discardedListHandle.generation, replacementListHandle.generation, "Discarded handle must not match replacement record generation.");
+                var records = (RGRendererListContext)typeof(RGBuilder).GetField("m_RendererListRecords", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(graph);
+                Assert.IsFalse(records.IsLive(discardedListHandle), "Discarded renderer list handle must remain stale after slot reuse.");
+                Assert.IsTrue(records.IsLive(replacementListHandle));
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
+        [Test]
+        public void CompilePrepareMarker_IsRegisteredUnderCompileNamespace()
+        {
+            bool found = false;
+            for (int i = 0; i < RGCpuMarkers.Names.Count; ++i)
+            {
+                if (RGCpuMarkers.Names[i] == "RG.Compile.Prepare")
+                {
+                    found = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(found, "RGBuilder.Compile() must emit RG.Compile.Prepare rather than RG.Execute.Prepare.");
         }
     }
 }
