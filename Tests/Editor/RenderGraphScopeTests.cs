@@ -541,24 +541,26 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 Assert.AreEqual(2, DeclaredPassesOf(graph)[0].declarationIndex);
 
                 Compile(graph);
-                // PlaceDeclaredPasses inserts DeclaredPass (no consumer/inputs) at index 0 ahead of GraphicsPass (1) and AsyncPass (2).
+                // DeclaredPass (no consumer/inputs) runs first (Priority 1); with async compute supported,
+                // AsyncPass hoists ahead of independent GraphicsPass (Priority 3).
                 RGPassCompileInfo declared = graph.CompiledPass(0);
-                RGPassCompileInfo graphics = graph.CompiledPass(1);
-                RGPassCompileInfo asyncPass = graph.CompiledPass(2);
+                RGPassCompileInfo asyncPass = graph.CompiledPass(1);
+                RGPassCompileInfo graphics = graph.CompiledPass(2);
                 Assert.AreEqual("DeclaredPass", declared.pass.name);
-                Assert.AreEqual("FeatureScope/GraphicsPass", graphics.pass.name);
                 Assert.AreEqual("FeatureScope/AsyncPass", asyncPass.pass.name);
-                Assert.AreEqual(declared.segment, graphics.segment);
-                Assert.AreNotEqual(graphics.segment, asyncPass.segment);
+                Assert.AreEqual("FeatureScope/GraphicsPass", graphics.pass.name);
+                Assert.AreNotEqual(declared.segment, asyncPass.segment);
+                Assert.AreNotEqual(asyncPass.segment, graphics.segment);
                 Assert.AreSame(camSampler, declared.beginSamples[0]);
                 Assert.IsFalse(HasSampler(declared.beginSamples, featureSampler));
-                Assert.IsTrue(HasSampler(graphics.beginSamples, featureSampler));
-                Assert.AreSame(camSampler, graphics.endSamples[0], "Outer scope sampler must end after inner feature sampler.");
-                Assert.AreSame(featureSampler, graphics.endSamples[1]);
-                Assert.AreSame(camSampler, asyncPass.beginSamples[0], "Outer scope sampler must reopen before inner feature sampler on next segment.");
+                Assert.AreSame(camSampler, asyncPass.beginSamples[0]);
                 Assert.AreSame(featureSampler, asyncPass.beginSamples[1]);
-                Assert.AreSame(camSampler, asyncPass.endSamples[0]);
+                Assert.AreSame(camSampler, asyncPass.endSamples[0], "Outer scope sampler must end after inner feature sampler.");
                 Assert.AreSame(featureSampler, asyncPass.endSamples[1]);
+                Assert.AreSame(camSampler, graphics.beginSamples[0], "Outer scope sampler must reopen before inner feature sampler on next segment.");
+                Assert.AreSame(featureSampler, graphics.beginSamples[1]);
+                Assert.AreSame(camSampler, graphics.endSamples[0]);
+                Assert.AreSame(featureSampler, graphics.endSamples[1]);
 
                 graph.MarkScopeCompleted(camScopeId, true);
                 graph.MarkScopeCompleted(camScopeId, false);

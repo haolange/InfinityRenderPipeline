@@ -8,8 +8,8 @@ using InfinityTech.Core;
 
 namespace InfinityTech.Rendering.RenderGraph
 {
-    // One instance per builder. Contribute runs once per compile after liveness and does not reorder passes.
-    // A declared pass is inserted by PlaceDeclaredPasses before liveness. Clear runs whenever the recorded graph is dropped.
+    // One instance per builder. Contribute runs once per compile after liveness and scheduling and does not reorder passes.
+    // Declared passes are integrated directly into RGDependencyGraph. Clear runs whenever the recorded graph is dropped.
     // The builder owns its extension and disposes it after clearing the recorded graph.
     internal interface IRGGraphExtension : IDisposable
     {
@@ -221,323 +221,6 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        private static bool PassTouches(List<RGResourceHandle>[] lists, in RGResourceHandle handle)
-        {
-            List<RGResourceHandle> list = lists[(int)handle.type];
-            for (int i = 0; i < list.Count; ++i)
-            {
-                if (list[i].Equals(handle))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        // Declared passes stay out of the recorded sequence. Each one is inserted after every pass that writes an
-        // input, at the start of the native group that contains its first consumer, so it does not split that group.
-        // Passes that share that insertion point are ordered by their own read/write edges. Creation order breaks ties.
-        // A pass with no consumer is inserted after its inputs and then follows ordinary culling.
-        private void PlaceDeclaredPasses()
-        {
-            int declared = m_DeclaredPasses.Count;
-            if (declared == 0)
-            {
-                return;
-            }
-            int sequenced = m_PassList.Count;
-            Ensure(ref m_ProvisionalGroupStart, sequenced);
-            Ensure(ref m_DeclaredInsertAt, declared);
-            Ensure(ref m_DeclaredGroupLimit, declared);
-            Ensure(ref m_DeclaredOrder, declared);
-            BuildProvisionalGroupStarts(sequenced);
-
-            for (int i = 0; i < declared; ++i)
-            {
-                m_DeclaredOrder[i] = i;
-                IRGPass pass = m_DeclaredPasses[i];
-                int ready = -1;
-                RGResourceHandle blockedHandle = default;
-                int blockedWriter = -1;
-                for (int type = 0; type < (int)ERGResourceType.Max; ++type)
-                {
-                    List<RGResourceHandle> reads = pass.resourceReadLists[type];
-                    for (int r = 0; r < reads.Count; ++r)
-                    {
-                        RGResourceHandle handle = reads[r];
-                        for (int p = sequenced - 1; p >= 0; --p)
-                        {
-                            if (!PassTouches(m_PassList[p].resourceWriteLists, handle))
-                            {
-                                continue;
-                            }
-                            if (p > ready)
-                            {
-                                ready = p;
-                                blockedHandle = handle;
-                                blockedWriter = p;
-                            }
-                            break;
-                        }
-                    }
-                }
-                int consumer = -1;
-                for (int type = 0; type < (int)ERGResourceType.Max; ++type)
-                {
-                    List<RGResourceHandle> writes = pass.resourceWriteLists[type];
-                    for (int w = 0; w < writes.Count; ++w)
-                    {
-                        RGResourceHandle handle = writes[w];
-                        for (int p = 0; p < sequenced; ++p)
-                        {
-                            if (!PassTouches(m_PassList[p].resourceReadLists, handle))
-                            {
-                                continue;
-                            }
-                            if (consumer < 0 || p < consumer)
-                            {
-                                consumer = p;
-                            }
-                            break;
-                        }
-                    }
-                }
-                if (consumer < 0)
-                {
-                    m_DeclaredGroupLimit[i] = -1;
-                    m_DeclaredInsertAt[i] = ready + 1;
-                    continue;
-                }
-                int limit = m_ProvisionalGroupStart[consumer];
-                if (limit < 0)
-                {
-                    limit = consumer;
-                }
-                m_DeclaredGroupLimit[i] = limit;
-                if (ready >= limit)
-                {
-                    throw new InvalidOperationException(
-                        $"'{PassLabel(pass)}' reads '{m_Resources.GetResourceName(blockedHandle)}' written by '{PassLabel(m_PassList[blockedWriter])}', which is inside or after the native group of '{PassLabel(m_PassList[consumer])}'.");
-                }
-                m_DeclaredInsertAt[i] = limit;
-            }
-
-            for (int guard = 0; guard <= declared; ++guard)
-            {
-                bool moved = false;
-                for (int i = 0; i < declared; ++i)
-                {
-                    IRGPass pass = m_DeclaredPasses[i];
-                    for (int type = 0; type < (int)ERGResourceType.Max; ++type)
-                    {
-                        List<RGResourceHandle> reads = pass.resourceReadLists[type];
-                        for (int r = 0; r < reads.Count; ++r)
-                        {
-                            RGResourceHandle handle = reads[r];
-                            for (int j = 0; j < declared; ++j)
-                            {
-                                if (j == i || !PassTouches(m_DeclaredPasses[j].resourceWriteLists, handle))
-                                {
-                                    continue;
-                                }
-                                int limit = m_DeclaredGroupLimit[i];
-                                if (limit >= 0)
-                                {
-                                    if (m_DeclaredInsertAt[j] > limit)
-                                    {
-                                        throw new InvalidOperationException(
-                                            $"'{PassLabel(pass)}' reads '{m_Resources.GetResourceName(handle)}' written by '{PassLabel(m_DeclaredPasses[j])}', which cannot be placed before the native group of '{PassLabel(pass)}'s first consumer.");
-                                    }
-                                }
-                                else if (m_DeclaredInsertAt[i] <= m_DeclaredInsertAt[j])
-                                {
-                                    m_DeclaredInsertAt[i] = m_DeclaredInsertAt[j] + 1;
-                                    moved = true;
-                                }
-                            }
-                        }
-                    }
-                }
-                if (!moved)
-                {
-                    break;
-                }
-                if (guard == declared)
-                {
-                    throw new InvalidOperationException("Declared passes read each other's outputs in a cycle.");
-                }
-            }
-
-            for (int i = 1; i < declared; ++i)
-            {
-                int key = m_DeclaredOrder[i];
-                int at = m_DeclaredInsertAt[key];
-                int j = i - 1;
-                while (j >= 0)
-                {
-                    int other = m_DeclaredOrder[j];
-                    if (m_DeclaredInsertAt[other] < at || (m_DeclaredInsertAt[other] == at && other < key))
-                    {
-                        break;
-                    }
-                    m_DeclaredOrder[j + 1] = other;
-                    j--;
-                }
-                m_DeclaredOrder[j + 1] = key;
-            }
-            RecordDeclaredEdges(declared);
-            OrderDeclaredDependencies(declared);
-
-            int end = sequenced;
-            for (int i = 0; i < declared; ++i)
-            {
-                if (m_DeclaredInsertAt[i] > end)
-                {
-                    end = m_DeclaredInsertAt[i];
-                }
-            }
-            int needed = sequenced + declared;
-            if (m_PlacedPasses.Capacity < needed)
-            {
-                m_PlacedPasses.Capacity = needed;
-            }
-            if (m_PassList.Capacity < needed)
-            {
-                m_PassList.Capacity = needed;
-            }
-            m_PlacedPasses.Clear();
-            int cursor = 0;
-            for (int i = 0; i <= end; ++i)
-            {
-                while (cursor < declared && m_DeclaredInsertAt[m_DeclaredOrder[cursor]] == i)
-                {
-                    m_PlacedPasses.Add(m_DeclaredPasses[m_DeclaredOrder[cursor]]);
-                    cursor++;
-                }
-                if (i < sequenced)
-                {
-                    m_PlacedPasses.Add(m_PassList[i]);
-                }
-            }
-            m_PassList.Clear();
-            for (int i = 0; i < m_PlacedPasses.Count; ++i)
-            {
-                IRGPass pass = m_PlacedPasses[i];
-                pass.index = i;
-                m_PassList.Add(pass);
-            }
-            m_DeclaredPasses.Clear();
-        }
-
-        // A dependency whose passes share an insertion point is ordered here. Creation order remains the order when
-        // there is no dependency. A writer that cannot sit at or before the reader's group limit has already thrown.
-        private void RecordDeclaredEdges(int declared)
-        {
-            m_DeclaredEdgeCount = 0;
-            for (int i = 0; i < declared; ++i)
-            {
-                if (m_DeclaredGroupLimit[i] < 0)
-                {
-                    continue;
-                }
-                IRGPass pass = m_DeclaredPasses[i];
-                for (int type = 0; type < (int)ERGResourceType.Max; ++type)
-                {
-                    List<RGResourceHandle> reads = pass.resourceReadLists[type];
-                    for (int r = 0; r < reads.Count; ++r)
-                    {
-                        RGResourceHandle handle = reads[r];
-                        for (int j = 0; j < declared; ++j)
-                        {
-                            if (j == i || m_DeclaredInsertAt[j] != m_DeclaredInsertAt[i] || !PassTouches(m_DeclaredPasses[j].resourceWriteLists, handle))
-                            {
-                                continue;
-                            }
-                            AddDeclaredEdge(j, i);
-                        }
-                    }
-                }
-            }
-        }
-
-        private void AddDeclaredEdge(int before, int after)
-        {
-            for (int edge = 0; edge < m_DeclaredEdgeCount; ++edge)
-            {
-                if (m_DeclaredEdgeBefore[edge] == before && m_DeclaredEdgeAfter[edge] == after)
-                {
-                    return;
-                }
-            }
-            int count = m_DeclaredEdgeCount + 1;
-            Ensure(ref m_DeclaredEdgeBefore, count);
-            Ensure(ref m_DeclaredEdgeAfter, count);
-            m_DeclaredEdgeBefore[m_DeclaredEdgeCount] = before;
-            m_DeclaredEdgeAfter[m_DeclaredEdgeCount] = after;
-            m_DeclaredEdgeCount = count;
-        }
-
-        private void OrderDeclaredDependencies(int declared)
-        {
-            int start = 0;
-            while (start < declared)
-            {
-                int at = m_DeclaredInsertAt[m_DeclaredOrder[start]];
-                int end = start + 1;
-                while (end < declared && m_DeclaredInsertAt[m_DeclaredOrder[end]] == at)
-                {
-                    end++;
-                }
-                if (end - start > 1)
-                {
-                    OrderOneInsertPoint(start, end);
-                }
-                start = end;
-            }
-        }
-
-        private void OrderOneInsertPoint(int start, int end)
-        {
-            int span = end - start;
-            for (int guard = 0; guard < span * span; ++guard)
-            {
-                bool moved = false;
-                for (int edge = 0; edge < m_DeclaredEdgeCount; ++edge)
-                {
-                    int before = DeclaredPosition(m_DeclaredEdgeBefore[edge], start, end);
-                    int after = DeclaredPosition(m_DeclaredEdgeAfter[edge], start, end);
-                    if (before < 0 || after < 0 || before <= after)
-                    {
-                        continue;
-                    }
-                    int value = m_DeclaredOrder[before];
-                    for (int i = before; i > after; --i)
-                    {
-                        m_DeclaredOrder[i] = m_DeclaredOrder[i - 1];
-                    }
-                    m_DeclaredOrder[after] = value;
-                    moved = true;
-                }
-                if (!moved)
-                {
-                    return;
-                }
-            }
-            throw new InvalidOperationException("Declared passes read each other's outputs in a cycle.");
-        }
-
-        private int DeclaredPosition(int declaredIndex, int start, int end)
-        {
-            for (int i = start; i < end; ++i)
-            {
-                if (m_DeclaredOrder[i] == declaredIndex)
-                {
-                    return i;
-                }
-            }
-            return -1;
-        }
-
         private RGNativePassGroup RentProvisionalGroup()
         {
             for (int i = 0; i < m_ProvisionalGroups.Count; ++i)
@@ -552,8 +235,6 @@ namespace InfinityTech.Rendering.RenderGraph
             m_ProvisionalGroups.Add(created);
             return created;
         }
-
-        private static string PassLabel(IRGPass pass) => string.IsNullOrEmpty(pass.name) ? "declared pass" : pass.name;
 
         private void BuildProvisionalGroupStarts(int count)
         {
@@ -571,7 +252,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     current = null;
                     continue;
                 }
-                if (current == null || !TryJoinPass(current, pass))
+                if (current == null || current.joinedPasses.Count == 0 || current.joinedPasses[0].scopeId != pass.scopeId || !TryJoinPass(current, pass))
                 {
                     current = RentProvisionalGroup();
                     current.Clear();
@@ -589,15 +270,134 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
+        private void BuildDependencyGraph()
+        {
+            int sequencedCount = m_PassList.Count;
+            int declaredCount = m_DeclaredPasses.Count;
+            int totalCount = sequencedCount + declaredCount;
+            if (m_PassList.Capacity < totalCount)
+            {
+                m_PassList.Capacity = totalCount;
+            }
+            if (declaredCount > 0)
+            {
+                Ensure(ref m_ProvisionalGroupStart, sequencedCount);
+                BuildProvisionalGroupStarts(sequencedCount);
+                for (int i = 0; i < declaredCount; ++i)
+                {
+                    m_PassList.Add(m_DeclaredPasses[i]);
+                }
+                m_DeclaredPasses.Clear();
+            }
+            for (int i = 0; i < totalCount; ++i)
+            {
+                m_PassList[i].index = i;
+            }
+            m_DependencyGraph.Build(m_PassList, sequencedCount, m_Resources, m_ScopeRecords, m_ProvisionalGroupStart);
+        }
+
+        private void SchedulePasses()
+        {
+            int totalCount = m_PassList.Count;
+            if (totalCount == 0)
+            {
+                return;
+            }
+            int[] order = m_DependencyGraph.Schedule(
+                m_PassList, m_PassCompileInfos, m_Resources, EffectiveAsyncComputeSupported,
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                schedulingMode, schedulingSeed,
+#endif
+                m_IsAttachmentRaster, m_CanJoinOpenGroup, m_TryJoinOpenGroup);
+
+            bool anyMoved = false;
+            for (int i = 0; i < totalCount; ++i)
+            {
+                if (order[i] != i)
+                {
+                    anyMoved = true;
+                    break;
+                }
+            }
+            if (!anyMoved)
+            {
+                return;
+            }
+
+            if (m_ScheduledPasses.Capacity < totalCount)
+            {
+                m_ScheduledPasses.Capacity = totalCount;
+            }
+            m_ScheduledPasses.Clear();
+            m_TempPassCompileInfos.Resize(totalCount);
+            for (int i = 0; i < totalCount; ++i)
+            {
+                int oldIndex = order[i];
+                IRGPass pass = m_PassList[oldIndex];
+                pass.index = i;
+                m_ScheduledPasses.Add(pass);
+                m_TempPassCompileInfos[i] = m_PassCompileInfos[oldIndex];
+            }
+            m_PassList.Clear();
+            for (int i = 0; i < totalCount; ++i)
+            {
+                m_PassList.Add(m_ScheduledPasses[i]);
+                m_PassCompileInfos[i] = m_TempPassCompileInfos[i];
+                m_TempPassCompileInfos[i] = default;
+            }
+            m_ScheduledPasses.Clear();
+            m_TempPassCompileInfos.Clear();
+
+            RebuildResourceUsers();
+        }
+
+        private void RebuildResourceUsers()
+        {
+            for (int type = 0; type < (int)ERGResourceType.Max; ++type)
+            {
+                DynamicArray<RGResourceCompileInfo> infos = m_ResourcesCompileInfos[type];
+                for (int i = 0; i < infos.size; ++i)
+                {
+                    infos[i].producers.Clear();
+                    infos[i].consumers.Clear();
+                }
+            }
+            for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
+            {
+                IRGPass pass = m_PassCompileInfos[passIndex].pass;
+                for (int type = 0; type < (int)ERGResourceType.Max; ++type)
+                {
+                    DynamicArray<RGResourceCompileInfo> infos = m_ResourcesCompileInfos[type];
+                    foreach (RGResourceHandle handle in pass.resourceReadLists[type])
+                    {
+                        infos[handle.index].consumers.Add(passIndex);
+                    }
+                    foreach (RGResourceHandle handle in pass.resourceWriteLists[type])
+                    {
+                        infos[handle.index].producers.Add(passIndex);
+                    }
+                    foreach (RGResourceHandle handle in pass.temporalResourceList[type])
+                    {
+                        infos[handle.index].consumers.Add(passIndex);
+                        infos[handle.index].producers.Add(passIndex);
+                    }
+                }
+            }
+        }
+
         private void CompilePass()
         {
-            using (RGCpuMarkers.s_CompilePlace.Auto())
+            using (RGCpuMarkers.s_CompileDependencies.Auto())
             {
-                PlaceDeclaredPasses();
+                BuildDependencyGraph();
             }
             using (RGCpuMarkers.s_CompileCull.Auto())
             {
                 RunLiveness();
+            }
+            using (RGCpuMarkers.s_CompileSchedule.Auto())
+            {
+                SchedulePasses();
             }
             using (RGCpuMarkers.s_CompileContribute.Auto())
             {
@@ -651,7 +451,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
             m_PassCompileInfos.Resize(m_PassList.Count);
             for (int i = 0; i < m_PassCompileInfos.size; ++i)
-                m_PassCompileInfos[i].Reset(m_PassList[i], m_AsyncComputeSupported);
+                m_PassCompileInfos[i].Reset(m_PassList[i], EffectiveAsyncComputeSupported);
         }
 
         private void InitResourceInfoData(DynamicArray<RGResourceCompileInfo> resourceInfos, int count)
@@ -666,7 +466,7 @@ namespace InfinityTech.Rendering.RenderGraph
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
                 ref RGPassCompileInfo passInfo = ref m_PassCompileInfos[passIndex];
-                if (!passInfo.pass.enablePassCulling)
+                if (!passInfo.pass.enablePassCulling || passInfo.pass.isScopeEntryBarrier || passInfo.pass.hasStateBarrier)
                 {
                     passInfo.hasSideEffect = true;
                 }
@@ -759,29 +559,20 @@ namespace InfinityTech.Rendering.RenderGraph
                 producerPassInfo.syncFromPassIndex = currentPassIndex;
         }
 
-        private void UpdateResourceSynchronization(ref int lastGraphicsPipeSync, ref int lastComputePipeSync, int currentPassIndex, in RGResourceCompileInfo resourceInfo, bool writesResource)
+        private void UpdateResourceSynchronization(ref int lastGraphicsPipeSync, ref int lastComputePipeSync, int currentPassIndex, int type, int resourceIndex, bool writesResource)
         {
             ref RGPassCompileInfo current = ref m_PassCompileInfos[currentPassIndex];
-            int dependency = -1;
-            foreach (int writer in resourceInfo.producers)
+            int dependency = FindCrossQueueDependency(currentPassIndex, current.enableAsyncCompute, m_ResourcesCompileInfos[type][resourceIndex], writesResource);
+            if (type == (int)ERGResourceType.Texture && m_DependencyGraph.HasTextureAliases)
             {
-                if (writer >= currentPassIndex)
+                int canonicalSlot = m_DependencyGraph.GetCanonicalTextureSlot(resourceIndex);
+                DynamicArray<RGResourceCompileInfo> textureInfos = m_ResourcesCompileInfos[type];
+                for (int other = 0; other < textureInfos.size; ++other)
                 {
-                    break;
-                }
-                if (!m_PassCompileInfos[writer].culled && m_PassCompileInfos[writer].enableAsyncCompute != current.enableAsyncCompute)
-                    dependency = writer;
-            }
-            if (writesResource)
-            {
-                foreach (int reader in resourceInfo.consumers)
-                {
-                    if (reader >= currentPassIndex)
+                    if (other != resourceIndex && m_DependencyGraph.GetCanonicalTextureSlot(other) == canonicalSlot)
                     {
-                        break;
+                        dependency = Math.Max(dependency, FindCrossQueueDependency(currentPassIndex, current.enableAsyncCompute, textureInfos[other], writesResource));
                     }
-                    if (!m_PassCompileInfos[reader].culled && m_PassCompileInfos[reader].enableAsyncCompute != current.enableAsyncCompute)
-                        dependency = Math.Max(dependency, reader);
                 }
             }
             if (dependency < 0)
@@ -795,6 +586,33 @@ namespace InfinityTech.Rendering.RenderGraph
             }
             else if (dependency > lastComputePipeSync)
                 UpdatePassSynchronization(ref current, ref m_PassCompileInfos[dependency], currentPassIndex, dependency, ref lastComputePipeSync);
+        }
+
+        private int FindCrossQueueDependency(int currentPassIndex, bool currentAsync, in RGResourceCompileInfo resourceInfo, bool writesResource)
+        {
+            int dependency = -1;
+            foreach (int writer in resourceInfo.producers)
+            {
+                if (writer >= currentPassIndex)
+                {
+                    break;
+                }
+                if (!m_PassCompileInfos[writer].culled && m_PassCompileInfos[writer].enableAsyncCompute != currentAsync)
+                    dependency = writer;
+            }
+            if (writesResource)
+            {
+                foreach (int reader in resourceInfo.consumers)
+                {
+                    if (reader >= currentPassIndex)
+                    {
+                        break;
+                    }
+                    if (!m_PassCompileInfos[reader].culled && m_PassCompileInfos[reader].enableAsyncCompute != currentAsync)
+                        dependency = Math.Max(dependency, reader);
+                }
+            }
+            return dependency;
         }
 
         private int GetLatestValidReadIndex(in RGResourceCompileInfo resourceInfo)
@@ -845,11 +663,10 @@ namespace InfinityTech.Rendering.RenderGraph
                 }
                 for (int type = 0; type < (int)ERGResourceType.Max; ++type)
                 {
-                    var resourcesInfo = m_ResourcesCompileInfos[type];
                     foreach (RGResourceHandle resourceHandle in passInfo.pass.resourceReadLists[type])
-                        UpdateResourceSynchronization(ref lastGraphicsPipeSync, ref lastComputePipeSync, passIndex, resourcesInfo[resourceHandle.index], false);
+                        UpdateResourceSynchronization(ref lastGraphicsPipeSync, ref lastComputePipeSync, passIndex, type, resourceHandle.index, false);
                     foreach (RGResourceHandle resourceHandle in passInfo.pass.resourceWriteLists[type])
-                        UpdateResourceSynchronization(ref lastGraphicsPipeSync, ref lastComputePipeSync, passIndex, resourcesInfo[resourceHandle.index], true);
+                        UpdateResourceSynchronization(ref lastGraphicsPipeSync, ref lastComputePipeSync, passIndex, type, resourceHandle.index, true);
                 }
             }
 
@@ -1137,10 +954,14 @@ namespace InfinityTech.Rendering.RenderGraph
         private bool TryJoinGroup(RGNativePassGroup group, int passIndex)
         {
             ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
-            if (info.segment >= 0 && group.subpasses.Count > 0)
+            if (group.subpasses.Count > 0)
             {
-                int firstSegment = m_PassCompileInfos[group.subpasses[0].passIndex].segment;
-                if (info.segment != firstSegment)
+                ref RGPassCompileInfo firstInfo = ref m_PassCompileInfos[group.subpasses[0].passIndex];
+                if (info.pass.scopeId != firstInfo.pass.scopeId)
+                {
+                    return false;
+                }
+                if (info.segment >= 0 && info.segment != firstInfo.segment)
                 {
                     return false;
                 }
@@ -1191,9 +1012,13 @@ namespace InfinityTech.Rendering.RenderGraph
             return true;
         }
 
-        // Attachment rules shared by the compiled groups and the provisional groups that place declared passes.
+        // Attachment rules shared by compiled groups, provisional declared-pass groups, and the scheduler.
         // A failure returns before any attachment is added.
-        private bool TryJoinPass(RGNativePassGroup group, IRGPass pass)
+        private bool CanJoinPass(RGNativePassGroup group, IRGPass pass) => JoinPass(group, pass, false);
+
+        private bool TryJoinPass(RGNativePassGroup group, IRGPass pass) => JoinPass(group, pass, true);
+
+        private bool JoinPass(RGNativePassGroup group, IRGPass pass, bool commit)
         {
             for (int i = 0; i <= pass.colorBufferMaxIndex; ++i)
                 if (!pass.colorBuffersHandle[i].IsValid())
@@ -1323,6 +1148,10 @@ namespace InfinityTech.Rendering.RenderGraph
                         return false;
                     }
                 }
+            }
+            if (!commit)
+            {
+                return true;
             }
             if (pass.depthBufferHandle.IsValid())
                 TryAddAttachment(group, pass.depthBufferHandle, pass.depthBufferAction.loadAction, pass.depthBufferAction.storeAction, true, out _);

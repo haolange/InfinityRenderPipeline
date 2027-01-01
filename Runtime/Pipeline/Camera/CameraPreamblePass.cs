@@ -51,7 +51,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal void Record(RGBuilder graph, in ViewContext context, ProbeVolumeIntegration probeVolumes, in CameraLightingUniforms lightingUniforms)
         {
             RGTransferPassHandle<CameraPreamblePassData> passHandle = graph.AddTransferPass<CameraPreamblePassData>(PipelineProfiles.Get(CustomSamplerId.UploadCameraPreamble));
-            passHandle.EnablePassCulling(false);
+            passHandle.SetScopeEntryBarrier();
             passHandle.SetBeforeGraphicsExecuteFunc(s_BeforeGraphicsExecute);
             ref CameraPreamblePassData passData = ref passHandle.GetPassData();
             passData.camera = context.camera;

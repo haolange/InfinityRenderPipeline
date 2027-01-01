@@ -21,8 +21,9 @@ namespace InfinityTech.Rendering.RenderGraph
         internal static IReadOnlyList<ProfilerMarker> Markers => s_Markers;
 
         internal static readonly ProfilerMarker s_CompilePrepare = Define("RG.Compile.Prepare");
-        internal static readonly ProfilerMarker s_CompilePlace = Define("RG.Compile.Place");
+        internal static readonly ProfilerMarker s_CompileDependencies = Define("RG.Compile.Dependencies");
         internal static readonly ProfilerMarker s_CompileCull = Define("RG.Compile.Cull");
+        internal static readonly ProfilerMarker s_CompileSchedule = Define("RG.Compile.Schedule");
         internal static readonly ProfilerMarker s_CompileContribute = Define("RG.Compile.Contribute");
         internal static readonly ProfilerMarker s_CompileRendererLists = Define("RG.Compile.RendererLists");
         internal static readonly ProfilerMarker s_CompileLifetime = Define("RG.Compile.Lifetime");

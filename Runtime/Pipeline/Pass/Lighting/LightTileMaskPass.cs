@@ -49,13 +49,17 @@ namespace InfinityTech.Rendering.Pipeline
         public RGBufferHandle tileMasksHandle;
         public RGBufferHandle cookiesHandle;
         public RGTextureHandle cookieAtlasHandle;
+        public bool hasCookies;
         public bool hasCookieAtlas;
 
         public void Read<THandle>(THandle passHandle) where THandle : struct, IPassHandle
         {
             passHandle.ReadBuffer(zBinsHandle);
             passHandle.ReadBuffer(tileMasksHandle);
-            passHandle.ReadBuffer(cookiesHandle);
+            if (hasCookies)
+            {
+                passHandle.ReadBuffer(cookiesHandle);
+            }
             if (hasCookieAtlas)
             {
                 passHandle.ReadTexture(cookieAtlasHandle);
@@ -64,11 +68,14 @@ namespace InfinityTech.Rendering.Pipeline
 
         public void Bind<TCommands>(in TCommands commands, ComputeShader shader, int kernel) where TCommands : struct, IComputeCommands
         {
-            commands.SetKeyword(LightShaderIDs.LightCookiesKeyword, hasCookieAtlas);
-            commands.SetComputeBufferParam(shader, kernel, LightShaderIDs.LightCookies, cookiesHandle);
-            if (hasCookieAtlas)
+            if (hasCookies)
             {
-                commands.SetComputeTextureParam(shader, kernel, LightShaderIDs.LightCookieAtlas, cookieAtlasHandle);
+                commands.SetKeyword(LightShaderIDs.LightCookiesKeyword, hasCookieAtlas);
+                commands.SetComputeBufferParam(shader, kernel, LightShaderIDs.LightCookies, cookiesHandle);
+                if (hasCookieAtlas)
+                {
+                    commands.SetComputeTextureParam(shader, kernel, LightShaderIDs.LightCookieAtlas, cookieAtlasHandle);
+                }
             }
             commands.SetComputeBufferParam(shader, kernel, LightShaderIDs.LightZBins, zBinsHandle);
             commands.SetComputeBufferParam(shader, kernel, LightShaderIDs.LightTileMasks, tileMasksHandle);
@@ -76,11 +83,14 @@ namespace InfinityTech.Rendering.Pipeline
 
         public void BindGlobal<TCommands>(in TCommands commands) where TCommands : struct, IRasterCommands
         {
-            commands.SetKeyword(LightShaderIDs.LightCookiesKeyword, hasCookieAtlas);
-            commands.SetGlobalBuffer(LightShaderIDs.LightCookies, cookiesHandle);
-            if (hasCookieAtlas)
+            if (hasCookies)
             {
-                commands.SetGlobalTexture(LightShaderIDs.LightCookieAtlas, cookieAtlasHandle);
+                commands.SetKeyword(LightShaderIDs.LightCookiesKeyword, hasCookieAtlas);
+                commands.SetGlobalBuffer(LightShaderIDs.LightCookies, cookiesHandle);
+                if (hasCookieAtlas)
+                {
+                    commands.SetGlobalTexture(LightShaderIDs.LightCookieAtlas, cookieAtlasHandle);
+                }
             }
             commands.SetGlobalBuffer(LightShaderIDs.LightZBins, zBinsHandle);
             commands.SetGlobalBuffer(LightShaderIDs.LightTileMasks, tileMasksHandle);
@@ -123,16 +133,18 @@ namespace InfinityTech.Rendering.Pipeline
         }
 
         // The light loop's buffers for this camera: the GPU tile masks when local lights are visible, otherwise a
-        // one-word empty mask (the z-bins are all empty, so no pixel reads past it).
-        internal static LightLoopInputs QueryLightLoop(RGBuilder graph, in ViewContext context)
+        // one-word empty mask (the z-bins are all empty, so no pixel reads past it). Pass includeCookies: false for
+        // consumers that do not include LightCookie.hlsl (e.g. ContactShadowPass).
+        internal static LightLoopInputs QueryLightLoop(RGBuilder graph, in ViewContext context, bool includeCookies = true)
         {
             LightContext lightContext = context.lights;
-            bool hasCookieAtlas = context.features.ShouldRecord(EFrameFeature.LightCookies);
+            bool hasCookieAtlas = includeCookies && context.features.ShouldRecord(EFrameFeature.LightCookies);
             RGTextureHandle cookieAtlasHandle = hasCookieAtlas ? graph.scoper.QueryTexture(InfinityShaderIDs.LightCookieAtlas) : default;
             return new LightLoopInputs
             {
-                cookiesHandle = graph.scoper.QueryBuffer(LightShaderIDs.LightCookieBuffer),
+                cookiesHandle = includeCookies ? graph.scoper.QueryBuffer(LightShaderIDs.LightCookieBuffer) : default,
                 cookieAtlasHandle = cookieAtlasHandle,
+                hasCookies = includeCookies,
                 hasCookieAtlas = hasCookieAtlas,
                 zBinsHandle = graph.scoper.QueryBuffer(LightShaderIDs.LightZBinBuffer),
                 tileMasksHandle = lightContext.HasLocalLightList()

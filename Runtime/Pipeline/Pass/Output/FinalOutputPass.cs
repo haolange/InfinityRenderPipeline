@@ -98,10 +98,14 @@ namespace InfinityTech.Rendering.Pipeline
             var sampler = finalTarget ? CustomSamplerId.RasterFinalOutput : CustomSamplerId.RasterOutputCopy;
             {
                 RGRasterPassHandle<FinalOutputPassData> passHandle = m_RGBuilder.AddRasterPass<FinalOutputPassData>(PipelineProfiles.Get(sampler));
-                passHandle.EnablePassCulling(false);
                 if (finalTarget)
                 {
+                    passHandle.SetStateBarrier();
                     passHandle.EnableNativeRenderPass(false);
+                }
+                else
+                {
+                    passHandle.EnablePassCulling(false);
                 }
                 passHandle.SetColorAttachment(targetHandle, 0, finalTarget && !OutputPlan.CoversTarget(context.camera.rect) ? RenderBufferLoadAction.Load : RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store);
                 ref FinalOutputPassData passData = ref passHandle.GetPassData();
