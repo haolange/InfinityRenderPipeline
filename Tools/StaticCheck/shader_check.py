@@ -141,7 +141,7 @@ def main():
                     check_compute(a.dxc, a.repo, p, incdirs, failures, counts)
                 elif fn.endswith(".shader"):
                     check_shader(a.dxc, a.repo, p, incdirs, failures, counts)
-        with open(a.out, "w") as out_file:
+        with open(a.out, "w", encoding="utf-8") as out_file:
             json.dump({"counts": counts, "failures": failures}, out_file, indent=1)
         print(f"compiled={counts['compiled']} failures={len(failures)}")
     finally:

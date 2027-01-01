@@ -32,7 +32,7 @@ def write_meta(path):
         body = "folderAsset: yes\nDefaultImporter:\n" + TAIL
     else:
         body = IMPORTERS.get(os.path.splitext(path)[1], "DefaultImporter:\n" + TAIL)
-    with open(meta, 'w', newline='\n') as f:
+    with open(meta, 'w', encoding='utf-8', newline='\n') as f:
         f.write(f"fileFormatVersion: 2\nguid: {guid}\n{body}")
     print(f"meta: {meta}")
     return True

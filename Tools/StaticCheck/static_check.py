@@ -79,7 +79,7 @@ def check_meta(repo, out):
     ignored = set()
     gi = os.path.join(repo, '.gitignore')
     if os.path.exists(gi):
-        with open(gi) as source:
+        with open(gi, encoding='utf-8') as source:
             ignored = {l.strip().lstrip('/') for l in source if l.strip().endswith('.meta')}
     for dp, dns, fns in walk(repo):
         rel = os.path.relpath(dp, repo)
@@ -816,7 +816,7 @@ def check_texture_views(repo, out):
         return
     registry = runpy.run_path(generator, run_name='texture_view_registry')
     for path, expected in registry['outputs']().items():
-        if not path.exists() or path.read_text() != expected:
+        if not path.exists() or path.read_text(encoding='utf-8') != expected:
             out.append(('ERROR', 'textureviews', 'stale generated binding registry: ' + os.path.relpath(path, repo)))
 
 
@@ -1981,7 +1981,7 @@ def main():
         path = os.path.join(repo, GPU_RECORD_LAYOUT)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         if not os.path.exists(path) or read(path) != text:
-            with open(path, 'w', newline='\n') as handle:
+            with open(path, 'w', encoding='utf-8', newline='\n') as handle:
                 handle.write(text)
             print('wrote', GPU_RECORD_LAYOUT)
     global _SOURCE_CACHE
@@ -2003,7 +2003,9 @@ def main():
             if name == 'links': fn(repo, out, historical_links)
             else: fn(repo, out)
     for sev, chk, msg in out: print(f'{sev} [{chk}] {msg}')
-    if a.json: json.dump(out, open(a.json, 'w'), indent=1)
+    if a.json:
+        with open(a.json, 'w', encoding='utf-8') as handle:
+            json.dump(out, handle, indent=1)
     errs = sum(1 for o in out if o[0] == 'ERROR')
     print(f'static_check: {errs} error(s), {len(out) - errs} warning(s)')
     sys.exit(1 if errs else 0)
