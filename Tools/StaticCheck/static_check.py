@@ -156,7 +156,7 @@ def check_kernels(repo, out):
     fields = dict((f, path) for path, f in re.findall(r'ResourcePath\("([^"]+)"\)\]\s*public ComputeShader (\w+);', read(shaders))) if os.path.exists(shaders) else {}
     for p in all_files(repo, {'.cs'}):
         t = read(p)
-        rel = os.path.relpath(p, repo)
+        rel = os.path.relpath(p, repo).replace(os.sep, '/')
         for m in re.finditer(r'(?:FindKernel|HasKernel)\(\s*"(\w+)"\s*\)', t):
             if m.group(1) not in kernels:
                 out.append(('ERROR', 'kernels', f'{rel}: unknown kernel "{m.group(1)}"'))
@@ -420,7 +420,7 @@ def check_iterator_ref_locals(repo, out):
                 ref_local = REF_LOCAL.search(body) if re.search(r'\byield\b', body) else None
                 if ref_local:
                     line = text.count('\n', 0, start + ref_local.start()) + 1
-                    out.append(('ERROR', 'iteratorref', f'{os.path.relpath(p, repo)}:{line}: iterator {m.group(1)} holds a ref local (CS8176); move it into a separate method'))
+                    out.append(('ERROR', 'iteratorref', f"{os.path.relpath(p, repo).replace(os.sep, '/')}:{line}: iterator {m.group(1)} holds a ref local (CS8176); move it into a separate method"))
 
 SHADER_DECLARATION = r'\b(?:float|half|int|uint|bool)(?:[1-4](?:x[1-4])?)?\s+(\w+)\s*[;\[]'
 
@@ -601,7 +601,7 @@ def check_cbuffer_member_ids(repo, out):
             for m in re.finditer(r'PropertyToID\("(\w+)"\)', text):
                 if m.group(1) in members and m.group(1) not in loose:
                     line = text.count('\n', 0, m.start()) + 1
-                    out.append(('ERROR', 'cbuffermember', f'{os.path.relpath(p, repo)}:{line}: {m.group(1)} exists only inside a named cbuffer; write it into the record and bind the cbuffer'))
+                    out.append(('ERROR', 'cbuffermember', f"{os.path.relpath(p, repo).replace(os.sep, '/')}:{line}: {m.group(1)} exists only inside a named cbuffer; write it into the record and bind the cbuffer"))
 
 SILENT_FALLBACK = re.compile(r'\bTexture2D\.(whiteTexture|blackTexture|grayTexture|normalTexture|redTexture|linearGrayTexture)\b')
 # Core RP's Adaptive Probe Volume debug draw takes a texture argument it samples only in its own debug modes.
@@ -1320,7 +1320,7 @@ def check_keyword_guards(repo, out):
     for path in all_files(repo, {'.hlsl'}):
         match = guard.search(read(path))
         if match and match.group(1) == match.group(2) and match.group(1) in keywords:
-            out.append(('ERROR', 'keywordguard', f'{os.path.relpath(path, repo)}: include guard {match.group(1)} is also a shader keyword'))
+            out.append(('ERROR', 'keywordguard', f"{os.path.relpath(path, repo).replace(os.sep, '/')}: include guard {match.group(1)} is also a shader keyword"))
 
 
 DOC_SIZE_LIMITS = {

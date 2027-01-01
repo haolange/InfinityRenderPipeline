@@ -1048,7 +1048,12 @@ Tags { "LightMode" = "UnknownPass" }
     def test_symlinked_repository_root_preserves_exact_link_matching(self):
         receipt = self.historical_receipt()
         alias = self.repo / '.alias'
-        alias.symlink_to(self.repo, target_is_directory=True)
+        try:
+            alias.symlink_to(self.repo, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            if isinstance(error, NotImplementedError) or getattr(error, 'winerror', None) == 1314:
+                self.skipTest('Windows symlink privilege unavailable (enable Developer Mode or run elevated).')
+            raise
         out = []
         accepted = static_check.load_historical_links(str(alias), receipt, out)
         static_check.check_links(str(alias), out, accepted)
