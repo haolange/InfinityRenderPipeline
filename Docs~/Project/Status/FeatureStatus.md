@@ -34,7 +34,7 @@ No Vulkan runs recorded yet (no Vulkan column).
 
 | Feature | Metal | Direct3D 12 | Open |
 |---|---|---|---|
-| Mesh pipeline, CPU Direct and GPU Indirect | Image 2026-12-04 | Tests | PlayMode since `c659cd7f` on GPU Indirect and on Windows. Windows on `c659cd7f`: caster query and churn grid missed their budgets and churn allocated 1,089 bytes per frame against 0; not measured again since the caster cache was split. Count, allocate and write job times. Cause of a Burst `NullReferenceException` in `MeshStateAllocateCore`, of "A CPU draw list outgrew its record-time instance capacity" and of one SIGBUS in the source Editor (2026-12-05). Cause of moving-camera frames that differed between runs (2026-11-21). Bounds that shrink under `Dynamic` mobility |
+| Mesh pipeline, CPU Direct and GPU Indirect | Image 2026-12-04 | Tests | PlayMode (`c659cd7f`, GPU Indirect/Win); `c659cd7f` Win caster/churn missed budgets & churn alloc 1,089 B/f (unretested post-split); job times; Burst NRE (`MeshStateAllocateCore`), CPU list overflow, 1 SIGBUS (2026-12-05); moving-cam diff (2026-11-21); shrinking `Dynamic` bounds |
 | Mesh terrain | — | — | In development: no pass draws it |
 | Native terrain | Image 2026-11-27 | Image 2026-12-06 | |
 | Wind | Tests | Image 2026-12-06 | |
@@ -91,7 +91,7 @@ No Vulkan runs recorded yet (no Vulkan column).
 | Render Graph Viewer | Static; Image 2026-10-23 | Image 2027-01-02 `44c8db48` | Non-DX12 unified viewer |
 | Material conversion | Image 2026-10-23 | Tests | Only part of 17 converters run |
 | Image regression tool | Image 2026-10-23 | Tests | Run since capture shaders moved |
-| Render graph | Static (B1-5); Tests | Image 2027-01-02 `f1daa6f0`; RenderDoc 2026-12-04 | Failed submit, Metal memoryless, Play cull, B1-5 open below |
+| Render graph | Static (B1-5); Tests | Image 2027-01-02 `feb14bfc`; RenderDoc 2026-12-04 | Failed submit, Metal memoryless, Play cull, B1-5 open below |
 
 ### Players
 
@@ -113,10 +113,10 @@ No per-feature GPU time: Metal reports whole encoders, `ProfilerRecorder` return
 
 ## Open across features
 
-- Batches 1-5 DX12 (Unity `6000.7.1f1`, RTX 5090, `Scene_Spazon_Dynamic`, 2027-01-02, `f1daa6f0`): native GBK `static_check.py` 0/0 (no `PYTHONUTF8`/`-X utf8`); 0 compile/shader/runtime errors; EditMode 271/271 (`RenderGraph*` 153/153 incl. `UpdateResource_ShiftingOwnershipAcrossPasses_AllocatesNoManagedMemory`, `DependencyCompleteness_PerturbationModes_ProduceIdenticalGpuOutputs`, `DeclaredProducers_SitImmediatelyBeforeTheirOwnConsumerGroup`; 9 suites 118/118); 5 probes (static/moving/dual-cam) `Inl_RecordRG`=`Inl_CompileRG`=`Inl_ExecuteRG`=`Frame.NativeSubmit`=1 (`Camera.ProcessLights`=2 dual-cam), `frameAllocationsMean`=`nativeSubmitAllocationsMean`=0/0/0 (0 runtime stacks); dual-cam split-screen capture; 6/6 async passes (incl. GTAO 34→30, SSR 41→31, SSGI 42→32) hoisted before `RasterCascadeShadow` (40→42); `ContactShadowPass` inactive (`includeCookies: false`, `ContactShadowPass.cs:125`); 29.29 MB intermediates removed. Round 3 `44c8db48`: Frame Debugger 186/186, `InfinityRenderGraphViewer` (64 pass, 6 async, 42 reordered, 2 scope, 35 seg, 278 dep, 234 res, 98176 KiB). Open (P8): Metal/Vulkan/Player, no PlayMode asm, undocked side-by-side `SceneView`, async-vs-graphics A/B timing, active `ContactShadowPass` scene.
-- Static caster image check (Quality>Shadowmask, baked Mixed point): Static Shadow Caster & lightmapped caster both cast (`Light.lightShadowCasterMode`).
-- DXC, FXC and Vulkan compile checks (last DXC: 2026-12-06).
-- `test_static_check.py` on Windows: 5 path/symlink fails (2026-12-06).
+- Batches 1-5 DX12 (`6000.7.1f1`, RTX 5090, `Scene_Spazon_Dynamic`, 2027-01-02, `feb14bfc`): Win GBK `static_check.py` 0/0, `unittest` 78 OK (skipped=1 symlink); 0 compile/shader/runtime errors; EditMode 273/273 unique (`RenderGraph*` 155/155 incl. `AsyncComputeOverride_False_DisablesHoisting_AndCannotForceUnsupportedAsync`, `LightLoopInputs_IncludeCookiesFalse_OmitsCookieReadEdges`, initial bg 180s timeout on `CrossQueueHazardsAndPhysicalReuse_PreserveValues` passed on repaint; 9 suites 118/118); async ON/OFF A/B (300f ea): 6/6 hoisted (GTAO 34→30, SSR 41→31, SSGI 42→32) before `RasterCascadeShadow` (40→42), `100.53` vs `111.82 MB` (-10.76 MiB), +0.42 ms `ExecuteRG` / +0.08 ms `CompileRG` / +0.09 ms `NativeSubmit` CPU, `0/0/0` `GC.Alloc`, ON/OFF/ON 0 fence errors; active `ComputeContactShadow` (`idx=30`, `decl=35`, `seg=14`, 0 cookie edges); `GameView`+floating `SceneView` 50/50/50 calls, `0/0/0` `GC.Alloc`, dock kept; 18.09 MB cleaned (R6; 29.29 MB R1-5). R5 `f1daa6f0`: dual-cam split capture (`1/1/1/1`, `0/0/0`). R3 `44c8db48`: Frame Debugger 186/186, `InfinityRenderGraphViewer` (64 pass, 6 async, 42 reordered, 2 scope, 35 seg, 278 dep, 234 res). Open (P8): Metal, Vulkan (host `1.4.341` ready, untested), D3D11, Player (needs user approval), standalone GPU async-overlap timing (Editor `gpuFrameTime` ~0.029 ms), no PlayMode asm.
+- Static caster check (Quality>Shadowmask, Mixed point): Static Shadow Caster & lightmapped caster both cast (`Light.lightShadowCasterMode`).
+- DXC, FXC, Vulkan compile checks (last DXC: 2026-12-06).
+- `test_static_check.py` Win GBK (`feb14bfc`): 78 OK (skipped=1 symlink priv; 0 fail/err).
 
 ## Out of scope
 
