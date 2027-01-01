@@ -452,16 +452,17 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 Assert.AreEqual(ERGRendererListCompileState.Declared, rendererLists.GetState(cam1ListHandle));
                 Assert.IsTrue(graph.scoper.TryQueryBuffer(rootKey, out _));
                 Assert.IsFalse(graph.scoper.TryQueryTexture(cam2Key, out _));
-                Assert.AreEqual(128, graph.GetTextureDescriptor(graph.CreateTexture(ColorDescriptor("RootCheck", 32, 32, ETextureSizingDomain.Internal))).allocationWidth);
+                RGTextureHandle rootCheckHandle = graph.CreateTexture(ColorDescriptor("RootCheck", 32, 32, ETextureSizingDomain.Internal));
+                Assert.AreEqual(128, graph.GetTextureDescriptor(rootCheckHandle).allocationWidth);
+                Assert.AreEqual(abortedTexHandle.handle.index, rootCheckHandle.handle.index);
+                Assert.AreNotEqual(abortedTexHandle.handle.generation, rootCheckHandle.handle.generation);
+                Assert.Throws<InvalidOperationException>(() => resources.RequireLive(abortedTexHandle.handle, "StaleTex"));
+                Assert.Throws<InvalidOperationException>(() => resources.RequireLive(abortedImportHandle.handle, "StaleImport"));
 
                 // Calling DiscardScope again on the same aborted scope must be a no-op and leave later scopes intact.
                 using (RGScopeHandle cam3ScopeHandle = graph.BeginScope(new ProfilingSampler("Cam3"), cam1Cap))
                 {
                     RGTextureHandle cam3TexHandle = graph.scoper.CreateAndRegisterTexture(cam2Key, ColorDescriptor("Cam3Tex"));
-                    Assert.AreEqual(abortedTexHandle.handle.index, cam3TexHandle.handle.index);
-                    Assert.AreNotEqual(abortedTexHandle.handle.generation, cam3TexHandle.handle.generation);
-                    Assert.Throws<InvalidOperationException>(() => resources.RequireLive(abortedTexHandle.handle, "StaleTex"));
-                    Assert.Throws<InvalidOperationException>(() => resources.RequireLive(abortedImportHandle.handle, "StaleImport"));
                     RGBufferHandle reimportedHandle = graph.ImportBuffer(pooledBufferHandle);
                     Assert.IsFalse(usage.CanWriteCpu);
                     Assert.IsTrue(reimportedHandle.IsValid());
@@ -545,8 +546,8 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 RGPassCompileInfo graphics = graph.CompiledPass(1);
                 RGPassCompileInfo asyncPass = graph.CompiledPass(2);
                 Assert.AreEqual("DeclaredPass", declared.pass.name);
-                Assert.AreEqual("GraphicsPass", graphics.pass.name);
-                Assert.AreEqual("AsyncPass", asyncPass.pass.name);
+                Assert.AreEqual("FeatureScope/GraphicsPass", graphics.pass.name);
+                Assert.AreEqual("FeatureScope/AsyncPass", asyncPass.pass.name);
                 Assert.AreEqual(declared.segment, graphics.segment);
                 Assert.AreNotEqual(graphics.segment, asyncPass.segment);
                 Assert.AreSame(camSampler, declared.beginSamples[0]);
