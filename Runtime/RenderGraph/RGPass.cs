@@ -67,6 +67,8 @@ namespace InfinityTech.Rendering.RenderGraph
         internal ProfilingSampler profile;
         internal IRGPassQueueObserver queueObserver;
         internal bool importedWritesAreSideEffects = true;
+        internal bool isScopeEntryBarrier;
+        internal bool hasStateBarrier;
 
         public int refCount
         {
@@ -267,6 +269,8 @@ namespace InfinityTech.Rendering.RenderGraph
             profile = null;
             queueObserver = null;
             importedWritesAreSideEffects = true;
+            isScopeEntryBarrier = false;
+            hasStateBarrier = false;
             constants.Clear();
             for (int i = 0; i < (int)ERGResourceType.Max; ++i)
             {
@@ -462,6 +466,18 @@ namespace InfinityTech.Rendering.RenderGraph
 
         internal static void SetQueueObserver<THandle>(this THandle handle, IRGPassQueueObserver observer) where THandle : struct, IPassHandle
             => handle.Pass.queueObserver = observer;
+
+        internal static void SetScopeEntryBarrier<THandle>(this THandle handle) where THandle : struct, IPassHandle
+        {
+            handle.Pass.isScopeEntryBarrier = true;
+            handle.Pass.enablePassCulling = false;
+        }
+
+        internal static void SetStateBarrier<THandle>(this THandle handle) where THandle : struct, IPassHandle
+        {
+            handle.Pass.hasStateBarrier = true;
+            handle.Pass.enablePassCulling = false;
+        }
 
         public static RGTextureHandle ReadTexture<THandle>(this THandle handle, in RGTextureHandle inputHandle) where THandle : struct, IPassHandle
             => RGPassDeclaration.ReadTexture(handle.Pass, handle.Resources, inputHandle);

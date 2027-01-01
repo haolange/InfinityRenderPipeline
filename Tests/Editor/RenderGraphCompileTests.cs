@@ -746,15 +746,18 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var asyncLast = new ProfilingSampler("AsyncLast");
             try
             {
+                RGBufferHandle handoffHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "QueueSplitHandoff" });
                 using (graph.Profile(parent))
                 {
                     {
                         RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(graphics);
+                        passHandle.WriteBuffer(handoffHandle);
                         passHandle.EnablePassCulling(false);
                         passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
                     }
                     {
                         RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(asyncFirst);
+                        passHandle.ReadBuffer(handoffHandle);
                         passHandle.EnableAsyncCompute(true);
                         passHandle.EnablePassCulling(false);
                         passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
@@ -1705,6 +1708,88 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             Assert.Fail("Missing pass " + name);
             return null;
+        }
+
+        [Test]
+        public void DependencyDAG_PreservesRawWarWawChains_AndReportsDeclaredCycleResources()
+        {
+            var graph = new RGBuilder("HazardChains", null, true);
+            var physical = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, sizeof(uint));
+            try
+            {
+                RGBufferHandle sharedHandle = graph.ImportBuffer(new BufferHandle(-1, new BufferDescriptor(1, sizeof(uint)) { name = "SharedState" }, physical));
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("InitialReader"));
+                    passHandle.ReadBuffer(sharedHandle);
+                    passHandle.EnablePassCulling(false);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("Overwrite"));
+                    passHandle.WriteBuffer(sharedHandle);
+                    passHandle.EnableAsyncCompute(true);
+                    passHandle.EnablePassCulling(false);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("SecondReader"));
+                    passHandle.ReadBuffer(sharedHandle);
+                    passHandle.EnablePassCulling(false);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("FinalOverwrite"));
+                    passHandle.WriteBuffer(sharedHandle);
+                    passHandle.EnableAsyncCompute(true);
+                    passHandle.EnablePassCulling(false);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+
+                string[] rows = Compile(graph);
+                Assert.AreEqual("0", Row(rows, "InitialReader")[0]);
+                Assert.AreEqual("1", Row(rows, "Overwrite")[0]);
+                Assert.AreEqual("2", Row(rows, "SecondReader")[0]);
+                Assert.AreEqual("3", Row(rows, "FinalOverwrite")[0]);
+                Assert.AreEqual("0", Row(rows, "Overwrite")[5]);
+                Assert.AreEqual("1", Row(rows, "SecondReader")[5]);
+                Assert.AreEqual("2", Row(rows, "FinalOverwrite")[5]);
+            }
+            finally
+            {
+                graph.Dispose();
+                physical.Release();
+            }
+
+            var cycleGraph = new RGBuilder("DeclaredCycle", null, true);
+            try
+            {
+                RGBufferHandle bufAHandle = cycleGraph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "CycleBufA" });
+                RGBufferHandle bufBHandle = cycleGraph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "CycleBufB" });
+                {
+                    RGComputePassHandle<PassData> passHandle = cycleGraph.DeclareComputePass<PassData>(new ProfilingSampler("DeclA"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.ReadBuffer(bufBHandle);
+                    passHandle.WriteBuffer(bufAHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passHandle = cycleGraph.DeclareComputePass<PassData>(new ProfilingSampler("DeclB"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.ReadBuffer(bufAHandle);
+                    passHandle.WriteBuffer(bufBHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                var error = Assert.Throws<System.Reflection.TargetInvocationException>(() => Compile(cycleGraph));
+                Assert.That(error.InnerException, Is.TypeOf<InvalidOperationException>());
+                StringAssert.Contains("DeclA", error.InnerException.Message);
+                StringAssert.Contains("DeclB", error.InnerException.Message);
+                StringAssert.Contains("CycleBufA", error.InnerException.Message);
+                StringAssert.Contains("CycleBufB", error.InnerException.Message);
+            }
+            finally
+            {
+                cycleGraph.Dispose();
+            }
         }
     }
 }

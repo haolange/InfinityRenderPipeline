@@ -213,5 +213,51 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 UnityEngine.Object.DestroyImmediate(texture);
             }
         }
+
+        [TestCase(ERGSchedulingMode.Default)]
+        [TestCase(ERGSchedulingMode.ReverseReady)]
+        [TestCase(ERGSchedulingMode.DeterministicShuffle)]
+        public void BackbufferLogicalViews_SharingPhysicalIdentity_RemainSerializedAcrossScopes(ERGSchedulingMode mode)
+        {
+            var cameraTarget = new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget);
+            var graph = new RGBuilder("BackbufferAliasHazard", null, true)
+            {
+                schedulingMode = mode,
+                schedulingSeed = 1337u
+            };
+            try
+            {
+                var descA = new TextureDescriptor(960, 1080) { name = "CamABackbuffer", dimension = TextureDimension.Tex2D, colorFormat = UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_UNorm };
+                var descB = new TextureDescriptor(640, 480) { name = "CamBBackbuffer", dimension = TextureDimension.Tex2D, colorFormat = UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_UNorm };
+
+                using (graph.BeginScope(new ProfilingSampler("CamA"), ERGSchedulingBoundary.None))
+                {
+                    RGTextureHandle viewAHandle = graph.ImportBackbuffer(cameraTarget, descA);
+                    RGComputePassHandle<PassData> writeAPassHandle = graph.AddComputePass<PassData>(new ProfilingSampler("WriteCamABackbuffer"));
+                    writeAPassHandle.EnablePassCulling(false);
+                    writeAPassHandle.WriteTexture(viewAHandle);
+                    writeAPassHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                using (graph.BeginScope(new ProfilingSampler("CamB"), ERGSchedulingBoundary.None))
+                {
+                    RGTextureHandle viewBHandle = graph.ImportBackbuffer(cameraTarget, descB);
+                    RGComputePassHandle<PassData> writeBPassHandle = graph.AddComputePass<PassData>(new ProfilingSampler("WriteCamBBackbuffer"));
+                    writeBPassHandle.EnablePassCulling(false);
+                    writeBPassHandle.WriteTexture(viewBHandle);
+                    writeBPassHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+
+                string[] rows = Compile(graph);
+                int indexA = Array.FindIndex(rows, row => row.Split('|')[1] == "WriteCamABackbuffer");
+                int indexB = Array.FindIndex(rows, row => row.Split('|')[1] == "WriteCamBBackbuffer");
+                Assert.GreaterOrEqual(indexA, 0);
+                Assert.GreaterOrEqual(indexB, 0);
+                Assert.Less(indexA, indexB, "Distinct logical backbuffer views sharing one physical target must keep WAW order even without OrderedScope.");
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
     }
 }

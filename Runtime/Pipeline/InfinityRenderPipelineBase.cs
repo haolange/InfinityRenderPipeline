@@ -650,7 +650,7 @@ namespace InfinityTech.Rendering.Pipeline
         private void RecordFramePreamble(RGBuilder graph, in WindUniform windUniform, in GlobalIllumination.GlobalIlluminationUniform giUniform)
         {
             RGTransferPassHandle<FramePreamblePassData> passHandle = graph.AddTransferPass<FramePreamblePassData>(PipelineProfiles.Get(CustomSamplerId.UploadFramePreamble));
-            passHandle.EnablePassCulling(false);
+            passHandle.SetScopeEntryBarrier();
             ref FramePreamblePassData data = ref passHandle.GetPassData();
             data.windBuffer = renderContext.windUniform;
             data.windUniform = windUniform;

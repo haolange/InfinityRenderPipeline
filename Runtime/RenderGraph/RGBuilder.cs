@@ -171,22 +171,23 @@ namespace InfinityTech.Rendering.RenderGraph
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         // Set by a diagnostics session; null otherwise.
         internal static IRGExecutionObserver executionObserver;
+        internal ERGSchedulingMode schedulingMode;
+        internal uint schedulingSeed;
 #endif
 
         private List<IRGPass> m_PassList = new List<IRGPass>(64);
-        // Passes declared outside the sequence. Compile inserts each one; Clear releases any that were not inserted.
+        // Passes declared outside the sequence. BuildDependencyGraph integrates them into the DAG; Clear releases any left uncompiled.
         private readonly List<IRGPass> m_DeclaredPasses = new List<IRGPass>(16);
-        private readonly List<IRGPass> m_PlacedPasses = new List<IRGPass>(128);
+        private readonly List<IRGPass> m_ScheduledPasses = new List<IRGPass>(128);
         private readonly List<RGNativePassGroup> m_ProvisionalGroups = new List<RGNativePassGroup>(8);
         private int[] m_ProvisionalGroupStart = Array.Empty<int>();
-        private int[] m_DeclaredInsertAt = Array.Empty<int>();
-        private int[] m_DeclaredGroupLimit = Array.Empty<int>();
-        private int[] m_DeclaredOrder = Array.Empty<int>();
-        private int[] m_DeclaredEdgeBefore = Array.Empty<int>();
-        private int[] m_DeclaredEdgeAfter = Array.Empty<int>();
-        private int m_DeclaredEdgeCount;
+        private readonly RGDependencyGraph m_DependencyGraph = new RGDependencyGraph();
+        private readonly RGIsAttachmentRaster m_IsAttachmentRaster;
+        private readonly RGCanJoinOpenGroup m_CanJoinOpenGroup;
+        private readonly RGTryJoinOpenGroup m_TryJoinOpenGroup;
         private RGObjectPool m_ObjectPool = new RGObjectPool();
         private DynamicArray<RGPassCompileInfo> m_PassCompileInfos;
+        private DynamicArray<RGPassCompileInfo> m_TempPassCompileInfos;
         private DynamicArray<RGResourceCompileInfo>[] m_ResourcesCompileInfos;
         private RGRendererListContext m_RendererListRecords = new RGRendererListContext();
 
@@ -205,7 +206,11 @@ namespace InfinityTech.Rendering.RenderGraph
             this.name = name;
             this.m_Resources = new RGResourceFactory(resourcePool);
             this.m_PassCompileInfos = new DynamicArray<RGPassCompileInfo>();
+            this.m_TempPassCompileInfos = new DynamicArray<RGPassCompileInfo>();
             this.m_ResourcesCompileInfos = new DynamicArray<RGResourceCompileInfo>[(int)ERGResourceType.Max];
+            m_IsAttachmentRaster = IsAttachmentRaster;
+            m_CanJoinOpenGroup = CanJoinPass;
+            m_TryJoinOpenGroup = TryJoinPass;
 
             for (int i = 0; i < (int)ERGResourceType.Max; ++i)
             {
@@ -1130,6 +1135,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 m_ResourcesCompileInfos[i].Clear();
             }
             m_PassCompileInfos.Clear();
+            m_TempPassCompileInfos.Clear();
             if (failure != null)
             {
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
