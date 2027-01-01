@@ -102,7 +102,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                     throw new InvalidOperationException($"Mesh pass '{cache.desc.lightMode}' requires its view's mesh motion.");
                 }
                 cache.EnsureShaderBindings();
-                EMeshDrawBackendPolicy backend = world.SelectBackend(pass);
+                EMeshDrawBackendPolicy backend = world.SelectBackend(pass, view.requestedBackend);
                 bool gpu = backend == EMeshDrawBackendPolicy.GPUIndirect;
                 bool remainder = view.drawnView >= 0;
                 if (remainder && registry.FindList(view.drawnView, pass) < 0)

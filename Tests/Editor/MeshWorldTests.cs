@@ -688,18 +688,15 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
             {
                 MeshWorld world = fixture.world;
                 EMeshDrawBackendPolicy indirect = world.gpuBackend.isSupported ? EMeshDrawBackendPolicy.GPUIndirect : EMeshDrawBackendPolicy.CPUDirect;
-                world.requestedBackend = EMeshDrawBackendPolicy.GPUIndirect;
-                Assert.AreEqual(indirect, world.SelectBackend(InfinityMeshPasses.GBuffer));
-                Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, world.SelectBackend(InfinityMeshPasses.TranslucentT0),
+                Assert.AreEqual(indirect, world.SelectBackend(InfinityMeshPasses.GBuffer, EMeshDrawBackendPolicy.GPUIndirect));
+                Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, world.SelectBackend(InfinityMeshPasses.TranslucentT0, EMeshDrawBackendPolicy.GPUIndirect),
                     "Strict back-to-front order is a CPU sort; the GPU append does not keep it.");
-                Assert.AreEqual(indirect, world.SelectBackend(InfinityMeshPasses.TranslucentDepth), "Translucent depth follows device capability.");
-                Assert.AreEqual(indirect, world.SelectBackend(EMeshSortKey.State));
-                Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, world.SelectBackend(EMeshSortKey.TranslucentColor));
-                world.requestedBackend = EMeshDrawBackendPolicy.CPUDirect;
-                Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, world.SelectBackend(InfinityMeshPasses.GBuffer));
-                world.requestedBackend = EMeshDrawBackendPolicy.Auto;
-                Assert.AreEqual(indirect, world.SelectBackend(InfinityMeshPasses.GBuffer), "Auto follows device capability.");
-                Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, world.SelectBackend(InfinityMeshPasses.TranslucentT0));
+                Assert.AreEqual(indirect, world.SelectBackend(InfinityMeshPasses.TranslucentDepth, EMeshDrawBackendPolicy.GPUIndirect), "Translucent depth follows device capability.");
+                Assert.AreEqual(indirect, world.SelectBackend(EMeshSortKey.State, EMeshDrawBackendPolicy.GPUIndirect));
+                Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, world.SelectBackend(EMeshSortKey.TranslucentColor, EMeshDrawBackendPolicy.GPUIndirect));
+                Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, world.SelectBackend(InfinityMeshPasses.GBuffer, EMeshDrawBackendPolicy.CPUDirect));
+                Assert.AreEqual(indirect, world.SelectBackend(InfinityMeshPasses.GBuffer, EMeshDrawBackendPolicy.Auto), "Auto follows device capability.");
+                Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, world.SelectBackend(InfinityMeshPasses.TranslucentT0, EMeshDrawBackendPolicy.Auto));
             }
         }
     }

@@ -15,17 +15,15 @@ namespace InfinityTech.Rendering.LightPipeline
     /// <summary>
     /// The light module of the scene world. Persistent layer: the light table (light entity id to its additional data,
     /// derived from the component registry), the world light set (one LightRecord per committed light with a valid shape,
-    /// camera-independent, which global illumination reads), the cookie atlas and the cached local shadow atlas. View layer:
-    /// the light context, rebuilt for each camera from that camera's culling results by copying world records and patching
-    /// the per-view fields, valid until the next camera builds it. Shadow casters are the members of the pipeline's shadow
-    /// caster pass, which the module receives at construction.
+    /// camera-independent, which global illumination reads), the cookie atlas and the cached local shadow atlas. Per-camera
+    /// light contexts are owned per camera state rather than on this module. Shadow casters are the members of the
+    /// pipeline's shadow caster pass, which the module receives at construction.
     /// </summary>
     internal sealed class LightModule : IDisposable
     {
         public readonly SceneTable<InfinityAdditionalLightData> table = new SceneTable<InfinityAdditionalLightData>();
         public readonly LightCookieAtlas cookieAtlas;
         public readonly LocalShadowCache shadowCache;
-        public readonly LightContext context;
         // The mesh pass whose members cast shadows, in the scene world's pass table; LightContext.Build reads it next to the
         // mesh world.
         public readonly MeshPassId shadowCasterPass;
@@ -75,7 +73,6 @@ namespace InfinityTech.Rendering.LightPipeline
             this.shadowCasterPass = shadowCasterPass;
             cookieAtlas = new LightCookieAtlas(resourcePool);
             shadowCache = new LocalShadowCache(resourcePool);
-            context = new LightContext();
         }
 
         public void Prepare() => table.Prepare(InfinityAdditionalLightData.s_Registry);
@@ -256,7 +253,6 @@ namespace InfinityTech.Rendering.LightPipeline
             {
                 m_WorldTransforms.Dispose();
             }
-            context.Dispose();
             shadowCache.Dispose();
             cookieAtlas.Dispose();
         }

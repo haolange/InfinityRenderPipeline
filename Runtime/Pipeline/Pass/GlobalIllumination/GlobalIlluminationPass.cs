@@ -925,7 +925,7 @@ namespace InfinityTech.Rendering.Pipeline
             for (int view = 0; view < viewCount; ++view)
             {
                 GeometryUtility.CalculateFrustumPlanes(module.ShadowCullingMatrix(view), m_ShadowPlanes);
-                m_ShadowViewDescs[view] = new MeshViewDesc(MeshCullingContext.Create(m_ShadowPlanes, cullingMask, ulong.MaxValue, casterLayers, true, s_ShadowLod), default);
+                m_ShadowViewDescs[view] = new MeshViewDesc(MeshCullingContext.Create(m_ShadowPlanes, cullingMask, ulong.MaxValue, casterLayers, true, s_ShadowLod), default, context.meshBackendPolicy);
             }
             m_RGBuilder.CullMeshViews(new ReadOnlySpan<MeshViewDesc>(m_ShadowViewDescs, 0, viewCount), new Span<RGMeshViewHandle>(m_ShadowViewsHandle, 0, viewCount));
 

@@ -113,6 +113,7 @@ namespace InfinityTech.Rendering.Pipeline
         ComputeCaptureRadiance,
         CopyCaptureNormalFrame,
 #endif
+        UploadCameraPreamble,
         Max,
     }
 

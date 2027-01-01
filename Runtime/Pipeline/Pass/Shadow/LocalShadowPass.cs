@@ -243,7 +243,7 @@ namespace InfinityTech.Rendering.Pipeline
                     continue;
                 }
 
-                m_LocalViewDescs[activeViewCount] = new MeshViewDesc(CameraCulling.Context(context.camera, shadowLightData, local.splitData), default);
+                m_LocalViewDescs[activeViewCount] = new MeshViewDesc(CameraCulling.Context(context.camera, shadowLightData, local.splitData), default, context.meshBackendPolicy);
                 m_ViewToSlice[activeViewCount] = slice;
                 activeViewCount++;
 

@@ -280,6 +280,7 @@ namespace InfinityTech.Rendering.Pipeline
         // What the derived pipeline records and requires; fixed for the pipeline's lifetime.
         private readonly PipelineCapabilities m_Capabilities;
         private readonly List<AnalyticShadowLight> m_AnalyticLights = new List<AnalyticShadowLight>(64);
+        private readonly CameraPreamblePass m_CameraPreamblePass = new CameraPreamblePass();
         private InfinityRenderPipelineGlobalSettings m_GlobalSettings;
         internal InfinityRenderPipelineResources resources;
         internal InfinityRenderPipelineRuntimeShaders shaders => resources.shaders;
@@ -493,7 +494,7 @@ namespace InfinityTech.Rendering.Pipeline
 
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             PipelineDiagnostics.EndFrame(new PipelineFrameResult(renderContext.cameras.states, frameValid, submitted, firstCameraException,
-                renderContext.graph.RetiredResourceCount, renderContext.sceneWorld.lights.context.RetiredBufferCount, renderContext.graph.CanRetireSubmittedResources));
+                renderContext.graph.RetiredResourceCount, PipelineDiagnostics.AggregateRetiredLightBufferCount(renderContext.cameras.states), renderContext.graph.CanRetireSubmittedResources));
 #endif
             if (firstCameraException != null)
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstCameraException).Throw();
@@ -573,7 +574,7 @@ namespace InfinityTech.Rendering.Pipeline
                     }
                 }
             }
-            var context = new FrameScopeContext(frameContext, renderContext.sceneWorld, cameras.Count, m_InterestPoints);
+            var context = new FrameScopeContext(frameContext, renderContext.sceneWorld, m_Settings.meshBackendPolicy, cameras.Count, m_InterestPoints);
             // The graph's queue-failure flag is reset when an Execute starts: before that it still holds the previous
             // Execute's result, which is not this graph's.
             bool executeStarted = false;
@@ -631,10 +632,14 @@ namespace InfinityTech.Rendering.Pipeline
                 try
                 {
                     CameraSetup setup = PrepareCamera(frameContext, camera, cameras, cameraData, state, newlyCreated, previousSeenFrame);
-                    SceneCullingResults scene = CullCamera(frameContext, setup, cmdBuffer);
+                    SceneCullingResults scene = CullCamera(frameContext, setup);
                     var context = new ViewContext(frameContext, setup, scene);
                     using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.RecordRG)))
                     {
+                        using (PipelineCpuMarkers.s_RecordUploadCameraUniforms.Auto())
+                        {
+                            m_CameraPreamblePass.Record(graph, context, renderContext.probeVolumes, ResolveLightingUniforms(context));
+                        }
                         RecordCamera(context, cmdBuffer);
                         using (PipelineCpuMarkers.s_RecordEnsureRequiredProducers.Auto())
                         {
@@ -645,6 +650,17 @@ namespace InfinityTech.Rendering.Pipeline
                     using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.ExecuteRG)))
                     {
                         graph.debugLabel = RGDebugSession.captureEnabled ? camera.name : null;
+                        // SetupCameraProperties writes directly into the ScriptableRenderContext stream; flush any open
+                        // camera marker commands first so it lands strictly between command buffers right before CameraPreamblePass.
+                        using (PipelineCpuMarkers.s_CameraQueueSetupCommands.Auto())
+                        {
+                            if (cmdBuffer.sizeInBytes != 0)
+                            {
+                                scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
+                                cmdBuffer.Clear();
+                            }
+                        }
+                        CameraPreamblePass.SetupCameraProperties(scriptableRenderContext, camera);
                         executeStarted = true;
                         graph.Execute(scriptableRenderContext, cmdBuffer);
                         state.executeSucceeded = true;
@@ -823,15 +839,18 @@ namespace InfinityTech.Rendering.Pipeline
             return decision;
         }
 
-        // Unity camera setup, culling and everything that reads the culling results before recording.
-        private SceneCullingResults CullCamera(in FrameContext frameContext, in CameraSetup setup, CommandBuffer cmdBuffer)
+        // Unity camera preparation, culling and everything that reads the culling results before recording.
+        // Stream state (SetupCameraProperties, ViewUniform, LightingCameraState CBs, APV, VFX commands) runs in CameraPreamblePass.
+        private SceneCullingResults CullCamera(in FrameContext frameContext, in CameraSetup setup)
         {
             ScriptableRenderContext scriptableRenderContext = frameContext.scriptableRenderContext;
             SceneWorld sceneWorld = renderContext.sceneWorld;
-            LightContext lightContext = sceneWorld.lights.context;
+            CameraViewContexts viewContexts = setup.state.GetViewContexts();
+            LightContext lightContext = viewContexts.lights;
             Camera camera = setup.camera;
             CullingResults cullingResults;
             MeshCullingContext mainCulling;
+            EMeshDrawBackendPolicy requestedBackend;
             using (PipelineCpuMarkers.s_CameraSetup.Auto())
             {
 #if UNITY_EDITOR
@@ -840,21 +859,6 @@ namespace InfinityTech.Rendering.Pipeline
                     ScriptableRenderContext.EmitWorldGeometryForSceneView(camera);
                 }
 #endif
-
-                using (new ProfilingScope(cmdBuffer, renderContext.graph.profiles.localLabels
-                        ? ProfilingSampler.Get(EPipelineProfileId.UploadViewUniforms)
-                        : PipelineProfiles.s_CameraUploadViewUniforms))
-                {
-                    setup.state.cameraUniform.SetUniformData(cmdBuffer, setup.dimensions.internalSize, setup.state.viewUniform);
-                }
-                // Adaptive Probe Volumes: CoreRP-owned resources, bound before culling and recording.
-                using (PipelineCpuMarkers.s_CameraSetupProbeVolumes.Auto())
-                {
-                    renderContext.probeVolumes.SetupCamera(cmdBuffer, camera, setup.state.volumeStack, setup.policy.temporal, frameContext.clock);
-                }
-                scriptableRenderContext.SetupCameraProperties(camera);
-                scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
-                cmdBuffer.Clear();
 
                 VFXManager.PrepareCamera(camera);
 
@@ -870,7 +874,7 @@ namespace InfinityTech.Rendering.Pipeline
                         CullingOptions.NeedsReflectionProbes | CullingOptions.DisablePerObjectCulling;
                     cullingResults = scriptableRenderContext.Cull(ref cullingParameters);
 
-                    BeginMeshCamera(camera, m_Settings.meshBackendPolicy);
+                    requestedBackend = BeginMeshCamera(camera, m_Settings.meshBackendPolicy);
                     mainCulling = CameraCulling.Context(camera, ref cullingParameters);
                 }
 
@@ -920,14 +924,14 @@ namespace InfinityTech.Rendering.Pipeline
                     // Raster reflection volumes acquire their pinned slots for every camera (Acquire is idempotent within a frame).
                     sceneWorld.probes.UpdateVolumes(frameContext.frame);
                     bool probesEnabled = setup.frameSettings.IsEnabled(EFrameSetting.ReflectionProbes);
-                    sceneWorld.probes.context.Build(probesEnabled ? sceneWorld.probes.atlas : null, sceneWorld.probes.table,
+                    viewContexts.reflections.Build(probesEnabled ? sceneWorld.probes.atlas : null, sceneWorld.probes.table,
                         probesEnabled ? sceneWorld.probes.RasterReflectionCount : 0, sceneWorld.globalIllumination.reflectionCubes, cullingResults, camera,
                         setup.dimensions.internalSize, frameContext.frame);
                 }
                 using (PipelineCpuMarkers.s_CameraBuildDecals.Auto())
                 {
                     sceneWorld.decals.textures.Configure(m_Settings.decalTextureResolution, m_Settings.decalTextureSlots);
-                    sceneWorld.decals.context.Build(sceneWorld.decals.table, sceneWorld.decals.textures, camera, setup.dimensions.internalSize, frameContext.frame);
+                    viewContexts.decals.Build(sceneWorld.decals.table, sceneWorld.decals.textures, camera, setup.dimensions.internalSize, frameContext.frame);
                 }
                 using (PipelineCpuMarkers.s_CameraBuildAnalyticShadows.Auto())
                 {
@@ -947,7 +951,7 @@ namespace InfinityTech.Rendering.Pipeline
                         });
                     }
                     bool allowAnalytic = m_Settings.enableAnalyticShadow && setup.frameSettings.IsEnabled(EFrameSetting.AnalyticShadow);
-                    sceneWorld.analyticShadows.context.Build(sceneWorld.analyticShadows.table, camera, setup.dimensions.internalSize, m_AnalyticLights,
+                    viewContexts.analyticShadows.Build(sceneWorld.analyticShadows.table, camera, setup.dimensions.internalSize, m_AnalyticLights,
                         allowAnalytic && m_Settings.enableAnalyticIndirectOcclusion,
                         allowAnalytic && m_Settings.enableAnalyticDirectShadow);
                 }
@@ -961,7 +965,7 @@ namespace InfinityTech.Rendering.Pipeline
                         contactShadowVolume = VolumeComponentActive(setup.volumes.contactShadow),
                         contactShadowCasters = lightContext.SunHasContactShadow || lightContext.ContactLightCount > 0,
                         lightCookies = lightContext.CookieCount > 0,
-                        reflectionProbes = sceneWorld.probes.context.ProbeCount > 0 || sceneWorld.probes.context.RasterReflectionCount > 0,
+                        reflectionProbes = viewContexts.reflections.ProbeCount > 0 || viewContexts.reflections.RasterReflectionCount > 0,
                         shadowMoments = setup.policy.shadows && (shadowAllocator.CascadeUsesMoments || shadowAllocator.LocalMomentSliceCount > 0),
                     }, setup.featureSupport);
                 }
@@ -969,12 +973,12 @@ namespace InfinityTech.Rendering.Pipeline
                 InfinityDebugDisplaySettingsLighting lightingDebug = InfinityDebugDisplaySettings.current.lighting;
                 lightingDebug.lastDirectionalCount = lightContext.DirectionalLightCount;
                 lightingDebug.lastLocalCount = lightContext.LocalLightCount;
-                lightingDebug.lastReflectionProbeCount = sceneWorld.probes.context.ProbeCount;
-                lightingDebug.lastRasterReflectionCount = sceneWorld.probes.context.RasterReflectionCount;
-                lightingDebug.lastDBufferDecalCount = sceneWorld.decals.context.DBufferDecalCount;
-                lightingDebug.lastDirectDecalCount = sceneWorld.decals.context.DirectDecalCount;
-                lightingDebug.lastClusteredDecalCount = sceneWorld.decals.context.ClusteredDecalCount;
-                AnalyticShadowStats analyticStats = sceneWorld.analyticShadows.context.Stats;
+                lightingDebug.lastReflectionProbeCount = viewContexts.reflections.ProbeCount;
+                lightingDebug.lastRasterReflectionCount = viewContexts.reflections.RasterReflectionCount;
+                lightingDebug.lastDBufferDecalCount = viewContexts.decals.DBufferDecalCount;
+                lightingDebug.lastDirectDecalCount = viewContexts.decals.DirectDecalCount;
+                lightingDebug.lastClusteredDecalCount = viewContexts.decals.ClusteredDecalCount;
+                AnalyticShadowStats analyticStats = viewContexts.analyticShadows.Stats;
                 lightingDebug.lastAnalyticOccluderCount = analyticStats.visibleOccluders;
                 lightingDebug.lastAnalyticIndirectClusterEntries = analyticStats.indirectClusterEntries;
                 lightingDebug.lastAnalyticDirectClusterEntries = analyticStats.directClusterEntries;
@@ -983,30 +987,16 @@ namespace InfinityTech.Rendering.Pipeline
                 lightingDebug.lastLightsWithoutData = lightContext.LightsWithoutDataCount;
                 lightingDebug.lastDroppedMixedLightCount = lightContext.DroppedMixedLightCount;
 #endif
-
-                using (PipelineCpuMarkers.s_CameraQueueSetupCommands.Auto())
-                {
-                    scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
-                    cmdBuffer.Clear();
-                }
-
-                VFXCameraXRSettings cameraXRSettings;
-                cameraXRSettings.viewTotal = 1;
-                cameraXRSettings.viewCount = 1;
-                cameraXRSettings.viewOffset = 0;
-                using (PipelineCpuMarkers.s_CameraProcessVFX.Auto())
-                {
-                    VFXManager.ProcessCameraCommand(camera, cmdBuffer, cameraXRSettings, cullingResults);
-                }
-                scriptableRenderContext.ExecuteCommandBuffer(cmdBuffer);
-                cmdBuffer.Clear();
             }
 
             PreviewEnvironmentSource previewEnvironment = setup.policy.physicalAtmosphere
                 ? default
                 : PreviewEnvironmentSource.Resolve(in cullingResults);
-            return new SceneCullingResults(cullingResults, mainCulling, lightContext, sceneWorld.probes.context, sceneWorld.decals.context, sceneWorld.analyticShadows.context, sceneWorld.meshes, sceneWorld.decals.context.TotalDecalCount, previewEnvironment);
+            return new SceneCullingResults(cullingResults, mainCulling, lightContext, viewContexts.reflections, viewContexts.decals, viewContexts.analyticShadows, sceneWorld.meshes, requestedBackend, viewContexts.decals.TotalDecalCount, previewEnvironment);
         }
+
+        // The derived pipeline's camera-level lighting constant buffers uploaded by CameraPreamblePass.
+        private protected virtual CameraLightingUniforms ResolveLightingUniforms(in ViewContext context) => default;
 
         // The derived pipeline's pass list in submission order, recorded into the render context's graph. cmdBuffer is the
         // camera command buffer for constants uploaded ahead of the graph. The base checks the required producers after it.
@@ -1015,7 +1005,7 @@ namespace InfinityTech.Rendering.Pipeline
         // The derived pipeline's frame-scope passes, recorded into the render context's graph before the first camera.
         private protected abstract void RecordFrame(in FrameScopeContext context, CommandBuffer cmdBuffer);
 
-        private void BeginMeshCamera(Camera camera, EMeshDrawBackendPolicy assetPolicy)
+        private EMeshDrawBackendPolicy BeginMeshCamera(Camera camera, EMeshDrawBackendPolicy assetPolicy)
         {
             MeshWorld world = renderContext.sceneWorld.meshes;
             EMeshDrawBackendPolicy requestedBackend = assetPolicy;
@@ -1026,13 +1016,12 @@ namespace InfinityTech.Rendering.Pipeline
                 diagnosticOverride = diagnosticBackend;
             requestedBackend = ResolveMeshBackend(diagnosticOverride, debug.backendOverride, assetPolicy);
 #endif
-            world.requestedBackend = requestedBackend;
             world.BeginCamera(camera);
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-            debug.requestedBackend = world.requestedBackend;
+            debug.requestedBackend = requestedBackend;
             // The backend of every pass that does not need strict back-to-front order; translucent color is always CPU.
-            debug.actualBackend = world.SelectBackend(EMeshSortKey.State);
-            debug.backendReason = world.requestedBackend == EMeshDrawBackendPolicy.CPUDirect ? "Requested CPU Direct"
+            debug.actualBackend = world.SelectBackend(EMeshSortKey.State, requestedBackend);
+            debug.backendReason = requestedBackend == EMeshDrawBackendPolicy.CPUDirect ? "Requested CPU Direct"
                 : world.gpuBackend.isSupported ? "Indirect drawing supported" : "Indirect drawing unsupported; CPU Direct";
             debug.entityCount = world.entityCount;
             debug.elementSetCount = world.elementSetCount;
@@ -1040,6 +1029,7 @@ namespace InfinityTech.Rendering.Pipeline
             debug.passCacheCount = world.stats.passCacheCount;
             debug.commandCount = world.stats.commandCount;
 #endif
+            return requestedBackend;
         }
 
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
@@ -1069,10 +1059,6 @@ namespace InfinityTech.Rendering.Pipeline
         {
             renderContext.graph.FlushRetiredResources(reuseFence);
             renderContext.rayTracing?.FlushRetired(reuseFence);
-            renderContext.sceneWorld.lights.context.FlushRetiredBuffers();
-            renderContext.sceneWorld.probes.context.FlushRetiredBuffers();
-            renderContext.sceneWorld.decals.context.FlushRetiredBuffers();
-            renderContext.sceneWorld.analyticShadows.context.FlushRetiredBuffers();
             IFrameTransaction[] frameTransactions = renderContext.frameTransactions;
             for (int i = 0; i < frameTransactions.Length; ++i)
             {

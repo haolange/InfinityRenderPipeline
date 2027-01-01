@@ -52,13 +52,13 @@ namespace InfinityTech.Rendering.Pipeline
         // With two stages, only baseViewHandle and depthViewHandle are valid until CullEarlyViews.
         internal MeshMainViews CullMainViews(in ViewContext context, in MeshMotionBinding motion)
         {
-            m_MainViewDescs[0] = new MeshViewDesc(context.mainCulling, motion);
+            m_MainViewDescs[0] = new MeshViewDesc(context.mainCulling, motion, context.meshBackendPolicy);
             m_RGBuilder.CullMeshViews(m_MainViewDescs, m_MainViewsHandle);
             RGMeshViewHandle baseViewHandle = m_MainViewsHandle[0];
 
             MeshWorld world = context.meshes;
             bool history = context.policy.temporal && context.features.ShouldRecord(EFrameFeature.HiZ) && world.entityCount > 0
-                && world.SelectBackend(m_DepthMeshPass) == EMeshDrawBackendPolicy.GPUIndirect
+                && world.SelectBackend(m_DepthMeshPass, context.meshBackendPolicy) == EMeshDrawBackendPolicy.GPUIndirect
                 && !context.resetsHistory && motion.previous != null;
             HistoryRead previous = default;
             int2 size = context.dimensions.internalSize;

@@ -125,10 +125,12 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
             return entity;
         }
 
+        private static EMeshDrawBackendPolicy s_RequestedBackend;
+
         private static RGBuilder CreateGraph(MeshWorldFixture fixture, string name, EMeshDrawBackendPolicy backend)
         {
             if (backend == EMeshDrawBackendPolicy.GPUIndirect) MeshTestUtility.RequireGPUIndirect(fixture.world);
-            fixture.world.requestedBackend = backend;
+            s_RequestedBackend = backend;
             fixture.world.UpdateResidency();
             var graph = new RGBuilder(name, fixture.pool);
             graph.SetMeshWorld(fixture.world);
@@ -139,8 +141,11 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
 
         // A frustum base view via CullMeshViews.
         private static RGMeshViewHandle View(RGBuilder graph, in MeshCullingContext context, in MeshMotionBinding motion = default)
+            => View(graph, context, motion, s_RequestedBackend);
+
+        private static RGMeshViewHandle View(RGBuilder graph, in MeshCullingContext context, in MeshMotionBinding motion, EMeshDrawBackendPolicy backend)
         {
-            var descs = new[] { new MeshViewDesc(context, motion) };
+            var descs = new[] { new MeshViewDesc(context, motion, backend) };
             var handles = new RGMeshViewHandle[1];
             graph.CullMeshViews(descs, handles);
             return handles[0];
@@ -149,7 +154,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
         private static RGMeshViewHandle[] ViewBatch(RGBuilder graph, params MeshCullingContext[] contexts)
         {
             var descs = new MeshViewDesc[contexts.Length];
-            for (int i = 0; i < contexts.Length; ++i) descs[i] = new MeshViewDesc(contexts[i], default);
+            for (int i = 0; i < contexts.Length; ++i) descs[i] = new MeshViewDesc(contexts[i], default, s_RequestedBackend);
             var handles = new RGMeshViewHandle[contexts.Length];
             graph.CullMeshViews(descs, handles);
             return handles;
@@ -280,12 +285,11 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                 try
                 {
                     // Even a GPU request records blended stages on the CPU backend, which sorts back to front.
-                    fixture.world.requestedBackend = EMeshDrawBackendPolicy.GPUIndirect;
                     MeshCullingContext context = MeshTestUtility.CameraContext();
-                    RGMeshViewHandle stillViewHandle = View(graph, context);
+                    RGMeshViewHandle stillViewHandle = View(graph, context, default, EMeshDrawBackendPolicy.GPUIndirect);
                     Assert.Throws<System.InvalidOperationException>(() => graph.CreateMeshDrawList(stillViewHandle, InfinityMeshPasses.TranslucentT0),
                         "A stage that writes motion fails at record when its view has no mesh motion.");
-                    RGMeshViewHandle viewHandle = View(graph, context, new MeshMotionBinding(fixture.world.transformVersions.current, null));
+                    RGMeshViewHandle viewHandle = View(graph, context, new MeshMotionBinding(fixture.world.transformVersions.current, null), EMeshDrawBackendPolicy.GPUIndirect);
                     RGMeshDrawListHandle drawsHandle = graph.CreateMeshDrawList(viewHandle, InfinityMeshPasses.TranslucentT0);
                     Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, Registry(graph).GetListCopy(drawsHandle.index).backend);
 
@@ -1402,6 +1406,43 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     MeshGPUDrawPayload retriedSecond = registry.GetListCopy(secondHandle.index).payload;
                     CollectionAssert.AreEquivalent(new[] { firstPayload, secondPayload }, new[] { retriedFirst, retriedSecond });
                     Assert.AreNotSame(retriedFirst.indirectArgsHandle.buffer, retriedSecond.indirectArgsHandle.buffer);
+                }
+                finally { MeshTestUtility.Release(graph); }
+            }
+        }
+
+        [Test]
+        public void MultipleViews_IsolateBackendPolicy_AndTruncateScopeKeepsEarlierScopeLive()
+        {
+            using (var fixture = new MeshWorldFixture())
+            {
+                AddMember(fixture);
+                RGBuilder graph = CreateGraph(fixture, "MultiScopeIsolation", EMeshDrawBackendPolicy.CPUDirect);
+                try
+                {
+                    MeshViewRegistry registry = Registry(graph);
+                    RGMeshViewHandle viewAHandle = View(graph, MeshTestUtility.CameraContext(), default, EMeshDrawBackendPolicy.CPUDirect);
+                    RGMeshDrawListHandle listAHandle = graph.CreateMeshDrawList(viewAHandle, InfinityMeshPasses.GBuffer);
+                    MeshScopeCheckpoint checkpoint = registry.CaptureScopeCheckpoint();
+
+                    EMeshDrawBackendPolicy secondRequest = fixture.world.gpuBackend.isSupported
+                        ? EMeshDrawBackendPolicy.GPUIndirect : EMeshDrawBackendPolicy.CPUDirect;
+                    RGMeshViewHandle viewBHandle = View(graph, MeshTestUtility.CameraContext(new float3(2, 0, 0)), default, secondRequest);
+                    RGMeshDrawListHandle listBHandle = graph.CreateMeshDrawList(viewBHandle, InfinityMeshPasses.GBuffer);
+
+                    Assert.AreNotEqual(viewAHandle.index, viewBHandle.index);
+                    Assert.AreNotEqual(registry.GetViewCopy(viewAHandle.index).batchIndex, registry.GetViewCopy(viewBHandle.index).batchIndex);
+                    Assert.AreEqual(EMeshDrawBackendPolicy.CPUDirect, registry.GetListCopy(listAHandle.index).backend);
+                    Assert.AreEqual(secondRequest, registry.GetListCopy(listBHandle.index).backend);
+
+                    registry.TruncateScope(in checkpoint);
+                    Assert.IsTrue(registry.IsLive(viewAHandle));
+                    Assert.IsTrue(registry.IsLive(listAHandle));
+                    Assert.IsFalse(registry.IsLive(viewBHandle));
+                    Assert.IsFalse(registry.IsLive(listBHandle));
+                    Assert.AreEqual(1, registry.batchCount);
+                    Assert.AreEqual(1, registry.viewCount);
+                    Assert.AreEqual(1, registry.listCount);
                 }
                 finally { MeshTestUtility.Release(graph); }
             }

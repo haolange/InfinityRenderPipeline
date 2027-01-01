@@ -70,6 +70,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         public MeshCullingContext cullingContext;
         public MeshMotionBinding motion;
         public MeshOccluder occluder;
+        public EMeshDrawBackendPolicy requestedBackend;
         // Frustum base view: batch index and bit offset [0..31], or -1 for derived views.
         public int batchIndex;
         public int localViewIndex;
@@ -141,6 +142,26 @@ namespace InfinityTech.Rendering.MeshPipeline
         public BufferHandle cpuFadesHandle;
         // GPU indirect
         public MeshGPUDrawPayload payload;
+    }
+
+    /// <summary>
+    /// Counts recorded in <see cref="MeshViewRegistry"/> at scope entry so an aborted scope can roll back cleanly
+    /// without invalidating earlier scopes' views, batches, or draw lists.
+    /// </summary>
+    internal readonly struct MeshScopeCheckpoint
+    {
+        internal readonly int batchStart;
+        internal readonly int viewStart;
+        internal readonly int listStart;
+        internal readonly int contextStart;
+
+        internal MeshScopeCheckpoint(int batchStart, int viewStart, int listStart, int contextStart)
+        {
+            this.batchStart = batchStart;
+            this.viewStart = viewStart;
+            this.listStart = listStart;
+            this.contextStart = contextStart;
+        }
     }
 
     /// <summary>
@@ -275,6 +296,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                     {
                         cullingContext = desc.cullingContext,
                         motion = desc.motion,
+                        requestedBackend = desc.requestedBackend,
                         batchIndex = batchIndex,
                         localViewIndex = i,
                         baseView = -1,
@@ -323,6 +345,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 cullingContext = baseView.cullingContext,
                 motion = baseView.motion,
                 occluder = occluder,
+                requestedBackend = baseView.requestedBackend,
                 batchIndex = -1,
                 localViewIndex = -1,
                 baseView = baseViewHandle.index,
@@ -366,6 +389,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 cullingContext = drawn.cullingContext,
                 motion = drawn.motion,
+                requestedBackend = drawn.requestedBackend,
                 batchIndex = -1,
                 localViewIndex = -1,
                 baseView = -1,
@@ -746,10 +770,55 @@ namespace InfinityTech.Rendering.MeshPipeline
             }
         }
 
+        internal MeshScopeCheckpoint CaptureScopeCheckpoint()
+            => new MeshScopeCheckpoint(m_Batches.Count, m_Views.Count, m_Lists.Count, m_BatchContexts.Length);
+
+        /// <summary>
+        /// Rolls back batches, views, draw lists, and batch culling contexts appended after <paramref name="checkpoint"/>.
+        /// Earlier scopes' handles stay live because <see cref="m_GraphGeneration"/> is preserved; truncated indices fail
+        /// <see cref="IsLive(in RGMeshViewHandle)"/> and <see cref="IsLive(in RGMeshDrawListHandle)"/>.
+        /// Note: m_ScheduledVersions is graph-wide and must be reconciled by the caller when DiscardScope drops a
+        /// transform-version pass recorded inside the discarded scope.
+        /// </summary>
+        internal void TruncateScope(in MeshScopeCheckpoint checkpoint)
+        {
+            if ((uint)checkpoint.batchStart > (uint)m_Batches.Count
+                || (uint)checkpoint.viewStart > (uint)m_Views.Count
+                || (uint)checkpoint.listStart > (uint)m_Lists.Count
+                || (uint)checkpoint.contextStart > (uint)m_BatchContexts.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(checkpoint), "Mesh scope checkpoint exceeds current registry counts.");
+            }
+            ReleaseFrom(checkpoint.batchStart, checkpoint.listStart, checkpoint.viewStart, checkpoint.contextStart);
+        }
+
         internal void ReleaseAll()
         {
+            Exception failure = null;
+            try
+            {
+                ReleaseFrom(0, 0, 0, 0);
+            }
+            catch (Exception error)
+            {
+                failure = error;
+            }
+            m_BatchBufferCount = 0;
+            m_ScheduledVersions.Clear();
+            unchecked
+            {
+                ++m_GraphGeneration;
+            }
+            if (failure != null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            }
+        }
+
+        private void ReleaseFrom(int batchStart, int listStart, int viewStart, int contextStart)
+        {
             List<Exception> failures = null;
-            for (int i = 0; i < m_Batches.Count; ++i)
+            for (int i = m_Batches.Count - 1; i >= batchStart; --i)
             {
                 try
                 {
@@ -768,7 +837,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                     (failures ??= new List<Exception>()).Add(error);
                 }
             }
-            for (int i = 0; i < m_Lists.Count; ++i)
+            for (int i = m_Lists.Count - 1; i >= listStart; --i)
             {
                 MeshDrawListRecord record = m_Lists[i];
                 try
@@ -786,16 +855,31 @@ namespace InfinityTech.Rendering.MeshPipeline
                 record.consumerPassIndices.Clear();
                 m_ConsumerLists.Push(record.consumerPassIndices);
             }
-            m_BatchBufferCount = 0;
-            m_BatchContexts.Clear();
-            m_Batches.Clear();
-            m_Lists.Clear();
-            m_ListKeys.Clear();
-            m_Views.Clear();
-            m_ScheduledVersions.Clear();
-            unchecked
+            for (int i = 0; i < viewStart; ++i)
             {
-                ++m_GraphGeneration;
+                MeshViewRecord view = m_Views[i];
+                if (view.remainderView >= viewStart)
+                {
+                    view.remainderView = -1;
+                    m_Views[i] = view;
+                }
+            }
+            if (m_Batches.Count > batchStart)
+            {
+                m_Batches.RemoveRange(batchStart, m_Batches.Count - batchStart);
+            }
+            if (m_Lists.Count > listStart)
+            {
+                m_Lists.RemoveRange(listStart, m_Lists.Count - listStart);
+                m_ListKeys.RemoveRange(listStart, m_ListKeys.Count - listStart);
+            }
+            if (m_Views.Count > viewStart)
+            {
+                m_Views.RemoveRange(viewStart, m_Views.Count - viewStart);
+            }
+            if (m_BatchContexts.Length > contextStart)
+            {
+                m_BatchContexts.ResizeUninitialized(contextStart);
             }
             if (failures == null)
             {

@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.MeshPipeline
     }
 
     /// <summary>
-    /// What a view batch evaluates on the CPU once per entity: the culling context and mesh motion.
+    /// What a view batch evaluates on the CPU once per entity: the culling context, mesh motion, and resolved backend policy.
     /// <see cref="MeshGraphRecording.CullMeshViews"/> turns a span of descriptors into <see cref="RGMeshViewHandle"/>s;
     /// <see cref="MeshGraphRecording.CullMeshViewOccluded"/> optionally refines a handle against a Hi-Z <see cref="MeshOccluder"/>.
     /// </summary>
@@ -40,11 +40,14 @@ namespace InfinityTech.Rendering.MeshPipeline
     {
         internal readonly MeshCullingContext cullingContext;
         internal readonly MeshMotionBinding motion;
+        internal readonly EMeshDrawBackendPolicy requestedBackend;
 
-        internal MeshViewDesc(in MeshCullingContext cullingContext, in MeshMotionBinding motion)
+        internal MeshViewDesc(in MeshCullingContext cullingContext, in MeshMotionBinding motion,
+            EMeshDrawBackendPolicy requestedBackend = EMeshDrawBackendPolicy.Auto)
         {
             this.cullingContext = cullingContext;
             this.motion = motion;
+            this.requestedBackend = requestedBackend;
         }
     }
 }

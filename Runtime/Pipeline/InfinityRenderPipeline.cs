@@ -180,22 +180,24 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
+        private protected override CameraLightingUniforms ResolveLightingUniforms(in ViewContext context)
+        {
+            // Shadow, light-loop, reflection, decal, and analytic-shadow constants are final once CullCamera built the
+            // per-camera view contexts; CameraPreamblePass uploads and binds them inside the camera's graph scope.
+            return new CameraLightingUniforms
+            {
+                valid = true,
+                shadow = ShadowInputs.ResolveUniform(context, settings),
+                lightLoop = LightTileMaskPass.ResolveLightLoopUniform(context),
+                reflection = context.reflections.ResolveUniform(context.features.ShouldRecord(EFrameFeature.ReflectionProbes)),
+                decal = context.decals.ResolveUniform(context.features.ShouldRecord(EFrameFeature.DBuffer)),
+                analyticShadow = context.analyticShadows.ResolveUniform(settings.enableAnalyticShadow && context.frameSettings.IsEnabled(EFrameSetting.AnalyticShadow))
+            };
+        }
+
         // The camera's pass list in submission order. Each record call has its own CPU marker.
         private protected override void RecordCamera(in ViewContext context, CommandBuffer cmdBuffer)
         {
-            // Shadow and light-loop constants are final once CullCamera built the lights; every pass of the
-            // camera reads them from these two uniforms, uploaded ahead of the graph.
-            using (PipelineCpuMarkers.s_RecordUploadCameraUniforms.Auto())
-            using (new ProfilingScope(cmdBuffer, ProfilingSampler.Get(EPipelineProfileId.UploadCameraUniforms)))
-            {
-                LightingCameraState lightingState = context.state.GetLightingState();
-                lightingState.shadowUniform.Upload(cmdBuffer, ShadowInputs.ResolveUniform(context, settings));
-                lightingState.lightLoopUniform.Upload(cmdBuffer, LightTileMaskPass.ResolveLightLoopUniform(context));
-                lightingState.reflectionUniform.Upload(cmdBuffer, context.reflections.ResolveUniform(context.features.ShouldRecord(EFrameFeature.ReflectionProbes)));
-                lightingState.decalUniform.Upload(cmdBuffer, context.decals.ResolveUniform(context.features.ShouldRecord(EFrameFeature.DBuffer)));
-                lightingState.analyticShadowUniform.Upload(cmdBuffer, context.analyticShadows.ResolveUniform(settings.enableAnalyticShadow && context.frameSettings.IsEnabled(EFrameSetting.AnalyticShadow)));
-            }
-
             // PHASE 0: frame-constant async. Zero RG-resource inputs; submit first
             // so the whole geometry raster window can overlap them.
             using (PipelineCpuMarkers.s_RecordUploadLightData.Auto())

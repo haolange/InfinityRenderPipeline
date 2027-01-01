@@ -123,6 +123,7 @@ namespace InfinityTech.Rendering.Pipeline
 
                 {
                     RGRasterPassHandle<GizmosPassData> passHandle = m_RGBuilder.AddRasterPass<GizmosPassData>(PipelineProfiles.Get(CustomSamplerId.RasterGizmos));
+                    passHandle.EnablePassCulling(false);
                     // Unity forbids drawing gizmos inside BeginRenderPass.
                     passHandle.EnableNativeRenderPass(false);
                     passHandle.SetColorAttachment(colorTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);

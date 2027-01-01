@@ -82,13 +82,16 @@ namespace InfinityTech.Rendering.Pipeline
         // The analytic shadow module's view layer: dual spatial cluster indices for indirect & direct visibility.
         internal readonly AnalyticShadowContext analyticShadows;
         internal readonly MeshWorld meshes;
+        // Resolved mesh backend policy for this camera's views (diagnostics override -> Rendering Debugger -> asset).
+        internal readonly EMeshDrawBackendPolicy meshBackendPolicy;
         // Published decal count of this frame's scene transaction.
         internal readonly int decalCount;
         // Resolved environment reflection source when physicalAtmosphere is false (Preview).
         internal readonly PreviewEnvironmentSource previewEnvironment;
 
         internal SceneCullingResults(in CullingResults cullingResults, in MeshCullingContext mainCulling, LightContext lights,
-            ReflectionContext reflections, DecalContext decals, AnalyticShadowContext analyticShadows, MeshWorld meshes, int decalCount,
+            ReflectionContext reflections, DecalContext decals, AnalyticShadowContext analyticShadows, MeshWorld meshes,
+            EMeshDrawBackendPolicy meshBackendPolicy, int decalCount,
             in PreviewEnvironmentSource previewEnvironment = default)
         {
             this.cullingResults = cullingResults;
@@ -98,6 +101,7 @@ namespace InfinityTech.Rendering.Pipeline
             this.decals = decals;
             this.analyticShadows = analyticShadows;
             this.meshes = meshes;
+            this.meshBackendPolicy = meshBackendPolicy;
             this.decalCount = decalCount;
             this.previewEnvironment = previewEnvironment;
         }
@@ -137,9 +141,11 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly DecalContext decals;
         internal readonly AnalyticShadowContext analyticShadows;
         internal readonly MeshWorld meshes;
+        internal readonly EMeshDrawBackendPolicy meshBackendPolicy;
         internal readonly int decalCount;
         internal readonly PreviewEnvironmentSource previewEnvironment;
         internal readonly ScriptableRenderContext scriptableRenderContext;
+        internal readonly FrameClock clock;
         internal readonly int frame;
         internal readonly ShadowmaskMode shadowmaskMode;
 
@@ -180,9 +186,11 @@ namespace InfinityTech.Rendering.Pipeline
             decals = scene.decals;
             analyticShadows = scene.analyticShadows;
             meshes = scene.meshes;
+            meshBackendPolicy = scene.meshBackendPolicy;
             decalCount = scene.decalCount;
             previewEnvironment = scene.previewEnvironment;
             scriptableRenderContext = frameContext.scriptableRenderContext;
+            clock = frameContext.clock;
             frame = frameContext.frame;
             shadowmaskMode = frameContext.shadowmaskMode;
         }

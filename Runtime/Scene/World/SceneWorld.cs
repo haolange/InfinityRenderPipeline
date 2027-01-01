@@ -215,7 +215,6 @@ namespace InfinityTech.Rendering.SceneModules
                 catch (Exception error) { failures.Add(error); }
             }
             Release(globalIllumination.Dispose);
-            Release(analyticShadows.Dispose);
             Release(decals.Dispose);
             Release(probes.Dispose);
             Release(lights.Dispose);
