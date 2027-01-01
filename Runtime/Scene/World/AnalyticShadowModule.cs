@@ -1,4 +1,5 @@
 using InfinityTech.Core;
+using InfinityTech.Rendering.AnalyticShadow;
 
 namespace InfinityTech.Rendering.SceneModules
 {
