@@ -197,10 +197,9 @@ namespace InfinityTech.Rendering.RenderGraph
 
             EnsureInt(ref m_TexturePhysicalSlot, textureCount);
 
-            int[] counts = { bufferCount, textureCount };
             for (int type = 0; type < ResourceTypes; ++type)
             {
-                int count = counts[type];
+                int count = type == 0 ? bufferCount : textureCount;
                 EnsureInt(ref m_LastWriter[type], count, -1);
                 Array.Fill(m_LastWriter[type], -1, 0, count);
                 EnsureResourceLists(ref m_ReadersByResource[type], count);

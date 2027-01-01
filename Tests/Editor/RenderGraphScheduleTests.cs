@@ -644,8 +644,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var graph = new RGBuilder("ProducerNearConsumer", null, true);
             try
             {
-                RGTextureHandle geoTargetHandle = graph.CreateTexture(ColorDesc("GeoTarget"));
-                RGTextureHandle shadowTargetHandle = graph.CreateTexture(ColorDesc("ShadowTarget"));
+                RGTextureHandle geoTargetHandle = graph.CreateTexture(ColorDesc("GeoTarget", 4));
+                RGTextureHandle shadowTargetHandle = graph.CreateTexture(ColorDesc("ShadowTarget", 2));
                 RGBufferHandle geoBatchHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "GeoBatch" });
                 RGBufferHandle shadowBatchHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "ShadowBatch" });
                 RGBufferHandle depthArgsHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "DepthArgs" });
