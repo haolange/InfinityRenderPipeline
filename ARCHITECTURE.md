@@ -80,10 +80,10 @@ Dependencies in `Runtime/` point down. A directory names only what stands above 
 | Module | Persistent layer | View layer |
 |---|---|---|
 | `meshes` (`MeshWorld`) | entities, elements, pass caches, GPU columns | the camera's mesh culling context, views and draw lists (§7) |
-| `lights` (`LightModule`) | light table by light entity id, the world light set (§9), cookie atlas, cached local shadow atlas | `LightContext`, rebuilt from the camera's visible lights |
-| `probes` (`ProbeModule`) | probe table by `ReflectionProbe` entity id, probe atlas | `ReflectionContext`: admitted, priority-sorted probes, produced cubes (`ReflectionCubeSource`) included, and their clusters |
-| `decals` (`DecalModule`) | decal table, the clustered decal texture arrays | `DecalContext`: DBuffer and direct decal counts, clustered decal records |
-| `analyticShadows` (`AnalyticShadowModule`) | analytic occluder table | `AnalyticShadowContext`: occluder records and their clusters |
+| `lights` (`LightModule`) | light table by light entity id, world light set (§9), cookie atlas, cached local shadow atlas | `LightContext` in `CameraViewContexts` |
+| `probes` (`ProbeModule`) | probe table by `ReflectionProbe` entity id, probe atlas | `ReflectionContext` in `CameraViewContexts` |
+| `decals` (`DecalModule`) | decal table, clustered decal texture arrays | `DecalContext` in `CameraViewContexts` |
+| `analyticShadows` (`AnalyticShadowModule`) | analytic occluder table | `AnalyticShadowContext` in `CameraViewContexts` |
 | `skyLights` (`SkyLightModule`) | sky-light table by `SkyLight` entity id | the active sky light: highest `priority`, then lowest entity id |
 | `wind` (`WindModule`) | wind zone table by `WindZone` entity id; this frame's wind and the last committed frame's | none: the wind is scene state, the same for every camera |
 | `globalIllumination` (`GlobalIlluminationModule`) | volume table by `GlobalIlluminationComponent` entity id, page residency, light visibility runs, the field (§17) | none: the frame-scope graph stages it around the recent viewers |
@@ -132,16 +132,16 @@ The Editor discovers Volume types by reflection. A Player builds its registry fr
 
 ## 4. Camera frame
 
-`Render` updates the scene once (§2, §7), runs the frame-scope graph, then runs each camera through four stages, then submits. Each stage returns an immutable result that the later ones read.
+`Render` updates the scene once (§2, §7), records root scope 0 and all cameras into one `RGBuilder`, runs one `CompileRG` and `ExecuteRG`, fires `EndCameraRendering` in camera order, then calls `SubmitFrame`.
 
 | Stage | Settles | Result |
 |---|---|---|
-| `PrepareCamera` | every decision that needs no culling: render policy, frame settings, temporal backend, dimensions, history reset, volumes, atmosphere, camera uniforms, output transform, and the features they request | `CameraSetup` |
-| `CullCamera` | Unity camera setup and culling, the mesh culling context, the scene modules' view layers with their atlas slots, and the features that depend on what is visible | `SceneCullingResults` |
-| `RecordCamera` | the derived pipeline's passes, recorded from the `ViewContext`. Its command buffer takes constants uploaded ahead of the graph. The base then checks the required producers | the recorded graph |
-| execute | the graph compiles and queues its segments (§5) | work on the GPU queues |
+| `PrepareCamera` | policy, frame settings, temporal, dimensions, reset, volumes, atmosphere, uniforms, output, features | `CameraSetup` |
+| `CullCamera` | CPU culling, `CameraViewContexts` + atlas slots, content features (no eager engine/CB flush) | `SceneCullingResults` |
+| `RecordCamera` | `CameraPreamblePass` barrier + derived passes from `ViewContext`, required producers | scope in frame graph |
+| `CompileRG` / `ExecuteRG` | DAG, cull, schedule (async hoist), groups, validate, segments, scope completion (§5) | GPU queue work |
 
-**帧图。** 每次 `Render` 在相机前调用 `RecordFrame(in FrameScopeContext, CommandBuffer)`，非空才执行。RT 场景和 GI（§17）仅获得 Game、Scene View、VR 的 `ViewInterestPoint`。失败按相机图回滚，相机读取先前发布的状态，队列提交失败则中止整帧。
+**帧图。** 根 Scope 0 录帧前言（`WindUniform`、`GlobalIlluminationUniform`）与 `RecordFrame`；RT/GI（§17）仅收 Game/Scene/VR 的 `ViewInterestPoint`。失败时 `DiscardScope(0)`、共享 `GraphFailed(false)` 并重录帧前言；队列提交失败中止整帧。
 
 **Features.** `FrameFeatureSet` decides twice what a camera records: `ResolveFrame` before culling, from settings, volumes and what the kernels support, and `ResolveContent` after the lights, probes and decals are built. `SceneColorKeys` follow from the result: the graph keys of the opaque, fogged, resolved and display scene color. A writer registers its own key, and a reader asks for a stage, not for the texture registered last.
 
@@ -149,7 +149,7 @@ The Editor discovers Volume types by reflection. A Player builds its registry fr
 
 ### Recording order
 
-桌面管线按下列方法录制，图仅调整声明式生产者的顺序（§5）。
+桌面管线按下列顺序录制，编译期再由 `RGDependencyGraph` 拓扑调度（§5）。
 
 | Step | Record calls | Conditions and reasons |
 |---|---|---|
@@ -177,7 +177,7 @@ Any other camera uses the frustum view for all three and skips the second stage.
 
 ### Failure
 
-A camera that throws while it prepares, culls, records or executes rolls its own state back (§6), and the frame goes on with the next camera, unless a queue submission failed: that ends the camera loop. Work the queues already accepted is submitted in both cases, because it cannot be recalled. `Render` rethrows the first exception after submission.
+A camera failing in prepare, cull or record calls `DiscardScope`, marks `CameraFailed(false)` and shared `GraphFailed(false)`, pairs `EndCameraRendering` at once, and the frame continues. On compile or execute failure, scopes not yet completed via `MarkScopeCompleted` fail (earlier queued camera scopes stay valid). Accepted queue work still submits; `Render` rethrows the first exception after submit.
 
 ### Contracts
 
@@ -193,10 +193,10 @@ A camera that throws while it prepares, culls, records or executes rolls its own
 - A pass reads the frame number, `cameraUniform.rawFrameIndex` (for per-camera temporal and noise progression even when EditMode `Time.frameCount` is frozen), `cameraUniform.deltaTime` (the realtime since this camera's last committed frame; a rolled-back frame folds into the next interval and a camera's first frame uses 1/60 s), the shadowmask mode and the light context from it, never from `Time`, `QualitySettings` or the scene world.
 - `CameraFrameState.CommitFrame` commits extensions against `cameraUniform.rawFrameIndex`.
 - Camera matrices live in the `ViewUniform` constant buffer (`Shaders/Library/ViewUniform.hlsl`, GPU-RECORD `ViewUniform`), which declares only constants some shader reads: the matrices, each under the name of its exact variant, the depth parameters (near, far, orthographic, reversed Z), the current and previous TAA jitter in sampled UV, `View_TemporalParameters` carrying the O(1) per-camera surface texture mip bias (`ViewTemporalMipBias()`), and the sky light's tint and rotation (`View_SkyLightDiffuse`, `View_SkyLightSpecular`).
-- `CameraFrameState` owns one `UniformBuffer<ViewUniform>` per camera; `CameraUniform.SetUniformData` writes it once before culling and binds it globally, so raster and compute passes, async ones included, read the same values and no pass copies a camera matrix.
-- Compute shaders read the camera position and forward from these matrices (`ViewPositionWS`, `ViewForwardWS`) and the projection kind from the depth parameters (`ViewIsOrthographic`); no pass uploads a camera vector, depth parameter or jitter, except the temporal backends, whose reference code takes its own constants, contact shadow, whose record carries its own depth parameters, and the Editor display depth, which binds an unjittered copy of `ViewUniform`.
-- Raster shaders read the engine's `_WorldSpaceCameraPos` from `SetupCameraProperties`.
-- `LightingCameraState` holds five more per-camera records: shadow (`ShadowUniform`, in `ShadowSampling.hlsl`), light loop (`LightLoopUniform`, in `Lighting/LightLoopUniform.hlsl`), reflection, decal and analytic shadow. Each is a `UniformBuffer<T>` bound under its type name and written once into the camera command buffer at the start of the desktop `RecordCamera`, after `CullCamera` built the lights; resource bindings stay with `ShadowInputs` and `LightLoopInputs`, and no pass sets a shadow or light-loop scalar. The graph joins the async queue at its end, so a later camera's upload never overtakes a reader.
+- `CameraFrameState` owns `UniformBuffer<ViewUniform>` per camera; `CameraPreamblePass` uploads it with `_ScreenParams` at scope entry so all passes in the camera scope read consistent values without copying camera matrices.
+- Compute shaders read camera position/forward from `ViewUniform` (`ViewPositionWS`, `ViewForwardWS`) and projection kind from `ViewIsOrthographic` (except temporal backends, `ContactShadowPass`, and unjittered `RasterEditorDisplayDepth`).
+- Raster shaders read `_WorldSpaceCameraPos` from `SetupCameraProperties`, invoked by `CameraPreamblePass` via its pre-graphics hook between flushed command buffers.
+- `LightingCameraState` holds five `UniformBuffer<T>` records (`ShadowUniform`, `LightLoopUniform`, `ReflectionUniform`, `DecalUniform`, `AnalyticShadowUniform`), uploaded and bound globally inside `CameraPreamblePass` along with APV `SetupCamera` and `VFXManager.ProcessCameraCommand`. Ordered camera scopes keep one camera's uploads from overtaking another's readers.
 - Shadow casters project with `_ShadowCasterViewProj`, which the shadow passes set per cascade or local face; they never touch camera constants.
 - The UnifiedRayTracing occlusion shader receives its matrix through the backend's binding calls.
 - A missing volume or a disabled optional feature skips recording; so does an optional feature whose kernel is missing, with its reason in the Rendering Debugger.
@@ -205,7 +205,7 @@ A camera that throws while it prepares, culls, records or executes rolls its own
 
 ## 5. Render graph
 
-`RGBuilder` records the passes and resources of one graph, a camera's or the frame scope's (§4), then compiles and executes them on a `ScriptableRenderContext`. It names neither the pipeline nor a type of the mesh pipeline. Passes run in recorded order: compile only places declared passes, drops unused ones and groups the rest.
+`RGBuilder` records one frame-wide graph of nested scopes (`RGScopeId`, `RGScopeHandle`, `ERGSchedulingBoundary`: `None`/`OrderedScope`), compiling (`CompileRG`) and executing (`ExecuteRG`) once per `Render`. `RGScoper` keys by `(scopeId, key)` with root fallback; `TextureCapacityContext` switches per scope; `DiscardScope` rolls back passes, resources, lists, keys and extensions. Logical backbuffer views share physical hazard identity. `RGBuilder` names no pipeline or mesh type.
 
 ### Passes and handles
 
@@ -216,11 +216,9 @@ A camera that throws while it prepares, culls, records or executes rolls its own
 - A pass is dropped when nothing live reads anything it writes; its own `Load` of a target counts as a read. It stays when it calls `EnablePassCulling(false)`, writes an imported resource or writes nothing. A producer whose imported target matters only to readers in the same graph gives that up with `KeepImportedWritesLocal`, as the mesh producers do.
 - Work the core does not model attaches as the builder's one `IRGGraphExtension`; mesh draw lists are it (`Runtime/Mesh/Graph/`). Compile calls it after culling, so it prepares only what a live pass uses. A pass stores the extension's IDs, and the core does not interpret them.
 
-### Declared passes
+### Dependencies and scheduling
 
-`DeclareComputePass` and `DeclareTransferPass` record a pass outside the sequence; the mesh producers use them. Compile inserts it after the passes that write its inputs, at the start of the native group of its first consumer, so that it does not split the group. The groups are predicted before culling. Without a consumer in the recorded sequence it follows its inputs and is culled like any other pass.
-
-An input written inside or after that group throws, and so does a cycle among declared passes. What a declared pass reads must therefore be written before the whole group of its consumer, not just before the consumer.
+`RG.Compile.Dependencies` builds `RGDependencyGraph` across sequenced and declared passes (`DeclareComputePass`, `DeclareTransferPass`): RAW/WAR/WAW (buffers by index, textures by canonical physical slot), `ScopeEntry`, `OrderedScope` (serializes cameras; root → camera 0 stays data-dependent), `SideEffect` (`RasterEditorDisplayDepth`, `RasterGizmos`, `RasterUIOverlay`, `RasterFinalOutput`), and `DeclaredPreGroup` (unified cycle errors). After `RG.Compile.Cull`, `RG.Compile.Schedule` runs a deterministic list scheduler: declared producers first, native-group continuation (`ApplyMemoryless`), `m_AsyncComputeSupported`-gated async hoisting ahead of non-feeding Graphics, lifetime tie-break, `declarationIndex` final tie-break. `declarationIndex` stays distinct from execution `index`. Editor/checks expose `ERGSchedulingMode` (`Default`, `DeclarationOrder`, `ReverseReady`, `DeterministicShuffle`). `RGDebugSession` publishes `"Frame"` `RGGraphSnapshot` (`scopes`, `recordOrder`, `edges`, `compileMarkers`, `declarationIndex`, `scopeLabel`) for `InfinityRenderGraphViewer`.
 
 ### Native groups and segments
 
@@ -312,7 +310,7 @@ Mesh transforms are the exception, because every camera shares them: `MeshWorldG
 
 ### Frame transactions
 
-`RenderContext` 登记共享 `IFrameTransaction`，`CameraFrameState` 用 `CameraExtensionKey<T>` 注册 `ICameraStateExtension`。每次 `Render` 先 `BeginFrame`，图失败通知 `GraphFailed`，由 `EFrameOutcome` 决定提交或回滚，`FlushRetired` 按真实 fence 回收。
+`RenderContext` 登记 `IFrameTransaction`，`CameraFrameState` 用 `CameraExtensionKey<T>` 注册 `ICameraStateExtension`（含拥有四类视图上下文的 `CameraViewContexts`；`MeshWorld` 收每视图 `EMeshDrawBackendPolicy`，`MeshViewRegistry` 支持多相机与 `TruncateScope`）。`Render` 先 `BeginFrame`，失败通知 `GraphFailed`，`CompleteQueuedScopes` 按 Scope 标记完成（保留更早相机 Scope），`FlushRetired` 按 fence 回收。`AtlasUploadQueue` 按 `Take`/`MarkBatchProduced` 分批，五个上传 Pass 复用 `IRGPassQueueObserver` 对象池。
 
 - `FrameClock` 在 Frame Debugger 开启时锁定帧号、实时时间和场景时间。首次采样场景、网格姿态、世界光源及光追几何，同一逻辑帧允许执行任意命令前缀。每次重建上下文、剔除和图，保留真实提交与队列故障处理。
 - `Committed` 发布，`Failed` 走失败恢复。`Replay` 放弃待发布写入，保持相机历史、抖动、风、阴影分配与调度进度，暂停 APV 流送。网格和光追上传可重试。原地缓存重写后失效，反馈资源每次从已发布侧复制到独立写侧。关闭后按正常帧间隔规则恢复。历史重置时，网格与相机同时放弃旧姿态，仍提交当前姿态供下一帧使用。
@@ -609,7 +607,7 @@ A decal's look is its material. All three paths evaluate `InfinityPipeline/Decal
 
 ### Atlas contents
 
-The cookie atlas (cookies and IES profiles), the probe atlas and the decal arrays are written in place and outlive the frame. They share one content transaction (`AtlasContent`, `AtlasUploadQueue`) and keep their own allocation.
+The cookie atlas (cookies and IES profiles), probe atlas and decal arrays are written in place and outlive the frame via `AtlasContent` and `AtlasUploadQueue` (`Take` yields a `batchIndex`, `MarkBatchProduced` marks only that batch on queue acceptance, `BeginFrame` resets cursors without allocation).
 
 - A copy is pending until its pass is queued, and its content is valid once the frame commits. From the moment it is queued the old content is gone, so a frame that then fails leaves the region invalid, not old.
 - A camera that fails before its copy is queued returns the reservation, and the next camera of the frame copies the same content.
@@ -1031,7 +1029,7 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 
 - Several recorded passes can contain no draws (`RasterDBuffer` without a DBuffer shader, `LocalShadows/RasterShadowMap` without local casters). Frame Debugger may omit them. Cascade shadows still bind their target when the draw count is zero.
 - Hi-Z, half-resolution geometry, lookup tables, light masks and the screen-space producers are async-eligible where the device allows. Overlap has not been measured.
-- The graph compiler does not hoist async-eligible work ahead of its record position, so SSR and SSGI, recorded after the shadow window and before deferred shading, cannot overlap the shadow window on an async device; recorded ahead of the shadows they cost Scene_Spazon about 7 ms of GPU time on a device without async compute. Hoisting belongs to the compiler once an async device measures a gain.
+- `RGDependencyGraph` + `SchedulePasses` implement `m_AsyncComputeSupported`-gated async hoisting (SSR/SSGI ahead of Shadow raster when supported, local order otherwise); GPU overlap and non-async regression checks (prior `Scene_Spazon` ~7 ms) stay `TODO(UNVERIFIED)`.
 - Custom depth is not allocated. A user pass that only marks pixels uses stencil bits 3–7. A depth target for marked renderers is not created.
 - A pipeline without `EFrameFeature.TemporalReconstruction` does not jitter, but the history of the features it records still runs: `CameraRenderPolicy.temporal` decides that history, not the capabilities. Only the desktop pipeline runs today.
 - Per-camera state of a pipeline is an extension of `CameraFrameState` created on first use, but the desktop pipeline's extensions (`LightingCameraState`, `AtmosphereCameraState`) are declared in the frame infrastructure (`Runtime/Pipeline/Context/`), which therefore names `ShadowUniform`, `LightLoopUniform` and `CombineLutCache`. `pipelinebase` lists these as the allowed exceptions.

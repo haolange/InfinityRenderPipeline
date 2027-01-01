@@ -51,6 +51,7 @@ namespace InfinityTech.Rendering.RenderGraph
         private int[] m_EffectiveLimitDecl = Array.Empty<int>();
         private int[] m_TopoOrder = Array.Empty<int>();
         private int[] m_ScheduledOrder = Array.Empty<int>();
+        private int[] m_OldToNew = Array.Empty<int>();
         private bool[] m_FeedsAsync = Array.Empty<bool>();
         private int[] m_PassScope = Array.Empty<int>();
         private int[] m_SubtreeOwner = Array.Empty<int>();
@@ -99,6 +100,16 @@ namespace InfinityTech.Rendering.RenderGraph
         private readonly List<int> m_CycleEdges = new List<int>(16);
 
         internal bool HasTextureAliases => m_HasTextureAliases;
+        internal int EdgeCount => m_EdgeCount;
+
+        internal void GetMappedEdge(int edge, out int fromPass, out int toPass, out ERGDependencyKind kind, out int resourceType, out int resourceIndex)
+        {
+            fromPass = m_OldToNew[m_EdgeFrom[edge]];
+            toPass = m_OldToNew[m_EdgeTo[edge]];
+            kind = m_EdgeKind[edge];
+            resourceType = m_EdgeResourceType[edge];
+            resourceIndex = m_EdgeResourceIndex[edge];
+        }
 
         internal int GetCanonicalTextureSlot(int textureIndex)
         {
@@ -181,6 +192,7 @@ namespace InfinityTech.Rendering.RenderGraph
             EnsureInt(ref m_EffectiveLimitDecl, passCount, -1);
             EnsureInt(ref m_TopoOrder, passCount);
             EnsureInt(ref m_ScheduledOrder, passCount);
+            EnsureInt(ref m_OldToNew, passCount);
             EnsureBool(ref m_FeedsAsync, passCount);
             EnsureInt(ref m_PassScope, passCount);
             EnsureInt(ref m_SubtreeOwner, passCount);
@@ -940,6 +952,11 @@ namespace InfinityTech.Rendering.RenderGraph
             if (scheduled != passCount)
             {
                 throw BuildCycleException(passes, resources);
+            }
+
+            for (int i = 0; i < passCount; ++i)
+            {
+                m_OldToNew[m_ScheduledOrder[i]] = i;
             }
 
             return m_ScheduledOrder;

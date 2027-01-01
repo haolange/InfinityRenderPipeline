@@ -1,20 +1,18 @@
 # Feature status
 
-This page states how far each feature is verified today. It is the only document that does; the others describe design and use. The dated sections it replaced are kept unchanged in the [log up to 2026-12-23](../../Record/History/FeatureStatus-log-2026-12-23.md) and the [global illumination log](../../Record/History/FeatureStatus-log-global-illumination-2026-12-22.md).
+Verification status for each feature. Older logs: [2026-12-23](../../Record/History/FeatureStatus-log-2026-12-23.md), [GI](../../Record/History/FeatureStatus-log-global-illumination-2026-12-22.md).
 
 ## How to read and update it
 
 | Level | Meaning |
 |---|---|
-| `Static` | The static gate passes. No Editor compiled it. |
-| `Compiles` | An Editor compiled its C# and shaders on that API. |
-| `Tests` | Its EditMode tests pass in the last full run of that API (next section). |
-| `Image` | A captured frame that shows the feature was inspected and accepted on that API. |
+| `Static` | Static gate passes; no Editor compile. |
+| `Compiles` | Editor compiled C# and shaders on that API. |
+| `Tests` | EditMode tests pass in last full run (below). |
+| `Image` | Captured frame inspected and accepted on that API. |
 
-- A cell holds the highest level reached, with the date and, where one was recorded, the commit. To see what changed since, run `git log <commit>.. -- <path>`.
-- A new result replaces its cell; it never adds a section. A later failure replaces an earlier pass. Remove an `Open` entry in the change that closes it.
-- Write only what a run showed. A result on one API says nothing about another; `—` means nothing was recorded.
-- Run details belong in the commit message. Write a report in `Docs~/Record/History` only when someone will cite its numbers.
+- Cell = highest level, date, optional commit (`git log <commit>.. -- <path>`). Replace cells on new results; drop closed `Open` items.
+- Record only observed runs; `—` = unrecorded. Details go in commits; `Docs~/Record/History` only when cited.
 
 ## Last full EditMode run
 
@@ -24,11 +22,11 @@ This page states how far each feature is verified today. It is the only document
 | Direct3D 12 | RTX 5090 | 2026-12-11 | not recorded | 1,233 | 3 | 0 |
 | Vulkan | — | — | — | — | — | — |
 
-- Metal: three `ValidationFixtureSaveTests` fail because an unrelated Addressables asset is marked dirty; with its content confirmed unchanged and the mark cleared, they pass on their own. The skips have no hardware backend for Unified Ray Tracing or no async compute.
-- The Direct3D 12 failures are numeric and fail in every run there: `ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite` (1.791156 for 1.79119 ± 3e-5) and both cases of `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` (0.56934 for 0.5625).
-- GPU tests that wait for a readback can time out while the Windows Editor is in the background; they pass when its views repaint.
+- Metal: 3 `ValidationFixtureSaveTests` fail only from an unrelated dirty Addressables asset (pass once cleared). 2 skips lack URT hardware backend or async compute.
+- D3D12 numeric failures (every run): `ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite` (1.791156 vs 1.79119±3e-5) and `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` ×2 (0.56934 vs 0.5625).
+- Readback GPU tests may time out when Windows Editor is backgrounded; pass when repainted.
 
-No feature has run on Vulkan, so the tables have no Vulkan column; the first result adds one.
+No Vulkan runs recorded yet (no Vulkan column).
 
 ## Features
 
@@ -90,10 +88,10 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 | Scene view upscaling | Image 2026-12-09 `49d1943a` | Image 2026-12-10 `0bbbf1e` | Gizmo occlusion and picking while upscaled, continuous resize, independent histories and previews, mip-bias appearance |
 | Scene view wireframe | Image 2026-12-10 `4337c4e` | Image 2026-12-10 `0bbbf1e` | |
 | Debug views and Rendering Debugger | Image 2026-11-26 | Image 2026-12-01, SSR and SSGI views only | |
-| Render Graph Viewer | Image 2026-10-23 | Tests | |
-| Material conversion | Image 2026-10-23 | Tests | Only part of the 17 registered converters was exercised |
-| Image regression tool | Image 2026-10-23 | Tests | A run since the capture shaders moved to Global Settings |
-| Render graph | Tests | Tests; native passes checked in RenderDoc 2026-12-04 | Recovery from a failed native submit. Memoryless attachments on Metal. A Play frame that culls a pass |
+| Render Graph Viewer | Static (unified); Image 2026-10-23 | Tests (prior) | TODO(UNVERIFIED): unified viewer |
+| Material conversion | Image 2026-10-23 | Tests | Only part of the 17 converters run |
+| Image regression tool | Image 2026-10-23 | Tests | Run since capture shaders moved |
+| Render graph | Static (Batches 1-5); Tests (prior) | Tests (prior); RenderDoc 2026-12-04 | Failed submit recovery, Metal memoryless, Play cull, Batches 1-5 TODO(UNVERIFIED) |
 
 ### Players
 
@@ -115,9 +113,10 @@ No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRec
 
 ## Open across features
 
-- Static caster image check, in Quality > Shadowmask with a baked Mixed point light: a renderer marked Static Shadow Caster casts its shadow, and so does a lightmapped renderer without that mark; if the second does not, Unity's culling drops it (`Light.lightShadowCasterMode`).
-- DXC, FXC and Vulkan shader compile checks. The last DXC run is 2026-12-06.
-- `test_static_check.py` on Windows: five path-separator and symlink failures on 2026-12-06, not run there since.
+- Batches 1-5 (`RGScope` rollback, `CameraViewContexts`/`CameraPreamblePass`, unified `RecordRG`/`CompileRG`/`ExecuteRG`/`SubmitFrame`, `RGDependencyGraph`/scheduler/async hoist, unified viewer/`RGDebugSession`/`DescribeCompiledGraph`): `Static` (`static_check.py` 0/0). Unity/dotnet absent here; `TODO(UNVERIFIED)`: `RefreshUnityEditor.ps1`+`consoleLogPath`; tests `RenderGraph*`, `CameraFrameStateTests`, `AtmosphereCacheTests`, `LightCookie*`, `ReflectionProbe*`, `DecalTextureArray*`, `RasterReflectionVolume*`, `ReflectionAndDecal*`, `MeshDrawListLifetimeTests`, `TemporalAndCameraStateTests`, `DependencyCompleteness_PerturbationModes_ProduceIdenticalGpuOutputs`; `infinity_cpu_markers_start` (Game, Game+Scene still/moving, multi-cam: `CompileRG`/`ExecuteRG`/`Frame.NativeSubmit`=1, 0 GC.Alloc); `CaptureUnityWindow.ps1`+Frame Debugger replay; async overlap. Audit: `ContactShadowPass`→`LightLoopInputs.Bind` sets unused `INFINITY_LIGHT_COOKIES`.
+- Static caster image check (Quality>Shadowmask, baked Mixed point): Static Shadow Caster & lightmapped caster both cast (`Light.lightShadowCasterMode`).
+- DXC, FXC and Vulkan compile checks (last DXC: 2026-12-06).
+- `test_static_check.py` on Windows: 5 path/symlink fails (2026-12-06).
 
 ## Out of scope
 
