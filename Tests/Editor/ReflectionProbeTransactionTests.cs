@@ -85,6 +85,25 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void SecondCamera_OnlyFiltersNewlyVisibleRealtimeProbe()
+        {
+            int firstSlot = Acquire(1, realtime: true);
+            AcceptQueuedUpload();
+
+            Assert.AreEqual(firstSlot, Acquire(1, realtime: true));
+            var secondKey = new ProbeCubeKey(8, TextureId);
+            Assert.IsTrue(m_Atlas.Acquire(secondKey, m_Texture, 1, true, false, 1, out int secondSlot));
+            Assert.AreNotEqual(firstSlot, secondSlot);
+            Assert.IsTrue(m_Atlas.TakeUploads(out ProbeCubeUpload[] uploads, out int count));
+            Assert.AreEqual(1, count);
+            Assert.AreEqual(secondKey, uploads[0].key);
+            m_Atlas.MarkRecordedProduced();
+            m_Atlas.CommitFrame();
+            Assert.IsTrue(m_Atlas.IsValid(Key));
+            Assert.IsTrue(m_Atlas.IsValid(secondKey));
+        }
+
+        [Test]
         public void Discard_RemovesUnrecordedUploadsButKeepsOtherAcceptedSlots()
         {
             Acquire(1);

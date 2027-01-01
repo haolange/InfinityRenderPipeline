@@ -15,6 +15,7 @@ namespace InfinityTech.Rendering.Pipeline
     {
         internal readonly ScriptableRenderContext scriptableRenderContext;
         internal readonly int frame;
+        internal readonly bool replay;
         internal readonly double realtime;
         internal readonly SceneWorld sceneWorld;
         // Cameras this Render call draws; 0 for a call without cameras.
@@ -28,6 +29,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             scriptableRenderContext = frameContext.scriptableRenderContext;
             frame = frameContext.frame;
+            replay = frameContext.clock.replay;
             realtime = frameContext.realtime;
             this.sceneWorld = sceneWorld;
             this.cameraCount = cameraCount;

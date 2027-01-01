@@ -494,6 +494,31 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
+        // Reconstruct the open ranges only on failure. A segment starts with no open ranges.
+        // Subpass-local markers have already closed inside the native render pass.
+        internal IEnumerable<ProfilingSampler> InterruptedSamples(int first, int failed)
+        {
+            int closed = 0;
+            for (int index = failed; index >= first; --index)
+            {
+                RGPassCompileInfo info = m_PassCompileInfos[index];
+                if (info.culled)
+                {
+                    continue;
+                }
+                closed += info.endSamples.Count;
+                for (int marker = info.beginSamples.Count - 1; marker >= 0; --marker)
+                {
+                    if (closed > 0)
+                    {
+                        --closed;
+                        continue;
+                    }
+                    yield return info.beginSamples[marker];
+                }
+            }
+        }
+
         private void ExecutePass(ref RGContext graphContext)
         {
             CommandBuffer graphicsCommands = graphContext.cmdBuffer;
@@ -599,13 +624,14 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                     bool nativeGrouped = info.pass.passType == EPassType.Raster && info.pass.enableNativeRenderPass && info.mergeGroup >= 0;
                     BeginSamples(info.beginSamples, graphContext.cmdBuffer);
-                    bool passScoped = info.pass.customSampler != null;
+                    ProfilingSampler passSampler = profiles.localLabels ? info.pass.customSampler : info.pass.profile;
+                    bool passScoped = passSampler != null;
                     ProfilingScope passScope = default;
                     bool passScopeOpen = false;
                     bool subpassSamplesOpen = false;
                     if (!nativeGrouped && passScoped)
                     {
-                        passScope = new ProfilingScope(graphContext.cmdBuffer, info.pass.customSampler);
+                        passScope = new ProfilingScope(graphContext.cmdBuffer, passSampler);
                         passScopeOpen = true;
                     }
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo passFailure = null;
@@ -618,13 +644,14 @@ namespace InfinityTech.Rendering.RenderGraph
                             subpassSamplesOpen = true;
                             if (passScoped)
                             {
-                                passScope = new ProfilingScope(graphContext.cmdBuffer, info.pass.customSampler);
+                                passScope = new ProfilingScope(graphContext.cmdBuffer, passSampler);
                                 passScopeOpen = true;
                             }
                         }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                         m_Resources.executingPass = info.pass;
 #endif
+                        profiles.current = info.pass.profile;
                         info.pass.Execute(ref graphContext);
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                         m_Resources.executingPass = null;
@@ -641,7 +668,7 @@ namespace InfinityTech.Rendering.RenderGraph
                         }
                         PostPassExecute(ref graphContext, ref info, ref inNativeRenderPass);
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                        executionObserver?.PassRecorded(info.pass.name);
+                        executionObserver?.PassRecorded(info.pass);
 #endif
                     }
                     catch (Exception error)
@@ -650,6 +677,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                     finally
                     {
+                        profiles.current = null;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                         m_Resources.executingPass = null;
 #endif
@@ -670,6 +698,10 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                     if (passFailure != null)
                     {
+                        foreach (ProfilingSampler interrupted in InterruptedSamples(first, passIndex))
+                        {
+                            interrupted.End(graphContext.cmdBuffer);
+                        }
                         // Passes that already finished stay queued. The failing pass has not been accepted.
                         try
                         {
@@ -789,7 +821,7 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 for (int i = 0; i < passes.Count; ++i)
                 {
-                    executionObserver.PassQueued(m_PassCompileInfos[passes[i]].pass.name);
+                    executionObserver.PassQueued(m_PassCompileInfos[passes[i]].pass);
                 }
             }
 #endif

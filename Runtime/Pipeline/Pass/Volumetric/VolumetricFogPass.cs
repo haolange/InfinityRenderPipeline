@@ -36,9 +36,9 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class VolumetricFogPassUtilityData
     {
         internal static readonly int CBV_VolumetricFogParametersID = Shader.PropertyToID("CBV_VolumetricFogParameters");
-        internal static readonly ProfilingSampler VolFogScatterSampler = new ProfilingSampler("VolFog_Scatter");
-        internal static readonly ProfilingSampler VolFogIntegrateSampler = new ProfilingSampler("VolFog_Integrate");
-        internal static readonly ProfilingSampler VolFogTemporalSampler = new ProfilingSampler("VolFog_Temporal");
+        internal static readonly ProfilingSampler VolFogScatterSampler = new ProfilingSampler("Scatter");
+        internal static readonly ProfilingSampler VolFogIntegrateSampler = new ProfilingSampler("Integrate");
+        internal static readonly ProfilingSampler VolFogTemporalSampler = new ProfilingSampler("Temporal");
         internal static readonly string TextureName = "VolumetricFogTexture";
         internal static readonly string HistoryTextureName = "HistoryVolumetricFog";
         internal static readonly int SRV_HistoryVolumetricFogID = Shader.PropertyToID("SRV_HistoryVolumetricFog");
@@ -128,7 +128,7 @@ namespace InfinityTech.Rendering.Pipeline
             float aerialDistance = context.atmosphere.aerialPerspectiveDistance;
 
             {
-                RGComputePassHandle<VolumetricFogPassData> passHandle = m_RGBuilder.AddComputePass<VolumetricFogPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeVolumetricFog));
+                RGComputePassHandle<VolumetricFogPassData> passHandle = m_RGBuilder.AddComputePass<VolumetricFogPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeVolumetricFog));
                 ref VolumetricFogPassData passData = ref passHandle.GetPassData();
                 passData.parametersHandle = passHandle.WriteConstants(new VolumetricFogParameters
                 {
@@ -181,23 +181,26 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeTextureParam(shader, passData.scatterDensityKernel.index, PassShaderIDs.SRV_AerialPerspectiveLUT, passData.aerialPerspectiveLUTHandle);
                     cmdEncoder.SetComputeTextureParam(shader, passData.scatterDensityKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTextureID, passData.volumetricFogTextureHandle);
                     cmdEncoder.SetComputeTextureParam(shader, passData.scatterDensityKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTransmittanceID, passData.volumetricFogTransmittanceHandle);
-                    cmdEncoder.BeginSample(VolumetricFogPassUtilityData.VolFogScatterSampler);
-                    cmdEncoder.DispatchCompute(shader, passData.scatterDensityKernel.index, passData.scatterDensityKernel.GroupsX(passData.froxelResolution.x), passData.scatterDensityKernel.GroupsY(passData.froxelResolution.y), 1);
-                    cmdEncoder.EndSample(VolumetricFogPassUtilityData.VolFogScatterSampler);
+                    using (cmdEncoder.Profile(VolumetricFogPassUtilityData.VolFogScatterSampler))
+                    {
+                        cmdEncoder.DispatchCompute(shader, passData.scatterDensityKernel.index, passData.scatterDensityKernel.GroupsX(passData.froxelResolution.x), passData.scatterDensityKernel.GroupsY(passData.froxelResolution.y), 1);
+                    }
 
-                    cmdEncoder.BeginSample(VolumetricFogPassUtilityData.VolFogIntegrateSampler);
-                    cmdEncoder.SetComputeTextureParam(shader, passData.integrateKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTextureID, passData.volumetricFogTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, passData.integrateKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTransmittanceID, passData.volumetricFogTransmittanceHandle);
-                    cmdEncoder.DispatchCompute(shader, passData.integrateKernel.index, passData.integrateKernel.GroupsX(passData.froxelResolution.x), passData.integrateKernel.GroupsY(passData.froxelResolution.y), 1);
-                    cmdEncoder.EndSample(VolumetricFogPassUtilityData.VolFogIntegrateSampler);
+                    using (cmdEncoder.Profile(VolumetricFogPassUtilityData.VolFogIntegrateSampler))
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, passData.integrateKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTextureID, passData.volumetricFogTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, passData.integrateKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTransmittanceID, passData.volumetricFogTransmittanceHandle);
+                        cmdEncoder.DispatchCompute(shader, passData.integrateKernel.index, passData.integrateKernel.GroupsX(passData.froxelResolution.x), passData.integrateKernel.GroupsY(passData.froxelResolution.y), 1);
+                    }
 
-                    cmdEncoder.BeginSample(VolumetricFogPassUtilityData.VolFogTemporalSampler);
-                    cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.SRV_HistoryVolumetricFogID, passData.historyTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.SRV_HistoryVolumetricFogTransmittanceID, passData.historyTransmittanceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTextureID, passData.volumetricFogTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTransmittanceID, passData.volumetricFogTransmittanceHandle);
-                    cmdEncoder.DispatchCompute(shader, passData.temporalKernel.index, passData.temporalKernel.GroupsX(passData.froxelResolution.x), passData.temporalKernel.GroupsY(passData.froxelResolution.y), 1);
-                    cmdEncoder.EndSample(VolumetricFogPassUtilityData.VolFogTemporalSampler);
+                    using (cmdEncoder.Profile(VolumetricFogPassUtilityData.VolFogTemporalSampler))
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.SRV_HistoryVolumetricFogID, passData.historyTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.SRV_HistoryVolumetricFogTransmittanceID, passData.historyTransmittanceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTextureID, passData.volumetricFogTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, passData.temporalKernel.index, VolumetricFogPassUtilityData.UAV_VolumetricFogTransmittanceID, passData.volumetricFogTransmittanceHandle);
+                        cmdEncoder.DispatchCompute(shader, passData.temporalKernel.index, passData.temporalKernel.GroupsX(passData.froxelResolution.x), passData.temporalKernel.GroupsY(passData.froxelResolution.y), 1);
+                    }
                 });
             }
 

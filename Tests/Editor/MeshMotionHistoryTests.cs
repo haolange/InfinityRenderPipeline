@@ -57,21 +57,21 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void SparseViews_RetainIndependentAcceptedReferences_ToSharedVersions()
         {
             var id = Create(0); var first = PrepareReference();
-            m_A.Prepare(first); m_A.Commit();
-            Move(id, 1); var second = PrepareReference(); m_B.Prepare(second); m_B.Commit();
+            m_A.Prepare(first, resetHistory: false); m_A.Commit();
+            Move(id, 1); var second = PrepareReference(); m_B.Prepare(second, resetHistory: false); m_B.Commit();
             Move(id, 2); var third = PrepareReference();
-            Assert.AreSame(first, m_A.Prepare(third).previous);
-            Assert.AreSame(second, m_B.Prepare(third).previous);
+            Assert.AreSame(first, m_A.Prepare(third, resetHistory: false).previous);
+            Assert.AreSame(second, m_B.Prepare(third, resetHistory: false).previous);
             m_A.Commit();
             Assert.AreSame(third, m_A.accepted); Assert.AreSame(second, m_B.accepted);
-            Assert.AreSame(third, m_B.Prepare(third).current);
+            Assert.AreSame(third, m_B.Prepare(third, resetHistory: false).current);
         }
 
         [Test]
         public void FailedSubmission_LeavesAcceptedVersionUnchanged()
         {
-            var id = Create(0); var first = PrepareReference(); m_A.Prepare(first); m_A.Commit();
-            Move(id, 1); m_A.Prepare(PrepareReference()); m_A.Rollback();
+            var id = Create(0); var first = PrepareReference(); m_A.Prepare(first, resetHistory: false); m_A.Commit();
+            Move(id, 1); m_A.Prepare(PrepareReference(), resetHistory: false); m_A.Rollback();
             Assert.AreSame(first, m_A.accepted);
         }
 
@@ -79,7 +79,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void UnproducedVersion_CannotAdvanceViewHistory()
         {
             Create(0); m_World.UpdateResidency(); var version = m_World.transformVersions.current;
-            m_A.Prepare(version); m_A.Commit();
+            m_A.Prepare(version, resetHistory: false); m_A.Commit();
             Assert.IsNull(m_A.accepted); Assert.AreEqual(1, version.references);
         }
 
@@ -87,9 +87,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void SubmitFailure_RequiresReproduction_AndRetainsDirtyPatches()
         {
             var id = Create(0); var first = PrepareReference(); first.submitted = true;
-            m_A.Prepare(first); m_A.Commit();
+            m_A.Prepare(first, resetHistory: false); m_A.Commit();
             Move(id, 1); m_World.UpdateResidency(); var pending = m_World.transformVersions.current;
-            pending.OnQueued(); m_A.Prepare(pending);
+            pending.OnQueued(); m_A.Prepare(pending, resetHistory: false);
             m_World.transformVersions.RollbackUnsubmitted(); m_A.Rollback();
             Assert.IsFalse(pending.queued); Assert.IsTrue(first.queued);
             Assert.AreEqual(1, pending.changeCount); Assert.AreSame(first, m_A.accepted);
@@ -174,23 +174,23 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void SlotReuseAndGrowth_ProduceNewVersion_WithoutReplacingPinnedReferences()
         {
-            var id = Create(3); var first = PrepareReference(); m_A.Prepare(first); m_A.Commit();
+            var id = Create(3); var first = PrepareReference(); m_A.Prepare(first, resetHistory: false); m_A.Commit();
             Remove(id); var reused = Create(100);
             Assert.AreEqual(id.Index, reused.Index); Assert.AreNotEqual(id.Generation, reused.Generation);
             for (int i = 0; i < 20; ++i) Create(i);
             var next = PrepareReference();
-            Assert.AreNotSame(first, next); Assert.AreSame(first, m_A.Prepare(next).previous);
+            Assert.AreNotSame(first, next); Assert.AreSame(first, m_A.Prepare(next, resetHistory: false).previous);
             Assert.Greater(next.count, first.count);
         }
 
         [Test]
         public void WorldIdentityRejectsAnotherWorldsAcceptedVersion()
         {
-            Create(1); var first = PrepareReference(); m_A.Prepare(first); m_A.Commit();
+            Create(1); var first = PrepareReference(); m_A.Prepare(first, resetHistory: false); m_A.Commit();
             var other = new MeshWorld(m_Pool, MeshTestUtility.LoadMeshDrawShader(), InfinityMeshPasses.all);
             try
             {
-                other.UpdateResidency(); Assert.IsNull(m_A.Prepare(other.transformVersions.current).previous);
+                other.UpdateResidency(); Assert.IsNull(m_A.Prepare(other.transformVersions.current, resetHistory: false).previous);
                 m_A.Rollback();
             }
             finally { other.Dispose(); }

@@ -112,9 +112,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     update.Commit();
                 }
                 world.UpdateResidency(); var first = world.transformVersions.current;
-                Assert.AreEqual(Vector4.zero, Previous(sample, a.Prepare(first), (int)id.Index)); a.Rollback();
+                Assert.AreEqual(Vector4.zero, Previous(sample, a.Prepare(first, resetHistory: false), (int)id.Index)); a.Rollback();
                 yield return Produce(world, pool);
-                a.Prepare(first); a.Commit(); b.Prepare(first); b.Commit();
+                a.Prepare(first, resetHistory: false); a.Commit(); b.Prepare(first, resetHistory: false); b.Commit();
                 Assert.AreSame(a.accepted, b.accepted);
                 long uploaded = world.transformVersions.uploadedBytes;
                 world.UpdateResidency(); Assert.AreSame(first, world.transformVersions.current);
@@ -128,9 +128,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(64, ReadMatrix(second, 64).c3.x, "Unchanged middle page must survive GPU version copy.");
                 Assert.AreEqual(130, ReadMatrix(second, (int)last.Index).c3.x);
                 Assert.AreEqual(new Vector4(2, 0, 0, 1), Previous(sample, new MeshMotionBinding(second, second), (int)id.Index));
-                Assert.AreEqual(new Vector4(0, 0, 0, 1), Previous(sample, a.Prepare(second), (int)id.Index));
+                Assert.AreEqual(Vector4.zero, Previous(sample, a.Prepare(second, resetHistory: true), (int)id.Index));
+                a.Rollback();
+                Assert.AreSame(first, a.accepted);
+                Assert.AreEqual(new Vector4(0, 0, 0, 1), Previous(sample, a.Prepare(second, resetHistory: false), (int)id.Index));
                 a.Rollback(); Assert.AreSame(first, a.accepted);
-                b.Prepare(second); b.Commit(); Assert.AreSame(first, a.accepted); Assert.AreSame(second, b.accepted);
+                b.Prepare(second, resetHistory: false); b.Commit(); Assert.AreSame(first, a.accepted); Assert.AreSame(second, b.accepted);
                 using (var update = world.BeginUpdate()) { update.RemoveEntity(id); update.Commit(); }
                 MeshEntityId reused;
                 using (var update = world.BeginUpdate()) { reused = MeshTestUtility.CreateEntity(update, new float3(100, 0, 0)); update.Commit(); }
@@ -138,8 +141,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 world.UpdateResidency(); var third = world.transformVersions.current;
                 yield return Produce(world, pool);
                 Assert.AreEqual(100, ReadMatrix(third, (int)reused.Index).c3.x);
-                Assert.AreEqual(Vector4.zero, Previous(sample, a.Prepare(third), (int)reused.Index));
-                Assert.AreEqual(Vector4.zero, Previous(sample, a.Prepare(third), third.count));
+                Assert.AreEqual(Vector4.zero, Previous(sample, a.Prepare(third, resetHistory: false), (int)reused.Index));
+                Assert.AreEqual(Vector4.zero, Previous(sample, a.Prepare(third, resetHistory: false), third.count));
                 a.Rollback();
             }
             finally { a.Clear(); b.Clear(); world.Dispose(); pool.Dispose(); }

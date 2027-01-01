@@ -584,6 +584,120 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void ReusedLabels_AreQualifiedByTheirRecordedParentsAndSurviveReplay()
+        {
+            var graph = Graph();
+            var pass = PipelineProfiles.Get(CustomSamplerId.RasterFinalOutput);
+            var feature = ProfilingSampler.Get(EFeatureProfileId.PostProcessing);
+            var stage = new ProfilingSampler("Resolve");
+            var timings = new InfinityDebugDisplaySettingsTimings();
+            graph.profiles.passRegistered = timings.Register;
+            try
+            {
+                graph.profiles.localLabels = true;
+                using (graph.Profile(feature))
+                {
+                    graph.AddRasterPass<PassData>(pass);
+                }
+                graph.AddRasterPass<PassData>(pass);
+                var grouped = graph.GetPass(0);
+                var direct = graph.GetPass(1);
+                Assert.AreEqual("PostProcessing/RasterFinalOutput", grouped.name);
+                Assert.AreEqual("RasterFinalOutput", direct.name);
+                Assert.AreSame(grouped.customSampler, direct.customSampler);
+                Assert.AreNotSame(grouped.profile, direct.profile);
+                graph.profiles.current = grouped.profile;
+                Assert.AreSame(stage, graph.profiles.Stage(stage));
+                graph.profiles.localLabels = false;
+                var nested = graph.profiles.Stage(stage);
+                Assert.AreEqual("PostProcessing/RasterFinalOutput/Resolve", nested.name);
+                graph.profiles.current = direct.profile;
+                Assert.AreEqual("RasterFinalOutput/Resolve", graph.profiles.Stage(stage).name);
+                graph.profiles.current = null;
+                graph.ClearRecordedGraph();
+                using (graph.Profile(feature))
+                {
+                    graph.AddRasterPass<PassData>(pass);
+                }
+                Assert.AreSame(nested, graph.profiles.Resolve(graph.GetPass(0).profile, stage));
+                CollectionAssert.AreEquivalent(new[] { graph.GetPass(0).profile, pass }, timings.passes);
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
+        [Test]
+        public void NestedFeatures_KeepOuterToInnerOrderAndDropCulledWork()
+        {
+            var graph = Graph();
+            var outer = new ProfilingSampler("Outer");
+            var inner = new ProfilingSampler("Inner");
+            var discarded = new ProfilingSampler("Discarded");
+            try
+            {
+                using (graph.Profile(outer))
+                using (graph.Profile(inner))
+                {
+                    using (graph.Profile(discarded))
+                    {
+                        RGComputePassHandle<PassData> unusedHandle = graph.AddComputePass<PassData>(new ProfilingSampler("Unused"));
+                        unusedHandle.WriteTexture(graph.CreateTexture(Color("UnusedOutput")));
+                        unusedHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                    }
+                    RGComputePassHandle<PassData> keptHandle = graph.AddComputePass<PassData>(new ProfilingSampler("Kept"));
+                    keptHandle.EnablePassCulling(false);
+                    keptHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                Compile(graph);
+                Assert.IsTrue(graph.CompiledPass(0).culled);
+                Assert.IsEmpty(graph.CompiledPass(0).beginSamples);
+                RGPassCompileInfo kept = graph.CompiledPass(1);
+                CollectionAssert.AreEqual(new[] { outer, graph.profiles.Resolve(outer, inner) }, kept.beginSamples);
+                CollectionAssert.AreEqual(new[] { outer, graph.profiles.Resolve(outer, inner) }, kept.endSamples);
+            }
+            finally { graph.Dispose(); }
+        }
+
+        [Test]
+        public void InterruptedFeatures_UnwindOnlyOpenRangesInReverseOrder()
+        {
+            var graph = Graph();
+            var outer = new ProfilingSampler("Outer");
+            var inner = new ProfilingSampler("Inner");
+            void Record(string name)
+            {
+                RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler(name));
+                passHandle.EnablePassCulling(false);
+                passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+            }
+            try
+            {
+                using (graph.Profile(outer))
+                {
+                    using (graph.Profile(new ProfilingSampler("Sibling")))
+                    {
+                        Record("Finished");
+                    }
+                    using (graph.Profile(inner))
+                    {
+                        using (graph.Profile(new ProfilingSampler("Local")))
+                        {
+                            Record("Interrupted");
+                        }
+                        Record("Unreached");
+                    }
+                }
+                Compile(graph);
+                CollectionAssert.AreEqual(new[] { outer }, graph.InterruptedSamples(0, 0));
+                CollectionAssert.AreEqual(new[] { graph.profiles.Resolve(outer, inner), outer }, graph.InterruptedSamples(0, 1));
+                CollectionAssert.IsEmpty(graph.InterruptedSamples(0, 2));
+            }
+            finally { graph.Dispose(); }
+        }
+
+        [Test]
         public void ProfilingScope_BeginsOnFirstRasterPassAndEndsOnLastInOneSegment()
         {
             var graph = Graph();
@@ -593,7 +707,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             try
             {
                 RGTextureHandle colorHandle = graph.CreateTexture(Color("ScopeColor"));
-                using (new RGProfilingScope(graph, parent))
+                using (graph.Profile(parent))
                 {
                     {
                         RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(first);
@@ -632,7 +746,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var asyncLast = new ProfilingSampler("AsyncLast");
             try
             {
-                using (new RGProfilingScope(graph, parent))
+                using (graph.Profile(parent))
                 {
                     {
                         RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(graphics);
@@ -775,7 +889,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
                 }
 
-                using (new RGProfilingScope(graph, scope))
+                using (graph.Profile(scope))
                 {
                     RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("Subpass0"));
                     passHandle.SetColorAttachment(colorHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
@@ -829,7 +943,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 });
                 RGTextureHandle exportedHandle = graph.CreateTexture(Color("ExportedOut"));
 
-                using (new RGProfilingScope(graph, scope))
+                using (graph.Profile(scope))
                 {
                     {
                         RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PreCompute"));

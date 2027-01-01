@@ -152,6 +152,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
     internal class RGResourceFactory
     {
+        internal readonly RGProfiles profiles = new RGProfiles();
         private readonly ResourcePool m_Pool;
         private readonly bool m_OwnsPool;
         internal TextureCapacityContext textureCapacity;

@@ -101,7 +101,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             RGMeshDrawListHandle drawsHandle = m_RGBuilder.CreateMeshDrawList(recoveryViewHandle, m_DepthMeshPass);
             {
-                RGRasterPassHandle<DepthPass.DepthPassData> passHandle = m_RGBuilder.AddRasterPass<DepthPass.DepthPassData>(ProfilingSampler.Get(CustomSamplerId.RasterDepthRecovery));
+                RGRasterPassHandle<DepthPass.DepthPassData> passHandle = m_RGBuilder.AddRasterPass<DepthPass.DepthPassData>(PipelineProfiles.Get(CustomSamplerId.RasterDepthRecovery));
                 passHandle.SetDepthStencilAttachment(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer),
                     RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.Write);
                 ref DepthPass.DepthPassData passData = ref passHandle.GetPassData();

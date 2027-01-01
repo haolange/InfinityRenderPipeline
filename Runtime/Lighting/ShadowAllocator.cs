@@ -208,7 +208,7 @@ namespace InfinityTech.Rendering.LightPipeline
             in CullingResults cullingResults,
             InfinityAdditionalLightData[] additionalData,
             Camera camera,
-            in ShadowAllocatorSettings settings, MeshWorld meshWorld, MeshPassId shadowPass, int frame, double realtime, LocalShadowCache shadowCache = null)
+            in ShadowAllocatorSettings settings, MeshWorld meshWorld, MeshPassId shadowPass, int frame, double realtime, bool replay, LocalShadowCache shadowCache = null)
         {
             if (camera == null)
             {
@@ -232,7 +232,7 @@ namespace InfinityTech.Rendering.LightPipeline
             ActiveCascadeCount = settings.cascadeCount > 0 ? math.clamp(settings.cascadeCount, 1, CascadeCount) : 0;
             // Opened before any early return: a frame that grants no local tile still ends what this camera's lights held.
             ulong cameraId = UnityEntityId.ToUInt64(camera);
-            ShadowResolutionHistory.Allocation allocation = m_ResolutionHistory.BeginAllocation(cameraId, frame);
+            ShadowResolutionHistory.Allocation allocation = m_ResolutionHistory.BeginAllocation(cameraId, frame, replay);
 
             if (settings.shadowDistance <= 0)
             {
@@ -524,7 +524,7 @@ namespace InfinityTech.Rendering.LightPipeline
                 {
                     float projectedPixels = ComputeProjectedPixels(record, camera, distance, minTileResolution, localRes);
                     desiredRes = m_ResolutionHistory.Resolve(lightId, cameraId, projectedPixels, faces,
-                        minTileResolution, maxTileResolution, localRes, realtime, frame);
+                        minTileResolution, maxTileResolution, localRes, realtime, frame, allocation.readOnly);
                 }
                 requestedResolutions[write] = desiredRes;
                 desiredRes = m_ResolutionHistory.CapUpgrade(lightId, cameraId, allocation, desiredRes, realtime, out bool incumbent);

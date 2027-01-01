@@ -47,7 +47,7 @@ namespace InfinityTech.Rendering.Pipeline
                 new RenderQueueRange(0, 2999), SortingCriteria.QuantizedFrontToBack, PerObjectData.None, m_Settings.enableInstanceBatch));
 
             {
-                RGRasterPassHandle<DepthPassData> passHandle = m_RGBuilder.AddRasterPass<DepthPassData>(ProfilingSampler.Get(CustomSamplerId.RasterDepth));
+                RGRasterPassHandle<DepthPassData> passHandle = m_RGBuilder.AddRasterPass<DepthPassData>(PipelineProfiles.Get(CustomSamplerId.RasterDepth));
                 passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
 
                 ref DepthPassData passData = ref passHandle.GetPassData();
@@ -96,7 +96,7 @@ namespace InfinityTech.Rendering.Pipeline
                 PerObjectData.None, m_Settings.enableInstanceBatch));
 
             RGRasterPassHandle<EditorOverlayDepthPassData> passHandle = m_RGBuilder.AddRasterPass<EditorOverlayDepthPassData>(
-                ProfilingSampler.Get(wireframe ? CustomSamplerId.RasterSceneWireDepth : CustomSamplerId.RasterEditorOverlayDepth));
+                PipelineProfiles.Get(wireframe ? CustomSamplerId.RasterSceneWireDepth : CustomSamplerId.RasterEditorOverlayDepth));
             passHandle.EnableNativeRenderPass(false);
             passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
             ref EditorOverlayDepthPassData data = ref passHandle.GetPassData();

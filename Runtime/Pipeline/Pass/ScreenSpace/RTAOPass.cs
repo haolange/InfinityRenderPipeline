@@ -11,8 +11,22 @@ using InfinityTech.Rendering.Volume;
 
 namespace InfinityTech.Rendering.Pipeline
 {
+#if UNITY_6000_7_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     internal static class RTAOPassUtilityData
     {
+        internal static readonly ProfilingSampler BuildSceneSampler = new ProfilingSampler("BuildAccelerationStructure");
+        private static readonly ProfilingSampler s_HardwareTrace = new ProfilingSampler("TraceHardware");
+        private static readonly ProfilingSampler s_ComputeTrace = new ProfilingSampler("TraceCompute");
+
+        internal static ProfilingSampler TraceSampler(ERayTracingBackend backend) => backend switch
+        {
+            ERayTracingBackend.Hardware => s_HardwareTrace,
+            ERayTracingBackend.Compute => s_ComputeTrace,
+            _ => throw new ArgumentOutOfRangeException(nameof(backend))
+        };
+
         internal static readonly int NumRaysID = Shader.PropertyToID("RTAO_NumRays");
         internal static readonly int RadiusID = Shader.PropertyToID("RTAO_Radius");
         internal static readonly int ResolutionID = Shader.PropertyToID("RTAO_Resolution");
@@ -55,6 +69,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         private struct RTAOPassData
         {
+            public ProfilingSampler traceSampler;
             public int2 traceResolution;
             public int2 fullResolution;
             public int numRays;
@@ -105,15 +120,17 @@ namespace InfinityTech.Rendering.Pipeline
                 throw new InvalidOperationException("InfinityRP: RTAO is active but UnifiedRayTracing accel/shader is not ready: " + reason);
             }
 
+            using var featureScope = m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.AmbientOcclusion));
             RTAOSettings resolved = settings.Resolve();
             bool fullRes = !resolved.halfResolution;
             AmbientOcclusionDenoiseTargets targets = AmbientOcclusionDenoise.PrepareTargets(
                 m_RGBuilder, in context, EFrameFeature.RTAO, fullRes, resolved.temporalWeight, allocateHitDistance: true);
 
             {
-                RGRayTracingPassHandle<RTAOPassData> passHandle = m_RGBuilder.AddRayTracingPass<RTAOPassData>(ProfilingSampler.Get(InfinityRayTracingEnvironment.OcclusionSampler(env.Backend)));
+                RGRayTracingPassHandle<RTAOPassData> passHandle = m_RGBuilder.AddRayTracingPass<RTAOPassData>(PipelineProfiles.Get(CustomSamplerId.RayTracingOcclusion));
                 ref RTAOPassData passData = ref passHandle.GetPassData();
                 passData = default;
+                passData.traceSampler = RTAOPassUtilityData.TraceSampler(env.BackendKind);
                 passData.traceResolution = new int2(targets.traceWidth, targets.traceHeight);
                 passData.fullResolution = new int2(targets.fullWidth, targets.fullHeight);
                 passData.numRays = resolved.numRays;
@@ -143,9 +160,11 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     if (data.buildAccel)
                     {
+                        using var buildScope = cmdEncoder.Profile(RTAOPassUtilityData.BuildSceneSampler);
                         cmdEncoder.BuildUnifiedAccel(data.accel, data.buildScratch);
                     }
 
+                    using var traceScope = cmdEncoder.Profile(data.traceSampler);
                     cmdEncoder.SetUnifiedAccelerationStructure(data.shader, "g_SceneAccelStruct", data.accel);
                     cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.NumRaysID, data.numRays);
                     cmdEncoder.SetUnifiedFloat(data.shader, RTAOPassUtilityData.RadiusID, data.radius);

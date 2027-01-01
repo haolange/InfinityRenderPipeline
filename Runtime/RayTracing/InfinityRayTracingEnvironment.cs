@@ -233,9 +233,6 @@ namespace InfinityTech.Rendering.Pipeline
         public int InstanceCount => m_InstanceCount;
         public bool IsReady => !m_Disposed && m_Context != null && m_Accel != null && m_Shader != null;
 
-        internal RayTracingBackend Backend => IsReady ? m_Context.BackendType
-            : throw new InvalidOperationException("URT context is not ready.");
-
         public InfinityRayTracingEnvironment() : this(null)
         {
         }
@@ -250,13 +247,6 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         }
 
-
-        internal static CustomSamplerId OcclusionSampler(RayTracingBackend backend) => backend switch
-        {
-            RayTracingBackend.Compute => CustomSamplerId.ComputeRayTracedOcclusion,
-            RayTracingBackend.Hardware => CustomSamplerId.RayTracingOcclusion,
-            _ => throw new ArgumentOutOfRangeException(nameof(backend))
-        };
 
         internal void SetBlockReason(string reason)
         {

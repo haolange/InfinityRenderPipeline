@@ -57,6 +57,8 @@ namespace InfinityTech.Rendering.SceneModules
         private int m_DirectoryRevision = -1;
         private int m_DirectoryContentRevision = -1;
         private bool m_Staged;
+        // These cursors select work, just like PageWorkSchedule. Only a committed solve consumes a turn.
+        private (int solve, int refresh, int shadow, int sweep) m_PreviousProgress;
         private bool m_ReseedPending;
         private int m_StaticCasterRevision;
         // The ray tracing scene was built this frame (it has instances): the Ray producer may trace.
@@ -186,7 +188,6 @@ namespace InfinityTech.Rendering.SceneModules
                 return;
             }
             m_RaySceneBuilt = raySceneBuilt;
-            ++m_SolveIndex;
             if (m_DirectoryRevision != table.revision || m_DirectoryContentRevision != GlobalIlluminationComponent.s_ContentRevision)
             {
                 RebuildDirectory();
@@ -204,6 +205,8 @@ namespace InfinityTech.Rendering.SceneModules
             m_Counters.synthesizedPages = m_SynthesizedCoords.Count;
             m_Residency.Stage(new ReadOnlySpan<NVector3>(m_InterestPositions, 0, m_InterestCount));
             m_Staged = true;
+            m_PreviousProgress = (m_SolveIndex, m_RefreshCursor, m_ShadowLightCursor, m_SweepCursor);
+            ++m_SolveIndex;
 
             EVisibilityBackend backend = ResolveVisibilityBackend(settings.visibilityBackend, hardwareRayTracingReady);
             m_VisibilityBackend = backend;
@@ -245,6 +248,17 @@ namespace InfinityTech.Rendering.SceneModules
             BuildFrame(lights, refreshing);
         }
 
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        internal void PrepareReplay(UnityEngine.Rendering.CommandBuffer commands)
+        {
+            m_Pools.PrepareReplay(commands);
+            foreach (int slot in m_ReflectionWorkSlots)
+            {
+                m_StagedSlotTexturesHandle[slot] = m_Pools.CopyReflection(commands, slot, m_StagedSlotTexturesHandle[slot]);
+            }
+        }
+#endif
+
         public void BeginFrame()
         {
             // A stage the previous Render call never completed (its completion was skipped by an exception) is abandoned.
@@ -257,6 +271,7 @@ namespace InfinityTech.Rendering.SceneModules
         {
             if (m_Staged)
             {
+                (m_SolveIndex, m_RefreshCursor, m_ShadowLightCursor, m_SweepCursor) = m_PreviousProgress;
                 m_Residency.Rollback();
                 m_Runs.Rollback();
                 m_Transport.Rollback();

@@ -64,7 +64,7 @@ namespace InfinityTech.Rendering.Pipeline
             bool hasSideband = context.sideband;
 
             {
-                RGRasterPassHandle<ForwardPassData> passHandle = m_RGBuilder.AddRasterPass<ForwardPassData>(ProfilingSampler.Get(CustomSamplerId.RasterForward));
+                RGRasterPassHandle<ForwardPassData> passHandle = m_RGBuilder.AddRasterPass<ForwardPassData>(PipelineProfiles.Get(CustomSamplerId.RasterForward));
                 passHandle.EnablePassCulling(false);
                 passHandle.SetColorAttachment(lightingTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                 if (hasSideband)

@@ -129,25 +129,30 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     colorFormat = GraphicsFormat.R16G16B16A16_SFloat, enableRandomWrite = true
                 };
                 RGTextureHandle textureHandle = graph.CreateTexture(descriptor);
+                using (graph.Profile(new ProfilingSampler("OuterFeature")))
+                using (graph.Profile(new ProfilingSampler("NestedFeature")))
                 {
-                    RGComputePassHandle<FailurePassData> passHandle = graph.AddComputePass<FailurePassData>(new ProfilingSampler("FailureContractProducer"));
-                    passHandle.EnablePassCulling(false);
-                    passHandle.SetQueueObserver(observed);
-                    passHandle.EnableAsyncCompute(asyncCompute);
-                    ref FailurePassData data = ref passHandle.GetPassData();
-                    data.observation = observed;
-                    data.textureHandle = passHandle.WriteTexture(textureHandle);
-                    passHandle.SetExecuteFunc((in FailurePassData parameters, in RGComputeEncoder commands) =>
+                    using (graph.Profile(new ProfilingSampler("ProducerOnly")))
                     {
-                        parameters.observation.allocated = parameters.observation.resources.ResolveTexture(parameters.textureHandle).resource.rt;
-                        InjectFailure(parameters.observation.error);
-                    });
-                }
-                {
-                    RGTransferPassHandle<ConsumerPassData> passHandle = graph.AddTransferPass<ConsumerPassData>(new ProfilingSampler("FailureContractConsumer"));
-                    passHandle.EnablePassCulling(false);
-                    passHandle.GetPassData().textureHandle = passHandle.ReadTexture(textureHandle);
-                    passHandle.SetExecuteFunc((in ConsumerPassData data, in RGTransferEncoder commands) => { });
+                        RGComputePassHandle<FailurePassData> passHandle = graph.AddComputePass<FailurePassData>(new ProfilingSampler("FailureContractProducer"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.SetQueueObserver(observed);
+                        passHandle.EnableAsyncCompute(asyncCompute);
+                        ref FailurePassData data = ref passHandle.GetPassData();
+                        data.observation = observed;
+                        data.textureHandle = passHandle.WriteTexture(textureHandle);
+                        passHandle.SetExecuteFunc((in FailurePassData parameters, in RGComputeEncoder commands) =>
+                        {
+                            parameters.observation.allocated = parameters.observation.resources.ResolveTexture(parameters.textureHandle).resource.rt;
+                            InjectFailure(parameters.observation.error);
+                        });
+                    }
+                    {
+                        RGTransferPassHandle<ConsumerPassData> passHandle = graph.AddTransferPass<ConsumerPassData>(new ProfilingSampler("FailureContractConsumer"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.GetPassData().textureHandle = passHandle.ReadTexture(textureHandle);
+                        passHandle.SetExecuteFunc((in ConsumerPassData data, in RGTransferEncoder commands) => { });
+                    }
                 }
                 Exception actual = Assert.Throws<InvalidOperationException>(() => graph.Execute(default, frameCommands));
                 Assert.AreSame(observed.error, actual);

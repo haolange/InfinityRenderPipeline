@@ -239,7 +239,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle atlasHandle, visibilityCacheHandle;
         }
 
-        internal void Record(in FrameScopeContext context)
+        internal void Record(in FrameScopeContext context, CommandBuffer cmdBuffer)
         {
             GlobalIlluminationModule module = context.sceneWorld.globalIllumination;
             if (!module.enabled)
@@ -265,6 +265,14 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 return;
             }
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            if (context.replay)
+            {
+                using var scope = new ProfilingScope(cmdBuffer, ProfilingSampler.Get(EPipelineProfileId.CopyReplayInputs));
+                module.PrepareReplay(cmdBuffer);
+            }
+#endif
+            using var featureScope = m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.GlobalIllumination));
             GlobalIlluminationPools pools = module.pools;
             GlobalIlluminationUniform uniform = module.ResolveUniform();
 
@@ -330,7 +338,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             // 1. Uploads.
             {
-                RGTransferPassHandle<GlobalIlluminationUploadPassData> passHandle = m_RGBuilder.AddTransferPass<GlobalIlluminationUploadPassData>(ProfilingSampler.Get(CustomSamplerId.UploadGlobalIllumination));
+                RGTransferPassHandle<GlobalIlluminationUploadPassData> passHandle = m_RGBuilder.AddTransferPass<GlobalIlluminationUploadPassData>(PipelineProfiles.Get(CustomSamplerId.UploadGlobalIllumination));
                 ref GlobalIlluminationUploadPassData passData = ref passHandle.GetPassData();
                 passData = new GlobalIlluminationUploadPassData
                 {
@@ -418,7 +426,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             // 2. Texture scatters: page table, new bricks' statics, entered surfels' state, cooked visibility values.
             {
-                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.ScatterGlobalIllumination));
+                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeGlobalIlluminationScatter));
                 ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
                 passData.uniformHandle = passHandle.WriteConstants(uniform);
                 passData.pairCount = module.pageTablePairs.Length;
@@ -511,7 +519,7 @@ namespace InfinityTech.Rendering.Pipeline
             // 3. Ray visibility refresh: the module queues work only for a built ray tracing scene.
             if (module.visibilityWork.Length > 0)
             {
-                RGRayTracingPassHandle<GlobalIlluminationVisibilityPassData> passHandle = m_RGBuilder.AddRayTracingPass<GlobalIlluminationVisibilityPassData>(ProfilingSampler.Get(CustomSamplerId.TraceGlobalIlluminationVisibility));
+                RGRayTracingPassHandle<GlobalIlluminationVisibilityPassData> passHandle = m_RGBuilder.AddRayTracingPass<GlobalIlluminationVisibilityPassData>(PipelineProfiles.Get(CustomSamplerId.RayTracingGlobalIlluminationVisibility));
                 ref GlobalIlluminationVisibilityPassData passData = ref passHandle.GetPassData();
                 passData.shader = environment.GlobalIlluminationVisibilityShader;
                 passData.accel = environment.Accel;
@@ -552,7 +560,7 @@ namespace InfinityTech.Rendering.Pipeline
             // 4. Relight: the budgeted 64-surfel chunks from the world lights, the probes and the sky transfer.
             if (module.relightChunks.Length > 0)
             {
-                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.RelightGlobalIlluminationSurfels));
+                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeGlobalIlluminationSurfelRelighting));
                 ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
                 passData.kernel = kernels.globalIlluminationSurfelRelight;
                 passData.skyScale = skyScale;
@@ -604,7 +612,7 @@ namespace InfinityTech.Rendering.Pipeline
             // 5. Gather: the budgeted bricks of the shading pages.
             if (module.gatherBricks.Length > 0)
             {
-                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.GatherGlobalIlluminationProbes));
+                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeGlobalIlluminationProbeGather));
                 ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
                 passData.kernel = kernels.globalIlluminationProbeGather;
                 passData.skyScale = skyScale;
@@ -694,7 +702,7 @@ namespace InfinityTech.Rendering.Pipeline
             ref RGBufferHandle surfelRuntimeHandle, ref RGTextureHandle probeStaticHandle, ref RGTextureHandle probeDepthHandle, ref RGTextureHandle surfelAlbedoHandle,
             ref RGTextureHandle surfelEmissiveHandle, ref RGTextureHandle surfelIncomingHandle, ref RGTextureHandle visibilityCacheHandle)
         {
-            RGRayTracingPassHandle<GlobalIlluminationTransportPassData> passHandle = m_RGBuilder.AddRayTracingPass<GlobalIlluminationTransportPassData>(ProfilingSampler.Get(CustomSamplerId.TraceGlobalIlluminationTransport));
+            RGRayTracingPassHandle<GlobalIlluminationTransportPassData> passHandle = m_RGBuilder.AddRayTracingPass<GlobalIlluminationTransportPassData>(PipelineProfiles.Get(CustomSamplerId.RayTracingGlobalIlluminationTransport));
             ref GlobalIlluminationTransportPassData passData = ref passHandle.GetPassData();
             passData.shader = environment.GlobalIlluminationTransportShader;
             passData.accel = environment.Accel;
@@ -763,7 +771,7 @@ namespace InfinityTech.Rendering.Pipeline
         private RGBufferHandle RecordClusters(int chunkCount, RGBufferHandle workClustersHandle, RGBufferHandle pagesHandle, RGBufferHandle surfelsHandle,
             RGBufferHandle surfelClustersHandle, RGTextureHandle surfelIncomingHandle, RGTextureHandle surfelAlbedoHandle, RGTextureHandle surfelEmissiveHandle, PipelineKernels kernels)
         {
-            RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.AverageGlobalIlluminationClusters));
+            RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeGlobalIlluminationClusterAverage));
             ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
             passData.kernel = kernels.globalIlluminationAverageClusters;
             passData.count = chunkCount;
@@ -802,7 +810,7 @@ namespace InfinityTech.Rendering.Pipeline
         private void RecordSweep(GlobalIlluminationModule module, RGBufferHandle workHandle, RGBufferHandle pagesHandle, RGBufferHandle surfelsHandle,
             RGBufferHandle surfelRuntimeHandle, PipelineKernels kernels)
         {
-            RGComputePassHandle<GlobalIlluminationSweepPassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationSweepPassData>(ProfilingSampler.Get(CustomSamplerId.SweepGlobalIlluminationSurfels));
+            RGComputePassHandle<GlobalIlluminationSweepPassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationSweepPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeGlobalIlluminationSurfelSweep));
             ref GlobalIlluminationSweepPassData passData = ref passHandle.GetPassData();
             passData.kernel = kernels.globalIlluminationSweepRuntimeSurfels;
             passData.count = module.sweepWork.Length;
@@ -829,7 +837,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGBufferHandle pagesHandle, RGBufferHandle dependenciesHandle, RGBufferHandle skyHandle, RGTextureHandle surfelIncomingHandle,
             RGTextureHandle surfelAlbedoHandle, RGTextureHandle surfelEmissiveHandle, PipelineKernels kernels)
         {
-            RGComputePassHandle<GlobalIlluminationReflectionPassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationReflectionPassData>(ProfilingSampler.Get(CustomSamplerId.RelightGlobalIlluminationReflections));
+            RGComputePassHandle<GlobalIlluminationReflectionPassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationReflectionPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeGlobalIlluminationReflectionRelighting));
             ref GlobalIlluminationReflectionPassData passData = ref passHandle.GetPassData();
             passData.kernel = kernels.globalIlluminationRelightReflection;
             passData.count = module.reflectionWork.Length;
@@ -882,7 +890,7 @@ namespace InfinityTech.Rendering.Pipeline
                 draws[view] = graph.CreateMeshDrawList(views[view], occluderPass);
             }
 
-            var passHandle = graph.AddRasterPass<GlobalIlluminationShadowPassData>(ProfilingSampler.Get(CustomSamplerId.RasterGlobalIlluminationShadow));
+            var passHandle = graph.AddRasterPass<GlobalIlluminationShadowPassData>(PipelineProfiles.Get(CustomSamplerId.RasterGlobalIlluminationShadow));
             passHandle.GetPassData().meshDrawListsHandle = draws;
             for (int view = 0; view < views.Length; ++view)
             {
@@ -986,7 +994,7 @@ namespace InfinityTech.Rendering.Pipeline
                 }
             });
 
-            RGComputePassHandle<GlobalIlluminationShadowResolvePassData> resolveHandle = m_RGBuilder.AddComputePass<GlobalIlluminationShadowResolvePassData>(ProfilingSampler.Get(CustomSamplerId.ResolveGlobalIlluminationShadow));
+            RGComputePassHandle<GlobalIlluminationShadowResolvePassData> resolveHandle = m_RGBuilder.AddComputePass<GlobalIlluminationShadowResolvePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeGlobalIlluminationShadowResolve));
             ref GlobalIlluminationShadowResolvePassData resolveData = ref resolveHandle.GetPassData();
             resolveData.kernel = kernels.globalIlluminationResolveShadowVisibility;
             resolveData.width = resolveData.kernel.GroupsX(module.maxShadowSegment);
@@ -1020,7 +1028,7 @@ namespace InfinityTech.Rendering.Pipeline
             ref RGTextureHandle surfelAlbedoHandle, ref RGTextureHandle surfelEmissiveHandle)
         {
             IReadOnlyList<(Material material, int first, int count)> draws = module.captureDraws;
-            RGRasterPassHandle<GlobalIlluminationCapturePassData> passHandle = m_RGBuilder.AddRasterPass<GlobalIlluminationCapturePassData>(ProfilingSampler.Get(CustomSamplerId.CaptureGlobalIlluminationMaterials));
+            RGRasterPassHandle<GlobalIlluminationCapturePassData> passHandle = m_RGBuilder.AddRasterPass<GlobalIlluminationCapturePassData>(PipelineProfiles.Get(CustomSamplerId.RasterGlobalIlluminationMaterialCapture));
             passHandle.EnablePassCulling(false);
             surfelAlbedoHandle = passHandle.SetColorAttachment(surfelAlbedoHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
             surfelEmissiveHandle = passHandle.SetColorAttachment(surfelEmissiveHandle, 1, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
@@ -1074,7 +1082,7 @@ namespace InfinityTech.Rendering.Pipeline
             for (int step = 0; step < 2; ++step)
             {
                 bool resolve = step == 0;
-                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(ProfilingSampler.Get(CustomSamplerId.ResolveGlobalIlluminationSeams));
+                RGComputePassHandle<GlobalIlluminationComputePassData> passHandle = m_RGBuilder.AddComputePass<GlobalIlluminationComputePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeGlobalIlluminationSeamResolve));
                 ref GlobalIlluminationComputePassData passData = ref passHandle.GetPassData();
                 passData.kernel = resolve ? kernels.globalIlluminationSeamResolve : kernels.globalIlluminationSeamApply;
                 passData.resolve = resolve;

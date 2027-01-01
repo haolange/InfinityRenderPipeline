@@ -225,7 +225,11 @@ namespace InfinityTech.Rendering.Editor
             if (m_SelectedPass >= 0 && m_SelectedPass < graph.passes.Count)
             {
                 RGPassSnapshot pass = graph.passes[m_SelectedPass];
-                EditorGUILayout.LabelField($"{m_SelectedPass}: {pass.name}", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField($"{m_SelectedPass}: {pass.localName}", EditorStyles.boldLabel);
+                if (pass.name != pass.localName)
+                {
+                    EditorGUILayout.LabelField(pass.name, EditorStyles.wordWrappedLabel);
+                }
                 EditorGUILayout.LabelField("Type", pass.type.ToString());
                 EditorGUILayout.LabelField("Queue", pass.asyncCompute ? "Async compute" : "Graphics");
                 EditorGUILayout.LabelField("Segment", pass.segment.ToString());

@@ -115,17 +115,6 @@ namespace InfinityTech.Rendering.Pipeline
             { s_Output, OutputProperty },
         };
 
-        private static readonly ProfilingSampler s_ClearSampler = new ProfilingSampler("ComputeTemporalFSR.Clear");
-        private static readonly ProfilingSampler s_PrepareSampler = new ProfilingSampler("ComputeTemporalFSR.PrepareInputs");
-        private static readonly ProfilingSampler s_LumaSampler = new ProfilingSampler("ComputeTemporalFSR.LumaPyramid");
-        private static readonly ProfilingSampler s_FinalizeLumaSampler = new ProfilingSampler("ComputeTemporalFSR.FinalizeLuma");
-        private static readonly ProfilingSampler s_ShadingPyramidSampler = new ProfilingSampler("ComputeTemporalFSR.ShadingPyramid");
-        private static readonly ProfilingSampler s_ShadingChangeSampler = new ProfilingSampler("ComputeTemporalFSR.ShadingChange");
-        private static readonly ProfilingSampler s_ReactivitySampler = new ProfilingSampler("ComputeTemporalFSR.PrepareReactivity");
-        private static readonly ProfilingSampler s_InstabilitySampler = new ProfilingSampler("ComputeTemporalFSR.LumaInstability");
-        private static readonly ProfilingSampler s_AccumulateSampler = new ProfilingSampler("ComputeTemporalFSR.Accumulate");
-        private static readonly ProfilingSampler s_RcasSampler = new ProfilingSampler("ComputeTemporalFSR.RCAS");
-
         private readonly struct TextureBinding
         {
             public readonly int id;
@@ -205,11 +194,11 @@ namespace InfinityTech.Rendering.Pipeline
             RGBufferHandle reconstructedDepthHandle = graph.CreateBuffer(
                 new BufferDescriptor(renderSize.x * renderSize.y, sizeof(uint)) { name = "FsrReconstructedDepth" });
 
-            RecordPass(graph, kernels.fsrClear, s_ClearSampler, in constants, math.max(sourceGroups, outputGroups),
+            RecordPass(graph, kernels.fsrClear, CustomSamplerId.ComputeTemporalFSRClear, in constants, math.max(sourceGroups, outputGroups),
                 stackalloc TextureBinding[] { new TextureBinding(s_LocksWrite, locksHandle, true) },
                 reconstructedDepthHandle, EReconstructedDepthAccess.Write);
 
-            RecordPass(graph, kernels.fsrPrepareInputs, s_PrepareSampler, in constants, sourceGroups,
+            RecordPass(graph, kernels.fsrPrepareInputs, CustomSamplerId.ComputeTemporalFSRPrepareInputs, in constants, sourceGroups,
                 stackalloc TextureBinding[]
                 {
                     new TextureBinding(s_InputColor, executionContext.sceneColorHandle),
@@ -221,7 +210,7 @@ namespace InfinityTech.Rendering.Pipeline
                     new TextureBinding(s_CurrentLumaWrite, currentLumaHandle, true),
                 }, reconstructedDepthHandle, EReconstructedDepthAccess.ReadWrite);
 
-            RecordPass(graph, kernels.fsrLumaPyramid, s_LumaSampler, in constants, pyramidGroups,
+            RecordPass(graph, kernels.fsrLumaPyramid, CustomSamplerId.ComputeTemporalFSRLumaPyramid, in constants, pyramidGroups,
                 stackalloc TextureBinding[]
                 {
                     new TextureBinding(s_CurrentLumaRead, currentLumaHandle),
@@ -233,7 +222,7 @@ namespace InfinityTech.Rendering.Pipeline
                 });
             if (mipCount > 6)
             {
-                RecordPass(graph, kernels.fsrFinalizeLuma, s_FinalizeLumaSampler, in constants, new int2(1),
+                RecordPass(graph, kernels.fsrFinalizeLuma, CustomSamplerId.ComputeTemporalFSRFinalizeLuma, in constants, new int2(1),
                     stackalloc TextureBinding[]
                     {
                         new TextureBinding(s_LumaTilesRead, lumaTilesHandle),
@@ -242,7 +231,7 @@ namespace InfinityTech.Rendering.Pipeline
                     });
             }
 
-            RecordPass(graph, kernels.fsrShadingPyramid, s_ShadingPyramidSampler, in constants, pyramidGroups,
+            RecordPass(graph, kernels.fsrShadingPyramid, CustomSamplerId.ComputeTemporalFSRShadingPyramid, in constants, pyramidGroups,
                 stackalloc TextureBinding[]
                 {
                     new TextureBinding(s_CurrentLumaRead, currentLumaHandle),
@@ -252,7 +241,7 @@ namespace InfinityTech.Rendering.Pipeline
                     new TextureBinding(s_ShadingMipOne, shadingMipsHandle, true, 1),
                     new TextureBinding(s_ShadingMipTwo, shadingMipsHandle, true, 2),
                 });
-            RecordPass(graph, kernels.fsrShadingChange, s_ShadingChangeSampler, in constants, (halfSize + 7) >> 3,
+            RecordPass(graph, kernels.fsrShadingChange, CustomSamplerId.ComputeTemporalFSRShadingChange, in constants, (halfSize + 7) >> 3,
                 stackalloc TextureBinding[]
                 {
                     new TextureBinding(s_ShadingMipsRead, shadingMipsHandle),
@@ -271,10 +260,10 @@ namespace InfinityTech.Rendering.Pipeline
                 new TextureBinding(s_LocksWrite, locksHandle, true, preserve: true),
                 new TextureBinding(s_InputReactiveMask, executionContext.reactiveMaskHandle),
             };
-            RecordPass(graph, kernels.fsrPrepareReactivity, s_ReactivitySampler, in constants, sourceGroups,
+            RecordPass(graph, kernels.fsrPrepareReactivity, CustomSamplerId.ComputeTemporalFSRPrepareReactivity, in constants, sourceGroups,
                 executionContext.hasReactiveMask ? reactivityBindings : reactivityBindings.Slice(0, reactivityBindings.Length - 1),
                 reconstructedDepthHandle, EReconstructedDepthAccess.Read, kernels.fsrReactiveMask, executionContext.hasReactiveMask);
-            RecordPass(graph, kernels.fsrLumaInstability, s_InstabilitySampler, in constants, sourceGroups,
+            RecordPass(graph, kernels.fsrLumaInstability, CustomSamplerId.ComputeTemporalFSRLumaInstability, in constants, sourceGroups,
                 stackalloc TextureBinding[]
                 {
                     new TextureBinding(s_ReactivityRead, reactiveHandle),
@@ -287,7 +276,7 @@ namespace InfinityTech.Rendering.Pipeline
                     new TextureBinding(s_LumaInstabilityWrite, instabilityHandle, true),
                 });
             // The public history is the unsharpened color. Lock is the former alpha. RCAS reads that color when sharpening.
-            RecordPass(graph, kernels.fsrAccumulate, s_AccumulateSampler, in constants, outputGroups,
+            RecordPass(graph, kernels.fsrAccumulate, CustomSamplerId.ComputeTemporalFSRAccumulate, in constants, outputGroups,
                 stackalloc TextureBinding[]
                 {
                     new TextureBinding(s_ReactivityRead, reactiveHandle),
@@ -304,7 +293,7 @@ namespace InfinityTech.Rendering.Pipeline
                 });
             if (sharpen)
             {
-                RecordPass(graph, kernels.fsrRcas, s_RcasSampler, in constants, (displaySize + 15) >> 4,
+                RecordPass(graph, kernels.fsrRcas, CustomSamplerId.ComputeTemporalFSRRCAS, in constants, (displaySize + 15) >> 4,
                     stackalloc TextureBinding[]
                     {
                         new TextureBinding(s_RcasInput, executionContext.historyColorWriteHandle),
@@ -381,24 +370,24 @@ namespace InfinityTech.Rendering.Pipeline
             return graph.CreateTexture(descriptor);
         }
 
-        private static void RecordPass(RGBuilder graph, ComputeKernel kernel, ProfilingSampler sampler,
+        private static void RecordPass(RGBuilder graph, ComputeKernel kernel, CustomSamplerId sampler,
             in TemporalFsrParameters constants, int2 groups, ReadOnlySpan<TextureBinding> textures,
             RGBufferHandle reconstructedDepthHandle = default, EReconstructedDepthAccess depthAccess = EReconstructedDepthAccess.None,
             LocalKeyword? reactiveKeyword = null, bool reactive = false, LocalKeyword? sharpenKeyword = null, bool sharpen = false)
         {
             TemporalReconstructionUtility.RequireKernel(kernel);
             if (depthAccess != EReconstructedDepthAccess.None && !reconstructedDepthHandle.IsValid())
-                throw new InvalidOperationException($"InfinityRP: {sampler.name} is missing its required reconstructed depth buffer.");
+                throw new InvalidOperationException($"InfinityRP: {sampler} is missing its required reconstructed depth buffer.");
             foreach (TextureBinding binding in textures)
             {
                 if (!binding.textureHandle.IsValid())
                 {
                     string property = s_ExternalTexturePropertyNames.TryGetValue(binding.id, out string name) ? name : binding.id.ToString();
-                    throw new InvalidOperationException($"InfinityRP: {sampler.name} is missing required texture binding {property}.");
+                    throw new InvalidOperationException($"InfinityRP: {sampler} is missing required texture binding {property}.");
                 }
             }
 
-            RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(sampler);
+            RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(PipelineProfiles.Get(sampler));
             ref PassData data = ref passHandle.GetPassData();
             data = default;
             data.kernel = kernel;

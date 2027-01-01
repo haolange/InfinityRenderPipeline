@@ -43,6 +43,13 @@ namespace InfinityTech.Rendering.Editor
     internal static class CpuMarkerProbeCommands
     {
         private static CpuMarkerProbeSession s_Session;
+        private static readonly Observer s_Observer = new Observer();
+
+        private sealed class Observer : PipelineFrameObserver
+        {
+            internal override void BeginFrame(List<Camera> cameras) => s_Session?.BeginFrame(cameras);
+            internal override void EndFrame(in PipelineFrameResult result) => s_Session?.EndFrame(result);
+        }
 
         [CliCommand("infinity_cpu_markers_start", "Record CPU marker means, call counts and optional GC.Alloc stacks in Play mode. Does not save assets. requestPath is a JSON file of CpuMarkerProbeRequest.")]
         public static object Start(string requestPath)
@@ -60,6 +67,7 @@ namespace InfinityTech.Rendering.Editor
                 throw new InvalidOperationException("Editor Code Optimization must be Release.");
             }
             CpuMarkerProbeRequest request = JsonUtility.FromJson<CpuMarkerProbeRequest>(File.ReadAllText(Path.GetFullPath(requestPath)));
+            PipelineDiagnostics.Register(s_Observer);
             s_Session = new CpuMarkerProbeSession(request);
             return Status();
         }
@@ -105,21 +113,21 @@ namespace InfinityTech.Rendering.Editor
         private readonly long[] m_TimeNs;
         private readonly long[] m_Calls;
         private readonly long[] m_CoverageTimeNs;
-        private readonly int m_UpdateIndex;
+        private static readonly string[] s_ParentNames = { "Inl_RecordRG", "Inl_ExecuteRG", "Camera.ProcessLights", "Mesh.UpdateResidency" };
+        private readonly int[] m_TableParents;
         private readonly long[] m_ParentTimeNs;
         private readonly long[] m_ParentCalls;
         private readonly ProfilerRecorder[] m_Parents;
         private readonly long[] m_WindowAllocations;
         private readonly long[] m_WindowSubmitAllocations;
         private readonly int[] m_WindowFrames;
-        private long m_ReadSequence;
         private int m_Frame;
         private int m_Sampled;
         private int m_AllocFrames;
         private int m_WorkerFramesRemaining;
         private int m_WorkerStartFrame = -1;
         private bool m_Sampling;
-        private bool m_HasPending;
+        private bool m_ContainsCamera;
         private bool m_WorkerTail;
         private bool m_Allocating;
         private List<ProbeMarkerSummary> m_WorkerMarkers;
@@ -167,18 +175,25 @@ namespace InfinityTech.Rendering.Editor
             m_Recorders = new ProfilerRecorder[markers.Count];
             m_TimeNs = new long[markers.Count];
             m_Calls = new long[markers.Count];
-            m_CoverageTimeNs = new long[4];
-            m_ParentTimeNs = new long[4];
-            m_ParentCalls = new long[4];
+            m_CoverageTimeNs = new long[s_ParentNames.Length];
+            m_ParentTimeNs = new long[s_ParentNames.Length];
+            m_ParentCalls = new long[s_ParentNames.Length];
             m_WindowAllocations = new long[WindowCount * s_CameraTypeBuckets.Length];
             m_WindowSubmitAllocations = new long[WindowCount * s_CameraTypeBuckets.Length];
             m_WindowFrames = new int[WindowCount * s_CameraTypeBuckets.Length];
-            m_UpdateIndex = names.IndexOf("UpdateMeshWorldGPU");
+            m_Parents = new[] { Inline(EPipelineProfileId.RecordRG), Inline(EPipelineProfileId.ExecuteRG) };
+            m_TableParents = new int[s_ParentNames.Length - m_Parents.Length];
+            for (int i = 0; i < m_TableParents.Length; ++i)
+            {
+                string parent = s_ParentNames[i + m_Parents.Length];
+                m_TableParents[i] = names.IndexOf(parent);
+                if (m_TableParents[i] < 0)
+                    throw new InvalidOperationException("Unregistered CPU marker " + parent);
+            }
             for (int i = 0; i < markers.Count; ++i)
             {
                 m_Recorders[i] = new ProfilerRecorder(markers[i], SampleCapacity, s_Options);
             }
-            m_Parents = new[] { Inline("RecordRG"), Inline("ExecuteRG"), Inline("ProcessLight") };
             Directory.CreateDirectory(request.outputDirectory);
             m_PreviousRunInBackground = Application.runInBackground;
             Application.runInBackground = true;
@@ -204,7 +219,7 @@ namespace InfinityTech.Rendering.Editor
                 {
                     m_Parents[i].Start();
                 }
-                RenderPipelineManager.beginContextRendering += OnBeginContextRendering;
+
                 EditorApplication.update += OnUpdate;
                 EditorApplication.playModeStateChanged += OnPlayModeChanged;
                 AssemblyReloadEvents.beforeAssemblyReload += OnBeforeReload;
@@ -241,13 +256,13 @@ namespace InfinityTech.Rendering.Editor
             }
         }
 
-        private static ProfilerRecorder Inline(string name)
+        private static ProfilerRecorder Inline(EPipelineProfileId id)
         {
             if (s_InlineMarker == null)
             {
                 throw new InvalidOperationException("ProfilingSampler has no inline CPU marker.");
             }
-            ProfilingSampler sampler = ProfilingSampler.Get((EPipelineProfileId)Enum.Parse(typeof(EPipelineProfileId), name));
+            ProfilingSampler sampler = ProfilingSampler.Get(id);
             ProfilerMarker marker = (ProfilerMarker)s_InlineMarker.GetValue(sampler);
             return new ProfilerRecorder(marker, SampleCapacity, s_Options);
         }
@@ -262,7 +277,7 @@ namespace InfinityTech.Rendering.Editor
 
         private void OnBeforeReload() => Stop("Cancelled", new InvalidOperationException("A forced assembly reload started before the probe finished."));
 
-        private void OnBeginContextRendering(ScriptableRenderContext context, List<Camera> cameras)
+        internal void BeginFrame(List<Camera> cameras)
         {
             if (Finished)
             {
@@ -279,22 +294,27 @@ namespace InfinityTech.Rendering.Editor
                     }
                 }
             }
-            // The previous Render call completed its record before this call began; read it once, by its camera types.
-            if (m_Sampling && !m_Allocating && m_Sampled < m_Request.sampleFrames && PipelineFrameMeasurement.sequence != m_ReadSequence)
-            {
-                AccumulateRenderRecord();
-            }
-            m_ReadSequence = PipelineFrameMeasurement.sequence;
-            if (!m_Sampling || !cameras.Contains(m_Camera))
+            m_ContainsCamera = cameras.Contains(m_Camera);
+        }
+
+        // Read only closed samples. The beginContextRendering callback is inside Frame.BeginRendering.
+        internal void EndFrame(in PipelineFrameResult result)
+        {
+            if (Finished || !m_Sampling || m_Allocating || m_Sampled >= m_Request.sampleFrames)
             {
                 return;
             }
-            if (m_HasPending && !m_Allocating && m_Sampled < m_Request.sampleFrames)
+            if (!result.frameValid || result.error != null)
+            {
+                Stop("Failed", result.error ?? new InvalidOperationException("Frame submission failed during CPU profiling."));
+                return;
+            }
+            AccumulateRenderRecord();
+            if (m_ContainsCamera)
             {
                 Accumulate();
                 m_Sampled++;
             }
-            m_HasPending = true;
         }
 
         private int CurrentWindow()
@@ -315,18 +335,11 @@ namespace InfinityTech.Rendering.Editor
 
         private void Accumulate()
         {
-            long updateTime = 0;
-            int updateCalls = 0;
             for (int i = 0; i < m_Recorders.Length; ++i)
             {
                 Read(ref m_Recorders[i], out long time, out int calls);
                 m_TimeNs[i] += time;
                 m_Calls[i] += calls;
-                if (i == m_UpdateIndex)
-                {
-                    updateTime = time;
-                    updateCalls = calls;
-                }
                 int group = CoverageGroup(m_Names[i]);
                 if (group >= 0)
                 {
@@ -339,11 +352,14 @@ namespace InfinityTech.Rendering.Editor
                 m_ParentTimeNs[i] += time;
                 m_ParentCalls[i] += calls;
             }
-            m_ParentTimeNs[3] += updateTime;
-            m_ParentCalls[3] += updateCalls;
+            for (int i = 0; i < m_TableParents.Length; ++i)
+            {
+                int parent = i + m_Parents.Length;
+                m_ParentTimeNs[parent] = m_TimeNs[m_TableParents[i]];
+                m_ParentCalls[parent] = m_Calls[m_TableParents[i]];
+            }
         }
 
-        // 0 RecordRG, 1 ExecuteRG, 2 ProcessLight, 3 UpdateMeshWorldGPU. Nested markers return -1.
         private void ResetRecorders()
         {
             for (int i = 0; i < m_Recorders.Length; ++i)
@@ -370,9 +386,10 @@ namespace InfinityTech.Rendering.Editor
             recorder.Start();
         }
 
+        // Only direct children contribute to coverage, in s_ParentNames order.
         private static int CoverageGroup(string name)
         {
-            if (name.StartsWith("Record.", StringComparison.Ordinal))
+            if (name.StartsWith("Record.", StringComparison.Ordinal) && name != "Record.PostProcessing")
             {
                 return 0;
             }
@@ -381,7 +398,7 @@ namespace InfinityTech.Rendering.Editor
             {
                 return 1;
             }
-            if (name.StartsWith("ProcessLight.", StringComparison.Ordinal) || name.StartsWith("Shadow.", StringComparison.Ordinal)
+            if ((name.StartsWith("Shadow.", StringComparison.Ordinal) && name != "Shadow.CasterQuery")
                 || (name.StartsWith("Light.", StringComparison.Ordinal) && name != "Light.TileRect"))
             {
                 return 2;
@@ -538,18 +555,17 @@ namespace InfinityTech.Rendering.Editor
             Field("backend", string.IsNullOrEmpty(m_Request.meshBackend) ? "Asset" : m_Request.meshBackend, text, true);
             text.Append("  \"sampleFrames\": ").Append(m_Sampled.ToString(CultureInfo.InvariantCulture)).Append(",\n");
             text.Append("  \"parents\": [\n");
-            string[] parents = { "Inl_RecordRG", "Inl_ExecuteRG", "Inl_ProcessLight", "UpdateMeshWorldGPU" };
-            for (int i = 0; i < parents.Length; ++i)
+            for (int i = 0; i < s_ParentNames.Length; ++i)
             {
                 double meanMs = m_Sampled == 0 ? 0 : m_ParentTimeNs[i] / 1e6 / m_Sampled;
                 double childMs = m_Sampled == 0 ? 0 : m_CoverageTimeNs[i] / 1e6 / m_Sampled;
                 double calls = m_Sampled == 0 ? 0 : (double)m_ParentCalls[i] / m_Sampled;
-                text.Append("    { \"name\": \"").Append(parents[i]).Append("\", \"meanMs\": ").Append(meanMs.ToString("R", CultureInfo.InvariantCulture));
+                text.Append("    { \"name\": \"").Append(s_ParentNames[i]).Append("\", \"meanMs\": ").Append(meanMs.ToString("R", CultureInfo.InvariantCulture));
                 text.Append(", \"callsPerFrame\": ").Append(calls.ToString("R", CultureInfo.InvariantCulture));
                 text.Append(", \"directChildMs\": ").Append(childMs.ToString("R", CultureInfo.InvariantCulture));
                 double gap = meanMs <= 0 ? 0 : Math.Abs(childMs - meanMs) / meanMs;
                 text.Append(", \"gap\": ").Append(gap.ToString("R", CultureInfo.InvariantCulture)).Append(" }");
-                text.Append(i + 1 == parents.Length ? "\n" : ",\n");
+                text.Append(i + 1 == s_ParentNames.Length ? "\n" : ",\n");
             }
             text.Append("  ],\n  \"includeSceneView\": ").Append(m_Request.includeSceneView ? "true" : "false");
             text.Append(",\n  \"windowsByCameraType\": [\n");
@@ -631,7 +647,7 @@ namespace InfinityTech.Rendering.Editor
                 {
                     if (sceneView is SceneView open && open.camera != null)
                     {
-                        sceneCameras.Add(open.camera.name);
+                        sceneCameras.Add("Inl_" + open.camera.name);
                     }
                 }
                 Walk(view, view.GetRootItemID(), children, path, totals, sceneCameras);
@@ -709,7 +725,7 @@ namespace InfinityTech.Rendering.Editor
                 m_Error = error.ToString();
                 File.WriteAllText(Path.Combine(m_Request.outputDirectory, "error.txt"), m_Error);
             }
-            RenderPipelineManager.beginContextRendering -= OnBeginContextRendering;
+
             EditorApplication.update -= OnUpdate;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
             AssemblyReloadEvents.beforeAssemblyReload -= OnBeforeReload;

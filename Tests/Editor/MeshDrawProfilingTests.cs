@@ -29,11 +29,21 @@ namespace InfinityTech.Rendering.Tests
             var timings = new InfinityDebugDisplaySettingsTimings();
             try
             {
-                CollectionAssert.AreEquivalent(new[] { "ComputeMeshView", "UploadMeshView", "ComputeMeshDrawList", "UploadMeshData" }, MeshDrawProfiling.passes.Select(s => s.name));
-                CollectionAssert.AreEquivalent(new[] { MeshDrawProfiling.viewProduction, MeshDrawProfiling.viewUpload, MeshDrawProfiling.production, MeshDrawProfiling.upload }, MeshDrawProfiling.passes);
-                Assert.AreEqual(4, MeshDrawProfiling.passes.Distinct().Count());
+                CollectionAssert.AreEquivalent(new[] { "ComputeMeshView", "UploadMeshView", "ComputeMeshDrawList", "UploadMeshData", "UploadMeshTransformChanges", "ComputeMeshTransformVersion" }, MeshDrawProfiling.passes.Select(s => s.name));
+                CollectionAssert.AreEquivalent(new[] { MeshDrawProfiling.viewProduction, MeshDrawProfiling.viewUpload, MeshDrawProfiling.production, MeshDrawProfiling.upload, MeshDrawProfiling.transformUpload, MeshDrawProfiling.transformBuild }, MeshDrawProfiling.passes);
+                Assert.AreEqual(6, MeshDrawProfiling.passes.Distinct().Count());
+                foreach (var pass in MeshDrawProfiling.passes)
+                {
+                    timings.Register(pass, pass);
+                }
+                var passes = timings.passes.ToArray();
+                CollectionAssert.IsSubsetOf(MeshDrawProfiling.passes, passes);
+                Assert.AreEqual(passes.Length, passes.Select(s => s.name).Distinct().Count());
+                CollectionAssert.IsEmpty(passes.Select(s => s.name).Intersect(Enum.GetNames(typeof(EFeatureProfileId))));
                 timings.recordPassTimings = true;
                 Assert.IsTrue(timings.recordPassTimings);
+                Assert.AreEqual("-", timings.Describe((CustomSamplerId)24));
+                Assert.AreEqual("-", timings.Describe(CustomSamplerId.Max));
             }
             finally { timings.Reset(); }
             foreach (var sampler in MeshDrawProfiling.passes) Assert.AreEqual("-", timings.Describe(sampler));
@@ -79,9 +89,10 @@ namespace InfinityTech.Rendering.Tests
             string[] resolvedWriteKernels = Regex.Matches(backend, @"m_WriteDrawList\w*Kernel = ComputeKernel\.Resolve\(shader, field, ""(\w+)""\)")
                 .Cast<Match>().Select(m => m.Groups[1].Value).ToArray();
             CollectionAssert.AreEquivalent(writeKernels, resolvedWriteKernels, "The backend resolves exactly the list kernels of the write scope's family.");
-            // The view producer's scope names the family of occlusion refinement kernels: each kernel starts with it.
-            string[] viewKernels = kernels.Where(kernel => kernel.StartsWith(MeshDrawProfiling.viewOcclusion.name, StringComparison.Ordinal)).ToArray();
-            CollectionAssert.Contains(viewKernels, MeshDrawProfiling.viewOcclusion.name);
+            // ComputeMeshView / Occlusion identifies the MeshViewOcclusion kernel family.
+            string viewFamily = MeshDrawProfiling.viewProduction.name.Substring("Compute".Length) + MeshDrawProfiling.viewOcclusion.name;
+            string[] viewKernels = kernels.Where(kernel => kernel.StartsWith(viewFamily, StringComparison.Ordinal)).ToArray();
+            CollectionAssert.Contains(viewKernels, viewFamily);
             string[] resolvedViewKernels = Regex.Matches(backend, @"m_ViewOcclusion\w*Kernel = ComputeKernel\.Resolve\(shader, field, ""(\w+)""\)")
                 .Cast<Match>().Select(m => m.Groups[1].Value).ToArray();
             CollectionAssert.AreEquivalent(viewKernels, resolvedViewKernels, "The backend resolves exactly the occlusion kernels of the view scope's family.");

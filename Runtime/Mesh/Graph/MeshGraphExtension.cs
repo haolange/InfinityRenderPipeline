@@ -51,7 +51,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         private static readonly RGComputePassExecuteAction<MeshDrawProducerData> s_Produce = static (in MeshDrawProducerData data, in RGComputeEncoder encoder)
             => data.registry.ProduceDrawList(data.index, encoder, data.viewMaskHandle, data.viewLodHandle, data.viewBitMask, data.drawnHandle);
         private static readonly RGTransferPassExecuteAction<MeshDrawUploadData> s_Upload = static (in MeshDrawUploadData data, in RGTransferEncoder encoder)
-            => data.registry.Upload(data.index, encoder.m_Core.commands);
+            => data.registry.Upload(data.index, encoder);
 
         internal readonly MeshWorld world;
         internal readonly MeshViewRegistry registry;
@@ -441,7 +441,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 throw new InvalidOperationException("This pass's builder has no MeshWorld.");
             }
-            owner.registry.SubmitMeshDrawList(encoder.m_Core.commands, drawsHandle);
+            owner.registry.SubmitMeshDrawList(encoder.m_Core.commands, encoder.m_Core.profiles, drawsHandle);
         }
     }
 }

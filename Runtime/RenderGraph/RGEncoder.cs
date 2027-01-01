@@ -10,6 +10,9 @@ namespace InfinityTech.Rendering.RenderGraph
     {
         internal readonly RGCommandCore m_Core;
 
+        internal RGStageGroup Group(ProfilingSampler sampler) => m_Core.Group(sampler);
+        public ProfilingScope Profile(ProfilingSampler sampler) => m_Core.Profile(sampler);
+
         internal RGTransferEncoder(CommandBuffer commandBuffer, RGResourceFactory resources)
         {
             m_Core = new RGCommandCore(commandBuffer, resources);
@@ -32,6 +35,9 @@ namespace InfinityTech.Rendering.RenderGraph
     public readonly struct RGComputeEncoder : IComputeCommands
     {
         internal readonly RGCommandCore m_Core;
+
+        internal RGStageGroup Group(ProfilingSampler sampler) => m_Core.Group(sampler);
+        public ProfilingScope Profile(ProfilingSampler sampler) => m_Core.Profile(sampler);
 
         internal RGComputeEncoder(CommandBuffer commandBuffer, RGResourceFactory resources)
         {
@@ -110,6 +116,9 @@ namespace InfinityTech.Rendering.RenderGraph
     {
         internal readonly RGCommandCore m_Core;
 
+        internal RGStageGroup Group(ProfilingSampler sampler) => m_Core.Group(sampler);
+        public ProfilingScope Profile(ProfilingSampler sampler) => m_Core.Profile(sampler);
+
         internal RGRaytracingEncoder(CommandBuffer commandBuffer, RGResourceFactory resources)
         {
             m_Core = new RGCommandCore(commandBuffer, resources);
@@ -156,6 +165,9 @@ namespace InfinityTech.Rendering.RenderGraph
     public readonly struct RGRasterEncoder : IRasterCommands
     {
         internal readonly RGCommandCore m_Core;
+
+        internal RGStageGroup Group(ProfilingSampler sampler) => m_Core.Group(sampler);
+        public ProfilingScope Profile(ProfilingSampler sampler) => m_Core.Profile(sampler);
         internal readonly RGRendererListContext m_RendererLists;
         internal readonly IRGGraphExtension m_Extension;
 

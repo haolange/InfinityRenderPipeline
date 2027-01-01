@@ -64,7 +64,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             {
                 throw new System.InvalidOperationException("GPU residency cannot observe an open MeshWorldUpdate.");
             }
-            using (MeshCpuMarkers.s_UpdateMeshWorldGPU.Auto())
+            using (MeshCpuMarkers.s_UpdateResidency.Auto())
             using (MeshCpuMarkers.s_ResidencyGate.Auto())
             using (var dirtyRuns = new NativeList<int2>(8, Allocator.Temp))
             {

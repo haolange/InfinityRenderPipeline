@@ -146,9 +146,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsFalse(data.IsCut(camera));
                 data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.None, in req, 1.0 / 60.0);
                 Assert.AreNotEqual(Unity.Mathematics.float2.zero, data.jitter);
+                Matrix4x4 committed = data.matrix_LastViewFlipYProj;
+                camera.transform.position += Vector3.right * 10;
                 data.UpdateCurrFrameData(camera, Size(camera), EHistoryReset.CameraCut, in req, 2.0 / 60.0);
                 Assert.AreEqual(Unity.Mathematics.float2.zero, data.jitter);
                 Assert.AreEqual(data.matrix_ViewFlipYProj, data.matrix_LastViewFlipYProj);
+                Assert.AreNotEqual(committed, data.matrix_LastViewFlipYProj);
+                data.Discard();
+                Assert.AreEqual(committed, data.matrix_LastViewFlipYProj);
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }
         }
@@ -291,7 +296,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsTrue(ssState.acceptedSSR && ssState.acceptedSSGI && ssState.acceptedGTAO);
                 int phase = ssState.acceptedSSGIFrameIndex;
                 state.features.Reset();
-                state.RollbackFrame();
+                state.RollbackFrame(false);
                 state.CommitFrame();
                 Assert.IsTrue(ssState.acceptedSSR && ssState.acceptedSSGI && ssState.acceptedGTAO, "Rejected camera submissions preserve accepted history facts.");
                 Assert.AreEqual(phase, ssState.acceptedSSGIFrameIndex);

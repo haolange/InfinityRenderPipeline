@@ -259,6 +259,7 @@ namespace InfinityTech.Rendering.Pipeline
                 sliceRendererListsHandle[slice] = m_RGBuilder.CreateShadowRendererList(shadowDrawingSettings);
             }
 
+            using var featureScope = m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.LocalShadows));
             if (activeViewCount > 0)
             {
                 m_RGBuilder.CullMeshViews(m_LocalViewDescs.AsSpan(0, activeViewCount), m_LocalViewsHandle.AsSpan(0, activeViewCount));
@@ -269,7 +270,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             {
-                RGRasterPassHandle<LocalShadowPassData> passHandle = m_RGBuilder.AddRasterPass<LocalShadowPassData>(ProfilingSampler.Get(CustomSamplerId.RasterLocalShadow));
+                RGRasterPassHandle<LocalShadowPassData> passHandle = m_RGBuilder.AddRasterPass<LocalShadowPassData>(PipelineProfiles.Get(CustomSamplerId.RasterLocalShadow));
                 passHandle.EnablePassCulling(false);
                 passHandle.SetDepthStencilAttachment(shadowMapTextureHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
 
@@ -305,11 +306,12 @@ namespace InfinityTech.Rendering.Pipeline
                             continue;
                         }
                         ProfilingSampler faceMarker = MeshDrawProfiling.SliceSampler(slice);
-                        cmdEncoder.BeginSample(faceMarker);
-                        Vector4 rect = passData.tileRects[slice];
-                        DrawShadowSlice(cmdEncoder, rect, passData.casterBias[slice], passData.casterLight[slice], passData.shadowMatrices[slice],
-                            passData.meshDrawListsHandle[slice], passData.rendererListsHandle[slice]);
-                        cmdEncoder.EndSample(faceMarker);
+                        using (cmdEncoder.Group(faceMarker))
+                        {
+                            Vector4 rect = passData.tileRects[slice];
+                            DrawShadowSlice(cmdEncoder, rect, passData.casterBias[slice], passData.casterLight[slice], passData.shadowMatrices[slice],
+                                passData.meshDrawListsHandle[slice], passData.rendererListsHandle[slice]);
+                        }
                     }
                 });
             }
@@ -419,7 +421,7 @@ namespace InfinityTech.Rendering.Pipeline
             int first, int count, int shaderPass, IRGPassQueueObserver observer)
         {
             {
-                RGRasterPassHandle<CopyCachedLocalShadowPassData> passHandle = m_RGBuilder.AddRasterPass<CopyCachedLocalShadowPassData>(ProfilingSampler.Get(CustomSamplerId.RasterCopyShadowDepthTiles));
+                RGRasterPassHandle<CopyCachedLocalShadowPassData> passHandle = m_RGBuilder.AddRasterPass<CopyCachedLocalShadowPassData>(PipelineProfiles.Get(CustomSamplerId.RasterShadowDepthTileCopy));
                 passHandle.SetDepthStencilAttachment(destinationHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.Write);
                 ref CopyCachedLocalShadowPassData passData = ref passHandle.GetPassData();
                 passData.sourceHandle = passHandle.ReadTexture(sourceHandle);

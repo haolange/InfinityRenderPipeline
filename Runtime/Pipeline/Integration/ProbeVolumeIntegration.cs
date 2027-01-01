@@ -59,7 +59,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         // Per camera, on the camera command buffer before culling (RenderDebug emits intermediate renderers).
         // Reflection and preview cameras do not drive streaming.
-        public void SetupCamera(CommandBuffer cmd, Camera camera, VolumeStack stack, bool temporal)
+        public void SetupCamera(CommandBuffer cmd, Camera camera, VolumeStack stack, bool temporal, in FrameClock clock)
         {
             ProbeReferenceVolume volume = ProbeReferenceVolume.instance;
             volume.SetEnableStateFromSRP(m_Enabled);
@@ -73,14 +73,17 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             ProbeVolumesOptions options = stack != null ? stack.GetComponent<ProbeVolumesOptions>() : null;
-            volume.PerformPendingOperations();
-            if (camera.cameraType != CameraType.Reflection && camera.cameraType != CameraType.Preview)
+            if (!clock.replay)
             {
-                volume.UpdateCellStreaming(cmd, camera, options);
+                volume.PerformPendingOperations();
+                if (camera.cameraType != CameraType.Reflection && camera.cameraType != CameraType.Preview)
+                {
+                    volume.UpdateCellStreaming(cmd, camera, options);
+                }
             }
             volume.BindAPVRuntimeResources(cmd, true);
             volume.RenderDebug(camera, options, Texture2D.whiteTexture);
-            bool hasData = volume.UpdateShaderVariablesProbeVolumes(cmd, options, temporal ? Time.frameCount : 0, true);
+            bool hasData = volume.UpdateShaderVariablesProbeVolumes(cmd, options, temporal ? clock.frame : 0, true);
             cmd.SetGlobalInt(s_EnableProbeVolumes, hasData ? 1 : 0);
         }
 

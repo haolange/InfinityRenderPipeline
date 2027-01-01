@@ -102,7 +102,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
         private static void AddConsumer(RGBuilder graph, RGTextureHandle targetHandle, CustomSamplerId sampler, RGMeshDrawListHandle drawsHandle, bool keep)
         {
             {
-                RGRasterPassHandle<DrawPassData> passHandle = graph.AddRasterPass<DrawPassData>(ProfilingSampler.Get(sampler));
+                RGRasterPassHandle<DrawPassData> passHandle = graph.AddRasterPass<DrawPassData>(PipelineProfiles.Get(sampler));
                 passHandle.SetColorAttachment(targetHandle, 0, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store);
                 if (keep) passHandle.EnablePassCulling(false);
                 ref DrawPassData data = ref passHandle.GetPassData();
@@ -191,7 +191,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Compile(graph);
                     int upload = CompiledIndexOf(graph, "UploadMeshTransformChanges", _ => true);
                     int build = CompiledIndexOf(graph, "ComputeMeshTransformVersion", _ => true);
-                    int shadow = CompiledIndexOf(graph, ProfilingSampler.Get(CustomSamplerId.RasterGlobalIlluminationShadow).name, _ => true);
+                    int shadow = CompiledIndexOf(graph, PipelineProfiles.Get(CustomSamplerId.RasterGlobalIlluminationShadow).name, _ => true);
                     Assert.That(upload, Is.GreaterThanOrEqualTo(0));
                     Assert.That(build, Is.GreaterThan(upload));
                     Assert.That(shadow, Is.GreaterThan(build), "The frame's GI shadow must read the produced transform version.");
@@ -411,9 +411,9 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                         "A batch whose only list is empty evaluates no CPU culling.");
                     using (var commands = new CommandBuffer())
                     {
-                        Assert.DoesNotThrow(() => registry.SubmitMeshDrawList(commands, drawsHandle));
+                        Assert.DoesNotThrow(() => registry.SubmitMeshDrawList(commands, graph.profiles, drawsHandle));
                         entity = AddMember(fixture);
-                        Assert.Throws<System.InvalidOperationException>(() => registry.SubmitMeshDrawList(commands, drawsHandle));
+                        Assert.Throws<System.InvalidOperationException>(() => registry.SubmitMeshDrawList(commands, graph.profiles, drawsHandle));
                     }
                 }
                 finally { MeshTestUtility.Release(graph); }
@@ -474,7 +474,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Assert.AreEqual(1, registry.batchCount, "All 4 cascades belong to one batch.");
                     for (int i = 0; i < 4; ++i)
                         Assert.AreEqual(EMeshDrawListState.Empty, registry.GetListCopy(i).state);
-                    Assert.AreEqual(4, CountPasses(graph, ProfilingSampler.Get(CustomSamplerId.RasterCascadeShadow).name, true));
+                    Assert.AreEqual(4, CountPasses(graph, PipelineProfiles.Get(CustomSamplerId.RasterCascadeShadow).name, true));
                     Assert.AreEqual(0, CountPasses(graph, "UploadMeshData", false));
                     Assert.AreEqual(0, CountPasses(graph, "UploadMeshView", false));
                     Assert.AreEqual(0, CountPasses(graph, "ComputeMeshDrawList", false));
@@ -873,7 +873,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     int historyView = CompiledIndexOf(graph, "ComputeMeshView", p => p.writes.Contains(Column(historyHandle)));
                     int currentView = CompiledIndexOf(graph, "ComputeMeshView", p => p.writes.Contains(Column(currentHandle)));
                     int remainderProducer = CompiledIndexOf(graph, "ComputeMeshDrawList", p => p.writes.Contains(Column(remainderArgsHandle)));
-                    int recovery = IndexOfPass(graph, ProfilingSampler.Get(CustomSamplerId.RasterDepthRecovery).name);
+                    int recovery = IndexOfPass(graph, PipelineProfiles.Get(CustomSamplerId.RasterDepthRecovery).name);
                     Assert.GreaterOrEqual(historyView, 0);
                     Assert.GreaterOrEqual(currentView, 0);
                     Assert.Less(historyView, remainderProducer);
@@ -1064,10 +1064,10 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
                     Assert.AreEqual(2, CountPasses(graph, "UploadMeshView", true), "One UploadMeshView per batch: main batch + batched light views.");
                     Assert.AreEqual(0, CountPasses(graph, "ComputeMeshView", false), "Frustum base views skip ComputeMeshView.");
                     Assert.AreEqual(0, CountPasses(graph, "UploadMeshData", false));
-                    int depth = IndexOfPass(graph, ProfilingSampler.Get(CustomSamplerId.RasterDepth).name);
-                    int gbuffer = IndexOfPass(graph, ProfilingSampler.Get(CustomSamplerId.RasterGBuffer).name);
-                    int cascade = IndexOfPass(graph, ProfilingSampler.Get(CustomSamplerId.RasterCascadeShadow).name);
-                    int local = IndexOfPass(graph, ProfilingSampler.Get(CustomSamplerId.RasterLocalShadow).name);
+                    int depth = IndexOfPass(graph, PipelineProfiles.Get(CustomSamplerId.RasterDepth).name);
+                    int gbuffer = IndexOfPass(graph, PipelineProfiles.Get(CustomSamplerId.RasterGBuffer).name);
+                    int cascade = IndexOfPass(graph, PipelineProfiles.Get(CustomSamplerId.RasterCascadeShadow).name);
+                    int local = IndexOfPass(graph, PipelineProfiles.Get(CustomSamplerId.RasterLocalShadow).name);
                     Assert.AreEqual(graph.CompiledPass(depth).mergeGroup, graph.CompiledPass(gbuffer).mergeGroup);
                     Assert.GreaterOrEqual(graph.CompiledPass(depth).mergeGroup, 0);
                     Assert.AreNotEqual(graph.CompiledPass(depth).mergeGroup, graph.CompiledPass(cascade).mergeGroup);

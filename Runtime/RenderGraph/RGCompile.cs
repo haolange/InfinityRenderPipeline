@@ -20,6 +20,7 @@ namespace InfinityTech.Rendering.RenderGraph
     internal sealed class RGProfileScope
     {
         public ProfilingSampler sampler;
+        internal ProfilingSampler qualified;
         public readonly List<IRGPass> passes = new List<IRGPass>(8);
     }
 
@@ -1974,7 +1975,7 @@ namespace InfinityTech.Rendering.RenderGraph
                         || m_PassCompileInfos[m_ProfileIndices[i]].segment != m_PassCompileInfos[previous].segment;
                     if (boundary)
                     {
-                        EmitProfileRun(runStart, previous, scope.sampler);
+                        EmitProfileRun(runStart, previous, profiles.localLabels ? scope.sampler : scope.qualified);
                         if (i < m_ProfileIndices.Count)
                         {
                             runStart = m_ProfileIndices[i];
@@ -2213,6 +2214,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
             RGProfileScope scope = m_ScopePool.Count > 0 ? m_ScopePool.Pop() : new RGProfileScope();
             scope.sampler = sampler;
+            scope.qualified = profiles.Resolve(currentFeature, sampler);
             scope.passes.Clear();
             m_ProfileScopes.Add(scope);
             m_OpenScopes.Add(scope);

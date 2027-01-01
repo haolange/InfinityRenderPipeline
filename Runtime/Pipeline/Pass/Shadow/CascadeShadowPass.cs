@@ -142,7 +142,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             {
-                RGRasterPassHandle<CascadeShadowPassData> passHandle = m_RGBuilder.AddRasterPass<CascadeShadowPassData>(ProfilingSampler.Get(CustomSamplerId.RasterCascadeShadow));
+                RGRasterPassHandle<CascadeShadowPassData> passHandle = m_RGBuilder.AddRasterPass<CascadeShadowPassData>(PipelineProfiles.Get(CustomSamplerId.RasterCascadeShadow));
                 passHandle.EnablePassCulling(false);
                 passHandle.SetDepthStencilAttachment(shadowMapTextureHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
 
@@ -191,26 +191,27 @@ namespace InfinityTech.Rendering.Pipeline
                             continue;
                         }
                         ProfilingSampler cascadeMarker = MeshDrawProfiling.SliceSampler(cascade);
-                        cmdEncoder.BeginSample(cascadeMarker);
-                        Vector4 rect = passData.tileRects[cascade];
-                        cmdEncoder.SetViewport(new Rect(rect.x, rect.y, rect.z, rect.w));
-                        cmdEncoder.SetGlobalDepthBias(0, 0);
-                        cmdEncoder.SetGlobalVector(PassShaderIDs.ShadowCasterBias, passData.casterBias[cascade]);
-                        cmdEncoder.SetGlobalVector(PassShaderIDs.ShadowCasterLight, passData.casterLight);
-                        cmdEncoder.SetGlobalMatrix(PassShaderIDs.ShadowCasterViewProj, passData.shadowMatrices[cascade]);
-
-                        if (passData.meshDrawListsHandle != null && cascade < passData.meshDrawListsHandle.Length && passData.meshDrawListsHandle[cascade].IsValid)
+                        using (cmdEncoder.Group(cascadeMarker))
                         {
-                            cmdEncoder.SubmitMeshDrawList(passData.meshDrawListsHandle[cascade]);
-                        }
+                            Vector4 rect = passData.tileRects[cascade];
+                            cmdEncoder.SetViewport(new Rect(rect.x, rect.y, rect.z, rect.w));
+                            cmdEncoder.SetGlobalDepthBias(0, 0);
+                            cmdEncoder.SetGlobalVector(PassShaderIDs.ShadowCasterBias, passData.casterBias[cascade]);
+                            cmdEncoder.SetGlobalVector(PassShaderIDs.ShadowCasterLight, passData.casterLight);
+                            cmdEncoder.SetGlobalMatrix(PassShaderIDs.ShadowCasterViewProj, passData.shadowMatrices[cascade]);
 
-                        if (passData.rendererListsHandle != null && cascade < passData.rendererListsHandle.Length && passData.rendererListsHandle[cascade].IsValid)
-                        {
-                            cmdEncoder.DrawRendererList(passData.rendererListsHandle[cascade]);
-                        }
+                            if (passData.meshDrawListsHandle != null && cascade < passData.meshDrawListsHandle.Length && passData.meshDrawListsHandle[cascade].IsValid)
+                            {
+                                cmdEncoder.SubmitMeshDrawList(passData.meshDrawListsHandle[cascade]);
+                            }
 
-                        cmdEncoder.SetGlobalDepthBias(0.0f, 0.0f);
-                        cmdEncoder.EndSample(cascadeMarker);
+                            if (passData.rendererListsHandle != null && cascade < passData.rendererListsHandle.Length && passData.rendererListsHandle[cascade].IsValid)
+                            {
+                                cmdEncoder.DrawRendererList(passData.rendererListsHandle[cascade]);
+                            }
+
+                            cmdEncoder.SetGlobalDepthBias(0.0f, 0.0f);
+                        }
                     }
 
                     cmdEncoder.SetViewport(new Rect(0, 0, halfRes * 2, halfRes * 2));

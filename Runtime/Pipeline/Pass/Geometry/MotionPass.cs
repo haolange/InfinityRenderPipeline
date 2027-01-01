@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             //Add ObjectMotionPass
             {
-                RGRasterPassHandle<ObjectMotionPassData> passHandle = m_RGBuilder.AddRasterPass<ObjectMotionPassData>(ProfilingSampler.Get(CustomSamplerId.RasterObjectMotion));
+                RGRasterPassHandle<ObjectMotionPassData> passHandle = m_RGBuilder.AddRasterPass<ObjectMotionPassData>(PipelineProfiles.Get(CustomSamplerId.RasterObjectMotion));
                 //Setup Phase
                 passHandle.EnablePassCulling(false);
                 passHandle.SetColorAttachment(motionTextureHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
@@ -86,7 +86,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             //Add CameraMotionPass
             {
-                RGRasterPassHandle<CameraMotionPassData> passHandle = m_RGBuilder.AddRasterPass<CameraMotionPassData>(ProfilingSampler.Get(CustomSamplerId.RasterCameraMotion));
+                RGRasterPassHandle<CameraMotionPassData> passHandle = m_RGBuilder.AddRasterPass<CameraMotionPassData>(PipelineProfiles.Get(CustomSamplerId.RasterCameraMotion));
                 //Setup Phase
                 passHandle.EnablePassCulling(false);
                 passHandle.SetColorAttachment(motionTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);

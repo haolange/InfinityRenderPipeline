@@ -169,9 +169,15 @@ namespace InfinityTech.Rendering.Pipeline
             // Global illumination traces when its visibility backend may be Ray or it runs runtime transport.
             if (globalIllumination.enabled && (globalIllumination.settings.visibilityBackend != EVisibilityBackend.ShadowMap || globalIllumination.runtimeTransport))
             {
-                m_RayTracingScenePass.BuildScene(context);
+                using (PipelineCpuMarkers.s_RecordBuildRayTracingScene.Auto())
+                {
+                    m_RayTracingScenePass.BuildScene(context);
+                }
             }
-            m_GlobalIlluminationPass.Record(context);
+            using (PipelineCpuMarkers.s_RecordGlobalIllumination.Auto())
+            {
+                m_GlobalIlluminationPass.Record(context, cmdBuffer);
+            }
         }
 
         // The camera's pass list in submission order. Each record call has its own CPU marker.
@@ -180,6 +186,7 @@ namespace InfinityTech.Rendering.Pipeline
             // Shadow and light-loop constants are final once CullCamera built the lights; every pass of the
             // camera reads them from these two uniforms, uploaded ahead of the graph.
             using (PipelineCpuMarkers.s_RecordUploadCameraUniforms.Auto())
+            using (new ProfilingScope(cmdBuffer, ProfilingSampler.Get(EPipelineProfileId.UploadCameraUniforms)))
             {
                 LightingCameraState lightingState = context.state.GetLightingState();
                 lightingState.shadowUniform.Upload(cmdBuffer, ShadowInputs.ResolveUniform(context, settings));
@@ -208,7 +215,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_ReflectionProbePass.UploadReflectionData(context.reflections);
                 m_ReflectionProbePass.ComputeReflectionProbes(context);
             }
-            using (PipelineCpuMarkers.s_RecordRasterDBuffer.Auto())
+            using (PipelineCpuMarkers.s_RecordUploadDecalData.Auto())
             {
                 m_DBufferPass.UploadDecalData(context.decals);
             }
@@ -235,7 +242,7 @@ namespace InfinityTech.Rendering.Pipeline
             MeshMotionBinding meshMotion;
             using (PipelineCpuMarkers.s_RecordPrepareMeshMotion.Auto())
             {
-                meshMotion = context.state.GetMeshMotionState().history.Prepare(context.meshes.transformVersions.current);
+                meshMotion = context.state.GetMeshMotionState().history.Prepare(context.meshes.transformVersions.current, context.resetsHistory);
             }
             MeshMainViews meshViews;
             using (PipelineCpuMarkers.s_RecordCullMainMeshViews.Auto())
@@ -349,7 +356,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_DeferredShadingPass.RasterDeferredShading(context);
             }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-            using (PipelineCpuMarkers.s_RecordRecordDeferredLightingCapture.Auto())
+            using (PipelineCpuMarkers.s_RecordDeferredLightingCapture.Auto())
             {
                 m_RenderCapturePass.RecordDeferredLightingCapture(context);
             }
@@ -371,7 +378,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_AtmosphericSkyFogPass.ComputeAtmosphericSkyAndFog(context);
             }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-            using (PipelineCpuMarkers.s_RecordRecordLightingCapture.Auto())
+            using (PipelineCpuMarkers.s_RecordLightingCapture.Auto())
             {
                 m_RenderCapturePass.RecordLightingCapture(context);
             }
@@ -414,7 +421,7 @@ namespace InfinityTech.Rendering.Pipeline
             // PHASE 8: unified Temporal Reconstruction (TRC) + post.
             // Previews and probe faces have no temporal resolve; post reads FoggedSceneColor.
             m_TemporalReconstructionPass.ComputeTemporalReconstruction(context);
-            using (PipelineCpuMarkers.s_RecordRecordCameraOutput.Auto())
+            using (PipelineCpuMarkers.s_RecordCameraOutput.Auto())
             {
                 m_UtilityPass.RecordCameraOutput(context, depthDrawListHandle, recoveryDrawListHandle, m_DepthPass);
             }

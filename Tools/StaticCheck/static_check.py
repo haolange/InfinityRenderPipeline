@@ -54,6 +54,7 @@ Checks
   physicalalloc    in GPUResource and RenderGraph only ResourcePool allocates GPU memory (RTHandles.Alloc of an existing target is a wrapper)
   rgapi            graph encoders and command interfaces take int property IDs: no string-name or params overload
   framealloc       frame- and camera-rate methods build no managed array, collection, string or package class (AGENTS R17)
+  profiling        pass ID and local label match registration; feature, pass, stage and command scopes stay separate
   passroot         pass files never name the pipeline or reach the render context root: per-camera facts come from ViewContext,
                    services by constructor injection
   pipelinebase     InfinityRenderPipelineBase and Runtime/Pipeline/Context name neither InfinityRenderPipeline nor a pass class:
@@ -1760,6 +1761,153 @@ def check_rg_api(repo, out):
                     out.append(('ERROR', 'rgapi', f'{rel}:{line}: {method} takes a string {name}'))
 
 
+PASS_PREFIXES = {'Raster': ('Raster',), 'Compute': ('Compute',), 'RayTracing': ('RayTracing',),
+                 'Transfer': ('Copy', 'Upload')}
+WORK_PREFIXES = tuple(prefix for group in PASS_PREFIXES.values() for prefix in group)
+PASS_CALL = re.compile(r'\.(?:Add|Declare)(Raster|Compute|RayTracing|Transfer)Pass\s*(?:<[^;()]+>)?\s*\(')
+
+
+def pass_choices(expression):
+    choices = expression.split('?', 1)[-1].split(':')
+    return [value.strip().split('.', 1)[1] if value.strip().startswith('CustomSamplerId.') else '?' for value in choices]
+
+
+def pass_names(text, position, argument, mesh):
+    if argument in mesh:
+        return [mesh[argument]]
+    sampler = re.fullmatch(r'PipelineProfiles\.Get\((.+)\)', argument, re.S)
+    if not sampler:
+        return []
+    value = sampler[1].strip()
+    if not value.isidentifier():
+        return pass_choices(value)
+
+    # A local choice or a recording helper forwarding a pass ID.
+    local = re.findall(r'\b(?:var|CustomSamplerId)\s+' + value + r'\s*=\s*([^;]+);', text[:position])
+    if local:
+        return pass_choices(local[-1])
+    parameter = r'\bCustomSamplerId\s+' + value + r'\b'
+    for method in re.finditer(r'\b(\w+)\s*\(([^(){};]*' + parameter + r'[^(){};]*)\)\s*\{', text):
+        body = method_body(text[method.start():], method[0])
+        if not body or not method.start() < position < method.end() + len(body):
+            continue
+        index = next(i for i, arg in enumerate(top_level_arguments(method[2])) if re.search(parameter, arg))
+        names = []
+        for call in re.finditer(r'\b' + method[1] + r'\s*\(', text):
+            if call.start() != method.start():
+                args = top_level_arguments(call_arguments(text, call.end() - 1) or '')
+                names.extend(pass_choices(args[index]) if index < len(args) else ['?'])
+        return names
+    return []
+
+
+def check_profiling(repo, out):
+    ids, features, used, grouped = set(), set(), set(), set()
+    mesh, local_names = {}, {}
+    cpu_labels = set()
+    sources = {}
+    for path in all_files(os.path.join(repo, 'Runtime'), {'.cs'}):
+        source = read(path)
+        if not any(token in source for token in ('Profiling', 'CpuMarkers', 'ProfilerMarker', '.Profile', 'SamplerId', 'EFeatureProfileId',
+                                                 '.BeginSample', '.EndSample')) and not PASS_CALL.search(source):
+            continue
+        rel = os.path.relpath(path, repo).replace('\\', '/')
+        text = sources[rel] = without_comments(source)
+        for kind, targets in [('CustomSamplerId', ids), ('EFeatureProfileId', features)]:
+            body = method_body(text, 'enum ' + kind)
+            if body:
+                body = re.sub(r'^\s*#.*$', '', body, flags=re.M)
+                targets.update(re.findall(r'\b([A-Za-z_]\w*)\s*(?:=\s*\d+)?\s*(?=,|})', body))
+        if rel.endswith('/PipelineProfiles.cs'):
+            local_names.update(re.findall(r'CustomSamplerId\.(\w+)\s*=>\s*"([^"]*)"', text))
+        if rel.endswith('/MeshDrawProfiling.cs'):
+            labels = dict(re.findall(r'(\w+)\s*=\s*new ProfilingSampler\("([^"]+)"\)', text))
+            for prop, field in re.findall(r'ProfilingSampler\s+(\w+)\s*=>\s*(\w+);', text):
+                if field in labels:
+                    mesh['MeshDrawProfiling.' + prop] = labels[field]
+
+    ids.discard('Max')
+    for name in sorted(local_names.keys() - ids):
+        out.append(('ERROR', 'profiling', f'unknown pass ID {name}'))
+
+    for rel, text in sources.items():
+        def error(match, message):
+            line = text.count('\n', 0, match.start()) + 1
+            out.append(('ERROR', 'profiling', f'{rel}:{line}: {message}'))
+
+        for match in re.finditer(r'ProfilerMarker\s+\w+\s*=\s*Define\("([^"]+)"\)', text):
+            label = match[1]
+            if label in cpu_labels or not re.fullmatch(r'(?:Frame|Camera|Scene|Light|Shadow|Mesh|Record|RG\.(?:Compile|Execute))\.[A-Z][a-zA-Z0-9]*', label) or label.startswith('Record.Record'):
+                error(match, f'duplicate or invalid CPU marker {label}')
+            cpu_labels.add(label)
+        if rel.endswith('/InfinityRenderPipeline.cs'):
+            recording = {}
+            for match in re.finditer(r'PipelineCpuMarkers\.s_Record(\w+)\.Auto\(\)\)\s*\{\s*(\w+\.\w+)\(', text):
+                if recording.setdefault(match[1], match[2]) != match[2]:
+                    error(match, f'different recording operations share Record.{match[1]}')
+
+
+        if not rel.startswith('Runtime/RenderGraph/'):
+            for match in re.finditer(r'\.(?:Begin|End)(?:Sample|ProfilingSampler)\s*\(', text):
+                error(match, 'use a scoped sampler for pipeline commands')
+        # A camera-level pass may legitimately name a feature that another module groups.
+        feature_labels = set(re.findall(r'\bEFeatureProfileId\.(\w+)', text))
+        for match in PASS_CALL.finditer(text):
+            argument = (call_arguments(text, match.end() - 1) or '').strip()
+            names = pass_names(text, match.start(), argument, mesh)
+            if not names:
+                error(match, f'pass sampler must resolve to a registered pass: {argument}')
+            for name in names:
+                prefixes = PASS_PREFIXES[match[1]]
+                pattern = '(?:' + '|'.join(prefixes) + ')[A-Z][a-zA-Z0-9]*'
+                label = local_names.get(name, name)
+                if ((name not in ids and name not in mesh.values()) or not re.fullmatch(pattern, name)
+                        or not re.fullmatch(pattern, label)):
+                    error(match, f'{match[1]} pass expects {"/".join(prefixes)} + PascalCase, got {name} ({label})')
+                if any(feature in label for feature in feature_labels):
+                    error(match, f'{name}: local label {label} repeats its feature')
+                used.add(name)
+        for match in re.finditer(r'\b(\w+)\.(?:Profile|Group)\s*\(', text):
+            argument = (call_arguments(text, match.end() - 1) or '').strip()
+            if match[1] in ('graph', 'm_RGBuilder', 'builder') or re.search(r'\bRGBuilder\s+' + match[1] + r'\b', text):
+                feature = re.fullmatch(r'ProfilingSampler\.Get\(EFeatureProfileId\.(\w+)\)', argument)
+                if not feature or feature[1] not in features:
+                    error(match, 'graph.Profile requires a feature ID')
+                else:
+                    grouped.add(feature[1])
+            elif 'CustomSamplerId.' in argument or 'EFeatureProfileId.' in argument:
+                error(match, 'encoder stage must not reuse a pass or feature ID')
+        for match in re.finditer(r'new ProfilingScope\s*\(', text):
+            args = top_level_arguments(call_arguments(text, match.end() - 1) or '')
+            if len(args) != 2:
+                continue
+            marker = args[1]
+            command = re.fullmatch(r'ProfilingSampler\.Get\(EPipelineProfileId\.(\w+)\)', marker)
+            if ((command and not re.fullmatch(r'(?:Upload|Copy)[A-Z][a-zA-Z0-9]*', command[1]))
+                    or 'CustomSamplerId.' in marker or 'EFeatureProfileId.' in marker):
+                error(match, f'invalid command scope {marker}')
+        stage_labels = set()
+        pass_objects = {re.sub(r'^(?:Compute|Raster|RayTracing|Upload|Copy)', '', local_names.get(name, name))
+                        for name in re.findall(r'CustomSamplerId\.(\w+)', text)}
+        for match in re.finditer(r'new\s+ProfilingSampler\s*\(\s*"([^"]+)"\s*\)', text):
+            name = match[1]
+            if rel.endswith('/PipelineProfiles.cs') and re.fullmatch(r'(?:Frame|Camera)\.Upload[A-Z][a-zA-Z0-9]*', name):
+                continue
+            if name in mesh.values() and rel.endswith('/MeshDrawProfiling.cs'):
+                continue
+            if name in stage_labels or any(name.startswith(parent) for parent in pass_objects | feature_labels):
+                error(match, f'duplicate or redundant stage label {name}')
+            stage_labels.add(name)
+            if (not re.fullmatch(r'[A-Z][a-zA-Z0-9]*|(?:RenderLoop|Shadows)\.DrawMesh(?:Direct|Indirect)', name)
+                    or name.startswith(WORK_PREFIXES) or name in features or name == 'FrameScope'):
+                error(match, f'invalid stage label {name}')
+    for name in sorted(features):
+        if name.startswith(WORK_PREFIXES) or name == 'FrameScope' or not re.fullmatch('[A-Z][a-zA-Z0-9]*', name):
+            out.append(('ERROR', 'profiling', f'invalid feature label {name}'))
+    for name in sorted(((ids | set(mesh.values())) - used) | (features - grouped)):
+        out.append(('ERROR', 'profiling', f'unregistered sampler {name}'))
+
+
 PASS_ROOT = re.compile(r'\b(?:renderContext|RenderContext|InfinityRenderPipeline|InfinityRenderPipelineBase)\b')
 
 def check_pass_root(repo, out):
@@ -1850,7 +1998,7 @@ def main():
                      ('diagnostics', check_diagnostics), ('layering', check_layering), ('staticid', check_static_ids),
                      ('hotpathlookup', check_hot_path_lookups), ('physicalalloc', check_physical_alloc), ('rgapi', check_rg_api),
                      ('framealloc', check_frame_allocations),
-                     ('passroot', check_pass_root), ('pipelinebase', check_pipeline_base)):
+                     ('profiling', check_profiling), ('passroot', check_pass_root), ('pipelinebase', check_pipeline_base)):
         if name not in skip:
             if name == 'links': fn(repo, out, historical_links)
             else: fn(repo, out)

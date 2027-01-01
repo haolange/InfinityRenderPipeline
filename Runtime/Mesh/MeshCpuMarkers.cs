@@ -20,7 +20,7 @@ namespace InfinityTech.Rendering.MeshPipeline
         internal static IReadOnlyList<string> Names => s_Names;
         internal static IReadOnlyList<ProfilerMarker> Markers => s_Markers;
 
-        internal static readonly ProfilerMarker s_UpdateMeshWorldGPU = Define("UpdateMeshWorldGPU");
+        internal static readonly ProfilerMarker s_UpdateResidency = Define("Mesh.UpdateResidency");
         internal static readonly ProfilerMarker s_ResidencyGate = Define("Mesh.ResidencyGate");
         internal static readonly ProfilerMarker s_PrepareTransformVersion = Define("Mesh.PrepareTransformVersion");
         internal static readonly ProfilerMarker s_CollectDirtyRuns = Define("Mesh.CollectDirtyRuns");

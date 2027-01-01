@@ -97,7 +97,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             var sampler = finalTarget ? CustomSamplerId.RasterFinalOutput : CustomSamplerId.RasterOutputCopy;
             {
-                RGRasterPassHandle<FinalOutputPassData> passHandle = m_RGBuilder.AddRasterPass<FinalOutputPassData>(ProfilingSampler.Get(sampler));
+                RGRasterPassHandle<FinalOutputPassData> passHandle = m_RGBuilder.AddRasterPass<FinalOutputPassData>(PipelineProfiles.Get(sampler));
                 passHandle.EnablePassCulling(false);
                 if (finalTarget)
                 {

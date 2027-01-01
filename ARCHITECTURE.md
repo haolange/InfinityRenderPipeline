@@ -27,7 +27,7 @@ State lives in the context of its clock:
 | Context | Lives for | Holds |
 |---|---|---|
 | `RenderContext` | the pipeline | the services that outlive a frame: resource pool, scene world, render graph, shared caches, Adaptive Probe Volumes, ray tracing, `CameraStateTable`, the pipeline-wide frame transactions (§6). Built in dependency order, disposed in reverse |
-| `FrameContext` | one `Render` call | the engine facts read once: scriptable render context, frame number, realtime clock, shadowmask mode |
+| `FrameContext` | 一次 `Render` | 当前 ScriptableRenderContext、shadowmask 与逻辑时钟快照 |
 | `ViewContext` | one camera's recording | the flattened `CameraSetup`, `SceneCullingResults` and `FrameContext` (§4) |
 
 The realtime clock advances in Edit mode and ignores time scale. The frame number does not identify a rendered image: a Game view repaint calls `Render` again with the same number, so capture counts that player frame once.
@@ -141,7 +141,7 @@ The Editor discovers Volume types by reflection. A Player builds its registry fr
 | `RecordCamera` | the derived pipeline's passes, recorded from the `ViewContext`. Its command buffer takes constants uploaded ahead of the graph. The base then checks the required producers | the recorded graph |
 | execute | the graph compiles and queues its segments (§5) | work on the GPU queues |
 
-**Frame scope.** `RecordFrame(in FrameScopeContext, CommandBuffer)` records the work no camera owns, the ray tracing scene and global illumination (§17), into the render context's graph, which runs before the first camera when it holds a pass. `FrameScopeContext` names no camera, only the call's viewers (`ViewInterestPoint`: Game and Scene view cameras, not previews or probe faces). A failed frame-scope graph rolls back like a camera's, and the cameras render from the state published before it; a failed queue submission aborts the frame.
+**帧图。** 每次 `Render` 在相机前调用 `RecordFrame(in FrameScopeContext, CommandBuffer)`，非空才执行。RT 场景和 GI（§17）仅获得 Game、Scene View、VR 的 `ViewInterestPoint`。失败按相机图回滚，相机读取先前发布的状态，队列提交失败则中止整帧。
 
 **Features.** `FrameFeatureSet` decides twice what a camera records: `ResolveFrame` before culling, from settings, volumes and what the kernels support, and `ResolveContent` after the lights, probes and decals are built. `SceneColorKeys` follow from the result: the graph keys of the opaque, fogged, resolved and display scene color. A writer registers its own key, and a reader asks for a stage, not for the texture registered last.
 
@@ -149,9 +149,9 @@ The Editor discovers Volume types by reflection. A Player builds its registry fr
 
 ### Recording order
 
-The desktop pipeline records in this order. The graph keeps it, apart from declared producers (§5).
+桌面管线按下列方法录制，图仅调整声明式生产者的顺序（§5）。
 
-| Step | Passes | Conditions and reasons |
+| Step | Record calls | Conditions and reasons |
 |---|---|---|
 | Frame constants | uploads of light, analytic occluder, cookie, probe and decal data; `ComputeCombineLuts`, `ComputeAtmosphericLUT`, `ComputeShadingLookup`, `ComputeTemporalColorPyramid` | They read nothing this frame rasterizes, so async work can overlap all of the geometry. Cached tables record only when their inputs changed |
 | Geometry | `RasterDepth`, the second occlusion stage, `RasterDBuffer`, `RasterGBuffer`, `RasterDirectDecals`, `RasterMotion` | Decals are drawn against the prepass depth, before and after the GBuffer (§9) |
@@ -275,14 +275,13 @@ These passes run outside native render passes:
 - A full-screen raster pass draws one procedural triangle: `DrawProcedural(identity, material, pass, Triangles, 3)` with the vertex position from `SV_VertexID` (`Shaders/Library/FullScreenTriangle.hlsl`). `IRasterCommands` has no mesh draw and the package has no full-screen mesh.
 - A color-only target uses the color-only `SetRenderTarget` overload; an empty depth identifier is never put in a `RenderTargetBinding`.
 - Attachment Load is a read. Depth that a later effect or capture consumes is stored.
-- A pass is named by its `ProfilingSampler`. `ProfilingSampler.Get` returns null in non-development players, which have no profiler: such a pass records and executes the same without a name, and a null sampler opens and closes no profiling scope.
-- `CommandBufferPool.Get()` is unnamed. Camera and pass groups use `ProfilingScope(cmd, sampler)`. A `ProfilingSampler` name never matches a `cmd.BeginSample(string)` argument.
-- In-pass markers use a cached `ProfilingSampler` of that name (`BloomDownsample`, `BloomUpsample`, `MeshViewOcclusion`, `WriteDrawList`). `ProfilingScope(sampler)` without a command buffer is a CPU-only track.
-- CPU time has four owners and does not reuse a pass `ProfilingSampler`.
-- The pass sampler, including `CustomSamplerId`, is the GPU and execute name.
-- The pipeline owns `Record.<method>` around each call inside `RecordCamera` and around the base's required-producer check, and `ProcessLight.<stage>` around shadow-cache configuration, cookie resolution, probe resolution, content features and the camera command execution.
-- Lighting owns `Light.<stage>` and `Shadow.<stage>`. Mesh owns `UpdateMeshWorldGPU` and `Mesh.<stage>`. The render graph owns `RG.Compile.<stage>` and `RG.Execute.<stage>`, and those names do not mention a pipeline or a mesh.
-- Each table is `static readonly ProfilerMarker` fields on that layer. `Begin` and `End` do no work in a non-development player, and none of these markers is written into a command buffer.
+- Frame Debugger 根即整帧，`FrameScope` 仅标识图。`GlobalIllumination` 与 Camera 平级。共享更新随可见性按需补充、同版复用。
+- 多 Pass 功能用 `graph.Profile` 和 `EFeatureProfileId` 名词分组，单 Pass 直列。`Add*Pass`、`Declare*Pass` 自带标记。`PipelineProfiles` 将稳定 ID 映射为局部名，保留 RG 类型前缀（Transfer 用 Copy/Upload），省父级、留对象与算法。Stage 用 `encoder.Profile`，嵌套用 `encoder.Group`，沿用 Unity 绘制域。
+- `RGProfiles` 缓存实际 Feature/Pass/Stage 路径。同路径跨相机累计，异父同名分开。Profiler 与图导出用全路径，单独重放用局部名。Unity 同名 Marker 共享，Profiler 或计时同时开启时优先全路径。`Pass Sum` 只加已注册 Pass，队列可重叠。
+- 编译按存活 Pass 的连续区间、队列与原生边界拆分，按嵌套进入、逆序退出，失败补关并保留原异常和事务。标记不影响调度和裁剪。非开发 Player 跳过空采样器。
+- `CommandBufferPool.Get()` 留空。Camera 和图外工作用 `ProfilingScope(cmd, sampler)` 同记 CPU Inline 与命令流，上传可无叶事件。纯 CPU 用无 cmd 的 Scope 或静态只读 ProfilerMarker，禁同名字符串 Sample。
+- CPU 用 `域.操作`。Frame、Scene 管帧与场景，Camera 从相机内的 BeginState 开始。Light、Shadow、Mesh 各计本域，探针、贴花与解析阴影独立于灯光。
+- 帧图和相机图共用 `RecordRG`、`ExecuteRG`。录制用 `Record.*`，上传和绘制分开。编译、执行用 `RG.Compile.*`、`RG.Execute.*`。`Frame.NativeSubmit` 仅计最终 Submit。CPU 统计在 EndFrame 读闭合样本，覆盖率只加直接子项。
 - RAW, WAR and WAW hazards compile on the effective queue, gated by device async-compute and fence support. An async-queue fence is never queried as a CPU completion signal on a Metal device that does not support it.
 - Native submit, queueing the final fence and accepting the frame transaction are three results. A fence that was never queued acknowledges no work.
 
@@ -305,14 +304,17 @@ After each successful submission the pool evicts what has been idle for more tha
 `HistoryCache` is the only store of image history. It borrows a committed and a pending target per ID from the pool, and its owner disposes it before the pool.
 
 - `HistoryCache.Read(id, descriptor, resetHistory)` is the one validity rule: same logical layout, committed at least once, not discarded by the camera's reset. An effect that can skip frames also checks that the last accepted frame produced it (`ScreenSpaceCameraState`).
-- A producer writes the pending target directly. Pending and committed swap, descriptors included, only after the camera executed and the frame was submitted. A failed camera or frame resets that camera's history.
+- 生产者直接写 pending。仅相机执行成功且逻辑帧发布时交换资源和描述符。失败重置历史，重放保留历史。
 - Reading never replaces a committed texture, so a failed resize keeps it.
 
 Mesh transforms are the exception, because every camera shares them: `MeshWorldGPU.transformVersions` holds immutable matrix and generation buffers per entity slot, and a camera keeps a reference to the version its last accepted frame drew. A previous transform counts only when the world, the slot range and the slot generation still match.
 
 ### Frame transactions
 
-GPU state written ahead of acceptance belongs to an `IFrameTransaction`. `Render` drives all of them in one order: `BeginFrame`; `GraphFailed` for a camera graph or frame-scope graph that threw; `CommitFrame` or `RollbackPending` by the frame's submission; `FlushRetired` with the fence behind which replaced resources return to the pool. Pipeline-wide owners are listed once on `RenderContext`, camera-owned ones on `CameraFrameState`, whose feature state registers through `CameraExtensionKey<T>` as an `ICameraStateExtension`.
+`RenderContext` 登记共享 `IFrameTransaction`，`CameraFrameState` 用 `CameraExtensionKey<T>` 注册 `ICameraStateExtension`。每次 `Render` 先 `BeginFrame`，图失败通知 `GraphFailed`，由 `EFrameOutcome` 决定提交或回滚，`FlushRetired` 按真实 fence 回收。
+
+- `FrameClock` 在 Frame Debugger 开启时锁定帧号、实时时间和场景时间。首次采样场景、网格姿态、世界光源及光追几何，同一逻辑帧允许执行任意命令前缀。每次重建上下文、剔除和图，保留真实提交与队列故障处理。
+- `Committed` 发布，`Failed` 走失败恢复。`Replay` 放弃待发布写入，保持相机历史、抖动、风、阴影分配与调度进度，暂停 APV 流送。网格和光追上传可重试。原地缓存重写后失效，反馈资源每次从已发布侧复制到独立写侧。关闭后按正常帧间隔规则恢复。历史重置时，网格与相机同时放弃旧姿态，仍提交当前姿态供下一帧使用。
 
 | Owner | When a graph fails |
 |---|---|
@@ -323,7 +325,7 @@ GPU state written ahead of acceptance belongs to an `IFrameTransaction`. `Render
 | scene wind | nothing; a frame's wind becomes the previous wind only when the frame commits |
 | global illumination | abandons the staged frame, so no page, run or version commits without its upload. A camera that fails later in the call abandons it too: the records are written again next frame, and only that frame's progress is lost |
 
-The mesh transform versions and the ray tracing environment complete with the frame outside this interface.
+网格版本和光追环境在接口外按同一发布条件完成。
 
 ### Logical size and capacity
 
@@ -431,7 +433,7 @@ cmdEncoder.SubmitMeshDrawList(passData.meshDrawListHandle);
 - Both State-key builders pre-size and pre-allocate occupied draws only from deduplicated pass totals and count/prefix-sum passes: non-occluded views submit 0 empty indirect draws, and non-fading passes allocate 0-byte fade buffers.
 - `TranslucentColor` passes always sort by entity priority, then back to front, on the CPU backend; ray tracing reads LOD 0 sections independently of per-view LOD culling.
 - `static_check` enforces that draw-list build code never evaluates culling or LOD selection (`meshvisibility`), `MeshViewRegistry` owns CPU culling scheduling, shadow views are batch-culled with `CullMeshViews` and construct no occluder (`meshpasses`), and `SubmitMeshDrawList` issues draws only (`meshsubmit`).
-- Mesh producer markers are `UploadMeshView`, `ComputeMeshView` (in-pass `MeshViewOcclusion`), `ComputeMeshDrawList` (pass token + `WriteDrawList`) and `UploadMeshData`; draw markers are `Shadows.DrawMeshDirect` / `Shadows.DrawMeshIndirect` and `RenderLoop.DrawMeshDirect` / `RenderLoop.DrawMeshIndirect`.
+- Mesh 生产者包括 `UploadMeshView`、`ComputeMeshView/Occlusion`、`ComputeMeshDrawList`（Pass Token 下的 `WriteDrawList`）、`UploadMeshData`、`UploadMeshTransformChanges` 和 `ComputeMeshTransformVersion`。绘制沿用 Shadows 或 RenderLoop 下的 DrawMeshDirect / DrawMeshIndirect。
 
 ## 8. Materials and the opaque color path
 
@@ -759,7 +761,7 @@ The Volume owns the enable flag and the sample count; the pipeline asset owns th
 - Screen-space reflection `Samples` is rays per pixel, 1 to 4, when `AdaptiveSamples` is off; adaptive sampling ignores it and requests 1 to 4 per reflective pixel, and a pixel gets fewer, down to none, once its tile's share of the ray budget is spent. `ResolveSamples` is the Poisson reuse count, not a ray count. There is no world-space ray length.
 - Hit color is the accepted unsharpened previous frame. SSR temporal hysteresis for reconstruction variance stays 0.5.
 - Only `_SUBSURFACE_SCREENSPACE` materials scatter, and they are Forward opaque. Profiles are 1..15 in the sideband; the material stores 0..14.
-- Ray-traced occlusion selects `ComputeRayTracedOcclusion` or `RayTracingOcclusion` from its Unified Ray Tracing backend; its graph pass type stays RayTracing.
+- `RayTracingOcclusion` 按后端细分为 `TraceCompute` 或 `TraceHardware`。
 - Unity imports `VisibilityRTAO.urtshader` as compute and ray tracing subassets. Its `only_renderers` directive uses Unity 6.6's `dx12`, `vulkan`, and `metal` compiler identifiers.
 
 ## 12. Atmosphere, fog, clouds and translucency
@@ -1026,7 +1028,7 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 
 ### Frame and graph
 
-- Several recorded passes can contain no draws (`RasterDBuffer` without a DBuffer shader, `RasterLocalShadow` without local casters). Frame Debugger may omit them. Cascade shadows still bind their target when the draw count is zero.
+- Several recorded passes can contain no draws (`RasterDBuffer` without a DBuffer shader, `LocalShadows/RasterShadowMap` without local casters). Frame Debugger may omit them. Cascade shadows still bind their target when the draw count is zero.
 - Hi-Z, half-resolution geometry, lookup tables, light masks and the screen-space producers are async-eligible where the device allows. Overlap has not been measured.
 - The graph compiler does not hoist async-eligible work ahead of its record position, so SSR and SSGI, recorded after the shadow window and before deferred shading, cannot overlap the shadow window on an async device; recorded ahead of the shadows they cost Scene_Spazon about 7 ms of GPU time on a device without async compute. Hoisting belongs to the compiler once an async device measures a gain.
 - Custom depth is not allocated. A user pass that only marks pixels uses stencil bits 3–7. A depth target for marked renderers is not created.
@@ -1106,7 +1108,7 @@ The profile (`EGlobalIlluminationProfile`) fixes probe spacing, sources per prob
 | published | all its bricks were gathered, in an earlier frame | receivers, probe feedback, reflections |
 
 - Relight and gather serve first the pages that owe a complete pass, then the page whose last pass is oldest, and continue a page where its last share stopped (`PageWorkSchedule`). No budget is ever exceeded to finish a page.
-- `GlobalIlluminationModule.solveIndex` is the module's clock: every version, turn and stamp compares it. `Time.frameCount` is shared by `Render` calls and frozen in Edit mode.
+- `GlobalIlluminationModule.solveIndex` 以提交的求解轮次计时。放弃本轮时还原刷新、阴影和扫描游标。重放用 pending 隔离光照场及本轮反射目标，首个正常提交回收。
 - The page, dependency and run records of every resident page are rewritten each frame, so an abandoned frame needs no repair.
 - Seams between brick levels run after the gather, for every page a gathered brick touches, also across the faces of pages of one volume.
 

@@ -200,28 +200,29 @@ namespace InfinityTech.Rendering.MeshPipeline
             RequireSupported();
             ComputeKernel occlusion = occluder.history ? m_ViewOcclusionHistoryKernel : m_ViewOcclusionKernel;
             int kernel = occlusion.index;
-            encoder.BeginSample(MeshDrawProfiling.viewOcclusion);
-            encoder.SetComputeIntParam(m_Shader, ID_EntityCount, entityCount);
-            encoder.SetComputeIntParam(m_Shader, ID_ViewBitMask, unchecked((int)viewBitMask));
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_ViewMask, batchViewMaskHandle);
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_EntityBoundsCenter, inputs.boundsCenterHandle);
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_EntityBoundsExtent, inputs.boundsExtentHandle);
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_ViewMaskOutput, occludedMaskHandle);
-            encoder.SetComputeTextureParam(m_Shader, kernel, ID_Furthest, occluder.furthestHandle);
-            encoder.SetComputeMatrixParam(m_Shader, ID_Projection, occluder.viewProjection);
-            encoder.SetComputeVectorParam(m_Shader, ID_Extent, occluder.extent);
-            encoder.SetComputeIntParam(m_Shader, ID_MipCount, occluder.mipCount);
-            if (occluder.history)
+            using (encoder.Profile(MeshDrawProfiling.viewOcclusion))
             {
-                encoder.SetComputeIntParam(m_Shader, ID_CurrentCount, occluder.currentCount);
-                encoder.SetComputeIntParam(m_Shader, ID_PreviousCount, occluder.previousCount);
-                encoder.SetComputeBufferParam(m_Shader, kernel, ID_CurrentTransforms, occluder.currentTransformsHandle);
-                encoder.SetComputeBufferParam(m_Shader, kernel, ID_CurrentGenerations, occluder.currentGenerationsHandle);
-                encoder.SetComputeBufferParam(m_Shader, kernel, ID_PreviousTransforms, occluder.previousTransformsHandle);
-                encoder.SetComputeBufferParam(m_Shader, kernel, ID_PreviousGenerations, occluder.previousGenerationsHandle);
+                encoder.SetComputeIntParam(m_Shader, ID_EntityCount, entityCount);
+                encoder.SetComputeIntParam(m_Shader, ID_ViewBitMask, unchecked((int)viewBitMask));
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_ViewMask, batchViewMaskHandle);
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_EntityBoundsCenter, inputs.boundsCenterHandle);
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_EntityBoundsExtent, inputs.boundsExtentHandle);
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_ViewMaskOutput, occludedMaskHandle);
+                encoder.SetComputeTextureParam(m_Shader, kernel, ID_Furthest, occluder.furthestHandle);
+                encoder.SetComputeMatrixParam(m_Shader, ID_Projection, occluder.viewProjection);
+                encoder.SetComputeVectorParam(m_Shader, ID_Extent, occluder.extent);
+                encoder.SetComputeIntParam(m_Shader, ID_MipCount, occluder.mipCount);
+                if (occluder.history)
+                {
+                    encoder.SetComputeIntParam(m_Shader, ID_CurrentCount, occluder.currentCount);
+                    encoder.SetComputeIntParam(m_Shader, ID_PreviousCount, occluder.previousCount);
+                    encoder.SetComputeBufferParam(m_Shader, kernel, ID_CurrentTransforms, occluder.currentTransformsHandle);
+                    encoder.SetComputeBufferParam(m_Shader, kernel, ID_CurrentGenerations, occluder.currentGenerationsHandle);
+                    encoder.SetComputeBufferParam(m_Shader, kernel, ID_PreviousTransforms, occluder.previousTransformsHandle);
+                    encoder.SetComputeBufferParam(m_Shader, kernel, ID_PreviousGenerations, occluder.previousGenerationsHandle);
+                }
+                encoder.DispatchCompute(m_Shader, kernel, math.max(1, occlusion.GroupsX(entityCount)), 1, 1);
             }
-            encoder.DispatchCompute(m_Shader, kernel, math.max(1, occlusion.GroupsX(entityCount)), 1, 1);
-            encoder.EndSample(MeshDrawProfiling.viewOcclusion);
             stats.viewProductions++;
         }
 
@@ -321,38 +322,39 @@ namespace InfinityTech.Rendering.MeshPipeline
             bool remainder = drawnHandle.IsValid();
             ComputeKernel writeKernel = remainder ? m_WriteDrawListRemainderKernel : m_WriteDrawListKernel;
             int kernel = writeKernel.index;
-            encoder.BeginSample(MeshDrawProfiling.writeDrawList);
-            encoder.SetKeyword(m_Shader, m_MeshFadingKeyword, hasFading);
-            encoder.SetComputeIntParam(m_Shader, ID_EntityCount, tables.entityCount);
-            encoder.SetComputeIntParam(m_Shader, ID_DitherLod, cache.desc.ditherLODTransitions ? 1 : 0);
-            encoder.SetComputeIntParam(m_Shader, ID_ViewBitMask, unchecked((int)viewBitMask));
-            encoder.SetComputeIntParam(m_Shader, ID_RequireEntityFlags, unchecked((int)cache.desc.requireEntityFlags));
-            encoder.SetComputeIntParam(m_Shader, ID_InstanceFadeBase, hasFading ? build.totalStable : 0);
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_ViewMask, viewMaskHandle);
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_ViewLod, viewLodHandle);
-            if (remainder)
+            using (encoder.Profile(MeshDrawProfiling.writeDrawList))
             {
-                encoder.SetComputeBufferParam(m_Shader, kernel, ID_ViewDrawn, drawnHandle);
+                encoder.SetKeyword(m_Shader, m_MeshFadingKeyword, hasFading);
+                encoder.SetComputeIntParam(m_Shader, ID_EntityCount, tables.entityCount);
+                encoder.SetComputeIntParam(m_Shader, ID_DitherLod, cache.desc.ditherLODTransitions ? 1 : 0);
+                encoder.SetComputeIntParam(m_Shader, ID_ViewBitMask, unchecked((int)viewBitMask));
+                encoder.SetComputeIntParam(m_Shader, ID_RequireEntityFlags, unchecked((int)cache.desc.requireEntityFlags));
+                encoder.SetComputeIntParam(m_Shader, ID_InstanceFadeBase, hasFading ? build.totalStable : 0);
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_ViewMask, viewMaskHandle);
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_ViewLod, viewLodHandle);
+                if (remainder)
+                {
+                    encoder.SetComputeBufferParam(m_Shader, kernel, ID_ViewDrawn, drawnHandle);
+                }
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_EntityElementSet, tables.entityElementSetHandle.buffer);
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_ElementSetLevelRanges, tables.elementSetLevelRangesHandle.buffer);
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_ElementToCommand, cache.elementToCommandBufferHandle.buffer);
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_CommandSlotInfo, payload.commandSlotInfoHandle.buffer);
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_IndirectArgs, payload.indirectArgsHandle.buffer);
+                encoder.SetComputeBufferParam(m_Shader, kernel, ID_InstanceToEntity, payload.instanceToEntityHandle.buffer);
+                if (hasFading)
+                {
+                    encoder.SetComputeBufferParam(m_Shader, kernel, ID_InstanceFade, payload.instanceFadeHandle.buffer);
+                }
+                encoder.DispatchCompute(m_Shader, kernel, math.max(1, writeKernel.GroupsX(tables.entityCount)), 1, 1);
             }
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_EntityElementSet, tables.entityElementSetHandle.buffer);
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_ElementSetLevelRanges, tables.elementSetLevelRangesHandle.buffer);
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_ElementToCommand, cache.elementToCommandBufferHandle.buffer);
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_CommandSlotInfo, payload.commandSlotInfoHandle.buffer);
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_IndirectArgs, payload.indirectArgsHandle.buffer);
-            encoder.SetComputeBufferParam(m_Shader, kernel, ID_InstanceToEntity, payload.instanceToEntityHandle.buffer);
-            if (hasFading)
-            {
-                encoder.SetComputeBufferParam(m_Shader, kernel, ID_InstanceFade, payload.instanceFadeHandle.buffer);
-            }
-            encoder.DispatchCompute(m_Shader, kernel, math.max(1, writeKernel.GroupsX(tables.entityCount)), 1, 1);
-            encoder.EndSample(MeshDrawProfiling.writeDrawList);
             stats.drawListKernelDispatches++;
             stats.drawListProductions++;
         }
 
         private static long BufferBytes(in BufferHandle handle) => handle.buffer != null ? (long)handle.buffer.count * handle.buffer.stride : 0L;
 
-        internal void SubmitMeshDrawList(CommandBuffer commands, MeshGPUDrawPayload payload, MeshPassCache cache, in MeshDrawListBuild build,
+        internal void SubmitMeshDrawList(CommandBuffer commands, RGProfiles profiles, MeshGPUDrawPayload payload, MeshPassCache cache, in MeshDrawListBuild build,
             in MeshWorldGPUTables tables, in MeshMotionBinding motion, int viewIndex = 0, MeshWorldStats stats = null)
         {
             int drawCount = build.draws.Length;
@@ -364,7 +366,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 #endif
                 return;
             }
-            ProfilingSampler marker = MeshDrawProfiling.DrawSampler(cache.desc, true);
+            ProfilingSampler marker = profiles.Stage(MeshDrawProfiling.DrawSampler(cache.desc, true));
             marker.Begin(commands);
             bool dithering = false;
             int drawCalls = 0;

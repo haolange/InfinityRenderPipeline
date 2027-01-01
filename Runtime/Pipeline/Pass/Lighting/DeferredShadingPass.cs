@@ -77,7 +77,7 @@ namespace InfinityTech.Rendering.Pipeline
             int height = context.dimensions.internalSize.y;
             bool hasSideband = context.sideband;
 
-            RGRasterPassHandle<DeferredShadingPassData> passHandle = m_RGBuilder.AddRasterPass<DeferredShadingPassData>(ProfilingSampler.Get(CustomSamplerId.RasterDeferredShading));
+            RGRasterPassHandle<DeferredShadingPassData> passHandle = m_RGBuilder.AddRasterPass<DeferredShadingPassData>(PipelineProfiles.Get(CustomSamplerId.RasterDeferredShading));
             ref DeferredShadingPassData passData = ref passHandle.GetPassData();
             passData.material = m_Material;
             passData.parametersHandle = passHandle.WriteConstants(new DeferredShadingParameters

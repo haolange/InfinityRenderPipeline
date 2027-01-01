@@ -42,14 +42,14 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int SRV_OcclusionID = Shader.PropertyToID("SRV_Occlusion");
         internal static readonly int SSGI_SpatialStepID = Shader.PropertyToID("SSGI_SpatialStep");
         internal static readonly int SSGI_SpatialPassID = Shader.PropertyToID("SSGI_SpatialPass");
-        internal static readonly ProfilingSampler SSGITraceSampler = new ProfilingSampler("SSGI_Trace");
-        internal static readonly ProfilingSampler SSGITemporalSampler = new ProfilingSampler("SSGI_Temporal");
-        internal static readonly ProfilingSampler SSGISpatialSampler = new ProfilingSampler("SSGI_Spatial");
-        internal static readonly ProfilingSampler SSGITemporal1Sampler = new ProfilingSampler("SSGI_Temporal1");
-        internal static readonly ProfilingSampler SSGISpatialWideSampler = new ProfilingSampler("SSGI_SpatialWide");
-        internal static readonly ProfilingSampler SSGITemporal2Sampler = new ProfilingSampler("SSGI_Temporal2");
-        internal static readonly ProfilingSampler SSGISpatialNarrowSampler = new ProfilingSampler("SSGI_SpatialNarrow");
-        internal static readonly ProfilingSampler SSGIUpsampleSampler = new ProfilingSampler("SSGI_Upsample");
+        internal static readonly ProfilingSampler SSGITraceSampler = new ProfilingSampler("Trace");
+        internal static readonly ProfilingSampler SSGITemporalSampler = new ProfilingSampler("Temporal");
+        internal static readonly ProfilingSampler SSGISpatialSampler = new ProfilingSampler("Spatial");
+        internal static readonly ProfilingSampler SSGITemporalWideSampler = new ProfilingSampler("TemporalWide");
+        internal static readonly ProfilingSampler SSGISpatialWideSampler = new ProfilingSampler("SpatialWide");
+        internal static readonly ProfilingSampler SSGITemporalNarrowSampler = new ProfilingSampler("TemporalNarrow");
+        internal static readonly ProfilingSampler SSGISpatialNarrowSampler = new ProfilingSampler("SpatialNarrow");
+        internal static readonly ProfilingSampler SSGIUpsampleSampler = new ProfilingSampler("Upsample");
         internal static readonly int UAV_TraceRadianceID = Shader.PropertyToID("UAV_TraceRadiance");
         internal static readonly int UAV_TraceRadianceConfidenceID = Shader.PropertyToID("UAV_TraceRadianceConfidence");
         internal static readonly int SRV_CurrentConfidenceID = Shader.PropertyToID("SRV_CurrentConfidence");
@@ -269,7 +269,7 @@ namespace InfinityTech.Rendering.Pipeline
             InfinityRenderPipelineRuntimeTextures textures = m_Resources.textures;
 
             {
-                RGComputePassHandle<SSGIPassData> passHandle = m_RGBuilder.AddComputePass<SSGIPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeScreenSpaceIndirect));
+                RGComputePassHandle<SSGIPassData> passHandle = m_RGBuilder.AddComputePass<SSGIPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeScreenSpaceIndirect));
                 ref SSGIPassData passData = ref passHandle.GetPassData();
                 passData.parametersHandle = passHandle.WriteConstants(new SSGIParameters
                 {
@@ -366,39 +366,40 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetKeyword(shader, passData.occlusionKeyword, passData.hasAO);
                     cmdEncoder.SetComputeConstantBufferParam(shader, SSGIPassUtilityData.CBV_SSGIParametersID, passData.parametersHandle);
 
-                    cmdEncoder.BeginSample(SSGIPassUtilityData.SSGITraceSampler);
-                    int trace = passData.traceKernel;
-#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                    if (passData.captureRayHit)
+                    using (cmdEncoder.Profile(SSGIPassUtilityData.SSGITraceSampler))
                     {
-                        trace = passData.traceDebugKernel;
+                        int trace = passData.traceKernel;
+    #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        if (passData.captureRayHit)
+                        {
+                            trace = passData.traceDebugKernel;
+                        }
+    #endif
+                        BindSSGISurface(cmdEncoder, shader, trace, passData);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_GBufferA, passData.gBufferAHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_HiZClosestTexture, passData.hiZTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.SRV_HiZFurthestTextureID, passData.hiZFurthestTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_HistoryRadiance, passData.twoPhase ? passData.historyNarrowHandle : passData.historyRadianceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, SSGIPassUtilityData.SRV_HistoryRadianceConfidenceID, passData.twoPhase ? passData.historyNarrowConfidenceHandle : passData.historyConfidenceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.RankingTileID, passData.rankingTile, TextureView.Whole(passData.rankingTile));
+                        cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.ScramblingTileID, passData.scramblingTile, TextureView.Whole(passData.scramblingTile));
+                        cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.OwenScrambledSobolID, passData.owenScrambledSobol, TextureView.Whole(passData.owenScrambledSobol));
+    #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        if (passData.captureRayHit)
+                        {
+                            cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_RayHit, passData.rayHitHandle);
+                        }
+    #endif
+                        TemporalColorSourcePass.BindTemporalColorView(cmdEncoder, shader, trace, passData.temporalColor);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, SSGIPassUtilityData.UAV_TraceRadianceID, passData.traceRadianceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, SSGIPassUtilityData.UAV_TraceRadianceConfidenceID, passData.traceConfidenceHandle);
+                        if (passData.captureDistance)
+                        {
+                            cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_HitDistance, passData.hitDistanceHandle);
+                        }
+                        cmdEncoder.DispatchCompute(shader, trace, tileCount.x, tileCount.y, 1);
                     }
-#endif
-                    BindSSGISurface(cmdEncoder, shader, trace, passData);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_GBufferA, passData.gBufferAHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_HiZClosestTexture, passData.hiZTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.SRV_HiZFurthestTextureID, passData.hiZFurthestTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_HistoryRadiance, passData.twoPhase ? passData.historyNarrowHandle : passData.historyRadianceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, SSGIPassUtilityData.SRV_HistoryRadianceConfidenceID, passData.twoPhase ? passData.historyNarrowConfidenceHandle : passData.historyConfidenceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.RankingTileID, passData.rankingTile, TextureView.Whole(passData.rankingTile));
-                    cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.ScramblingTileID, passData.scramblingTile, TextureView.Whole(passData.scramblingTile));
-                    cmdEncoder.SetComputeTextureParam(shader, trace, SSRPassUtilityData.OwenScrambledSobolID, passData.owenScrambledSobol, TextureView.Whole(passData.owenScrambledSobol));
-#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                    if (passData.captureRayHit)
-                    {
-                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_RayHit, passData.rayHitHandle);
-                    }
-#endif
-                    TemporalColorSourcePass.BindTemporalColorView(cmdEncoder, shader, trace, passData.temporalColor);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, SSGIPassUtilityData.UAV_TraceRadianceID, passData.traceRadianceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, SSGIPassUtilityData.UAV_TraceRadianceConfidenceID, passData.traceConfidenceHandle);
-                    if (passData.captureDistance)
-                    {
-                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_HitDistance, passData.hitDistanceHandle);
-                    }
-                    cmdEncoder.DispatchCompute(shader, trace, tileCount.x, tileCount.y, 1);
-                    cmdEncoder.EndSample(SSGIPassUtilityData.SSGITraceSampler);
 
                     int groupsX = passData.denoiseGroups.x;
                     int groupsY = passData.denoiseGroups.y;
@@ -407,7 +408,7 @@ namespace InfinityTech.Rendering.Pipeline
                     RGTextureHandle upsampleConfidenceHandle;
                     if (passData.twoPhase)
                     {
-                        DispatchSSGITemporal(cmdEncoder, shader, temporalKernel, SSGIPassUtilityData.SSGITemporal1Sampler,
+                        DispatchSSGITemporal(cmdEncoder, shader, temporalKernel, SSGIPassUtilityData.SSGITemporalWideSampler,
                             passData.traceRadianceHandle, passData.traceConfidenceHandle,
                             passData.historyRadianceHandle, passData.historyConfidenceHandle, passData.historyVarianceHandle,
                             passData.temporalHandle, passData.temporalConfidenceHandle, passData.pendingHistoryVarianceHandle,
@@ -419,7 +420,7 @@ namespace InfinityTech.Rendering.Pipeline
                             passData.pendingHistoryRadianceHandle, passData.pendingHistoryConfidenceHandle,
                             groupsX, groupsY, passData);
 
-                        DispatchSSGITemporal(cmdEncoder, shader, temporalKernel, SSGIPassUtilityData.SSGITemporal2Sampler,
+                        DispatchSSGITemporal(cmdEncoder, shader, temporalKernel, SSGIPassUtilityData.SSGITemporalNarrowSampler,
                             passData.pendingHistoryRadianceHandle, passData.pendingHistoryConfidenceHandle,
                             passData.historyNarrowHandle, passData.historyNarrowConfidenceHandle, passData.historyVarianceHandle,
                             passData.temporalNarrowHandle, passData.temporalNarrowConfidenceHandle, passData.spatialVarianceAHandle,
@@ -442,61 +443,63 @@ namespace InfinityTech.Rendering.Pipeline
                             groupsX, groupsY, passData);
 
                         int spatialKernel = passData.spatialKernel;
-                        cmdEncoder.BeginSample(SSGIPassUtilityData.SSGISpatialSampler);
-                        BindSSGISurface(cmdEncoder, shader, spatialKernel, passData);
-                        // Pass 0 (step 1) feeds the recurrent history directly; larger strides (2, 4, 8, 16) stay in pass-local scratch.
-                        for (int pass = 0; pass < SSGIPassUtilityData.SpatialPasses; ++pass)
+                        using (cmdEncoder.Profile(SSGIPassUtilityData.SSGISpatialSampler))
                         {
-                            RGTextureHandle inputColorHandle;
-                            RGTextureHandle inputConfidenceHandle;
-                            RGTextureHandle inputVarianceHandle;
-                            RGTextureHandle outputColorHandle;
-                            RGTextureHandle outputConfidenceHandle;
-                            RGTextureHandle outputVarianceHandle;
-                            if (pass == 0)
+                            BindSSGISurface(cmdEncoder, shader, spatialKernel, passData);
+                            // Pass 0 (step 1) feeds the recurrent history directly; larger strides (2, 4, 8, 16) stay in pass-local scratch.
+                            for (int pass = 0; pass < SSGIPassUtilityData.SpatialPasses; ++pass)
                             {
-                                inputColorHandle = passData.temporalHandle;
-                                inputConfidenceHandle = passData.temporalConfidenceHandle;
-                                inputVarianceHandle = passData.varianceHandle;
-                                outputColorHandle = passData.pendingHistoryRadianceHandle;
-                                outputConfidenceHandle = passData.pendingHistoryConfidenceHandle;
-                                outputVarianceHandle = passData.pendingHistoryVarianceHandle;
-                            }
-                            else
-                            {
-                                inputColorHandle = pass == 1 ? passData.pendingHistoryRadianceHandle : ((pass & 1) == 1 ? passData.filteredHandle : passData.spatialScratchHandle);
-                                inputConfidenceHandle = pass == 1 ? passData.pendingHistoryConfidenceHandle : ((pass & 1) == 1 ? passData.filteredConfidenceHandle : passData.spatialScratchConfidenceHandle);
-                                inputVarianceHandle = pass == 1 ? passData.pendingHistoryVarianceHandle : ((pass & 1) == 1 ? passData.spatialVarianceBHandle : passData.spatialVarianceAHandle);
-                                bool writeScratch = (pass & 1) == 1;
-                                outputColorHandle = writeScratch ? passData.spatialScratchHandle : passData.filteredHandle;
-                                outputConfidenceHandle = writeScratch ? passData.spatialScratchConfidenceHandle : passData.filteredConfidenceHandle;
-                                outputVarianceHandle = writeScratch ? passData.spatialVarianceAHandle : passData.spatialVarianceBHandle;
-                            }
+                                RGTextureHandle inputColorHandle;
+                                RGTextureHandle inputConfidenceHandle;
+                                RGTextureHandle inputVarianceHandle;
+                                RGTextureHandle outputColorHandle;
+                                RGTextureHandle outputConfidenceHandle;
+                                RGTextureHandle outputVarianceHandle;
+                                if (pass == 0)
+                                {
+                                    inputColorHandle = passData.temporalHandle;
+                                    inputConfidenceHandle = passData.temporalConfidenceHandle;
+                                    inputVarianceHandle = passData.varianceHandle;
+                                    outputColorHandle = passData.pendingHistoryRadianceHandle;
+                                    outputConfidenceHandle = passData.pendingHistoryConfidenceHandle;
+                                    outputVarianceHandle = passData.pendingHistoryVarianceHandle;
+                                }
+                                else
+                                {
+                                    inputColorHandle = pass == 1 ? passData.pendingHistoryRadianceHandle : ((pass & 1) == 1 ? passData.filteredHandle : passData.spatialScratchHandle);
+                                    inputConfidenceHandle = pass == 1 ? passData.pendingHistoryConfidenceHandle : ((pass & 1) == 1 ? passData.filteredConfidenceHandle : passData.spatialScratchConfidenceHandle);
+                                    inputVarianceHandle = pass == 1 ? passData.pendingHistoryVarianceHandle : ((pass & 1) == 1 ? passData.spatialVarianceBHandle : passData.spatialVarianceAHandle);
+                                    bool writeScratch = (pass & 1) == 1;
+                                    outputColorHandle = writeScratch ? passData.spatialScratchHandle : passData.filteredHandle;
+                                    outputConfidenceHandle = writeScratch ? passData.spatialScratchConfidenceHandle : passData.filteredConfidenceHandle;
+                                    outputVarianceHandle = writeScratch ? passData.spatialVarianceAHandle : passData.spatialVarianceBHandle;
+                                }
 
-                            cmdEncoder.SetComputeIntParam(shader, SSGIPassUtilityData.SSGI_SpatialStepID, 1 << pass);
-                            cmdEncoder.SetComputeTextureParam(shader, spatialKernel, PassShaderIDs.SRV_Temporal, inputColorHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, spatialKernel, SSGIPassUtilityData.SRV_TemporalConfidenceID, inputConfidenceHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, spatialKernel, PassShaderIDs.SRV_Variance, inputVarianceHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, spatialKernel, SSGIPassUtilityData.UAV_FilteredID, outputColorHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, spatialKernel, SSGIPassUtilityData.UAV_FilteredConfidenceID, outputConfidenceHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, spatialKernel, PassShaderIDs.UAV_Variance, outputVarianceHandle);
-                            cmdEncoder.DispatchCompute(shader, spatialKernel, groupsX, groupsY, 1);
+                                cmdEncoder.SetComputeIntParam(shader, SSGIPassUtilityData.SSGI_SpatialStepID, 1 << pass);
+                                cmdEncoder.SetComputeTextureParam(shader, spatialKernel, PassShaderIDs.SRV_Temporal, inputColorHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, spatialKernel, SSGIPassUtilityData.SRV_TemporalConfidenceID, inputConfidenceHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, spatialKernel, PassShaderIDs.SRV_Variance, inputVarianceHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, spatialKernel, SSGIPassUtilityData.UAV_FilteredID, outputColorHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, spatialKernel, SSGIPassUtilityData.UAV_FilteredConfidenceID, outputConfidenceHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, spatialKernel, PassShaderIDs.UAV_Variance, outputVarianceHandle);
+                                cmdEncoder.DispatchCompute(shader, spatialKernel, groupsX, groupsY, 1);
+                            }
                         }
-                        cmdEncoder.EndSample(SSGIPassUtilityData.SSGISpatialSampler);
 
                         upsampleInputHandle = passData.filteredHandle;
                         upsampleConfidenceHandle = passData.filteredConfidenceHandle;
                     }
 
-                    cmdEncoder.BeginSample(SSGIPassUtilityData.SSGIUpsampleSampler);
-                    int upsample = passData.upsampleKernel;
-                    BindSSGISurface(cmdEncoder, shader, upsample, passData);
-                    cmdEncoder.SetComputeTextureParam(shader, upsample, SSGIPassUtilityData.SRV_FilteredID, upsampleInputHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, upsample, SSGIPassUtilityData.SRV_FilteredConfidenceID, upsampleConfidenceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.UAV_Output, passData.outputHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, upsample, SSGIPassUtilityData.UAV_ConfidenceID, passData.outputConfidenceHandle);
-                    cmdEncoder.DispatchCompute(shader, upsample, passData.upsampleGroups.x, passData.upsampleGroups.y, 1);
-                    cmdEncoder.EndSample(SSGIPassUtilityData.SSGIUpsampleSampler);
+                    using (cmdEncoder.Profile(SSGIPassUtilityData.SSGIUpsampleSampler))
+                    {
+                        int upsample = passData.upsampleKernel;
+                        BindSSGISurface(cmdEncoder, shader, upsample, passData);
+                        cmdEncoder.SetComputeTextureParam(shader, upsample, SSGIPassUtilityData.SRV_FilteredID, upsampleInputHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, upsample, SSGIPassUtilityData.SRV_FilteredConfidenceID, upsampleConfidenceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.UAV_Output, passData.outputHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, upsample, SSGIPassUtilityData.UAV_ConfidenceID, passData.outputConfidenceHandle);
+                        cmdEncoder.DispatchCompute(shader, upsample, passData.upsampleGroups.x, passData.upsampleGroups.y, 1);
+                    }
                 });
             }
 
@@ -509,21 +512,22 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle outputHandle, RGTextureHandle outputConfidenceHandle, RGTextureHandle outputVarianceHandle,
             int groupsX, int groupsY, in SSGIPassData passData)
         {
-            cmdEncoder.BeginSample(marker);
-            BindSSGISurface(cmdEncoder, shader, kernel, passData);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_CurrentID, currentHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_CurrentConfidenceID, currentConfidenceHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_HistoryDepthTexture, passData.historyDepthHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_HistoryGBufferTextureB, passData.historyGBufferBHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_HistoryRadiance, historyHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_HistoryRadianceConfidenceID, historyConfidenceHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_HistoryVariance, historyVarianceHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.UAV_Temporal, outputHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.UAV_TemporalConfidenceID, outputConfidenceHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.UAV_Variance, outputVarianceHandle);
-            cmdEncoder.DispatchCompute(shader, kernel, groupsX, groupsY, 1);
-            cmdEncoder.EndSample(marker);
+            using (cmdEncoder.Profile(marker))
+            {
+                BindSSGISurface(cmdEncoder, shader, kernel, passData);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_CurrentID, currentHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_CurrentConfidenceID, currentConfidenceHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_HistoryDepthTexture, passData.historyDepthHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_HistoryGBufferTextureB, passData.historyGBufferBHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_HistoryRadiance, historyHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_HistoryRadianceConfidenceID, historyConfidenceHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_HistoryVariance, historyVarianceHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.UAV_Temporal, outputHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.UAV_TemporalConfidenceID, outputConfidenceHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.UAV_Variance, outputVarianceHandle);
+                cmdEncoder.DispatchCompute(shader, kernel, groupsX, groupsY, 1);
+            }
         }
 
         private static void DispatchSSGISpatialPoisson(in RGComputeEncoder cmdEncoder, ComputeShader shader, int kernel, ProfilingSampler marker, int spatialPass,
@@ -531,20 +535,21 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle outputHandle, RGTextureHandle outputConfidenceHandle,
             int groupsX, int groupsY, in SSGIPassData passData)
         {
-            cmdEncoder.BeginSample(marker);
-            BindSSGISurface(cmdEncoder, shader, kernel, passData);
-            cmdEncoder.SetComputeIntParam(shader, SSGIPassUtilityData.SSGI_SpatialPassID, spatialPass);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_Temporal, inputHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_TemporalConfidenceID, inputConfidenceHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_Variance, varianceHandle);
-            if (passData.hasAO)
+            using (cmdEncoder.Profile(marker))
             {
-                cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_OcclusionID, passData.occlusionHandle);
+                BindSSGISurface(cmdEncoder, shader, kernel, passData);
+                cmdEncoder.SetComputeIntParam(shader, SSGIPassUtilityData.SSGI_SpatialPassID, spatialPass);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_Temporal, inputHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_TemporalConfidenceID, inputConfidenceHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_Variance, varianceHandle);
+                if (passData.hasAO)
+                {
+                    cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.SRV_OcclusionID, passData.occlusionHandle);
+                }
+                cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.UAV_FilteredID, outputHandle);
+                cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.UAV_FilteredConfidenceID, outputConfidenceHandle);
+                cmdEncoder.DispatchCompute(shader, kernel, groupsX, groupsY, 1);
             }
-            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.UAV_FilteredID, outputHandle);
-            cmdEncoder.SetComputeTextureParam(shader, kernel, SSGIPassUtilityData.UAV_FilteredConfidenceID, outputConfidenceHandle);
-            cmdEncoder.DispatchCompute(shader, kernel, groupsX, groupsY, 1);
-            cmdEncoder.EndSample(marker);
         }
 
         // Depth and GBuffer inputs shared by every kernel that tests or reconstructs the surface.

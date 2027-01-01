@@ -252,7 +252,10 @@ namespace InfinityTech.Rendering.RenderGraph
         internal void SetBufferData(GraphicsBuffer buffer, Array data, int sourceIndex, int destinationIndex, int count) => commands.SetBufferData(buffer, data, sourceIndex, destinationIndex, count);
         internal void SetBufferData<T>(GraphicsBuffer buffer, Unity.Collections.NativeArray<T> data, int sourceIndex, int destinationIndex, int count) where T : struct
             => commands.SetBufferData(buffer, data, sourceIndex, destinationIndex, count);
-        internal void BeginSample(ProfilingSampler sampler) => sampler?.Begin(commands);
-        internal void EndSample(ProfilingSampler sampler) => sampler?.End(commands);
+        internal RGProfiles profiles => resources.profiles;
+        internal RGStageGroup Group(ProfilingSampler sampler) => new RGStageGroup(profiles, commands, sampler);
+        internal ProfilingScope Profile(ProfilingSampler sampler) => new ProfilingScope(commands, profiles.Stage(sampler));
+        internal void BeginSample(ProfilingSampler sampler) => profiles.Stage(sampler)?.Begin(commands);
+        internal void EndSample(ProfilingSampler sampler) => profiles.Stage(sampler)?.End(commands);
     }
 }

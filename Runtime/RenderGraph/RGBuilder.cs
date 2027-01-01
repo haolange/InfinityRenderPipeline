@@ -137,6 +137,8 @@ namespace InfinityTech.Rendering.RenderGraph
         public string debugLabel;
         private RGResourceFactory m_Resources;
         private readonly List<RGProfileScope> m_ProfileScopes = new List<RGProfileScope>(8);
+        internal RGProfiles profiles => m_Resources.profiles;
+        private ProfilingSampler currentFeature => m_OpenScopes.Count == 0 ? null : m_OpenScopes[m_OpenScopes.Count - 1].qualified;
         private readonly List<RGProfileScope> m_OpenScopes = new List<RGProfileScope>(4);
         private readonly List<RGNativePassGroup> m_NativeGroups = new List<RGNativePassGroup>(8);
         // Set by the owner of graph-level work that the core does not model, such as mesh draw lists.
@@ -411,7 +413,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 int[] releases = FlattenIndices(info.resourceReleaseList, offsets, scratch);
                 snapshot.passes.Add(new RGPassSnapshot
                 {
-                    name = pass.name, type = pass.passType, asyncCompute = info.enableAsyncCompute, culled = info.culled,
+                    name = pass.name, localName = pass.customSampler?.name, type = pass.passType, asyncCompute = info.enableAsyncCompute, culled = info.culled,
                     allowCulling = !info.hasSideEffect, waitsForPass = info.syncToPassIndex, signalsToPass = info.syncFromPassIndex,
                     graphicsFence = info.needGraphicsFence, segment = info.segment, mergeGroup = info.mergeGroup, subpass = info.subpass,
                     cullReason = info.cullReason, reads = reads, inputAttachments = inputAttachments,
@@ -545,7 +547,8 @@ namespace InfinityTech.Rendering.RenderGraph
             RGPass<T> pass = m_ObjectPool.Get<RGPass<T>>();
             pass.Clear();
             pass.Prepare(passType);
-            pass.name = PassName(profilerSampler);
+            pass.profile = profiles.Resolve(currentFeature, profilerSampler, pass: true);
+            pass.name = pass.profile?.name;
             pass.customSampler = profilerSampler;
             return pass;
         }
@@ -557,15 +560,13 @@ namespace InfinityTech.Rendering.RenderGraph
             NoteProfiledPass(pass);
         }
 
+        public RGProfilingScope Profile(ProfilingSampler sampler) => new RGProfilingScope(this, sampler);
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void BeginProfilingSampler(ProfilingSampler sampler) => BeginProfileRange(sampler);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void EndProfilingSampler(ProfilingSampler sampler) => EndProfileRange(sampler);
-
-        // A pass is named by its profiling sampler. ProfilingSampler.Get returns null in non-development players, which
-        // have no profiler; their passes record and execute the same, without a name.
-        private static string PassName(ProfilingSampler sampler) => sampler != null ? sampler.name : null;
 
         private void RegisterPass(IRGPass pass)
         {

@@ -38,7 +38,7 @@ namespace InfinityTech.Rendering.Pipeline
     internal static class VolumetricCloudPassUtilityData
     {
         internal static readonly int CBV_VolumetricCloudParametersID = Shader.PropertyToID("CBV_VolumetricCloudParameters");
-        internal static readonly ProfilingSampler VolCloudTraceSampler = new ProfilingSampler("VolCloud_Trace");
+        internal static readonly ProfilingSampler VolCloudTraceSampler = new ProfilingSampler("Trace");
         internal static readonly string TextureName = "VolumetricCloudTexture";
         internal static readonly string HistoryTextureName = "HistoryVolumetricCloud";
         internal static readonly int SRV_HistoryVolumetricCloudID = Shader.PropertyToID("SRV_HistoryVolumetricCloud");
@@ -120,7 +120,7 @@ namespace InfinityTech.Rendering.Pipeline
             AtmosphereParameter atmosphereParameter = context.atmosphere;
 
             {
-                RGComputePassHandle<VolumetricCloudPassData> passHandle = m_RGBuilder.AddComputePass<VolumetricCloudPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeVolumetricCloud));
+                RGComputePassHandle<VolumetricCloudPassData> passHandle = m_RGBuilder.AddComputePass<VolumetricCloudPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeVolumetricCloud));
                 ref VolumetricCloudPassData passData = ref passHandle.GetPassData();
                 passData.resolution = new int2(cloudWidth, cloudHeight);
                 passData.parametersHandle = passHandle.WriteConstants(new VolumetricCloudParameters
@@ -173,9 +173,10 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeTextureParam(shader, passData.cloudKernel.index, VolumetricCloudPassUtilityData.SRV_HistoryVolumetricCloudTransmittanceID, passData.historyTransmittanceHandle);
                     cmdEncoder.SetComputeTextureParam(shader, passData.cloudKernel.index, VolumetricCloudPassUtilityData.UAV_VolumetricCloudTextureID, passData.volumetricCloudTextureHandle);
                     cmdEncoder.SetComputeTextureParam(shader, passData.cloudKernel.index, VolumetricCloudPassUtilityData.UAV_VolumetricCloudTransmittanceID, passData.volumetricCloudTransmittanceHandle);
-                    cmdEncoder.BeginSample(VolumetricCloudPassUtilityData.VolCloudTraceSampler);
-                    cmdEncoder.DispatchCompute(shader, passData.cloudKernel.index, passData.cloudKernel.GroupsX(passData.resolution.x), passData.cloudKernel.GroupsY(passData.resolution.y), 1);
-                    cmdEncoder.EndSample(VolumetricCloudPassUtilityData.VolCloudTraceSampler);
+                    using (cmdEncoder.Profile(VolumetricCloudPassUtilityData.VolCloudTraceSampler))
+                    {
+                        cmdEncoder.DispatchCompute(shader, passData.cloudKernel.index, passData.cloudKernel.GroupsX(passData.resolution.x), passData.cloudKernel.GroupsY(passData.resolution.y), 1);
+                    }
                 });
             }
 

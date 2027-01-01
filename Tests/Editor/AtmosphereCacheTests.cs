@@ -55,6 +55,40 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.IsFalse(hit, "Abandoned new-key producer must not inherit earlier production state.");
         }
 
+        [Test]
+        public void ReplayKeepsCommittedHistoryAndRetriesPendingProduction()
+        {
+            bool ownsVolumes = !VolumeManager.instance.isInitialized;
+            if (ownsVolumes) VolumeManager.instance.Initialize(null, null);
+            try
+            {
+                using var state = new CameraFrameState(91, m_Pool);
+                var states = new Dictionary<int, CameraFrameState> { { 91, state } };
+                var shared = new IFrameTransaction[] { m_Shared };
+                var descriptor = MakeLut(8, 8, "ReplayHistory");
+                var key = ValidParameter();
+                foreach (var outcome in new[] { EFrameOutcome.Replay, EFrameOutcome.Replay, EFrameOutcome.Committed })
+                {
+                    m_Shared.BeginFrame();
+                    state.BeginFrame();
+                    m_Shared.ResolveShared(key, descriptor, descriptor, out _, out _, out bool hit);
+                    Assert.IsFalse(hit);
+                    m_Shared.MarkSharedProduced();
+                    state.historyCache.GetWriteTexture(123, descriptor);
+                    state.historyCache.MarkProduced(123);
+                    state.preparedThisRender = state.executeSucceeded = true;
+                    InfinityRenderPipelineBase.CompleteFrameTransaction(shared, states, outcome);
+                    Assert.IsFalse(state.requiresHistoryReset);
+                    Assert.IsFalse(state.preparedThisRender);
+                    Assert.AreEqual(outcome == EFrameOutcome.Committed ? 1 : 0, state.historyCache.TextureGeneration(123));
+                }
+            }
+            finally
+            {
+                if (ownsVolumes) VolumeManager.instance.Deinitialize();
+            }
+        }
+
         [TestCase(true, false, true, true)]
         [TestCase(false, true, true, true)]
         [TestCase(false, false, true, true)]
@@ -84,7 +118,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 m_Shared.BeginFrame();
                 m_Shared.ResolveShared(key, descriptor, descriptor, out _, out _, out _);
                 if (sharedProduced) m_Shared.MarkSharedProduced();
-                InfinityRenderPipelineBase.CompleteFrameTransaction(new IFrameTransaction[] { m_Shared }, states, submitted);
+                InfinityRenderPipelineBase.CompleteFrameTransaction(new IFrameTransaction[] { m_Shared }, states, submitted ? EFrameOutcome.Committed : EFrameOutcome.Failed);
                 for (int i = 0; i < 2; i++)
                 {
                     bool success = submitted && (i == 0 ? firstSuccess : secondSuccess);
@@ -112,7 +146,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             try
             {
                 var states = new Dictionary<int, CameraFrameState> { { 92, inactive } };
-                InfinityRenderPipelineBase.CompleteFrameTransaction(new IFrameTransaction[] { m_Shared }, states, false);
+                InfinityRenderPipelineBase.CompleteFrameTransaction(new IFrameTransaction[] { m_Shared }, states, EFrameOutcome.Failed);
                 Assert.IsFalse(inactive.requiresHistoryReset);
             }
             finally { inactive.Dispose(); if (ownsVolumes) VolumeManager.instance.Deinitialize(); }
