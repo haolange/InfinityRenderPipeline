@@ -51,7 +51,7 @@ No Vulkan runs recorded yet (no Vulkan column).
 | GBuffer, raster deferred and forward shading | Image 2026-11-27 `760e55a7` | Image 2026-12-06 | |
 | Decals: DBuffer, GBuffer and clustered | Image 2026-12-09 `a27ddee4` | Image 2026-12-06 | |
 | Light shapes, units and Inspector | Image 2026-11-25 | Tests, two failures | HDRP window comparison. Prefab partial Apply and Revert, reentrant Undo rollback, Undo of the first Scene handle edit. Half-ULP decoding of `RG16F` normals |
-| `InfinityAdditionalLightData` as the only light | Static | Static | The image of each light type is unchanged. `Tools/AssetUpgrade~` on the Example project, a second Apply without changes. `Tests/Editor/Fixtures/LightInspector.prefab` still holds the old fields |
+| `InfinityAdditionalLightData` as the only light | Static | Static | Per-light images; `Tools/AssetUpgrade~` idempotent Apply; `Tests/Editor/Fixtures/LightInspector.prefab` holds old fields |
 | Global Illumination: bake, solver, visibility, runtime transport, reflections | Image 2026-12-28 `83fa7462`: GI 259/259; five Standard payload 5 fixtures, Shadow Map; held occluder in Edit and Play | Image 2026-12-29 仅反射：`Scene_Spazon_Dynamic` 固定机位 A/B、SSR 开关对照、光场补偿与共墙 GPU 测试。其他项 Static | Hardware RT transport and owner matching, other checks in the GI log, explicit Graphics Settings migration |
 | Lightmapper delegate | Image 2026-10-23 | — | |
 | Light cookies and IES | Image 2026-11-15 `10d2360` | Tests | |
@@ -88,10 +88,10 @@ No Vulkan runs recorded yet (no Vulkan column).
 | Scene view upscaling | Image 2026-12-09 `49d1943a` | Image 2026-12-10 `0bbbf1e` | Gizmo occlusion and picking while upscaled, continuous resize, independent histories and previews, mip-bias appearance |
 | Scene view wireframe | Image 2026-12-10 `4337c4e` | Image 2026-12-10 `0bbbf1e` | |
 | Debug views and Rendering Debugger | Image 2026-11-26 | Image 2026-12-01, SSR and SSGI views only | |
-| Render Graph Viewer | Static (unified); Image 2026-10-23 | Tests (prior) | TODO(UNVERIFIED): unified viewer |
-| Material conversion | Image 2026-10-23 | Tests | Only part of the 17 converters run |
+| Render Graph Viewer | Static; Image 2026-10-23 | Image 2027-01-02 `44c8db48` | Non-DX12 unified viewer |
+| Material conversion | Image 2026-10-23 | Tests | Only part of 17 converters run |
 | Image regression tool | Image 2026-10-23 | Tests | Run since capture shaders moved |
-| Render graph | Static (Batches 1-5); Tests (prior) | Tests (prior); RenderDoc 2026-12-04 | Failed submit recovery, Metal memoryless, Play cull, Batches 1-5 TODO(UNVERIFIED) |
+| Render graph | Static (B1-5); Tests | Image 2027-01-02 `72c8f755`; RenderDoc 2026-12-04 | Failed submit, Metal memoryless, Play cull, B1-5 open below |
 
 ### Players
 
@@ -105,7 +105,7 @@ No Vulkan runs recorded yet (no Vulkan column).
 
 ## GPU time
 
-No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRecorder` returned zero for the pass markers in the Editor, and Windows was not measured.
+No per-feature GPU time: Metal reports whole encoders, `ProfilerRecorder` returned 0 in Editor, Windows unmeasured.
 
 | Frame | Metal, Apple M3 Max | Against | Method |
 |---|---|---|---|
@@ -113,12 +113,11 @@ No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRec
 
 ## Open across features
 
-- Batches 1-5 (`RGScope` rollback, `CameraViewContexts`/`CameraPreamblePass`, unified `RecordRG`/`CompileRG`/`ExecuteRG`/`SubmitFrame`, `RGDependencyGraph`/scheduler/async hoist, unified viewer/`RGDebugSession`/`DescribeCompiledGraph`): `Static` (`static_check.py` 0/0). Unity/dotnet absent here; `TODO(UNVERIFIED)`: `RefreshUnityEditor.ps1`+`consoleLogPath`; tests `RenderGraph*`, `CameraFrameStateTests`, `AtmosphereCacheTests`, `LightCookie*`, `ReflectionProbe*`, `DecalTextureArray*`, `RasterReflectionVolume*`, `ReflectionAndDecal*`, `MeshDrawListLifetimeTests`, `TemporalAndCameraStateTests`, `DependencyCompleteness_PerturbationModes_ProduceIdenticalGpuOutputs`; `infinity_cpu_markers_start` (Game, Game+Scene still/moving, multi-cam: `CompileRG`/`ExecuteRG`/`Frame.NativeSubmit`=1, 0 GC.Alloc); `CaptureUnityWindow.ps1`+Frame Debugger replay; async overlap. Audit: `ContactShadowPass`→`LightLoopInputs.Bind` sets unused `INFINITY_LIGHT_COOKIES`.
+- Batches 1-5 DX12 (Unity `6000.7.1f1`, RTX 5090, `Scene_Spazon_Dynamic`, 2027-01-02, `72c8f755`): `static_check.py` 0/0; 0 compile/shader/runtime errors; EditMode 270/270 (`RenderGraph*` 152/152 incl. `DependencyCompleteness_PerturbationModes_ProduceIdenticalGpuOutputs`, `DeclaredProducers_SitImmediatelyBeforeTheirOwnConsumerGroup`, `GpuLists_EachRecordTheirOwnProducer_BeforeTheirConsumer`, 5 regression tests; 9 suites 118/118); 5 probes `Inl_RecordRG`=`Inl_CompileRG`=`Inl_ExecuteRG`=`Frame.NativeSubmit`=1 (`Camera.ProcessLights`=2 dual-cam), `nativeSubmitAllocationsMean`=0, `frameAllocationsMean`=0/0/0 static & dual-cam; clean Game View. Round 3 `44c8db48`: Frame Debugger 186/186 replay, `InfinityRenderGraphViewer` (64 passes, 6 async, 42 reordered, 2 scopes, 35 seg, 278 deps, 234 res, 98176 KiB). Open (P8): Vulkan/Metal/D3D11; no PlayMode asm; side-by-side `SceneView` (shared tab); multi-cam capture (probe only); moving `frameAllocationsMean` `0.6/0.52/0.36`, `0.16/0.16/0.12` (64/96/160B `RGBuilder.UpdateResource` `List<int>` growth on `resourceCreateList`/`resourceReleaseList`); SSR/SSGI-vs-Shadow async A/B & non-async check; `Tools/TextureViews.py` lacks `encoding='utf-8'`; audit `ContactShadowPass`→`LightLoopInputs.Bind` unused `INFINITY_LIGHT_COOKIES`.
 - Static caster image check (Quality>Shadowmask, baked Mixed point): Static Shadow Caster & lightmapped caster both cast (`Light.lightShadowCasterMode`).
 - DXC, FXC and Vulkan compile checks (last DXC: 2026-12-06).
 - `test_static_check.py` on Windows: 5 path/symlink fails (2026-12-06).
 
 ## Out of scope
 
-Hardware ray tracing outside UnifiedRayTracing, depth of field, motion blur, other new post effects, XR, MSAA,
-and dynamic resolution scaling.
+Hardware RT outside UnifiedRayTracing, DoF, motion blur, other new post effects, XR, MSAA, DRS.
