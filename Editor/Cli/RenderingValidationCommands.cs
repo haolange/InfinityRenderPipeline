@@ -282,6 +282,43 @@ namespace InfinityTech.Rendering.Editor
             if (session != null && !session.Finished) return;
             StopCapturePump();
         }
+        [CliCommand("infinity_async_compute_override", "Get or set the non-serialized async-compute override for Play mode A/B profiling (empty = query, off/false = graphics only, on/true/default = pipeline default). Does not save assets.")]
+        public static object AsyncComputeOverride(string mode = "")
+        {
+            if (!string.IsNullOrEmpty(mode))
+            {
+                InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride = ParseAsyncComputeOverride(mode);
+            }
+            bool? current = InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride;
+            return new
+            {
+                asyncComputeOverride = FormatAsyncComputeOverride(current),
+                hardwareSupported = SystemInfo.supportsAsyncCompute,
+                effectiveEnabled = SystemInfo.supportsAsyncCompute && (current ?? true)
+            };
+        }
+
+        internal static bool? ParseAsyncComputeOverride(string mode)
+        {
+            string normalized = mode.Trim().ToLowerInvariant();
+            switch (normalized)
+            {
+                case "default":
+                case "auto":
+                    return null;
+                case "on":
+                case "true":
+                    return true;
+                case "off":
+                case "false":
+                    return false;
+                default:
+                    throw new ArgumentException($"Invalid asyncCompute override '{mode}'. Expected 'default', 'on', or 'off'.", nameof(mode));
+            }
+        }
+
+        internal static string FormatAsyncComputeOverride(bool? value) => !value.HasValue ? "default" : value.Value ? "on" : "off";
+
         private static void StopCapturePump()
         {
             EditorApplication.update -= Pump;

@@ -304,7 +304,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 return;
             }
             int[] order = m_DependencyGraph.Schedule(
-                m_PassList, m_PassCompileInfos, m_Resources, m_AsyncComputeSupported,
+                m_PassList, m_PassCompileInfos, m_Resources, EffectiveAsyncComputeSupported,
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 schedulingMode, schedulingSeed,
 #endif
@@ -451,7 +451,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
             m_PassCompileInfos.Resize(m_PassList.Count);
             for (int i = 0; i < m_PassCompileInfos.size; ++i)
-                m_PassCompileInfos[i].Reset(m_PassList[i], m_AsyncComputeSupported);
+                m_PassCompileInfos[i].Reset(m_PassList[i], EffectiveAsyncComputeSupported);
         }
 
         private void InitResourceInfoData(DynamicArray<RGResourceCompileInfo> resourceInfos, int count)

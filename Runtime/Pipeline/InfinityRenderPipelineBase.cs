@@ -400,6 +400,7 @@ namespace InfinityTech.Rendering.Pipeline
             // Unity keys native markers by name. Only a debugger-only replay may use local labels.
             renderContext.graph.profiles.localLabels = clock.replay && !UnityEngine.Profiling.Profiler.enabled
                 && !InfinityDebugDisplaySettings.current.timings.recordPassTimings;
+            renderContext.graph.asyncComputeOverride = InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride;
 #endif
             var frameContext = new FrameContext(scriptableRenderContext, clock);
             Exception firstCameraException = null;

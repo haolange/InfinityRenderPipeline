@@ -173,6 +173,11 @@ namespace InfinityTech.Rendering.RenderGraph
         internal static IRGExecutionObserver executionObserver;
         internal ERGSchedulingMode schedulingMode;
         internal uint schedulingSeed;
+        // Optional diagnostics override for async-compute A/B profiling; false disables async even when supported.
+        internal bool? asyncComputeOverride;
+        private bool EffectiveAsyncComputeSupported => m_AsyncComputeSupported && (asyncComputeOverride ?? true);
+#else
+        private bool EffectiveAsyncComputeSupported => m_AsyncComputeSupported;
 #endif
 
         private List<IRGPass> m_PassList = new List<IRGPass>(64);
@@ -626,7 +631,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 {
                     continue;
                 }
-                queue = m_AsyncComputeSupported && pass.enableAsyncCompute ? "AsyncCompute" : "Graphics";
+                queue = EffectiveAsyncComputeSupported && pass.enableAsyncCompute ? "AsyncCompute" : "Graphics";
                 return pass.name;
             }
             // A persistent import can be read without being produced again in this graph (for example,

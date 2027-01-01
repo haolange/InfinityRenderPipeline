@@ -26,6 +26,7 @@ namespace InfinityTech.Rendering.Editor
         public string outputDirectory;
         public string camera;
         public string meshBackend = "";
+        public string asyncCompute = "";
         public int warmupFrames = 300;
         public int sampleFrames = 300;
         public bool moveCamera = true;
@@ -102,6 +103,7 @@ namespace InfinityTech.Rendering.Editor
         private readonly bool m_PreviousRunInBackground;
         private readonly bool m_PreviousMeasurement;
         private readonly EMeshDrawBackendPolicy? m_PreviousBackend;
+        private readonly bool? m_PreviousAsyncComputeOverride;
         private readonly bool m_PreviousProfiler;
         private readonly bool m_PreviousProfilerEnabled;
         private readonly int m_PreviousProfilerMaxMem;
@@ -202,6 +204,7 @@ namespace InfinityTech.Rendering.Editor
             Application.runInBackground = true;
             m_PreviousMeasurement = PipelineFrameMeasurement.enabled;
             m_PreviousBackend = InfinityDebugDisplaySettings.current.mesh.backendOverride;
+            m_PreviousAsyncComputeOverride = InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride;
             m_PreviousProfiler = ProfilerDriver.enabled;
             m_PreviousProfilerEnabled = Profiler.enabled;
             m_PreviousProfilerMaxMem = Profiler.maxUsedMemory;
@@ -212,6 +215,10 @@ namespace InfinityTech.Rendering.Editor
                 if (!string.IsNullOrEmpty(request.meshBackend))
                 {
                     InfinityDebugDisplaySettings.current.mesh.backendOverride = (EMeshDrawBackendPolicy)Enum.Parse(typeof(EMeshDrawBackendPolicy), request.meshBackend);
+                }
+                if (!string.IsNullOrEmpty(request.asyncCompute))
+                {
+                    InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride = RenderingValidationCommands.ParseAsyncComputeOverride(request.asyncCompute);
                 }
                 m_ShadowScope = new SceneShadowOverrideScope(request.enableSceneMeshShadows);
                 PipelineFrameMeasurement.enabled = true;
@@ -562,6 +569,7 @@ namespace InfinityTech.Rendering.Editor
             Field("scene", m_Camera.gameObject.scene.path, text, true);
             Field("camera", m_Camera.name, text, true);
             Field("backend", string.IsNullOrEmpty(m_Request.meshBackend) ? "Asset" : m_Request.meshBackend, text, true);
+            Field("asyncCompute", RenderingValidationCommands.FormatAsyncComputeOverride(InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride), text, true);
             text.Append("  \"sampleFrames\": ").Append(m_Sampled.ToString(CultureInfo.InvariantCulture)).Append(",\n");
             text.Append("  \"parents\": [\n");
             for (int i = 0; i < s_ParentNames.Length; ++i)
@@ -772,6 +780,7 @@ namespace InfinityTech.Rendering.Editor
             if (InfinityDebugDisplaySettings.current != null)
             {
                 InfinityDebugDisplaySettings.current.mesh.backendOverride = m_PreviousBackend;
+                InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride = m_PreviousAsyncComputeOverride;
             }
             PipelineFrameMeasurement.enabled = m_PreviousMeasurement;
             Profiler.enableAllocationCallstacks = m_PreviousAllocationCallstacks;

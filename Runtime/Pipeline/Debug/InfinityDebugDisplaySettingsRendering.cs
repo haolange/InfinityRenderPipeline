@@ -9,6 +9,8 @@ namespace InfinityTech.Rendering.Pipeline
     public sealed class InfinityDebugDisplaySettingsRendering
     {
         public EDebugView debugView = EDebugView.None;
+        // Non-serialized diagnostics override for async-compute A/B profiling (null = default, false = force graphics queue).
+        public bool? asyncComputeOverride;
         // Feature state of the most recently configured camera (read-only display).
         public FrameFeatureSet lastFeatures;
         // Frame Settings of the most recently configured camera.
@@ -22,6 +24,7 @@ namespace InfinityTech.Rendering.Pipeline
         public void Reset()
         {
             debugView = EDebugView.None;
+            asyncComputeOverride = null;
             lastFeatures = null;
             hasFrameSettings = false;
             hasConfiguration = false;

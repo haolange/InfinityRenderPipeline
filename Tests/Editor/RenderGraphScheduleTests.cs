@@ -712,6 +712,143 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        [Test]
+        public void AsyncComputeOverride_False_DisablesHoisting_AndCannotForceUnsupportedAsync()
+        {
+            void AssertOrder(bool hardwareSupported, bool? overrideValue, bool expectAsync)
+            {
+                var graph = new RGBuilder("AsyncOverride", null, hardwareSupported)
+                {
+                    asyncComputeOverride = overrideValue
+                };
+                try
+                {
+                    RGTextureHandle depthHandle = graph.CreateTexture(DepthDesc("Depth"));
+                    RGTextureHandle shadowHandle = graph.CreateTexture(DepthDesc("ShadowMap"));
+                    RGTextureHandle ssrHandle = graph.CreateTexture(ColorDesc("SSR"));
+                    {
+                        RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterDepth"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                        passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                    }
+                    {
+                        RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterShadow"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.SetDepthStencilAttachment(shadowHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
+                        passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                    }
+                    {
+                        RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("ComputeSSR"));
+                        passHandle.EnablePassCulling(false);
+                        passHandle.EnableAsyncCompute(true);
+                        passHandle.ReadTexture(depthHandle);
+                        passHandle.WriteTexture(ssrHandle);
+                        passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                    }
+
+                    graph.GetTextureProducer(ssrHandle, out string queue);
+                    Assert.AreEqual(expectAsync ? "AsyncCompute" : "Graphics", queue);
+
+                    Compile(graph);
+                    int shadow = IndexOf(graph, "RasterShadow");
+                    int ssr = IndexOf(graph, "ComputeSSR");
+                    Assert.AreEqual(expectAsync, graph.CompiledPass(ssr).enableAsyncCompute);
+                    if (expectAsync)
+                    {
+                        Assert.Less(ssr, shadow);
+                    }
+                    else
+                    {
+                        Assert.Less(shadow, ssr);
+                    }
+                }
+                finally
+                {
+                    graph.Dispose();
+                }
+            }
+
+            AssertOrder(hardwareSupported: true, overrideValue: null, expectAsync: true);
+            AssertOrder(hardwareSupported: true, overrideValue: false, expectAsync: false);
+            AssertOrder(hardwareSupported: false, overrideValue: true, expectAsync: false);
+        }
+
+        [Test]
+        public void LightLoopInputs_IncludeCookiesFalse_OmitsCookieReadEdges()
+        {
+            var graph = new RGBuilder("LightLoopCookieGate", null, true);
+            try
+            {
+                RGBufferHandle zBinsHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "ZBins" });
+                RGBufferHandle tileMasksHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "TileMasks" });
+                RGBufferHandle cookiesHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "LightCookies" });
+                RGTextureHandle cookieAtlasHandle = graph.CreateTexture(ColorDesc("LightCookieAtlas"));
+
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("ProduceZBins"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.WriteBuffer(zBinsHandle);
+                    passHandle.WriteBuffer(tileMasksHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("ComputeLightCookies"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.WriteBuffer(cookiesHandle);
+                    passHandle.WriteTexture(cookieAtlasHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("ComputeContactShadow"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.EnableAsyncCompute(true);
+                    var lightLoopNoCookies = new LightLoopInputs
+                    {
+                        zBinsHandle = zBinsHandle,
+                        tileMasksHandle = tileMasksHandle,
+                        cookiesHandle = cookiesHandle,
+                        cookieAtlasHandle = cookieAtlasHandle,
+                        hasCookies = false,
+                        hasCookieAtlas = false
+                    };
+                    lightLoopNoCookies.Read(passHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("ComputeVolumetricFog"));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.EnableAsyncCompute(true);
+                    var lightLoopWithCookies = new LightLoopInputs
+                    {
+                        zBinsHandle = zBinsHandle,
+                        tileMasksHandle = tileMasksHandle,
+                        cookiesHandle = cookiesHandle,
+                        cookieAtlasHandle = cookieAtlasHandle,
+                        hasCookies = true,
+                        hasCookieAtlas = true
+                    };
+                    lightLoopWithCookies.Read(passHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+
+                Compile(graph);
+                int contact = IndexOf(graph, "ComputeContactShadow");
+                int fog = IndexOf(graph, "ComputeVolumetricFog");
+                IRGPass contactPass = graph.CompiledPass(contact).pass;
+                IRGPass fogPass = graph.CompiledPass(fog).pass;
+
+                Assert.AreEqual(2, contactPass.resourceReadLists[(int)ERGResourceType.Buffer].Count, "ContactShadow reads only ZBins and TileMasks.");
+                Assert.AreEqual(0, contactPass.resourceReadLists[(int)ERGResourceType.Texture].Count, "ContactShadow must not declare a LightCookieAtlas read.");
+                Assert.AreEqual(3, fogPass.resourceReadLists[(int)ERGResourceType.Buffer].Count, "VolumetricFog keeps ZBins, TileMasks, and LightCookies reads.");
+                Assert.AreEqual(1, fogPass.resourceReadLists[(int)ERGResourceType.Texture].Count, "VolumetricFog keeps its LightCookieAtlas read.");
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
         private static void AddComputeJob(RGBuilder graph, ComputeShader shader, string name,
             RGBufferHandle inputHandle, RGBufferHandle outputHandle, int value, bool async)
         {
