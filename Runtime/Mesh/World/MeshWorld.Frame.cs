@@ -14,8 +14,6 @@ namespace InfinityTech.Rendering.MeshPipeline
         // One cache per entry of the pass table, at the same index.
         private readonly List<MeshPassCache> m_PassCaches = new List<MeshPassCache>(16);
         private readonly MeshPassDesc[] m_Passes;
-        // Backend the owner requests for the current camera: a diagnostics override, then the Rendering Debugger, then the asset.
-        internal EMeshDrawBackendPolicy requestedBackend;
 
         internal MeshWorldGPU gpu => m_Gpu;
         internal ResourcePool resourcePool => m_ResourcePool;
@@ -105,15 +103,15 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         public void BeginCamera(Camera camera) => stats.BeginCamera(camera);
 
-        /// <summary>Backend for the draw lists of one pass; see <see cref="SelectBackend(EMeshSortKey)"/>.</summary>
-        internal EMeshDrawBackendPolicy SelectBackend(MeshPassId pass) => SelectBackend(m_Passes[pass.index].sortKey);
+        /// <summary>Backend for the draw lists of one pass; see <see cref="SelectBackend(EMeshSortKey, EMeshDrawBackendPolicy)"/>.</summary>
+        internal EMeshDrawBackendPolicy SelectBackend(MeshPassId pass, EMeshDrawBackendPolicy requestedBackend) => SelectBackend(m_Passes[pass.index].sortKey, requestedBackend);
 
         /// <summary>
         /// Backend for passes with one sort key. A translucent color key needs strict back-to-front order, which the GPU
         /// backend's atomic append does not keep, so those passes record on the CPU. Every other key follows the requested
         /// policy and device capability (P6: the choice changes cost, not the image).
         /// </summary>
-        internal EMeshDrawBackendPolicy SelectBackend(EMeshSortKey sortKey)
+        internal EMeshDrawBackendPolicy SelectBackend(EMeshSortKey sortKey, EMeshDrawBackendPolicy requestedBackend)
         {
             bool gpu = sortKey != EMeshSortKey.TranslucentColor && requestedBackend != EMeshDrawBackendPolicy.CPUDirect && m_GPUBackend.isSupported;
             return gpu ? EMeshDrawBackendPolicy.GPUIndirect : EMeshDrawBackendPolicy.CPUDirect;

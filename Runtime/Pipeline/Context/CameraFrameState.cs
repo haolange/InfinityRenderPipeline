@@ -92,6 +92,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal ScreenSpaceCameraState GetScreenSpaceState() => GetOrCreateExtension(ScreenSpaceCameraState.Key, ScreenSpaceCameraState.Factory);
         internal LightingCameraState GetLightingState() => GetOrCreateExtension(LightingCameraState.Key, LightingCameraState.Factory);
+        internal CameraViewContexts GetViewContexts() => GetOrCreateExtension(CameraViewContexts.Key, CameraViewContexts.Factory);
         internal AtmosphereCameraState GetAtmosphereState() => GetOrCreateExtension(AtmosphereCameraState.Key, AtmosphereCameraState.Factory);
         internal MeshMotionCameraState GetMeshMotionState() => GetOrCreateExtension(MeshMotionCameraState.Key, MeshMotionCameraState.Factory);
         internal TemporalCameraState GetTemporalState() => GetOrCreateExtension(TemporalCameraState.Key, TemporalCameraState.Factory);

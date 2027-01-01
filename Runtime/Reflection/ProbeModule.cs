@@ -22,18 +22,17 @@ namespace InfinityTech.Rendering.Reflection
     }
 
     /// <summary>
-    /// The reflection module of the scene world: probe extension table, raster reflection volume table, prefiltered probe
-    /// atlas, and per-camera clustered <see cref="ReflectionContext"/>. It is the only writer of a raster reflection
-    /// volume's renderer property block: for every camera it pins the volume's cube in the atlas and writes the volume's
-    /// record when it changed. A volume without a slot (no cube, probes disabled, atlas full) gets a record without a
-    /// slice, which the shader skips.
+    /// The reflection module of the scene world: probe extension table, raster reflection volume table, and prefiltered
+    /// probe atlas. Per-camera clustered <see cref="ReflectionContext"/> instances are owned per camera state. It is the
+    /// only writer of a raster reflection volume's renderer property block: for every camera it pins the volume's cube in
+    /// the atlas and writes the volume's record when it changed. A volume without a slot (no cube, probes disabled, atlas
+    /// full) gets a record without a slice, which the shader skips.
     /// </summary>
     internal sealed class ProbeModule : IDisposable
     {
         public readonly SceneTable<InfinityAdditionalReflectionProbeData> table = new SceneTable<InfinityAdditionalReflectionProbeData>();
         public readonly SceneTable<InfinityRasterReflectionVolume> rasterTable = new SceneTable<InfinityRasterReflectionVolume>();
         public readonly ReflectionProbeAtlas atlas;
-        public readonly ReflectionContext context;
 
         private sealed class VolumeState
         {
@@ -60,7 +59,6 @@ namespace InfinityTech.Rendering.Reflection
         public ProbeModule(ResourcePool resourcePool)
         {
             atlas = new ReflectionProbeAtlas(resourcePool);
-            context = new ReflectionContext();
         }
 
         public void Prepare()
@@ -244,7 +242,6 @@ namespace InfinityTech.Rendering.Reflection
 
         public void Dispose()
         {
-            context.Dispose();
             atlas.Dispose();
             m_Volumes.Clear();
         }

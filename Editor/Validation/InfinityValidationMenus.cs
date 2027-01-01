@@ -315,7 +315,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             builder.Append("playing=").Append(EditorApplication.isPlaying).AppendLine();
 
             InfinityRenderPipelineBase pipeline = RenderPipelineManager.currentPipeline as InfinityRenderPipelineBase;
-            if (pipeline == null || pipeline.renderContext == null || pipeline.renderContext.sceneWorld.lights.context == null)
+            if (pipeline == null || pipeline.renderContext == null)
             {
                 builder.Append("pipeline=null").AppendLine();
                 File.WriteAllText(path, builder.ToString());
@@ -323,7 +323,21 @@ namespace InfinityTech.Rendering.Editor.Validation
                 return;
             }
 
-            pipeline.renderContext.sceneWorld.lights.context.WriteValidationDump(builder);
+            int dumpedCameras = 0;
+            foreach (CameraFrameState state in pipeline.renderContext.cameras.states.Values)
+            {
+                if (!state.TryGetExtension(CameraViewContexts.Key, out CameraViewContexts viewContexts))
+                {
+                    continue;
+                }
+                builder.Append("camera=").Append(state.camera != null ? state.camera.name : state.cameraId.ToString()).AppendLine();
+                viewContexts.lights.WriteValidationDump(builder);
+                dumpedCameras++;
+            }
+            if (dumpedCameras == 0)
+            {
+                builder.Append("cameras=0").AppendLine();
+            }
             Light[] lights = UnityEngine.Object.FindObjectsByType<Light>();
             builder.Append("sceneLights=").Append(lights.Length).AppendLine();
             for (int i = 0; i < lights.Length; ++i)
@@ -364,8 +378,16 @@ namespace InfinityTech.Rendering.Editor.Validation
             MeshWorld world = renderContext.sceneWorld.meshes;
             builder.Append("worldDecalCount=").Append(renderContext.sceneWorld.decals.table.count).AppendLine();
             builder.Append("worldLights=").Append(renderContext.sceneWorld.lights.table.count).AppendLine();
-            builder.Append("directionalLights=").Append(renderContext.sceneWorld.lights.context.DirectionalLightCount).AppendLine();
-            builder.Append("localLights=").Append(renderContext.sceneWorld.lights.context.LocalLightCount).AppendLine();
+            foreach (CameraFrameState state in renderContext.cameras.states.Values)
+            {
+                if (!state.TryGetExtension(CameraViewContexts.Key, out CameraViewContexts viewContexts))
+                {
+                    continue;
+                }
+                builder.Append("camera=").Append(state.camera != null ? state.camera.name : state.cameraId.ToString())
+                    .Append(" directionalLights=").Append(viewContexts.lights.DirectionalLightCount)
+                    .Append(" localLights=").Append(viewContexts.lights.LocalLightCount).AppendLine();
+            }
             builder.Append("meshEntities=").Append(world.entityCount).AppendLine();
             builder.Append("meshElementSets=").Append(world.elementSetCount).AppendLine();
             builder.Append("meshSetElements=").Append(world.setElementCount).AppendLine();

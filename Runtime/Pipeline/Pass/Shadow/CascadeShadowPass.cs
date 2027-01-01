@@ -114,7 +114,7 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         continue;
                     }
-                    m_CascadeViewDescs[activeCount] = new MeshViewDesc(CameraCulling.Context(context.camera, shadowLightData, slice.splitData), default);
+                    m_CascadeViewDescs[activeCount] = new MeshViewDesc(CameraCulling.Context(context.camera, shadowLightData, slice.splitData), default, context.meshBackendPolicy);
                     m_ViewToCascade[activeCount] = cascade;
                     activeCount++;
                 }

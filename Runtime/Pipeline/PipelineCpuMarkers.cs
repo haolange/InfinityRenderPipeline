@@ -75,6 +75,5 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly ProfilerMarker s_ProcessLightResolveCookies = Define("ProcessLight.ResolveCookies");
         internal static readonly ProfilerMarker s_ProcessLightResolveProbes = Define("ProcessLight.ResolveProbes");
         internal static readonly ProfilerMarker s_ProcessLightContentFeatures = Define("ProcessLight.ContentFeatures");
-        internal static readonly ProfilerMarker s_ProcessLightExecuteCommandBuffer = Define("ProcessLight.ExecuteCommandBuffer");
     }
 }

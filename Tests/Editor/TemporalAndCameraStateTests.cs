@@ -62,12 +62,14 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
                 // Warm up typed extensions once, then verify steady-state O(1) lookup allocates zero bytes.
                 _ = state.GetLightingState();
+                _ = state.GetViewContexts();
                 _ = state.GetScreenSpaceState();
                 _ = state.GetTemporalState();
                 Recorder alloc = Recorder.Get("GC.Alloc");
                 alloc.enabled = true;
                 _ = state.GetOrCreateExtension(CountingCameraExtension.Key, CountingCameraExtension.Factory);
                 _ = state.GetLightingState();
+                _ = state.GetViewContexts();
                 _ = state.GetScreenSpaceState();
                 _ = state.GetTemporalState();
                 alloc.enabled = false;
@@ -78,6 +80,47 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally
             {
+                pool.Dispose();
+                if (ownsInit) manager.Deinitialize();
+            }
+        }
+
+        [Test]
+        public void CameraViewContexts_IsolatePerCamera_AndAggregateAndFlushRetiredBuffers()
+        {
+            VolumeManager manager = VolumeManager.instance;
+            bool ownsInit = !manager.isInitialized;
+            if (ownsInit) manager.Initialize(null, null);
+            var pool = new ResourcePool();
+            var stateA = new CameraFrameState(1001, pool);
+            var stateB = new CameraFrameState(1002, pool);
+            var states = new System.Collections.Generic.Dictionary<int, CameraFrameState>
+            {
+                { stateA.cameraId, stateA },
+                { stateB.cameraId, stateB }
+            };
+            try
+            {
+                CameraViewContexts viewA = stateA.GetViewContexts();
+                CameraViewContexts viewB = stateB.GetViewContexts();
+                Assert.AreNotSame(viewA.lights, viewB.lights);
+                Assert.AreNotSame(viewA.reflections, viewB.reflections);
+                Assert.AreNotSame(viewA.decals, viewB.decals);
+                Assert.AreNotSame(viewA.analyticShadows, viewB.analyticShadows);
+
+                viewA.lights.EnsureCapacity(4, 3, 6);
+                viewB.lights.EnsureCapacity(4, 3, 6);
+                Assert.AreEqual(8, PipelineDiagnostics.AggregateRetiredLightBufferCount(states));
+
+                stateA.FlushRetired(default);
+                Assert.AreEqual(4, PipelineDiagnostics.AggregateRetiredLightBufferCount(states));
+                stateB.FlushRetired(default);
+                Assert.AreEqual(0, PipelineDiagnostics.AggregateRetiredLightBufferCount(states));
+            }
+            finally
+            {
+                stateA.Dispose();
+                stateB.Dispose();
                 pool.Dispose();
                 if (ownsInit) manager.Deinitialize();
             }
