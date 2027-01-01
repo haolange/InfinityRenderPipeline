@@ -137,11 +137,19 @@ namespace InfinityTech.Rendering.RenderGraph
     internal class RGTexture : RGResource<TextureDescriptor, RTHandle>
     {
         internal bool hasExplicitDescriptor;
+        internal bool isBackbuffer;
+        internal bool hasPhysicalIdentity;
+        internal RenderTargetIdentifier physicalIdentity;
+        internal int physicalTextureIndex = -1;
 
         public override void Reset()
         {
             base.Reset();
             hasExplicitDescriptor = false;
+            isBackbuffer = false;
+            hasPhysicalIdentity = false;
+            physicalIdentity = default;
+            physicalTextureIndex = -1;
         }
 
         public override string GetName()
@@ -164,6 +172,7 @@ namespace InfinityTech.Rendering.RenderGraph
         private readonly Dictionary<RenderTargetIdentifier, int> m_ImportedTextures = new Dictionary<RenderTargetIdentifier, int>();
         private readonly List<RTHandle> m_Backbuffers = new List<RTHandle>(1);
         private int m_BackbufferCount;
+        private readonly List<int> m_BackbufferViewIndices = new List<int>(4);
         // Slot objects survive Clear with their generation, so a slot reused next frame cannot match a handle from the previous graph.
         private DynamicArray<IRGResource>[] m_Resources = new DynamicArray<IRGResource>[(int)ERGResourceType.Max];
 
@@ -301,6 +310,19 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         internal int GetResourceCount(int type) => m_Resources[type].size;
+
+        internal int GetPhysicalTextureIndex(int index)
+        {
+            RGTexture texture = (RGTexture)m_Resources[(int)ERGResourceType.Texture][index];
+            return texture.physicalTextureIndex >= 0 ? texture.physicalTextureIndex : index;
+        }
+
+        internal bool TryGetPhysicalTextureIdentity(int index, out RenderTargetIdentifier identity)
+        {
+            RGTexture texture = (RGTexture)m_Resources[(int)ERGResourceType.Texture][index];
+            identity = texture.physicalIdentity;
+            return texture.hasPhysicalIdentity;
+        }
 
         // RenderGraph Viewer: name, import state and a one-line size / format of a resource.
         internal void DescribeResource(int type, int index, out string name, out bool imported, out string description)
@@ -468,6 +490,9 @@ namespace InfinityTech.Rendering.RenderGraph
                 };
             }
             rdgTexture.imported = true;
+            rdgTexture.hasPhysicalIdentity = true;
+            rdgTexture.physicalIdentity = identity;
+            rdgTexture.physicalTextureIndex = newHandle;
             return TextureHandle(newHandle);
         }
 
@@ -479,30 +504,71 @@ namespace InfinityTech.Rendering.RenderGraph
             return referenceHandle;
         }
 
+        private static bool DescriptorMatchesIgnoreName(in TextureDescriptor current, in TextureDescriptor requested)
+        {
+            TextureDescriptor comparable = current;
+            comparable.name = requested.name;
+            return comparable.Equals(requested);
+        }
+
         private static void SetImportedTextureDescriptor(RGTexture resource, in TextureDescriptor descriptor)
         {
-            if (resource.hasExplicitDescriptor)
+            if (resource.hasExplicitDescriptor && !DescriptorMatchesIgnoreName(resource.descriptor, descriptor))
             {
-                var current = resource.descriptor;
-                var requested = descriptor;
-                current.name = requested.name;
-                if (!current.Equals(requested))
-                    throw new InvalidOperationException("The same imported texture cannot have conflicting logical views in one graph.");
+                throw new InvalidOperationException("The same imported texture cannot have conflicting logical views in one graph.");
             }
             resource.descriptor = descriptor;
             resource.hasExplicitDescriptor = true;
         }
 
+        private RGTextureHandle AddBackbufferView(in RenderTargetIdentifier backBuffer, in TextureDescriptor descriptor, RTHandle wrapper, int physicalTextureIndex)
+        {
+            int newHandle = AddNewResource((int)ERGResourceType.Texture, m_Resources[(int)ERGResourceType.Texture], out RGTexture texResource);
+            texResource.resource = wrapper;
+            texResource.descriptor = descriptor;
+            texResource.hasExplicitDescriptor = true;
+            texResource.imported = true;
+            texResource.isBackbuffer = true;
+            texResource.hasPhysicalIdentity = true;
+            texResource.physicalIdentity = backBuffer;
+            texResource.physicalTextureIndex = physicalTextureIndex >= 0 ? physicalTextureIndex : newHandle;
+            if (physicalTextureIndex < 0)
+            {
+                m_ImportedTextures.Add(backBuffer, newHandle);
+            }
+            m_BackbufferViewIndices.Add(newHandle);
+            return TextureHandle(newHandle);
+        }
+
         // The backbuffer has no owning RenderTexture, so it can only be bound as a RenderTargetIdentifier.
         // A wrapper is leased to one distinct identifier until the graph finishes recording commands.
+        // Distinct logical descriptors targeting the same physical backbuffer allocate distinct handles
+        // while sharing physicalIdentity/physicalTextureIndex for hazard and sync tracking.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal RGTextureHandle ImportBackbuffer(in RenderTargetIdentifier backBuffer, in TextureDescriptor descriptor)
         {
             if (m_ImportedTextures.TryGetValue(backBuffer, out int existing))
             {
-                RGTexture resource = GetTextureResource(TextureHandle(existing).handle);
-                SetImportedTextureDescriptor(resource, descriptor);
-                return TextureHandle(existing);
+                RGTexture existingTexture = (RGTexture)m_Resources[(int)ERGResourceType.Texture][existing];
+                if (!existingTexture.isBackbuffer)
+                {
+                    SetImportedTextureDescriptor(existingTexture, descriptor);
+                    return TextureHandle(existing);
+                }
+                if (DescriptorMatchesIgnoreName(existingTexture.descriptor, descriptor))
+                {
+                    return TextureHandle(existing);
+                }
+                for (int i = 0; i < m_BackbufferViewIndices.Count; ++i)
+                {
+                    int viewIndex = m_BackbufferViewIndices[i];
+                    RGTexture viewTexture = (RGTexture)m_Resources[(int)ERGResourceType.Texture][viewIndex];
+                    if (viewTexture.physicalIdentity.Equals(backBuffer) && DescriptorMatchesIgnoreName(viewTexture.descriptor, descriptor))
+                    {
+                        return TextureHandle(viewIndex);
+                    }
+                }
+                return AddBackbufferView(backBuffer, descriptor, existingTexture.resource, existing);
             }
             RTHandle wrapper;
             if (m_BackbufferCount == m_Backbuffers.Count)
@@ -517,13 +583,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
             ++m_BackbufferCount;
 
-            int newHandle = AddNewResource((int)ERGResourceType.Texture, m_Resources[(int)ERGResourceType.Texture], out RGTexture texResource);
-            m_ImportedTextures.Add(backBuffer, newHandle);
-            texResource.resource = wrapper;
-            texResource.descriptor = descriptor;
-            texResource.hasExplicitDescriptor = true;
-            texResource.imported = true;
-            return TextureHandle(newHandle);
+            return AddBackbufferView(backBuffer, descriptor, wrapper, -1);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -619,12 +679,84 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
+        internal void TruncateFrom(int bufferCount, int textureCount)
+        {
+            DynamicArray<IRGResource> buffers = m_Resources[(int)ERGResourceType.Buffer];
+            DynamicArray<IRGResource> textures = m_Resources[(int)ERGResourceType.Texture];
+            if (bufferCount < 0 || bufferCount > buffers.size)
+            {
+                throw new ArgumentOutOfRangeException(nameof(bufferCount), bufferCount, $"Buffer count {bufferCount} is outside [0, {buffers.size}].");
+            }
+            if (textureCount < 0 || textureCount > textures.size)
+            {
+                throw new ArgumentOutOfRangeException(nameof(textureCount), textureCount, $"Texture count {textureCount} is outside [0, {textures.size}].");
+            }
+            for (int i = buffers.size - 1; i >= bufferCount; --i)
+            {
+                RGBuffer buffer = (RGBuffer)buffers[i];
+                if (buffer.imported && buffer.resource != null)
+                {
+                    if (m_ImportedBuffers.TryGetValue(buffer.resource, out int registered) && registered == i)
+                    {
+                        m_ImportedBuffers.Remove(buffer.resource);
+                    }
+                }
+                else if (!buffer.imported && buffer.resource != null)
+                {
+                    m_RetiredBuffers.Add(new BufferHandle(buffer.poolLease, buffer.descriptor, buffer.resource));
+                    buffer.resource = null;
+                }
+                ReleaseRecording(buffer);
+                // Keep generation intact so handles from the discarded scope remain stale if this slot is reused.
+                buffer.Reset();
+            }
+            if (bufferCount < buffers.size)
+            {
+                buffers.Resize(bufferCount, true);
+            }
+
+            for (int i = textures.size - 1; i >= textureCount; --i)
+            {
+                RGTexture texture = (RGTexture)textures[i];
+                if (texture.imported && texture.hasPhysicalIdentity)
+                {
+                    if (m_ImportedTextures.TryGetValue(texture.physicalIdentity, out int registered) && registered == i)
+                    {
+                        m_ImportedTextures.Remove(texture.physicalIdentity);
+                    }
+                    if (texture.isBackbuffer && texture.physicalTextureIndex == i)
+                    {
+                        --m_BackbufferCount;
+                    }
+                }
+                else if (!texture.imported && texture.resource != null)
+                {
+                    m_RetiredTextures.Add(new TextureHandle(texture.poolLease, texture.descriptor, texture.resource));
+                    texture.resource = null;
+                }
+                ReleaseRecording(texture);
+                texture.Reset();
+            }
+            for (int i = m_BackbufferViewIndices.Count - 1; i >= 0; --i)
+            {
+                if (m_BackbufferViewIndices[i] >= textureCount)
+                {
+                    m_BackbufferViewIndices.RemoveAt(i);
+                }
+            }
+            if (textureCount < textures.size)
+            {
+                textures.Resize(textureCount, true);
+            }
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void Clear()
         {
             constants.Clear();
             m_ImportedBuffers.Clear();
             m_ImportedTextures.Clear();
+            m_BackbufferViewIndices.Clear();
             m_BackbufferCount = 0;
             // A failed graph may never reach compiled last-use releases. Preserve those allocations
             // outside the reusable pool until the enclosing frame has been submitted.
@@ -674,6 +806,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
             m_Backbuffers.Clear();
             m_BackbufferCount = 0;
+            m_BackbufferViewIndices.Clear();
 
             FlushRetired();
             constants.Dispose();

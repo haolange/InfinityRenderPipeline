@@ -57,6 +57,20 @@ namespace InfinityTech.Rendering.RenderGraph
         internal void Upload(CommandBuffer commands, GraphicsBuffer buffer, in RGConstantsHandle constantsHandle)
             => commands.SetBufferData(buffer, m_Units.AsArray(), constantsHandle.offset, 0, constantsHandle.units);
 
+        internal int Length => m_Units.Length;
+
+        internal void TruncateFrom(int unitCount)
+        {
+            if (unitCount < 0 || unitCount > m_Units.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(unitCount), unitCount, $"Constant unit count {unitCount} is outside [0, {m_Units.Length}].");
+            }
+            if (unitCount < m_Units.Length)
+            {
+                m_Units.Resize(unitCount, NativeArrayOptions.UninitializedMemory);
+            }
+        }
+
         internal void Clear() => m_Units.Clear();
 
         public void Dispose() => m_Units.Dispose();
