@@ -24,6 +24,104 @@ class StaticCheckTests(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text)
 
+    def test_profiling_cpu_marker_identity_and_recording(self):
+        self.write('Runtime/InfinityRenderPipeline.cs', '''
+ProfilerMarker state = Define("Camera.BeginState");
+ProfilerMarker duplicate = Define("Camera.BeginState");
+ProfilerMarker output = Define("Record.RecordCameraOutput");
+ProfilerMarker grid = Define("Scene.ScheduleGridBuild");
+using (PipelineCpuMarkers.s_RecordRasterDBuffer.Auto()) { pass.UploadDecalData(data); }
+using (PipelineCpuMarkers.s_RecordRasterDBuffer.Auto()) { pass.RasterDBuffer(context); }
+''')
+        out = []
+        static_check.check_profiling(str(self.repo), out)
+        self.assertEqual(3, len(out), out)
+
+    def test_profiling_checks_forwarded_ids_conditional_branches_and_declarations(self):
+        self.write('Runtime/Pass.cs', '''
+enum CustomSamplerId { ComputeFog, RasterDepth, CopyDepth, UploadMesh, Max }
+enum EFeatureProfileId { Atmosphere }
+void Record(CustomSamplerId id) {
+    graph.AddComputePass<Data>(PipelineProfiles.Get(id));
+}
+Record(CustomSamplerId.ComputeFog);
+graph.DeclareTransferPass<Data>(PipelineProfiles.Get(copy ? CustomSamplerId.CopyDepth : CustomSamplerId.UploadMesh));
+graph.AddRasterPass<Data>(PipelineProfiles.Get(CustomSamplerId.RasterDepth));
+graph.Profile(ProfilingSampler.Get(EFeatureProfileId.Atmosphere));
+encoder.Profile(new ProfilingSampler("TraceFog"));
+// graph.AddRasterPass<Data>(unknown);
+''')
+        out = []
+        static_check.check_profiling(str(self.repo), out)
+        self.assertEqual([], out)
+
+    def test_profiling_rejects_wrong_pass_kind_and_unresolved_names(self):
+        self.write('Runtime/Pass.cs', '''
+enum CustomSamplerId { RasterDepth, CopyDepth, TraceFog, ComputeFog_Trace }
+void Record(CustomSamplerId id) {
+    graph.AddComputePass<Data>(PipelineProfiles.Get(id));
+}
+Record(CustomSamplerId.RasterDepth);
+Record(CustomSamplerId.TraceFog);
+Record(CustomSamplerId.ComputeFog_Trace);
+graph.DeclareTransferPass<Data>(PipelineProfiles.Get(copy ? CustomSamplerId.CopyDepth : CustomSamplerId.RasterDepth));
+graph.AddRasterPass<Data>(unknown);
+''')
+        out = []
+        static_check.check_profiling(str(self.repo), out)
+        self.assertEqual(5, len(out), out)
+        self.assertTrue(all(row[1] == 'profiling' for row in out))
+
+    def test_profiling_validates_local_names_and_allows_scoped_reuse(self):
+        self.write('Runtime/PipelineProfiles.cs',
+                   'enum CustomSamplerId { ComputeLightingTrace, RasterLightingDepth, ComputeShading } '
+                   'enum EFeatureProfileId { Lighting } '
+                   'CustomSamplerId.ComputeLightingTrace => "ComputeTrace", '
+                   'CustomSamplerId.RasterLightingDepth => "ComputeDepth", ')
+        self.write('Runtime/Lighting.cs',
+                   'graph.Profile(ProfilingSampler.Get(EFeatureProfileId.Lighting)); '
+                   'graph.AddComputePass<Data>(PipelineProfiles.Get(CustomSamplerId.ComputeLightingTrace)); '
+                   'graph.AddRasterPass<Data>(PipelineProfiles.Get(CustomSamplerId.RasterLightingDepth)); '
+                   'new ProfilingSampler("Resolve");')
+        self.write('Runtime/Shading.cs',
+                   'graph.AddComputePass<Data>(PipelineProfiles.Get(CustomSamplerId.ComputeShading)); '
+                   'new ProfilingSampler("Resolve"); new ProfilingSampler("ShadingFilter");')
+        out = []
+        static_check.check_profiling(str(self.repo), out)
+        self.assertEqual(2, len(out), out)
+        self.assertIn('ComputeDepth', str(out))
+        self.assertIn('ShadingFilter', str(out))
+
+    def test_profiling_rejects_redundant_parent_and_sampler_bypass(self):
+        self.write('Runtime/Lighting.cs',
+                   'enum EFeatureProfileId { GlobalIllumination } '
+                   'enum CustomSamplerId { ComputeGlobalIlluminationScatter } '
+                   'graph.Profile(ProfilingSampler.Get(EFeatureProfileId.GlobalIllumination)); '
+                   'graph.AddComputePass<Data>(PipelineProfiles.Get(CustomSamplerId.ComputeGlobalIlluminationScatter)); '
+                   'graph.AddComputePass<Data>(ProfilingSampler.Get(CustomSamplerId.ComputeGlobalIlluminationScatter));')
+        out = []
+        static_check.check_profiling(str(self.repo), out)
+        self.assertEqual(2, len(out), out)
+        self.assertIn('repeats its feature', str(out))
+        self.assertIn('registered pass', str(out))
+
+    def test_profiling_separates_features_stages_and_command_scopes(self):
+        self.write('Runtime/Scope.cs', '''
+enum EFeatureProfileId { ComputeFog, FrameScope }
+graph.Profile(ProfilingSampler.Get(EFeatureProfileId.ComputeFog));
+graph.Profile(ProfilingSampler.Get(EFeatureProfileId.FrameScope));
+graph.Profile(ProfilingSampler.Get(CustomSamplerId.ComputeBloom));
+encoder.Profile(ProfilingSampler.Get(EFeatureProfileId.ComputeFog));
+encoder.Profile(new ProfilingSampler("AO_Trace"));
+cmd.BeginSample("FrameScope");
+new ProfilingScope(cmd, ProfilingSampler.Get(EPipelineProfileId.RecordRG));
+new ProfilingScope(cmd, ProfilingSampler.Get(EPipelineProfileId.UploadFrameUniforms));
+new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.RecordRG));
+''')
+        out = []
+        static_check.check_profiling(str(self.repo), out)
+        self.assertEqual(7, len(out), out)
+
     def test_custom_mesh_native_ownership_is_rejected(self):
         self.write('Runtime/Mesh/MeshComponent.cs', 'var source = GetComponent<Renderer>();')
         out = []

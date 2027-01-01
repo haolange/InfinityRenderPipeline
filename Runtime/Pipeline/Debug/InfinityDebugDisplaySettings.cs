@@ -184,15 +184,12 @@ namespace InfinityTech.Rendering.Pipeline
                 getter = () => state.timings.recordPassTimings,
                 setter = value => state.timings.recordPassTimings = value
             });
-            timingPanel.children.Add(new DebugUI.Value { displayName = "Total", getter = () => state.timings.DescribeTotal() });
+            timingPanel.children.Add(new DebugUI.Value { displayName = "Pass Sum", getter = () => state.timings.DescribeTotal() });
             var passList = new DebugUI.Foldout { displayName = "Passes", isHiddenCallback = () => !state.timings.recordPassTimings };
-            for (int i = 0; i < (int)CustomSamplerId.Max; i++)
+            state.timings.passAdded = sampler =>
             {
-                CustomSamplerId captured = (CustomSamplerId)i;
-                passList.children.Add(new DebugUI.Value { displayName = captured.ToString(), getter = () => state.timings.Describe(captured) });
-            }
-            foreach (var sampler in MeshDrawProfiling.passes)
                 passList.children.Add(new DebugUI.Value { displayName = sampler.name, getter = () => state.timings.Describe(sampler) });
+            };
             timingPanel.children.Add(passList);
 
             DebugUI.Panel mesh = DebugManager.instance.GetPanel("Infinity Mesh", true);

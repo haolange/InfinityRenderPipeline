@@ -63,7 +63,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (m_LightCookieAtlas.TakeUploads(out CookieUpload[] uploads, out int uploadCount))
             {
                 {
-                    RGComputePassHandle<LightCookiePassData> passHandle = m_RGBuilder.AddComputePass<LightCookiePassData>(ProfilingSampler.Get(CustomSamplerId.ComputeLightCookies));
+                    RGComputePassHandle<LightCookiePassData> passHandle = m_RGBuilder.AddComputePass<LightCookiePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeLightCookies));
                     ref LightCookiePassData passData = ref passHandle.GetPassData();
                     passData.copy2D = m_Resources.kernels.cookieCopy2D;
                     passData.cubeToOctahedral = m_Resources.kernels.cookieCubeToOctahedral;

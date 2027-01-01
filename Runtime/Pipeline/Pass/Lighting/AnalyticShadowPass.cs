@@ -72,11 +72,6 @@ namespace InfinityTech.Rendering.Pipeline
         }
     }
 
-    internal static class AnalyticShadowPassUtilityData
-    {
-        internal static readonly ProfilingSampler UploadSampler = new ProfilingSampler("UploadAnalyticShadowData");
-    }
-
     internal sealed class AnalyticShadowPass
     {
         private readonly RGBuilder m_RGBuilder;
@@ -103,7 +98,7 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
             RGTransferPassHandle<UploadAnalyticShadowDataPassData> passHandle =
-                m_RGBuilder.AddTransferPass<UploadAnalyticShadowDataPassData>(AnalyticShadowPassUtilityData.UploadSampler);
+                m_RGBuilder.AddTransferPass<UploadAnalyticShadowDataPassData>(PipelineProfiles.Get(CustomSamplerId.UploadAnalyticShadowData));
             passHandle.EnablePassCulling(false);
             ref UploadAnalyticShadowDataPassData passData = ref passHandle.GetPassData();
             passData.context = shadowContext;

@@ -35,7 +35,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGRendererListHandle rendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, InfinityPassIDs.RasterEmissivePass,
                 new RenderQueueRange(0, InfinityMeshPasses.OpaqueQueueMax), SortingCriteria.OptimizeStateChanges, PerObjectData.None, m_Settings.enableInstanceBatch));
 
-            RGRasterPassHandle<EmissivePassData> passHandle = m_RGBuilder.AddRasterPass<EmissivePassData>(ProfilingSampler.Get(CustomSamplerId.RasterEmissive));
+            RGRasterPassHandle<EmissivePassData> passHandle = m_RGBuilder.AddRasterPass<EmissivePassData>(PipelineProfiles.Get(CustomSamplerId.RasterEmissive));
             passHandle.SetColorAttachment(lightingTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
             passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
             ref EmissivePassData passData = ref passHandle.GetPassData();

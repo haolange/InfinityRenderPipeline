@@ -154,7 +154,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle momentsHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(momentKey, descriptor);
 
             {
-                RGComputePassHandle<ShadowMomentPassData> passHandle = m_RGBuilder.AddComputePass<ShadowMomentPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeShadowMoments));
+                RGComputePassHandle<ShadowMomentPassData> passHandle = m_RGBuilder.AddComputePass<ShadowMomentPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeShadowMoments));
                 ref ShadowMomentPassData passData = ref passHandle.GetPassData();
                 passData.fromDepth = m_Resources.kernels.momentFromDepth;
                 passData.blurH = m_Resources.kernels.momentBlurH;

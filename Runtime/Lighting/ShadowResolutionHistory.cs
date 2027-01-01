@@ -44,6 +44,7 @@ namespace InfinityTech.Rendering.LightPipeline
         {
             public readonly long serial;
             public readonly long previousSerial;
+            public bool readOnly => serial == 0;
 
             public Allocation(long serial, long previousSerial)
             {
@@ -73,9 +74,10 @@ namespace InfinityTech.Rendering.LightPipeline
 
         // Opens one allocation of the camera's local shadows, which CapUpgrade and CommitAssigned take. Every allocation opens
         // one, also one that grants no tile, so a tile from an earlier allocation never reads as held.
-        public Allocation BeginAllocation(ulong cameraId, int frame)
+        public Allocation BeginAllocation(ulong cameraId, int frame, bool readOnly = false)
         {
             m_Cameras.TryGetValue(cameraId, out CameraAllocation camera);
+            if (readOnly) return new Allocation(0, camera.serial);
             var allocation = new Allocation(++m_LastSerial, camera.serial);
             m_Cameras[cameraId] = new CameraAllocation { serial = allocation.serial, lastSeenFrame = frame };
             PruneIfDue(frame);
@@ -117,7 +119,8 @@ namespace InfinityTech.Rendering.LightPipeline
             int maxTile,
             int atlasResolution,
             double time,
-            int frame)
+            int frame,
+            bool readOnly = false)
         {
             minTile = ShadowAtlasLayout.PreviousPowerOfTwo(Mathf.Max(1, minTile));
             int effectiveMax = CapResolutionForFaceCount(maxTile, minTile, atlasResolution, faceCount);
@@ -126,6 +129,7 @@ namespace InfinityTech.Rendering.LightPipeline
             var key = (lightId, cameraId);
             if (!m_Entries.TryGetValue(key, out Entry entry))
             {
+                if (readOnly) return target;
                 m_Entries[key] = new Entry { resolution = target, changeTime = time, lastSeenFrame = frame };
                 PruneIfDue(frame);
                 return target;
@@ -147,6 +151,7 @@ namespace InfinityTech.Rendering.LightPipeline
                 }
             }
 
+            if (readOnly) return current;
             entry.resolution = current;
             m_Entries[key] = entry;
             PruneIfDue(frame);
@@ -173,6 +178,7 @@ namespace InfinityTech.Rendering.LightPipeline
         // differs from the one held, and a light that held no tile held 0.
         public void CommitAssigned(ulong lightId, ulong cameraId, in Allocation allocation, int resolution, double time, int frame)
         {
+            if (allocation.readOnly) return;
             var key = (lightId, cameraId);
             if (!m_Entries.TryGetValue(key, out Entry entry))
                 entry = new Entry { resolution = resolution, changeTime = time };

@@ -87,6 +87,32 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally{pool.Dispose();}
         }
+        [Test]
+        public void Pool_LiveLeasesDoNotEvictTheIdleWorkingSet()
+        {
+            var pool = new ResourcePool();
+            try
+            {
+                var live = pool.GetBuffer(new BufferDescriptor(128, 4));
+                var descriptor = new BufferDescriptor(64, 4);
+                var idle = pool.GetBuffer(descriptor);
+                pool.ReleaseBuffer(idle);
+                for (int i = 0; i < 4; ++i)
+                {
+                    pool.buffers.AfterSubmit(256, default);
+                }
+                var reused = pool.GetBuffer(descriptor);
+                Assert.AreSame(idle.buffer, reused.buffer);
+                Assert.AreEqual(0, pool.buffers.evictionCount);
+                pool.ReleaseBuffer(reused);
+                pool.ReleaseBuffer(live);
+            }
+            finally
+            {
+                pool.Dispose();
+            }
+        }
+
         [UnityTest]
         public IEnumerator Pool_EvictsOldestIdleAfterTwoEpochs_AndWaitsForFence()
         {

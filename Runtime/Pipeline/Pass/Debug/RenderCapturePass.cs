@@ -82,10 +82,6 @@ namespace InfinityTech.Rendering.Pipeline
             public int frame, sourceMip;
             public RectInt sourceRegion;
         }
-        private static readonly ProfilingSampler s_CaptureLightMaskSampler = new ProfilingSampler("ComputeCaptureLightMask");
-        private static readonly ProfilingSampler s_CaptureRadianceSampler = new ProfilingSampler("ComputeCaptureRadiance");
-        private static readonly ProfilingSampler s_CaptureDepthSampler = new ProfilingSampler("ComputeCaptureDepth");
-        private static readonly ProfilingSampler s_CaptureTransferSampler = new ProfilingSampler("CopyCaptureNormalFrame");
 
         internal void RecordLightingCapture(in ViewContext context)
         {
@@ -95,6 +91,7 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
             // Capture the final opaque lighting before the translucent passes draw into the scene color.
+            using var featureScope = m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.FrameCapture));
             RecordCaptureTransfer(context, session, "Lighting", context.sceneColor.opaque);
         }
 
@@ -102,7 +99,10 @@ namespace InfinityTech.Rendering.Pipeline
         {
             var session = RenderCaptureService.current;
             if (session != null && session.CaptureThisFrame && session.Captures(ECaptureBuffer.DeferredLighting))
+            {
+                using var featureScope = m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.FrameCapture));
                 RecordCaptureTransfer(context, session, "DeferredLighting", InfinityShaderIDs.LightingBuffer);
+            }
         }
 
         private struct CaptureLightMaskPassData
@@ -128,7 +128,7 @@ namespace InfinityTech.Rendering.Pipeline
             };
             var destination = m_RGBuilder.scoper.CreateAndRegisterTexture(id, descriptor);
             {
-                RGComputePassHandle<CaptureLightMaskPassData> passHandle = m_RGBuilder.AddComputePass<CaptureLightMaskPassData>(s_CaptureLightMaskSampler);
+                RGComputePassHandle<CaptureLightMaskPassData> passHandle = m_RGBuilder.AddComputePass<CaptureLightMaskPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeCaptureLightMask));
                 ref CaptureLightMaskPassData passData = ref passHandle.GetPassData();
                 passData.sourceHandle = passHandle.ReadBuffer(LightTileMaskPass.QueryLightLoop(m_RGBuilder, context).tileMasksHandle);
                 passData.destinationHandle = passHandle.WriteTexture(destination);
@@ -155,6 +155,7 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 return;
             }
+            using var featureScope = m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.FrameCapture));
             if (session.Captures(ECaptureBuffer.CascadeShadow))
             {
                 session.RecordShadowState(context.lights.ShadowAllocator);
@@ -334,7 +335,7 @@ namespace InfinityTech.Rendering.Pipeline
             descriptor.name = "CaptureDepthValues";
             RGTextureHandle destinationHandle = m_RGBuilder.CreateTexture(descriptor);
             {
-                RGComputePassHandle<CaptureDepthPassData> passHandle = m_RGBuilder.AddComputePass<CaptureDepthPassData>(s_CaptureDepthSampler);
+                RGComputePassHandle<CaptureDepthPassData> passHandle = m_RGBuilder.AddComputePass<CaptureDepthPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeCaptureDepth));
                 ref CaptureDepthPassData passData = ref passHandle.GetPassData();
                 passData.sourceHandle = passHandle.ReadTexture(sourceHandle);
                 passData.destinationHandle = passHandle.WriteTexture(destinationHandle);
@@ -382,7 +383,7 @@ namespace InfinityTech.Rendering.Pipeline
             descriptor.name = irradiance ? "CaptureIrradianceValues" : "CaptureRadianceValues";
             var destination = m_RGBuilder.CreateTexture(descriptor);
             {
-                RGComputePassHandle<CaptureSurfacePassData> passHandle = m_RGBuilder.AddComputePass<CaptureSurfacePassData>(s_CaptureRadianceSampler);
+                RGComputePassHandle<CaptureSurfacePassData> passHandle = m_RGBuilder.AddComputePass<CaptureSurfacePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeCaptureRadiance));
                 ref CaptureSurfacePassData passData = ref passHandle.GetPassData();
                 passData.sourceHandle = passHandle.ReadTexture(sourceHandle);
                 passData.destinationHandle = passHandle.WriteTexture(destination);
@@ -456,7 +457,7 @@ namespace InfinityTech.Rendering.Pipeline
             staging.evidence.sourceMip = sourceMip;
             RGTextureHandle destinationHandle = m_RGBuilder.ImportTexture(staging.handle);
             {
-                RGTransferPassHandle<CaptureTransferPassData> passHandle = m_RGBuilder.AddTransferPass<CaptureTransferPassData>(s_CaptureTransferSampler);
+                RGTransferPassHandle<CaptureTransferPassData> passHandle = m_RGBuilder.AddTransferPass<CaptureTransferPassData>(PipelineProfiles.Get(CustomSamplerId.CopyCaptureNormalFrame));
                 passHandle.EnablePassCulling(false);
                 ref CaptureTransferPassData data = ref passHandle.GetPassData();
                 data.sourceHandle = passHandle.ReadTexture(sourceHandle);

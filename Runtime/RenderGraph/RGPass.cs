@@ -42,8 +42,8 @@ namespace InfinityTech.Rendering.RenderGraph
     // Graph-wide diagnostics hook: told when each pass has recorded its commands and when its segment was queued.
     internal interface IRGExecutionObserver
     {
-        void PassRecorded(string passName);
-        void PassQueued(string passName);
+        void PassRecorded(IRGPass pass);
+        void PassQueued(IRGPass pass);
     }
 #endif
 
@@ -56,6 +56,7 @@ namespace InfinityTech.Rendering.RenderGraph
         public int declarationIndex;
         public string name;
         public ProfilingSampler customSampler;
+        internal ProfilingSampler profile;
         internal IRGPassQueueObserver queueObserver;
         internal bool importedWritesAreSideEffects = true;
 
@@ -255,6 +256,7 @@ namespace InfinityTech.Rendering.RenderGraph
             scopeId = 0;
             declarationIndex = -1;
             customSampler = null;
+            profile = null;
             queueObserver = null;
             importedWritesAreSideEffects = true;
             constants.Clear();

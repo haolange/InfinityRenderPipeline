@@ -36,11 +36,11 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal static class PostProcessingPassUtilityData
     {
-        internal static readonly ProfilingSampler ExposureClearSampler = new ProfilingSampler("ExposureClear");
-        internal static readonly ProfilingSampler ExposureHistogramSampler = new ProfilingSampler("ExposureHistogram");
-        internal static readonly ProfilingSampler ExposureReduceSampler = new ProfilingSampler("ExposureReduce");
-        internal static readonly ProfilingSampler BloomDownsampleSampler = new ProfilingSampler("BloomDownsample");
-        internal static readonly ProfilingSampler BloomUpsampleSampler = new ProfilingSampler("BloomUpsample");
+        internal static readonly ProfilingSampler ExposureClearSampler = new ProfilingSampler("Clear");
+        internal static readonly ProfilingSampler ExposureHistogramSampler = new ProfilingSampler("Histogram");
+        internal static readonly ProfilingSampler ExposureReduceSampler = new ProfilingSampler("Reduce");
+        internal static readonly ProfilingSampler BloomDownsampleSampler = new ProfilingSampler("Downsample");
+        internal static readonly ProfilingSampler BloomUpsampleSampler = new ProfilingSampler("Upsample");
         internal static readonly string TextureName = "PostProcessTexture";
         internal static readonly string BloomTextureName = "BloomTexture";
         internal static readonly string ExposureEVName = "ExposureEV";
@@ -216,7 +216,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             RGTextureHandle exposureEVHandle;
-            using (new RGProfilingScope(m_RGBuilder, ProfilingSampler.Get(CustomSamplerId.PostProcessing)))
+            using (m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.PostProcessing)))
             {
                 if (volumes.recordAutoExposure)
                 {
@@ -317,7 +317,7 @@ namespace InfinityTech.Rendering.Pipeline
             float adapt = 1.0f - math.exp(-volumes.adaptSpeed * dt);
 
             {
-                RGComputePassHandle<ExposurePassData> passHandle = m_RGBuilder.AddComputePass<ExposurePassData>(ProfilingSampler.Get(CustomSamplerId.ComputeExposure));
+                RGComputePassHandle<ExposurePassData> passHandle = m_RGBuilder.AddComputePass<ExposurePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeExposure));
                 ref ExposurePassData passData = ref passHandle.GetPassData();
                 passData.exposureClear = m_Resources.kernels.exposureClear;
                 passData.exposureHistogram = m_Resources.kernels.exposureHistogram;
@@ -348,23 +348,26 @@ namespace InfinityTech.Rendering.Pipeline
                     ComputeShader shader = passData.postProcessingShader;
                     cmdEncoder.SetComputeConstantBufferParam(shader, PostProcessingPassUtilityData.CBV_ExposureParametersID, passData.parametersHandle);
 
-                    cmdEncoder.BeginSample(PostProcessingPassUtilityData.ExposureClearSampler);
-                    cmdEncoder.SetComputeBufferParam(shader, passData.exposureClear.index, PostProcessingPassUtilityData.UAV_ExposureHistogramID, passData.histogramHandle);
-                    cmdEncoder.DispatchCompute(shader, passData.exposureClear.index, 4, 1, 1);
-                    cmdEncoder.EndSample(PostProcessingPassUtilityData.ExposureClearSampler);
+                    using (cmdEncoder.Profile(PostProcessingPassUtilityData.ExposureClearSampler))
+                    {
+                        cmdEncoder.SetComputeBufferParam(shader, passData.exposureClear.index, PostProcessingPassUtilityData.UAV_ExposureHistogramID, passData.histogramHandle);
+                        cmdEncoder.DispatchCompute(shader, passData.exposureClear.index, 4, 1, 1);
+                    }
 
-                    cmdEncoder.BeginSample(PostProcessingPassUtilityData.ExposureHistogramSampler);
-                    cmdEncoder.SetComputeTextureParam(shader, passData.exposureHistogram.index, PassShaderIDs.SRV_SceneColorTexture, passData.sceneColorTextureHandle);
-                    cmdEncoder.SetComputeBufferParam(shader, passData.exposureHistogram.index, PostProcessingPassUtilityData.UAV_ExposureHistogramID, passData.histogramHandle);
-                    cmdEncoder.DispatchCompute(shader, passData.exposureHistogram.index, passData.exposureHistogram.GroupsX(passData.resolution.x), passData.exposureHistogram.GroupsY(passData.resolution.y), 1);
-                    cmdEncoder.EndSample(PostProcessingPassUtilityData.ExposureHistogramSampler);
+                    using (cmdEncoder.Profile(PostProcessingPassUtilityData.ExposureHistogramSampler))
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, passData.exposureHistogram.index, PassShaderIDs.SRV_SceneColorTexture, passData.sceneColorTextureHandle);
+                        cmdEncoder.SetComputeBufferParam(shader, passData.exposureHistogram.index, PostProcessingPassUtilityData.UAV_ExposureHistogramID, passData.histogramHandle);
+                        cmdEncoder.DispatchCompute(shader, passData.exposureHistogram.index, passData.exposureHistogram.GroupsX(passData.resolution.x), passData.exposureHistogram.GroupsY(passData.resolution.y), 1);
+                    }
 
-                    cmdEncoder.BeginSample(PostProcessingPassUtilityData.ExposureReduceSampler);
-                    cmdEncoder.SetComputeBufferParam(shader, passData.exposureReduce.index, PostProcessingPassUtilityData.UAV_ExposureHistogramID, passData.histogramHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, passData.exposureReduce.index, PostProcessingPassUtilityData.SRV_ExposureHistoryEVID, passData.exposureHistoryHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, passData.exposureReduce.index, PostProcessingPassUtilityData.UAV_ExposureEVID, passData.exposureEVHandle);
-                    cmdEncoder.DispatchCompute(shader, passData.exposureReduce.index, 1, 1, 1);
-                    cmdEncoder.EndSample(PostProcessingPassUtilityData.ExposureReduceSampler);
+                    using (cmdEncoder.Profile(PostProcessingPassUtilityData.ExposureReduceSampler))
+                    {
+                        cmdEncoder.SetComputeBufferParam(shader, passData.exposureReduce.index, PostProcessingPassUtilityData.UAV_ExposureHistogramID, passData.histogramHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, passData.exposureReduce.index, PostProcessingPassUtilityData.SRV_ExposureHistoryEVID, passData.exposureHistoryHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, passData.exposureReduce.index, PostProcessingPassUtilityData.UAV_ExposureEVID, passData.exposureEVHandle);
+                        cmdEncoder.DispatchCompute(shader, passData.exposureReduce.index, 1, 1, 1);
+                    }
                 });
             }
 
@@ -375,7 +378,7 @@ namespace InfinityTech.Rendering.Pipeline
         private void ComputeBloom(in ViewContext context, in RGTextureHandle sceneColorTextureHandle, in RGTextureHandle bloomTextureHandle, in RGTextureHandle exposureEVHandle, in PostVolumeState volumes)
         {
             {
-                RGComputePassHandle<BloomPassData> passHandle = m_RGBuilder.AddComputePass<BloomPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeBloom));
+                RGComputePassHandle<BloomPassData> passHandle = m_RGBuilder.AddComputePass<BloomPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeBloom));
                 ref BloomPassData passData = ref passHandle.GetPassData();
                 passData.bloomDownsample = m_Resources.kernels.bloomDownsample;
                 passData.bloomUpsample = m_Resources.kernels.bloomUpsample;
@@ -402,43 +405,45 @@ namespace InfinityTech.Rendering.Pipeline
                     int bloomHeight = Mathf.Max(1, passData.resolution.y >> 1);
                     int numBloomMips = Mathf.Min(PostProcessingPassUtilityData.MaxBloomMips, (int)math.floor(math.log2(math.max(bloomWidth, bloomHeight))));
 
-                    cmdEncoder.BeginSample(PostProcessingPassUtilityData.BloomDownsampleSampler);
-                    cmdEncoder.SetComputeVectorParam(passData.postProcessingShader, PostProcessingPassUtilityData.BloomMipSizeID, new Vector4(bloomWidth, bloomHeight, 1.0f / bloomWidth, 1.0f / bloomHeight));
-                    cmdEncoder.SetComputeFloatParam(passData.postProcessingShader, PostProcessingPassUtilityData.PP_BloomPrefilterID, 1.0f);
-                    cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomDownsample.index, PostProcessingPassUtilityData.SRV_BloomSourceID, passData.sceneColorTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomDownsample.index, PostProcessingPassUtilityData.UAV_BloomTargetID, passData.bloomTextureHandle, 0);
-                    cmdEncoder.DispatchCompute(passData.postProcessingShader, passData.bloomDownsample.index, passData.bloomDownsample.GroupsX(bloomWidth), passData.bloomDownsample.GroupsY(bloomHeight), 1);
-
-                    cmdEncoder.SetComputeFloatParam(passData.postProcessingShader, PostProcessingPassUtilityData.PP_BloomPrefilterID, 0.0f);
-                    int prevWidth = bloomWidth;
-                    int prevHeight = bloomHeight;
-                    for (int mip = 1; mip < numBloomMips; ++mip)
+                    using (cmdEncoder.Profile(PostProcessingPassUtilityData.BloomDownsampleSampler))
                     {
-                        int mipWidth = Mathf.Max(1, prevWidth >> 1);
-                        int mipHeight = Mathf.Max(1, prevHeight >> 1);
+                        cmdEncoder.SetComputeVectorParam(passData.postProcessingShader, PostProcessingPassUtilityData.BloomMipSizeID, new Vector4(bloomWidth, bloomHeight, 1.0f / bloomWidth, 1.0f / bloomHeight));
+                        cmdEncoder.SetComputeFloatParam(passData.postProcessingShader, PostProcessingPassUtilityData.PP_BloomPrefilterID, 1.0f);
+                        cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomDownsample.index, PostProcessingPassUtilityData.SRV_BloomSourceID, passData.sceneColorTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomDownsample.index, PostProcessingPassUtilityData.UAV_BloomTargetID, passData.bloomTextureHandle, 0);
+                        cmdEncoder.DispatchCompute(passData.postProcessingShader, passData.bloomDownsample.index, passData.bloomDownsample.GroupsX(bloomWidth), passData.bloomDownsample.GroupsY(bloomHeight), 1);
 
-                        cmdEncoder.SetComputeVectorParam(passData.postProcessingShader, PostProcessingPassUtilityData.BloomMipSizeID, new Vector4(mipWidth, mipHeight, 1.0f / mipWidth, 1.0f / mipHeight));
-                        cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomDownsample.index, PostProcessingPassUtilityData.SRV_BloomSourceID, passData.bloomTextureHandle, mip - 1);
-                        cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomDownsample.index, PostProcessingPassUtilityData.UAV_BloomTargetID, passData.bloomTextureHandle, mip);
-                        cmdEncoder.DispatchCompute(passData.postProcessingShader, passData.bloomDownsample.index, passData.bloomDownsample.GroupsX(mipWidth), passData.bloomDownsample.GroupsY(mipHeight), 1);
+                        cmdEncoder.SetComputeFloatParam(passData.postProcessingShader, PostProcessingPassUtilityData.PP_BloomPrefilterID, 0.0f);
+                        int prevWidth = bloomWidth;
+                        int prevHeight = bloomHeight;
+                        for (int mip = 1; mip < numBloomMips; ++mip)
+                        {
+                            int mipWidth = Mathf.Max(1, prevWidth >> 1);
+                            int mipHeight = Mathf.Max(1, prevHeight >> 1);
 
-                        prevWidth = mipWidth;
-                        prevHeight = mipHeight;
+                            cmdEncoder.SetComputeVectorParam(passData.postProcessingShader, PostProcessingPassUtilityData.BloomMipSizeID, new Vector4(mipWidth, mipHeight, 1.0f / mipWidth, 1.0f / mipHeight));
+                            cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomDownsample.index, PostProcessingPassUtilityData.SRV_BloomSourceID, passData.bloomTextureHandle, mip - 1);
+                            cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomDownsample.index, PostProcessingPassUtilityData.UAV_BloomTargetID, passData.bloomTextureHandle, mip);
+                            cmdEncoder.DispatchCompute(passData.postProcessingShader, passData.bloomDownsample.index, passData.bloomDownsample.GroupsX(mipWidth), passData.bloomDownsample.GroupsY(mipHeight), 1);
+
+                            prevWidth = mipWidth;
+                            prevHeight = mipHeight;
+                        }
                     }
-                    cmdEncoder.EndSample(PostProcessingPassUtilityData.BloomDownsampleSampler);
 
-                    cmdEncoder.BeginSample(PostProcessingPassUtilityData.BloomUpsampleSampler);
-                    for (int mip = numBloomMips - 2; mip >= 0; --mip)
+                    using (cmdEncoder.Profile(PostProcessingPassUtilityData.BloomUpsampleSampler))
                     {
-                        int mipWidth = Mathf.Max(1, bloomWidth >> mip);
-                        int mipHeight = Mathf.Max(1, bloomHeight >> mip);
+                        for (int mip = numBloomMips - 2; mip >= 0; --mip)
+                        {
+                            int mipWidth = Mathf.Max(1, bloomWidth >> mip);
+                            int mipHeight = Mathf.Max(1, bloomHeight >> mip);
 
-                        cmdEncoder.SetComputeVectorParam(passData.postProcessingShader, PostProcessingPassUtilityData.BloomMipSizeID, new Vector4(mipWidth, mipHeight, 1.0f / mipWidth, 1.0f / mipHeight));
-                        cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomUpsample.index, PostProcessingPassUtilityData.SRV_BloomSourceID, passData.bloomTextureHandle, mip + 1);
-                        cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomUpsample.index, PostProcessingPassUtilityData.UAV_BloomTargetID, passData.bloomTextureHandle, mip);
-                        cmdEncoder.DispatchCompute(passData.postProcessingShader, passData.bloomUpsample.index, passData.bloomUpsample.GroupsX(mipWidth), passData.bloomUpsample.GroupsY(mipHeight), 1);
+                            cmdEncoder.SetComputeVectorParam(passData.postProcessingShader, PostProcessingPassUtilityData.BloomMipSizeID, new Vector4(mipWidth, mipHeight, 1.0f / mipWidth, 1.0f / mipHeight));
+                            cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomUpsample.index, PostProcessingPassUtilityData.SRV_BloomSourceID, passData.bloomTextureHandle, mip + 1);
+                            cmdEncoder.SetComputeTextureParam(passData.postProcessingShader, passData.bloomUpsample.index, PostProcessingPassUtilityData.UAV_BloomTargetID, passData.bloomTextureHandle, mip);
+                            cmdEncoder.DispatchCompute(passData.postProcessingShader, passData.bloomUpsample.index, passData.bloomUpsample.GroupsX(mipWidth), passData.bloomUpsample.GroupsY(mipHeight), 1);
+                        }
                     }
-                    cmdEncoder.EndSample(PostProcessingPassUtilityData.BloomUpsampleSampler);
                 });
             }
         }
@@ -447,7 +452,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             var sampler = finalTarget ? CustomSamplerId.RasterFinalOutput : CustomSamplerId.RasterPostCombine;
             {
-                RGRasterPassHandle<PostCombinePassData> passHandle = m_RGBuilder.AddRasterPass<PostCombinePassData>(ProfilingSampler.Get(sampler));
+                RGRasterPassHandle<PostCombinePassData> passHandle = m_RGBuilder.AddRasterPass<PostCombinePassData>(PipelineProfiles.Get(sampler));
                 passHandle.EnablePassCulling(false);
                 if (finalTarget)
                 {

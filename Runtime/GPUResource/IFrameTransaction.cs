@@ -1,8 +1,15 @@
 namespace InfinityTech.Rendering.GPUResource
 {
+    internal enum EFrameOutcome
+    {
+        Failed,
+        Replay,
+        Committed
+    }
+
     // An owner of GPU state that a frame writes speculatively. Its owner registers it once and drives every owner in
     // one order: BeginFrame; GraphFailed when a camera graph or the frame-scope graph throws; CommitFrame when the frame's
-    // submission succeeded, RollbackPending otherwise; FlushRetired once the submission's reuse fence is known.
+    // submission succeeded outside replay, RollbackPending otherwise; FlushRetired once the submission's reuse fence is known.
     internal interface IFrameTransaction
     {
         void BeginFrame();

@@ -1,4 +1,5 @@
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+using System.Collections.Generic;
 using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.Temporal;
 using UnityEngine.Rendering;
@@ -143,7 +144,28 @@ namespace InfinityTech.Rendering.Pipeline
 
     public sealed class InfinityDebugDisplaySettingsTimings
     {
+        private readonly Dictionary<string, ProfilingSampler> m_Passes = new();
+        private readonly Dictionary<ProfilingSampler, List<ProfilingSampler>> m_ByLabel = new();
         private bool m_RecordPassTimings;
+        internal IEnumerable<ProfilingSampler> passes => m_Passes.Values;
+        internal System.Action<ProfilingSampler> passAdded;
+
+        // One row per observed graph path. A shared pass may run under more than one feature.
+        internal void Register(ProfilingSampler label, ProfilingSampler qualified)
+        {
+            if (!m_Passes.TryAdd(qualified.name, qualified))
+            {
+                return;
+            }
+            if (!m_ByLabel.TryGetValue(label, out List<ProfilingSampler> instances))
+            {
+                instances = new List<ProfilingSampler>(1);
+                m_ByLabel.Add(label, instances);
+            }
+            instances.Add(qualified);
+            qualified.enableRecording = m_RecordPassTimings;
+            passAdded?.Invoke(qualified);
+        }
 
         // Turns the ProfilingSampler recorders of every pass on or off (ProfilingSampler.enableRecording).
         public bool recordPassTimings
@@ -156,11 +178,7 @@ namespace InfinityTech.Rendering.Pipeline
                     return;
                 }
                 m_RecordPassTimings = value;
-                for (int i = 0; i < (int)CustomSamplerId.Max; i++)
-                {
-                    ProfilingSampler.Get((CustomSamplerId)i).enableRecording = value;
-                }
-                foreach (var sampler in MeshDrawProfiling.passes)
+                foreach (ProfilingSampler sampler in m_Passes.Values)
                 {
                     sampler.enableRecording = value;
                 }
@@ -170,7 +188,23 @@ namespace InfinityTech.Rendering.Pipeline
         // "GPU 0.123 ms / CPU 0.045 ms" for one pass; "-" while recording is off or the pass did not run.
         public string Describe(CustomSamplerId id)
         {
-            return Describe(ProfilingSampler.Get(id));
+            if (!m_RecordPassTimings || (uint)id >= (uint)CustomSamplerId.Max)
+            {
+                return "-";
+            }
+            ProfilingSampler label = PipelineProfiles.Get(id);
+            if (label == null || !m_ByLabel.TryGetValue(label, out var instances))
+            {
+                return "-";
+            }
+            float gpu = 0;
+            float cpu = 0;
+            foreach (ProfilingSampler sampler in instances)
+            {
+                gpu += sampler.gpuElapsedTime;
+                cpu += sampler.cpuElapsedTime;
+            }
+            return Format(gpu, cpu);
         }
 
         internal string Describe(ProfilingSampler sampler)
@@ -179,8 +213,11 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 return "-";
             }
-            float gpu = sampler.gpuElapsedTime;
-            float cpu = sampler.cpuElapsedTime;
+            return Format(sampler.gpuElapsedTime, sampler.cpuElapsedTime);
+        }
+
+        private static string Format(float gpu, float cpu)
+        {
             if (gpu <= 0 && cpu <= 0)
             {
                 return "-";
@@ -195,11 +232,7 @@ namespace InfinityTech.Rendering.Pipeline
                 return "-";
             }
             float gpu = 0;
-            for (int i = 0; i < (int)CustomSamplerId.Max; i++)
-            {
-                gpu += ProfilingSampler.Get((CustomSamplerId)i).gpuElapsedTime;
-            }
-            foreach (var sampler in MeshDrawProfiling.passes)
+            foreach (ProfilingSampler sampler in m_Passes.Values)
             {
                 gpu += sampler.gpuElapsedTime;
             }

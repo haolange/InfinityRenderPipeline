@@ -101,6 +101,10 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 |---|---|---|---|
 | Mono player, Release and Development, Scene_Spazon | Image 2026-11-17 | — | `Checked` and `Debug` managed-code variants, which replaced the Development gate on 2026-12-05. No IL2CPP player is recorded. Any player since the composition shaders |
 
+## Profiling
+
+2027-01-02 Unity 6000.7.1f1 Win DX12 RTX 5090 Scene_Spazon_Dynamic。Game ± Scene View，静止、移动。预热后每视图 3×100，共 1800 次 Render 含 NativeSubmit 均零 GC。CPU 137 项，两线程各 10 条独立路径，60 项计时无重名。GI 与相机平级，186 事件无歧义。1072 次重绘树稳定，Draw/Dispatch 保持折叠。退出后三帧颜色、深度、运动正常，次帧历史恢复。双相机 360 事件，GI 一份。Metal/Vulkan/Player 待验。
+
 ## GPU time
 
 No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRecorder` returned zero for the pass markers in the Editor, and Windows was not measured.
@@ -114,7 +118,6 @@ No feature has a GPU time of its own. Metal reports whole encoders, `ProfilerRec
 - Static caster image check, in Quality > Shadowmask with a baked Mixed point light: a renderer marked Static Shadow Caster casts its shadow, and so does a lightmapped renderer without that mark; if the second does not, Unity's culling drops it (`Light.lightShadowCasterMode`).
 - DXC, FXC and Vulkan shader compile checks. The last DXC run is 2026-12-06.
 - `test_static_check.py` on Windows: five path-separator and symlink failures on 2026-12-06, not run there since.
-- Windows: single-event payloads in the Frame Debugger export, and a capture of the Editor window.
 
 ## Out of scope
 

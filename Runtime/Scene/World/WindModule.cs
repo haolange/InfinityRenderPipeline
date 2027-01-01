@@ -83,9 +83,6 @@ namespace InfinityTech.Rendering.SceneModules
 
         public void Rollback() => table.Rollback();
 
-        // The wind time: game time in Play mode, real time in the Editor so the Scene view animates.
-        public static double SceneTime() => Application.isPlaying ? Time.timeAsDouble : Time.realtimeSinceStartupAsDouble;
-
         // Once per frame (repeated calls of the frame keep its wind): this frame's wind, and the previous one.
         public void Update(int frame, double time)
         {

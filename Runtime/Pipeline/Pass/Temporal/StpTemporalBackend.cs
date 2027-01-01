@@ -81,11 +81,6 @@ namespace InfinityTech.Rendering.Pipeline
             internal static readonly int HistoryFeedbackID = Shader.PropertyToID("StpFeedback");
         }
 
-        private static readonly ProfilingSampler s_StpSetupSampler = new ProfilingSampler("ComputeTemporalSTP.Setup");
-        private static readonly ProfilingSampler s_StpPreTaaSampler = new ProfilingSampler("ComputeTemporalSTP.PreTaa");
-        private static readonly ProfilingSampler s_StpTaaSampler = new ProfilingSampler("ComputeTemporalSTP.Taa");
-        private static readonly ProfilingSampler s_StpSharpenSampler = new ProfilingSampler("ComputeTemporalSTP.Sharpen");
-
         private struct StpSetupPassData
         {
             public ComputeShader shader;
@@ -223,7 +218,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             // Stage 1: StpSetup (8x8 threads with 64-wide 8x16 lane remap).
             {
-                RGComputePassHandle<StpSetupPassData> passHandle = graph.AddComputePass<StpSetupPassData>(s_StpSetupSampler);
+                RGComputePassHandle<StpSetupPassData> passHandle = graph.AddComputePass<StpSetupPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeTemporalSTPSetup));
                 ref StpSetupPassData passData = ref passHandle.GetPassData();
                 passData.shader = setupKernel.shader;
                 passData.kernelIndex = setupKernel.index;
@@ -271,7 +266,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             // Stage 2: StpPreTaa (Dilation + Spatial Anti-Aliasing).
             {
-                RGComputePassHandle<StpPreTaaPassData> passHandle = graph.AddComputePass<StpPreTaaPassData>(s_StpPreTaaSampler);
+                RGComputePassHandle<StpPreTaaPassData> passHandle = graph.AddComputePass<StpPreTaaPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeTemporalSTPPreTAA));
                 ref StpPreTaaPassData passData = ref passHandle.GetPassData();
                 passData.shader = preTaaKernel.shader;
                 passData.kernelIndex = preTaaKernel.index;
@@ -297,7 +292,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             // Stage 3: StpTaa (Temporal Upscale -> unified unsharpened TemporalHistoryColor).
             {
-                RGComputePassHandle<StpTaaPassData> passHandle = graph.AddComputePass<StpTaaPassData>(s_StpTaaSampler);
+                RGComputePassHandle<StpTaaPassData> passHandle = graph.AddComputePass<StpTaaPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeTemporalSTPTAA));
                 ref StpTaaPassData passData = ref passHandle.GetPassData();
                 passData.shader = taaKernel.shader;
                 passData.kernelIndex = taaKernel.index;
@@ -330,7 +325,7 @@ namespace InfinityTech.Rendering.Pipeline
             // Stage 4 writes only the display image. Zero sharpness publishes the unsharpened history directly.
             if (executionContext.sharpenDisplay)
             {
-                RGComputePassHandle<StpSharpenPassData> passHandle = graph.AddComputePass<StpSharpenPassData>(s_StpSharpenSampler);
+                RGComputePassHandle<StpSharpenPassData> passHandle = graph.AddComputePass<StpSharpenPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeTemporalSTPSharpen));
                 ref StpSharpenPassData passData = ref passHandle.GetPassData();
                 passData.shader = sharpenKernel.shader;
                 passData.kernelIndex = sharpenKernel.index;

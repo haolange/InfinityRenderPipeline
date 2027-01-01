@@ -53,17 +53,9 @@ The pipeline owns one `AtmosphereProduction`. Each record writes that object's f
 - Cascade fitting. Temporal anti-aliasing changes the camera projection every frame, so a cache of the last fit never hits. A version that compared the matrices anyway made `Shadow.FitCascade` slower and was removed.
 - Render-graph recording arrays, and CPU instance buffers sized by member count. Their allocations were not on the captured stacks, so their keys stayed exact.
 
-## How to read the profiler
+## 如何阅读 Profiler
 
-Three names, three jobs:
-
-| Name | What it times |
-|---|---|
-| Pass `ProfilingSampler`, shown as the pass name on the GPU | The pass while it executes |
-| `Record.<method>`, `ProcessLight.<stage>`, `Light.<stage>`, `Shadow.<stage>`, `Mesh.<stage>` | CPU only. Record time is not the same marker as execute time |
-| `RG.Compile.<stage>`, `RG.Execute.<stage>` | CPU while the graph compiles and runs |
-
-`Inl_RecordRG`, `Inl_ExecuteRG`, and `Inl_ProcessLight` are the parent ranges. On the measured scenes each ran once per frame, which matches one Game camera.
+当前采样契约见 [ARCHITECTURE §5](../../../ARCHITECTURE.md)。CPU 探针导出四组父区间，分别为 Inl_RecordRG、Inl_ExecuteRG、Camera.ProcessLights、Mesh.UpdateResidency。帧图和相机图都计入图调用次数。Record.PostProcessing 已包含在 Record.CameraOutput 中，覆盖率不再重复相加。以下历史测量保留当时的场景和统计口径。
 
 ## Measured shape
 

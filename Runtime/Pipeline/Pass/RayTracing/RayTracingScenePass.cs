@@ -108,6 +108,7 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
 
+            using var featureScope = m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.SceneAcceleration));
             BufferHandle recordBufferHandle = environment.PrepareInstanceRecordBuffer();
             BufferHandle transformBufferHandle = environment.PrepareInstanceTransformBuffer();
             RGBufferHandle recordsHandle = m_RGBuilder.ImportBuffer(recordBufferHandle);
@@ -116,7 +117,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (environment.InstanceRecordsDirty || transformCount > 0)
             {
                 RGTransferPassHandle<RayTracingInstanceUploadPassData> passHandle = m_RGBuilder.AddTransferPass<RayTracingInstanceUploadPassData>(
-                    ProfilingSampler.Get(CustomSamplerId.UploadRayTracingInstances));
+                    PipelineProfiles.Get(CustomSamplerId.UploadRayTracingInstances));
                 ref RayTracingInstanceUploadPassData passData = ref passHandle.GetPassData();
                 passData.recordBuffer = recordBufferHandle.buffer;
                 passData.records = environment.InstanceRecordsDirty ? environment.InstanceRecords : default;
@@ -141,7 +142,7 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 PipelineKernels kernels = m_Resources.kernels;
                 RGComputePassHandle<RayTracingGeometryCopyPassData> passHandle = m_RGBuilder.AddComputePass<RayTracingGeometryCopyPassData>(
-                    ProfilingSampler.Get(CustomSamplerId.CopyRayTracingGeometry));
+                    PipelineProfiles.Get(CustomSamplerId.ComputeRayTracingGeometryCopy));
                 ref RayTracingGeometryCopyPassData passData = ref passHandle.GetPassData();
                 passData.copies = copies;
                 passData.copyPositionsFloat32 = kernels.rayTracingCopyPositionsFloat32;
@@ -161,7 +162,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (environment.NeedsBuild)
             {
                 RGRayTracingPassHandle<RayTracingScenePassData> passHandle = m_RGBuilder.AddRayTracingPass<RayTracingScenePassData>(
-                    ProfilingSampler.Get(CustomSamplerId.BuildRayTracingScene));
+                    PipelineProfiles.Get(CustomSamplerId.RayTracingSceneBuild));
                 ref RayTracingScenePassData passData = ref passHandle.GetPassData();
                 passData.accel = environment.Accel;
                 passData.buildScratch = environment.PrepareBuildScratch();

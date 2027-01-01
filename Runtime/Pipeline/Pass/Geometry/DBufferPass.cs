@@ -80,9 +80,6 @@ namespace InfinityTech.Rendering.Pipeline
     // direct GBuffer decals. Owns the material of Shaders/Utility/DecalTextureCopy.shader.
     internal sealed class DBufferPass
     {
-        private static readonly ProfilingSampler s_UploadDecals = new ProfilingSampler("UploadDecalData");
-        private static readonly ProfilingSampler s_CopyDecalTexture = new ProfilingSampler("CopyDecalTexture");
-
         private readonly RGBuilder m_RGBuilder;
         private readonly InfinityRenderPipelineAsset.Settings m_Settings;
         private readonly DecalTextureArray m_Textures;
@@ -147,7 +144,8 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 return;
             }
-            RGTransferPassHandle<DecalUploadPassData> passHandle = m_RGBuilder.AddTransferPass<DecalUploadPassData>(s_UploadDecals);
+            using var featureScope = m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.DecalAtlas));
+            RGTransferPassHandle<DecalUploadPassData> passHandle = m_RGBuilder.AddTransferPass<DecalUploadPassData>(PipelineProfiles.Get(CustomSamplerId.UploadDecalData));
             passHandle.GetPassData().context = context;
             m_RGBuilder.scoper.RegisterBuffer(DecalShaderIDs.DecalRecordBuffer, passHandle.WriteBuffer(m_RGBuilder.ImportBuffer(context.RecordBuffer, "DecalRecordBuffer")));
             m_RGBuilder.scoper.RegisterBuffer(DecalShaderIDs.DecalClusterHeaderBuffer, passHandle.WriteBuffer(m_RGBuilder.ImportBuffer(context.ClusterHeaderBuffer, "DecalClusterHeaderBuffer")));
@@ -187,7 +185,7 @@ namespace InfinityTech.Rendering.Pipeline
                 for (int mip = 0; mip < mipCount; ++mip)
                 {
                     int size = Mathf.Max(1, resolution >> mip);
-                    RGRasterPassHandle<DecalTextureCopyPassData> passHandle = m_RGBuilder.AddRasterPass<DecalTextureCopyPassData>(s_CopyDecalTexture);
+                    RGRasterPassHandle<DecalTextureCopyPassData> passHandle = m_RGBuilder.AddRasterPass<DecalTextureCopyPassData>(PipelineProfiles.Get(CustomSamplerId.RasterDecalTextureCopy));
                     passHandle.EnablePassCulling(false);
                     passHandle.EnableNativeRenderPass(false);
                     passHandle.SetColorAttachment(arrayHandle, 0, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, mip, upload.slice);
@@ -257,7 +255,7 @@ namespace InfinityTech.Rendering.Pipeline
                 new RenderQueueRange(2000, 2449), SortingCriteria.RendererPriority | SortingCriteria.CommonOpaque, PerObjectData.None, m_Settings.enableInstanceBatch));
 
             {
-                RGRasterPassHandle<DBufferPassData> passHandle = m_RGBuilder.AddRasterPass<DBufferPassData>(ProfilingSampler.Get(CustomSamplerId.RasterDBuffer));
+                RGRasterPassHandle<DBufferPassData> passHandle = m_RGBuilder.AddRasterPass<DBufferPassData>(PipelineProfiles.Get(CustomSamplerId.RasterDBuffer));
                 passHandle.EnablePassCulling(false);
                 passHandle.SetColorAttachment(dBufferAHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
                 passHandle.SetColorAttachment(dBufferBHandle, 1, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
@@ -290,6 +288,7 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
 
+            using var featureScope = m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.DirectDecals));
             RGTextureHandle gBufferAHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferA);
             RGTextureHandle gBufferBHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.GBufferB);
             RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
@@ -298,7 +297,7 @@ namespace InfinityTech.Rendering.Pipeline
                 new RenderQueueRange(2000, 2449), SortingCriteria.RendererPriority | SortingCriteria.CommonOpaque, PerObjectData.None, m_Settings.enableInstanceBatch));
 
             {
-                RGRasterPassHandle<DirectDecalPassData> passHandle = m_RGBuilder.AddRasterPass<DirectDecalPassData>(ProfilingSampler.Get(CustomSamplerId.RasterDirectDecals));
+                RGRasterPassHandle<DirectDecalPassData> passHandle = m_RGBuilder.AddRasterPass<DirectDecalPassData>(PipelineProfiles.Get(CustomSamplerId.RasterDirectDecals));
                 passHandle.EnablePassCulling(false);
                 passHandle.EnableNativeRenderPass(false);
                 passHandle.SetColorAttachment(gBufferAHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
@@ -331,7 +330,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGRendererListHandle rendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, passTag,
                 new RenderQueueRange(2000, 2449), SortingCriteria.RendererPriority | SortingCriteria.CommonOpaque, PerObjectData.None, m_Settings.enableInstanceBatch));
 
-            RGRasterPassHandle<DirectDecalPassData> passHandle = m_RGBuilder.AddRasterPass<DirectDecalPassData>(ProfilingSampler.Get(samplerId));
+            RGRasterPassHandle<DirectDecalPassData> passHandle = m_RGBuilder.AddRasterPass<DirectDecalPassData>(PipelineProfiles.Get(samplerId));
             passHandle.EnablePassCulling(false);
             passHandle.EnableNativeRenderPass(false);
             passHandle.SetColorAttachment(colorTargetHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);

@@ -77,7 +77,7 @@ namespace InfinityTech.Rendering.Pipeline
                 InfinityRenderQueue.k_RenderQueue_AllTransparent, SortingCriteria.QuantizedFrontToBack, PerObjectData.None, m_Settings.enableInstanceBatch));
 
             {
-                RGRasterPassHandle<TranslucentDepthPassData> passHandle = m_RGBuilder.AddRasterPass<TranslucentDepthPassData>(ProfilingSampler.Get(CustomSamplerId.RasterTranslucentDepth));
+                RGRasterPassHandle<TranslucentDepthPassData> passHandle = m_RGBuilder.AddRasterPass<TranslucentDepthPassData>(PipelineProfiles.Get(CustomSamplerId.RasterTranslucentDepth));
                 passHandle.EnablePassCulling(false);
                 passHandle.SetDepthStencilAttachment(translucentDepthTextureHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
 
@@ -164,7 +164,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGRendererListHandle rendererListHandle = m_RGBuilder.CreateRendererList(listParameters);
 
             {
-                RGRasterPassHandle<TranslucentColorPassData> passHandle = m_RGBuilder.AddRasterPass<TranslucentColorPassData>(ProfilingSampler.Get(samplerId));
+                RGRasterPassHandle<TranslucentColorPassData> passHandle = m_RGBuilder.AddRasterPass<TranslucentColorPassData>(PipelineProfiles.Get(samplerId));
                 passHandle.EnablePassCulling(false);
                 passHandle.SetColorAttachment(sceneColorHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                 if (writeReactive)

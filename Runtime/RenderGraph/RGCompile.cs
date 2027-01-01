@@ -23,6 +23,7 @@ namespace InfinityTech.Rendering.RenderGraph
     internal sealed class RGProfileScope
     {
         public ProfilingSampler sampler;
+        internal ProfilingSampler qualified;
         public int token;
         public readonly List<IRGPass> passes = new List<IRGPass>(8);
     }
@@ -1360,31 +1361,34 @@ namespace InfinityTech.Rendering.RenderGraph
             group.subpasses.Add(subpass);
         }
 
+        // Frame and camera graphs alternate on one builder. Only the active prefix belongs to this graph.
+        private void ClearNativeGroups()
+        {
+            for (int i = 0; i < m_NativeGroupCount; ++i)
+            {
+                m_NativeGroups[i].Clear();
+            }
+            m_NativeGroupCount = 0;
+        }
+
         private RGNativePassGroup RentGroup()
         {
-            for (int i = 0; i < m_NativeGroups.Count; ++i)
+            if (m_NativeGroupCount == m_NativeGroups.Count)
             {
-                if (m_NativeGroups[i].firstPass < 0 && m_NativeGroups[i].subpasses.Count == 0)
-                    return m_NativeGroups[i];
+                m_NativeGroups.Add(new RGNativePassGroup());
             }
-            var group = new RGNativePassGroup();
-            m_NativeGroups.Add(group);
-            return group;
+            return m_NativeGroups[m_NativeGroupCount++];
         }
 
         private void BuildNativeGroups()
         {
-            for (int i = 0; i < m_NativeGroups.Count; ++i)
-            {
-                m_NativeGroups[i].Clear();
-            }
+            ClearNativeGroups();
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
                 m_PassCompileInfos[passIndex].mergeGroup = -1;
                 m_PassCompileInfos[passIndex].useNativeInputAttachments = false;
             }
             RGNativePassGroup current = null;
-            int active = 0;
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
                 if (m_PassCompileInfos[passIndex].culled)
@@ -1399,31 +1403,23 @@ namespace InfinityTech.Rendering.RenderGraph
                 bool joined = current != null && TryJoinGroup(current, passIndex);
                 if (!joined)
                 {
-                    current = active < m_NativeGroups.Count ? m_NativeGroups[active] : RentGroup();
-                    current.Clear();
+                    current = RentGroup();
                     if (!TryJoinGroup(current, passIndex))
                     {
                         current.Clear();
+                        --m_NativeGroupCount;
                         current = null;
                         continue;
                     }
-                    active++;
                 }
                 PushSubpass(current, passIndex);
-            }
-            if (active < m_NativeGroups.Count)
-            {
-                for (int i = m_NativeGroups.Count - 1; i >= active; --i)
-                {
-                    m_NativeGroups.RemoveAt(i);
-                }
             }
             AssignGroupIndices();
         }
 
         private void AssignGroupIndices()
         {
-            for (int groupIndex = 0; groupIndex < m_NativeGroups.Count; ++groupIndex)
+            for (int groupIndex = 0; groupIndex < m_NativeGroupCount; ++groupIndex)
             {
                 RGNativePassGroup group = m_NativeGroups[groupIndex];
                 for (int subpass = 0; subpass < group.subpasses.Count; ++subpass)
@@ -1601,7 +1597,7 @@ namespace InfinityTech.Rendering.RenderGraph
         private void ConformGroupsToSegments()
         {
             bool spans = false;
-            for (int i = 0; i < m_NativeGroups.Count; ++i)
+            for (int i = 0; i < m_NativeGroupCount; ++i)
             {
                 RGNativePassGroup group = m_NativeGroups[i];
                 int segment = -1;
@@ -1623,7 +1619,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 return;
             }
             m_SegmentRanges.Clear();
-            for (int i = 0; i < m_NativeGroups.Count; ++i)
+            for (int i = 0; i < m_NativeGroupCount; ++i)
             {
                 RGNativePassGroup group = m_NativeGroups[i];
                 int runFirst = -1;
@@ -1653,21 +1649,15 @@ namespace InfinityTech.Rendering.RenderGraph
                     m_SegmentRanges.Add((runFirst, previous));
                 }
             }
-            for (int i = 0; i < m_NativeGroups.Count; ++i)
-            {
-                m_NativeGroups[i].Clear();
-            }
+            ClearNativeGroups();
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
                 m_PassCompileInfos[passIndex].mergeGroup = -1;
                 m_PassCompileInfos[passIndex].useNativeInputAttachments = false;
             }
-            int active = 0;
             foreach ((int first, int last) range in m_SegmentRanges)
             {
-                RGNativePassGroup group = active < m_NativeGroups.Count ? m_NativeGroups[active] : RentGroup();
-                group.Clear();
-                active++;
+                RGNativePassGroup group = RentGroup();
                 for (int passIndex = range.first; passIndex <= range.last; ++passIndex)
                 {
                     if (!IsNativeRaster(passIndex))
@@ -1676,9 +1666,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                     if (group.subpasses.Count > 0 && !TryJoinGroup(group, passIndex))
                     {
-                        group = active < m_NativeGroups.Count ? m_NativeGroups[active] : RentGroup();
-                        group.Clear();
-                        active++;
+                        group = RentGroup();
                         TryJoinGroup(group, passIndex);
                     }
                     else if (group.subpasses.Count == 0)
@@ -1686,19 +1674,12 @@ namespace InfinityTech.Rendering.RenderGraph
                     PushSubpass(group, passIndex);
                 }
             }
-            if (active < m_NativeGroups.Count)
-            {
-                for (int i = m_NativeGroups.Count - 1; i >= active; --i)
-                {
-                    m_NativeGroups.RemoveAt(i);
-                }
-            }
             AssignGroupIndices();
         }
 
         private void HoistGroupCreates()
         {
-            for (int groupIndex = 0; groupIndex < m_NativeGroups.Count; ++groupIndex)
+            for (int groupIndex = 0; groupIndex < m_NativeGroupCount; ++groupIndex)
             {
                 RGNativePassGroup group = m_NativeGroups[groupIndex];
                 if (group.subpasses.Count == 0 || group.firstPass < 0)
@@ -1760,7 +1741,7 @@ namespace InfinityTech.Rendering.RenderGraph
         // last subpass; emitting a fence inside an active BeginRenderPass corrupts D3D12 command list render-pass state.
         private void DeferGroupFencesAndReleases()
         {
-            for (int groupIndex = 0; groupIndex < m_NativeGroups.Count; ++groupIndex)
+            for (int groupIndex = 0; groupIndex < m_NativeGroupCount; ++groupIndex)
             {
                 RGNativePassGroup group = m_NativeGroups[groupIndex];
                 if (group.subpasses.Count <= 1 || group.lastPass < 0)
@@ -1979,12 +1960,18 @@ namespace InfinityTech.Rendering.RenderGraph
                     {
                         continue;
                     }
-                    if (!m_ProfileIndices.Contains(pass.index))
+                    // Recording order is usually execution order. Only declared passes can arrive out of order.
+                    int insert = m_ProfileIndices.Count;
+                    while (insert > 0 && m_ProfileIndices[insert - 1] > pass.index)
                     {
-                        m_ProfileIndices.Add(pass.index);
+                        --insert;
+                    }
+                    if (insert == 0 || m_ProfileIndices[insert - 1] != pass.index)
+                    {
+                        m_ProfileIndices.Insert(insert, pass.index);
                     }
                 }
-                EmitProfileRuns(m_ProfileIndices, scope.sampler);
+                EmitProfileRuns(m_ProfileIndices, profiles.localLabels ? scope.sampler : scope.qualified);
             }
         }
 
@@ -1994,7 +1981,6 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 return;
             }
-            indices.Sort();
             int runStart = indices[0];
             int previous = indices[0];
             for (int i = 1; i <= indices.Count; ++i)
@@ -2260,6 +2246,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
             RGProfileScope scope = m_ScopePool.Count > 0 ? m_ScopePool.Pop() : new RGProfileScope();
             scope.sampler = sampler;
+            scope.qualified = profiles.Resolve(currentFeature, sampler);
             unchecked
             {
                 if (++m_NextProfileScopeToken == 0)
@@ -2296,6 +2283,7 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 RGProfileScope scope = m_ProfileScopes[i];
                 scope.sampler = null;
+                scope.qualified = null;
                 scope.token = 0;
                 scope.passes.Clear();
                 m_ScopePool.Push(scope);

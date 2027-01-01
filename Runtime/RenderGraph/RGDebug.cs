@@ -8,6 +8,7 @@ namespace InfinityTech.Rendering.RenderGraph
     // indices.
     internal struct RGPassSnapshot
     {
+        public string localName;
         public string name;
         public EPassType type;
         public bool asyncCompute;

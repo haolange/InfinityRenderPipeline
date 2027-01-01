@@ -64,7 +64,7 @@ namespace InfinityTech.Rendering.SceneModules
         private readonly HashSet<int> m_SeamPagesThisFrame = new HashSet<int>();
         private int m_MaxVisibilitySurfels, m_VisibilitySurfelsUsed, m_RefreshCursor;
         // The number of the frame being staged, which every schedule, stamp and version of the module compares: it advances with
-        // each staged frame, because several Render calls share Time.frameCount, which stands still in Edit mode.
+        // each committed solve, because several Render calls share Time.frameCount, which stands still in Edit mode.
         private int m_SolveIndex;
         private bool m_RefreshRefused;
         private bool m_FrameBuilt;

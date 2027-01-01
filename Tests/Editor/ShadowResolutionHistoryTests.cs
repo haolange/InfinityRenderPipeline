@@ -51,6 +51,24 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void ReplayDoesNotChangeIncumbencyOrTier()
+        {
+            var history = new ShadowResolutionHistory();
+            var first = history.BeginAllocation(CameraA, 1);
+            history.Resolve(10, CameraA, 95f, 1, 128, 1024, 2048, 0.0, 1);
+            history.CommitAssigned(10, CameraA, first, 128, 0.0, 1);
+
+            var replay = history.BeginAllocation(CameraA, 2, readOnly: true);
+            Assert.AreEqual(1024, history.Resolve(10, CameraA, 1200f, 1, 128, 1024, 2048, 1.0, 2, replay.readOnly));
+            history.CommitAssigned(10, CameraA, replay, 0, 1.0, 2);
+            var resumed = history.BeginAllocation(CameraA, 3);
+            Assert.AreEqual(first.serial, resumed.previousSerial);
+            Assert.AreEqual(128, history.Resolve(10, CameraA, 95f, 1, 128, 1024, 2048, 1.1, 3));
+            history.CapUpgrade(10, CameraA, resumed, 1024, 1.1, out bool incumbent);
+            Assert.IsTrue(incumbent);
+        }
+
+        [Test]
         public void EachCameraKeepsItsOwnTiers()
         {
             var history = new ShadowResolutionHistory();

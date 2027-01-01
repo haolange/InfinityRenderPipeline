@@ -87,8 +87,8 @@ namespace InfinityTech.Rendering.Pipeline
                     result.canRetireSubmittedResources);
             }
 
-            public void PassRecorded(string passName) => current?.AtPoint(ERenderFaultPoint.BeforePassQueue, passName);
-            public void PassQueued(string passName) => current?.AtPoint(ERenderFaultPoint.AfterPassQueue, passName);
+            public void PassRecorded(RenderGraph.IRGPass pass) => current?.AtPoint(ERenderFaultPoint.BeforePassQueue, pass);
+            public void PassQueued(RenderGraph.IRGPass pass) => current?.AtPoint(ERenderFaultPoint.AfterPassQueue, pass);
         }
     }
 
@@ -111,6 +111,7 @@ namespace InfinityTech.Rendering.Pipeline
         }
         [Serializable] private sealed class CaseEvidence
         {
+            internal CustomSamplerId? target;
             public string name, point, camera, pass, status = "Warming", faultCapture, recoveryCapture, error;
             public FrameEvidence faultFrame;
             public List<FrameEvidence> recoveryFrames = new List<FrameEvidence>();
@@ -216,11 +217,11 @@ namespace InfinityTech.Rendering.Pipeline
                 }
                 m_SecondaryId = m_Secondary.GetHashCode();
                 m_Evidence.secondary = m_Secondary.name;
-                AddCase("FirstCameraRecordingFailure", ERenderFaultPoint.BeforePassQueue, m_Primary.name, "CaptureNormalFrame");
-                AddCase("SecondCameraRecordingFailure", ERenderFaultPoint.BeforePassQueue, m_Secondary.name, "CaptureNormalFrame");
-                AddCase("AcceptedGraphicsQueueFailure", ERenderFaultPoint.AfterPassQueue, m_Secondary.name, "CaptureNormalFrame");
-                AddCase("AcceptedAsyncQueueFailure", ERenderFaultPoint.AfterPassQueue, m_Secondary.name, "ComputeHiZ");
-                AddCase("AfterNativeSubmitFailure", ERenderFaultPoint.AfterSubmit, m_Secondary.name, "");
+                AddCase("FirstCameraRecordingFailure", ERenderFaultPoint.BeforePassQueue, m_Primary.name, CustomSamplerId.CopyCaptureNormalFrame);
+                AddCase("SecondCameraRecordingFailure", ERenderFaultPoint.BeforePassQueue, m_Secondary.name, CustomSamplerId.CopyCaptureNormalFrame);
+                AddCase("AcceptedGraphicsQueueFailure", ERenderFaultPoint.AfterPassQueue, m_Secondary.name, CustomSamplerId.CopyCaptureNormalFrame);
+                AddCase("AcceptedAsyncQueueFailure", ERenderFaultPoint.AfterPassQueue, m_Secondary.name, CustomSamplerId.ComputeHiZ);
+                AddCase("AfterNativeSubmitFailure", ERenderFaultPoint.AfterSubmit, m_Secondary.name, null);
                 Save();
                 return;
             }
@@ -275,8 +276,8 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        private void AddCase(string name, ERenderFaultPoint point, string camera, string pass)
-            => m_Evidence.cases.Add(new CaseEvidence { name = name, point = point.ToString(), camera = camera, pass = pass });
+        private void AddCase(string name, ERenderFaultPoint point, string camera, CustomSamplerId? target)
+            => m_Evidence.cases.Add(new CaseEvidence { name = name, point = point.ToString(), camera = camera, target = target });
 
         private void StartCapture(CaseEvidence active, bool recovery)
         {
@@ -333,17 +334,19 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
-        internal void AtPoint(ERenderFaultPoint point, string pass)
+        internal void AtPoint(ERenderFaultPoint point, RenderGraph.IRGPass pass)
         {
             if (Finished || !m_Ready || m_CleanupFrame >= 0 || m_Recovery || m_Fired || m_ArmedFrame != Time.frameCount)
             {
                 return;
             }
             CaseEvidence active = m_Evidence.cases[m_Index];
-            if (active.point != point.ToString() || active.pass != pass || (point != ERenderFaultPoint.AfterSubmit && m_CurrentCamera.name != active.camera))
+            if (active.point != point.ToString() || (active.target.HasValue &&
+                (m_CurrentCamera.name != active.camera || pass.customSampler != PipelineProfiles.Get(active.target.Value))))
             {
                 return;
             }
+            active.pass = pass?.name ?? string.Empty;
             m_Fired = true;
             m_FaultFrame = Time.frameCount;
             active.status = "Injected";
@@ -355,7 +358,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal void AfterSubmit()
         {
             m_NativeSubmitReached = true;
-            AtPoint(ERenderFaultPoint.AfterSubmit, "");
+            AtPoint(ERenderFaultPoint.AfterSubmit, null);
         }
 
         internal void EndFrame(Dictionary<int, CameraFrameState> states, bool submitted, Exception error,

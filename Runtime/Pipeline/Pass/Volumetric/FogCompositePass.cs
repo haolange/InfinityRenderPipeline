@@ -90,7 +90,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle foggedSceneColorHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.FoggedSceneColorBuffer, foggedDsc);
 
             {
-                RGComputePassHandle<FogCompositePassData> passHandle = m_RGBuilder.AddComputePass<FogCompositePassData>(ProfilingSampler.Get(CustomSamplerId.ComputeFogComposite));
+                RGComputePassHandle<FogCompositePassData> passHandle = m_RGBuilder.AddComputePass<FogCompositePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeFogComposite));
                 ref FogCompositePassData passData = ref passHandle.GetPassData();
                 passData.kernel = m_Resources.kernels.fogComposite;
                 passData.fogKeyword = m_Resources.kernels.fogCompositeFog;

@@ -36,6 +36,7 @@ namespace InfinityTech.Rendering.Editor
         {
             public string status, error, cleanupError, persistenceError, unity, camera, cameraEntity, cameraSampler, scene;
             public int nativeCount, eventCount;
+            public bool pathsOnly;
             public List<EventEvidence> events = new List<EventEvidence>();
             public List<MeshProducerEvidence> meshViews = new List<MeshProducerEvidence>();
             public List<MeshProducerEvidence> meshDrawLists = new List<MeshProducerEvidence>();
@@ -50,10 +51,12 @@ namespace InfinityTech.Rendering.Editor
         private static bool s_WasPaused;
         private static int s_EventIndex;
         private static bool s_Selected;
+        private static EditorWindow s_GameView, s_PreviousFocus;
+        private static int s_EventsHash;
 
         internal static void Start() => Start(null, null, null);
 
-        internal static string Start(string outputDirectory, string cameraName, string sceneName)
+        internal static string Start(string outputDirectory, string cameraName, string sceneName, bool pathsOnly = false)
         {
             if (s_Evidence != null)
             {
@@ -64,10 +67,13 @@ namespace InfinityTech.Rendering.Editor
             if (Pipeline.RenderCaptureService.current != null && !Pipeline.RenderCaptureService.current.Finished)
                 throw new InvalidOperationException("Normal-frame capture must finish before enabling Frame Debugger.");
             s_Utility = FindType(Namespace + "FrameDebuggerUtility");
-            s_DataType = FindType(Namespace + "FrameDebuggerEventData");
+            if (!pathsOnly)
+            {
+                s_DataType = FindType(Namespace + "FrameDebuggerEventData");
+                RequireMethod("GetFrameEventData");
+            }
             RequireMethod("GetFrameEvents");
             RequireMethod("GetFrameEventInfoName");
-            RequireMethod("GetFrameEventData");
             RequireMethod("SetEnabled");
             s_Directory = outputDirectory == null ? Path.GetFullPath(Path.Combine(Application.dataPath, "../../InfinityRP-Validation",
                 "frame-tree-" + DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffffffZ") + "-" + Guid.NewGuid().ToString("N"))) : Path.GetFullPath(outputDirectory);
@@ -93,8 +99,16 @@ namespace InfinityTech.Rendering.Editor
                     || cameraSampler.StartsWith(other + "/", StringComparison.Ordinal);
             }))
                 throw new InvalidOperationException("Frame tree requires a unique camera profiler scope.");
+            if (!pathsOnly)
+            {
+                var views = Resources.FindObjectsOfTypeAll<EditorWindow>().Where(window => window.GetType().FullName == "UnityEditor.GameView").ToArray();
+                s_GameView = views.Length == 1 ? views[0] : views.FirstOrDefault(window => window.hasFocus);
+                if (s_GameView == null)
+                    throw new InvalidOperationException("Open and focus the Game view for the selected camera before exporting event data.");
+            }
+            s_PreviousFocus = EditorWindow.focusedWindow;
             Directory.CreateDirectory(s_Directory);
-            s_Evidence = new Evidence { status = "WaitingForFrame", unity = Application.unityVersion,
+            s_Evidence = new Evidence { status = "WaitingForFrame", pathsOnly = pathsOnly, unity = Application.unityVersion,
                 camera = camera.name, cameraEntity = camera.GetEntityId().ToString(), scene = camera.gameObject.scene.name,
                 cameraSampler = cameraSampler };
             s_Deadline = EditorApplication.timeSinceStartup + 30;
@@ -111,8 +125,9 @@ namespace InfinityTech.Rendering.Editor
                     // without the Frame Debugger window produces count=0. Open the
                     // window and EnableFrameDebugger first; that also pauses Play
                     // after the next recorded frame.
+                    EditorApplication.isPaused = true;
                     EnableViaWindow();
-                    typeof(EditorApplication).GetMethod("SetSceneRepaintDirty", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).Invoke(null, null);
+                    Repaint();
                 }
             }
             catch (Exception error)
@@ -139,6 +154,7 @@ namespace InfinityTech.Rendering.Editor
                 Array events = (Array)RequireMethod("GetFrameEvents").Invoke(null, null);
                 if (s_Evidence.events.Count == 0)
                 {
+                    s_EventsHash = (int)s_Utility.GetProperty("eventsHash", Static).GetValue(null);
                     s_Evidence.nativeCount = count;
                     s_Evidence.eventCount = events.Length;
                     bool targetFound = false;
@@ -155,19 +171,34 @@ namespace InfinityTech.Rendering.Editor
                     {
                         throw new InvalidOperationException("The nonempty frame tree does not identify the requested Game camera.");
                     }
+                    // Path-only callers do not need a separate native payload replay per event.
+                    if (s_Evidence.pathsOnly)
+                    {
+                        Complete("Completed");
+                        return;
+                    }
+                    // The tree can be populated with a hidden Game tab while its native payload stays empty.
+                    s_GameView.Focus();
                     s_Evidence.status = "ReadingEvents";
                     Save();
                 }
-                if (events.Length != s_Evidence.eventCount)
-                    throw new InvalidOperationException("Frame event count changed during the paused capture.");
+                if (events.Length != s_Evidence.eventCount || (int)s_Utility.GetProperty("eventsHash", Static).GetValue(null) != s_EventsHash)
+                    throw new InvalidOperationException("Frame event tree changed during the paused capture.");
                 if (s_EventIndex < events.Length)
                 {
                     // Native payload belongs to the selected replay limit, and arrives on a later repaint.
+                    var limit = s_Utility.GetProperty("limit", Static);
                     if (!s_Selected)
                     {
-                        s_Utility.GetProperty("limit", Static).SetValue(null, s_EventIndex + 1);
                         s_Selected = true;
                         s_Deadline = EditorApplication.timeSinceStartup + 10;
+                    }
+                    // Unity can reset the limit to the last event when the window first populates.
+                    if ((int)limit.GetValue(null) != s_EventIndex + 1)
+                    {
+                        if (EditorApplication.timeSinceStartup > s_Deadline)
+                            throw new TimeoutException("Frame Debugger did not select event " + s_EventIndex);
+                        limit.SetValue(null, s_EventIndex + 1);
                         Repaint();
                         return;
                     }
@@ -201,7 +232,6 @@ namespace InfinityTech.Rendering.Editor
                     row.isBackbuffer = (bool)Read(data, "m_RenderTargetIsBackBuffer");
                     s_EventIndex++;
                     s_Selected = false;
-                    Save();
                     return;
                 }
                 Complete("Completed");
@@ -228,7 +258,7 @@ namespace InfinityTech.Rendering.Editor
             }
             evidence.status = status;
             evidence.error = error?.ToString();
-            if (status == "Completed")
+            if (status == "Completed" && !evidence.pathsOnly)
             {
                 evidence.meshViews = MeshProducers(evidence, "/ComputeMeshView/");
                 evidence.meshDrawLists = MeshProducers(evidence, "/ComputeMeshDrawList/");
@@ -260,6 +290,7 @@ namespace InfinityTech.Rendering.Editor
                     try
                     {
                         EditorApplication.isPaused = s_WasPaused;
+                        if (s_PreviousFocus != null) s_PreviousFocus.Focus();
                     }
                     catch (Exception pauseError)
                     {
@@ -282,6 +313,8 @@ namespace InfinityTech.Rendering.Editor
             }
             finally
             {
+                s_PreviousFocus = null;
+                s_GameView = null;
                 s_Evidence = null;
             }
         }
@@ -296,8 +329,12 @@ namespace InfinityTech.Rendering.Editor
                 kernels = group.GroupBy(e => e.computeKernel)
                     .Select(kernel => new KernelDispatchEvidence { kernel = kernel.Key, dispatches = kernel.Count() }).ToList()
             }).ToList();
-        private static void Repaint() => typeof(EditorApplication).GetMethod("SetSceneRepaintDirty",
-            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).Invoke(null, null);
+        private static void Repaint()
+        {
+            if (s_GameView != null) s_GameView.Repaint();
+            typeof(EditorApplication).GetMethod("SetSceneRepaintDirty",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).Invoke(null, null);
+        }
         private static void Save() => File.WriteAllText(Path.Combine(s_Directory, "frame-tree.json"), JsonUtility.ToJson(s_Evidence, true));
         private static bool HasCameraScope(string path, string cameraScope) =>
             !string.IsNullOrEmpty(path) && (path == cameraScope || path.StartsWith(cameraScope + "/", StringComparison.Ordinal));

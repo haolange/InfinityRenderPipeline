@@ -137,6 +137,8 @@ namespace InfinityTech.Rendering.RenderGraph
         public string debugLabel;
         private RGResourceFactory m_Resources;
         private readonly List<RGProfileScope> m_ProfileScopes = new List<RGProfileScope>(8);
+        internal RGProfiles profiles => m_Resources.profiles;
+        private ProfilingSampler currentFeature => m_OpenScopes.Count == 0 ? null : m_OpenScopes[m_OpenScopes.Count - 1].qualified;
         private readonly List<RGProfileScope> m_OpenScopes = new List<RGProfileScope>(4);
         private readonly List<RGScopeRecord> m_ScopeRecords = new List<RGScopeRecord>(8);
         private readonly List<int> m_OpenScopeStack = new List<int>(4);
@@ -144,6 +146,7 @@ namespace InfinityTech.Rendering.RenderGraph
         private int m_GraphGeneration = 1;
         private int m_NextDeclarationIndex;
         private int m_NextProfileScopeToken;
+        private int m_NativeGroupCount;
         private readonly List<RGNativePassGroup> m_NativeGroups = new List<RGNativePassGroup>(8);
         // Set by the owner of graph-level work that the core does not model, such as mesh draw lists.
         internal IRGGraphExtension extension;
@@ -617,7 +620,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
         internal RGPassCompileInfo CompiledPass(int index) => m_PassCompileInfos[index];
 
-        internal int NativeGroupCount => m_NativeGroups.Count;
+        internal int NativeGroupCount => m_NativeGroupCount;
 
         internal RGNativePassGroup NativeGroup(int index) => m_NativeGroups[index];
 
@@ -670,7 +673,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 int[] releases = FlattenIndices(info.resourceReleaseList, offsets, scratch);
                 snapshot.passes.Add(new RGPassSnapshot
                 {
-                    name = pass.name, type = pass.passType, asyncCompute = info.enableAsyncCompute, culled = info.culled,
+                    name = pass.name, localName = pass.customSampler?.name, type = pass.passType, asyncCompute = info.enableAsyncCompute, culled = info.culled,
                     allowCulling = !info.hasSideEffect, waitsForPass = info.syncToPassIndex, signalsToPass = info.syncFromPassIndex,
                     graphicsFence = info.needGraphicsFence, segment = info.segment, mergeGroup = info.mergeGroup, subpass = info.subpass,
                     cullReason = info.cullReason, reads = reads, inputAttachments = inputAttachments,
@@ -806,7 +809,8 @@ namespace InfinityTech.Rendering.RenderGraph
             pass.Prepare(passType);
             pass.scopeId = m_ActiveScopeId;
             pass.declarationIndex = m_NextDeclarationIndex++;
-            pass.name = PassName(profilerSampler);
+            pass.profile = profiles.Resolve(currentFeature, profilerSampler, pass: true);
+            pass.name = pass.profile?.name;
             pass.customSampler = profilerSampler;
             return pass;
         }
@@ -818,15 +822,13 @@ namespace InfinityTech.Rendering.RenderGraph
             NoteProfiledPass(pass);
         }
 
+        public RGProfilingScope Profile(ProfilingSampler sampler) => new RGProfilingScope(this, sampler);
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void BeginProfilingSampler(ProfilingSampler sampler) => BeginProfileRange(sampler);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void EndProfilingSampler(ProfilingSampler sampler) => EndProfileRange(sampler);
-
-        // A pass is named by its profiling sampler. ProfilingSampler.Get returns null in non-development players, which
-        // have no profiler; their passes record and execute the same, without a name.
-        private static string PassName(ProfilingSampler sampler) => sampler != null ? sampler.name : null;
 
         private void RegisterPass(IRGPass pass)
         {
@@ -1013,6 +1015,7 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 RGProfileScope scope = m_ProfileScopes[i];
                 scope.sampler = null;
+                scope.qualified = null;
                 scope.token = 0;
                 scope.passes.Clear();
                 m_ScopePool.Push(scope);
@@ -1025,10 +1028,7 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 ++m_GraphGeneration;
             }
-            for (int i = 0; i < m_NativeGroups.Count; ++i)
-            {
-                m_NativeGroups[i].Clear();
-            }
+            ClearNativeGroups();
             m_ExtensionContributed = false;
             try
             {

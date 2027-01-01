@@ -107,7 +107,7 @@ namespace InfinityTech.Rendering.Pipeline
                 : default;
 
             {
-                RGComputePassHandle<ContactShadowPassData> passHandle = m_RGBuilder.AddComputePass<ContactShadowPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeContactShadow));
+                RGComputePassHandle<ContactShadowPassData> passHandle = m_RGBuilder.AddComputePass<ContactShadowPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeContactShadow));
                 ref ContactShadowPassData passData = ref passHandle.GetPassData();
                 passData.resolution = new int2(width, height);
                 passData.parametersHandle = passHandle.WriteConstants(new ContactShadowParameters

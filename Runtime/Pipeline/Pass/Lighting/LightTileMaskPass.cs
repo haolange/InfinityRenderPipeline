@@ -164,7 +164,7 @@ namespace InfinityTech.Rendering.Pipeline
             });
 
             {
-                RGComputePassHandle<LightTileMaskPassData> passHandle = m_RGBuilder.AddComputePass<LightTileMaskPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeLightTileMask));
+                RGComputePassHandle<LightTileMaskPassData> passHandle = m_RGBuilder.AddComputePass<LightTileMaskPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeLightTileMask));
                 ref LightTileMaskPassData passData = ref passHandle.GetPassData();
                 passData.parametersHandle = passHandle.WriteConstants(new LightTileParameters
                 {

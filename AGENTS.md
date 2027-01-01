@@ -10,8 +10,8 @@ Correctness (every path, hot or cold):
 
 - **P1 Single authority.** Each fact has one writer. Every other representation is derived, names its source and version, and is rebuilt or invalidated by that source, never written independently. A silent fallback (default value, dummy resource, `return false`, a dispatch of zero) is a non-owner forging the fact.
 - **P2 References carry time.** A reference carries a version or generation and is rejected when stale.
-- **P3 Atomic publication.** Prepare completely, publish once. Readers see the old or the new state, never half. A failure before publication rolls back completely.
-- **P4 Lifetime is the last reader.** A representation lives until its last reader finishes on that reader's clock, and is reused after. Keeping it longer is a new ownership with its own name. A defensive copy means the last reader is unknown.
+- **P3 原子发布。** 准备完整后一次发布，失败回滚。Frame Debugger 重放可截断命令，只推进物理提交与回收，禁止推进逻辑历史或覆盖反馈输入。
+- **P4 最后读者决定寿命。** 按读者时钟完成后才能复用。延长持有须明确新所有者。防御性复制意味着最后读者不明。
 
 Structure:
 
@@ -76,18 +76,20 @@ Conventions are uniform choices, not principles; static checks enforce some, rev
 - A pipeline derives `InfinityRenderPipelineBase` with `PipelineCapabilities` and overrides `RecordFrame` and `RecordCamera`. A pass is an `internal sealed class XxxPass` in `Runtime/Pipeline/Pass/<domain>/` with its `XxxPassData` and optional `XxxPassUtilityData`; its constructor takes setup-time dependencies; it records from `in ViewContext` and handles and never names the pipeline or render context. One primary type per file.
 - Follow [Style](Docs~/Project/Style). Inspector edits go to their serialized owner.
 - Assemblies are `Unity.RenderPipelines.Infinity.*`. Components use `[ExecuteAlways]`, `AddComponentMenu("InfinityRenderer/...")`. Asset fields are `[SerializeField] private`, names kept (§5).
-- Shader names start with `InfinityPipeline/`; the tag is `RenderPipeline=InfinityRenderPipeline`; compute files are `Compute_<Feature>.compute`. Owned LightModes are `RasterXXXPass` (`InfinityPassIDs`), other owned raster passes `Raster*`; Unity `ShadowCaster`, `MotionVectors`, `Meta` and `SRPDefaultUnlit` stay. GPU work types are Raster, Compute, RayTracing, Copy, Upload. Pass names come from `ProfilingSampler`. A surface shader is an `.infinityshader` composition (ARCHITECTURE §8); a feature is a `_FEATURE` local keyword.
+- Shader names start with `InfinityPipeline/`; the tag is `RenderPipeline=InfinityRenderPipeline`; compute files are `Compute_<Feature>.compute`. Owned LightModes are `RasterXXXPass` (`InfinityPassIDs`), other owned raster passes `Raster*`; Unity `ShadowCaster`, `MotionVectors`, `Meta` and `SRPDefaultUnlit` stay. Pass 用 Raster/Compute/RayTracing（Transfer 用 Copy/Upload）+ PascalCase。Feature 用名词，Stage 用操作名。局部名省父级，身份取完整路径。CPU 按职责分域（§5）。 A surface shader is an `.infinityshader` composition (ARCHITECTURE §8); a feature is a `_FEATURE` local keyword.
 - Comments are English. A TODO is `// TODO: <action>`. No large commented-out blocks.
 
 ## 4. Work method
 
-Start from the behavior the user wants and why the code cannot produce it. Every planned item traces to the request, a contract or an observed defect; every load-bearing decision to code, documents, logs, tests or an explicit instruction. A structural change with a demonstrated cause is in scope; an unrelated refactor is not. Each branch, state, option, retry and fallback needs a reader (P7).
+从用户目标和现状差距出发。任务须追溯到需求、契约或实证缺陷，关键决策须有代码、文档、日志、测试或明确指令支撑。根因明确的结构调整在范围内，禁止无关重构。每个分支、状态、选项、重试与降级都要有读者（P7）。
 
-Decide which conditions are preconditions, which failures are raised and who handles them (R8). A layer that cannot handle a failure passes it to the owner its contract names. A workaround is marked `// TODO: <root cause>` and not the final design; ownership, order and lifetime precede an API migration.
+前置条件、失败责任与处理者按 R8 划分，本层不能处理就交给契约指定的所有者。临时绕行须标记 `// TODO: <root cause>` 并最终消除。迁移 API 前先确定所有权、顺序和寿命。
 
-Deliver the requested scope in the same interaction: decide, change, verify and leave a connected result. Stop and ask only when continuing could lose data, break a serialized schema or another external contract, force an irreversible change, move a permission boundary, or no safe default exists; otherwise state the default, reason, risk and rollback and finish.
+在同一轮内完成决策、修改、验证和交付。仅在可能丢数据、破坏序列化或外部契约、不可逆、越权或没有安全默认值时询问。其余说明默认选择、理由、风险与回滚方案并完成。
 
-Verification: a check must be able to fail for a meaningful error; cover a mechanism with representative cases. The implementer owns its checks; an independent verifier reviews a batch and returns it on failure, which locks dependent batches. Without an Editor, `Tools/StaticCheck/` plus independent review is the static gate, consumer closure is a repository-wide search including `Editor/Cli`, docs and tests, and runtime and image results stay `TODO(UNVERIFIED)`.
+涉及渲染热路径须用 `infinity_cpu_markers_start` 实测。预热后分别跑相机静止、移动，覆盖单 Game 和 Game 与 Scene View 同开。逐视图核对每个窗口有样本且每次 Render 与 NativeSubmit 的 GC.Alloc 为零。非零须查栈，单列 Editor 自身分配，禁止用平均值取整、漏测视图或关闭功能宣称通过。采样改动复验层级与重放。
+
+用可检出真实错误的代表用例验证机制。实现者自测，独立复核者按批验收，未通过则退回并阻塞依赖批次。无 Editor 时以 `Tools/StaticCheck/` 加独立复核为静态门槛。全仓核查消费方，含 `Editor/Cli`、文档和测试，运行及画面保留 `TODO(UNVERIFIED)`。
 
 A format capability uses one usage mask on every graphics API. No scripting define or `graphicsDeviceType` selects it. An OS this machine cannot run stays open in FeatureStatus, cited from that API's format contract; one OS does not prove another.
 
@@ -105,7 +107,7 @@ Track active work in the conversation task list, not a repo ledger. Branch only 
 - Automate only via Unity CLI on an explicit project (`127.0.0.1`, bearer auth). Never print or archive credentials. Commands take explicit arguments, return status and evidence paths and never save assets.
 - Never run `unity run`, a batch build or a second Editor against a project an Editor holds; confirm the project and process ID first, and use the authorized task mirror when the source project is occupied. A timeout is not permission to resubmit, release resources or restart.
 - Scene views are created, closed, docked and restored on the Editor update pump, never inside their own render or `OnGUI` stack; the render callback may only advance a bounded motion pose. Preserve tab ownership and position (`EditorWindow.position` can undock a view).
-- Capture uses the graph transfer capture of an explicitly selected active Game camera (or the single one, never by MainCamera tag) and observes the real window; never `com.unity.pipeline` `screenshot`, which replaces `targetTexture`. Long-running operations expose status and cancellation.
+- Use graph transfer capture on an explicit active Game camera (or the only one, never by tag) and inspect the real window. Never use `com.unity.pipeline` `screenshot` (replaces `targetTexture`). Long operations expose status and cancel.
 - After CLI changes verify `unity command global` against declarations and run `infinity_reload_status`.
 - GI 反射 A/B 固定机位和 SSR，核对深度并测共墙两侧。
 - After code or shader edits confirm Editor ownership, refresh via Unity CLI or `Tools/RefreshUnityEditor.sh`/`.ps1`, await compile and domain reload, verify the DLL and read only new `Application.consoleLogPath` entries. Fix the first owner, order, lifetime or shader-contract defect. Capture with `Tools/CaptureUnityWindow.sh`/`.ps1` and inspect clears, depth, attachments, pass order and present. Repeat until the frame is correct and InfinityRP logs no longer flood. Logs alone leave images `TODO(UNVERIFIED)`.

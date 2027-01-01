@@ -85,7 +85,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             //Add HalfResDownsamplePass
             {
-                RGComputePassHandle<HalfResDownsamplePassData> passHandle = m_RGBuilder.AddComputePass<HalfResDownsamplePassData>(ProfilingSampler.Get(CustomSamplerId.ComputeHalfResDownsample));
+                RGComputePassHandle<HalfResDownsamplePassData> passHandle = m_RGBuilder.AddComputePass<HalfResDownsamplePassData>(PipelineProfiles.Get(CustomSamplerId.ComputeHalfResDownsample));
                 //Setup Phase
                 ref HalfResDownsamplePassData passData = ref passHandle.GetPassData();
                 passData.parametersHandle = passHandle.WriteConstants(new HalfResParameters

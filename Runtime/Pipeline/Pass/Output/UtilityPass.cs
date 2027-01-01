@@ -85,7 +85,7 @@ namespace InfinityTech.Rendering.Pipeline
         private void RasterSceneWire(in ViewContext context, ESceneWireMode mode, RGTextureHandle wireDepthHandle, int shaderPass)
         {
             RGTextureHandle colorTextureHandle = m_RGBuilder.scoper.QueryTexture(context.sceneColor.display);
-            RGRasterPassHandle<SceneWirePassData> passHandle = m_RGBuilder.AddRasterPass<SceneWirePassData>(ProfilingSampler.Get(CustomSamplerId.RasterSceneWireComposite));
+            RGRasterPassHandle<SceneWirePassData> passHandle = m_RGBuilder.AddRasterPass<SceneWirePassData>(PipelineProfiles.Get(CustomSamplerId.RasterSceneWireComposite));
             passHandle.SetColorAttachment(colorTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
             ref SceneWirePassData passData = ref passHandle.GetPassData();
             passData.wireDepthHandle = passHandle.ReadTexture(wireDepthHandle);
@@ -122,7 +122,7 @@ namespace InfinityTech.Rendering.Pipeline
                 RendererList gizmosRendererList = context.scriptableRenderContext.CreateGizmoRendererList(context.camera, GizmoSubset.PostImageEffects);
 
                 {
-                    RGRasterPassHandle<GizmosPassData> passHandle = m_RGBuilder.AddRasterPass<GizmosPassData>(ProfilingSampler.Get(CustomSamplerId.RasterGizmos));
+                    RGRasterPassHandle<GizmosPassData> passHandle = m_RGBuilder.AddRasterPass<GizmosPassData>(PipelineProfiles.Get(CustomSamplerId.RasterGizmos));
                     // Unity forbids drawing gizmos inside BeginRenderPass.
                     passHandle.EnableNativeRenderPass(false);
                     passHandle.SetColorAttachment(colorTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
@@ -178,7 +178,10 @@ namespace InfinityTech.Rendering.Pipeline
             var plan = new OutputPlan(context.camera.cameraType == CameraType.Game && context.camera.targetTexture == null,
                 context.outputDecision.policy, debugOutput, linearCapture, wire, gizmos);
             RGTextureHandle targetHandle = m_FinalOutputPass.ImportCameraOutput(context);
-            m_PostProcessingPass.RasterPostProcessing(context, plan, targetHandle);
+            using (PipelineCpuMarkers.s_RecordPostProcessing.Auto())
+            {
+                m_PostProcessingPass.RasterPostProcessing(context, plan, targetHandle);
+            }
             if (plan.linearIntermediate)
             {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS

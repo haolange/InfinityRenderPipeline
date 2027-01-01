@@ -160,6 +160,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
     internal class RGResourceFactory
     {
+        internal readonly RGProfiles profiles = new RGProfiles();
         private readonly ResourcePool m_Pool;
         private readonly bool m_OwnsPool;
         internal TextureCapacityContext textureCapacity;
@@ -169,7 +170,8 @@ namespace InfinityTech.Rendering.RenderGraph
         internal int RetiredResourceCount => m_RetiredTextures.Count + m_RetiredBuffers.Count;
         private readonly Dictionary<GraphicsBuffer, int> m_ImportedBuffers = new Dictionary<GraphicsBuffer, int>();
         private readonly Dictionary<RenderTargetIdentifier, int> m_ImportedTextures = new Dictionary<RenderTargetIdentifier, int>();
-        private readonly Dictionary<RenderTargetIdentifier, RTHandle> m_BackbufferWrappers = new Dictionary<RenderTargetIdentifier, RTHandle>();
+        private readonly List<RTHandle> m_Backbuffers = new List<RTHandle>(1);
+        private int m_BackbufferCount;
         private readonly List<int> m_BackbufferViewIndices = new List<int>(4);
         // Slot objects survive Clear with their generation, so a slot reused next frame cannot match a handle from the previous graph.
         private DynamicArray<IRGResource>[] m_Resources = new DynamicArray<IRGResource>[(int)ERGResourceType.Max];
@@ -539,7 +541,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         // The backbuffer has no owning RenderTexture, so it can only be bound as a RenderTargetIdentifier.
-        // Imported resources skip Create/Release, which keeps each target wrapper valid across frames.
+        // A wrapper is leased to one distinct identifier until the graph finishes recording commands.
         // Distinct logical descriptors targeting the same physical backbuffer allocate distinct handles
         // while sharing physicalIdentity/physicalTextureIndex for hazard and sync tracking.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -568,12 +570,18 @@ namespace InfinityTech.Rendering.RenderGraph
                 }
                 return AddBackbufferView(backBuffer, descriptor, existingTexture.resource, existing);
             }
-            // RTHandle.SetTexture is internal to CoreRP, so each identifier keeps its own wrapper.
-            if (!m_BackbufferWrappers.TryGetValue(backBuffer, out RTHandle wrapper))
+            RTHandle wrapper;
+            if (m_BackbufferCount == m_Backbuffers.Count)
             {
                 wrapper = RTHandles.Alloc(backBuffer, "Backbuffer");
-                m_BackbufferWrappers.Add(backBuffer, wrapper);
+                m_Backbuffers.Add(wrapper);
             }
+            else
+            {
+                wrapper = m_Backbuffers[m_BackbufferCount];
+                RTHandleStaticHelpers.SetRTHandleUserManagedWrapper(ref wrapper, backBuffer);
+            }
+            ++m_BackbufferCount;
 
             return AddBackbufferView(backBuffer, descriptor, wrapper, -1);
         }
@@ -716,6 +724,10 @@ namespace InfinityTech.Rendering.RenderGraph
                     {
                         m_ImportedTextures.Remove(texture.physicalIdentity);
                     }
+                    if (texture.isBackbuffer && texture.physicalTextureIndex == i)
+                    {
+                        --m_BackbufferCount;
+                    }
                 }
                 else if (!texture.imported && texture.resource != null)
                 {
@@ -745,6 +757,7 @@ namespace InfinityTech.Rendering.RenderGraph
             m_ImportedBuffers.Clear();
             m_ImportedTextures.Clear();
             m_BackbufferViewIndices.Clear();
+            m_BackbufferCount = 0;
             // A failed graph may never reach compiled last-use releases. Preserve those allocations
             // outside the reusable pool until the enclosing frame has been submitted.
             for (int i = 0; i < m_Resources[(int)ERGResourceType.Texture].size; i++)
@@ -787,11 +800,12 @@ namespace InfinityTech.Rendering.RenderGraph
 
         internal void Dispose()
         {
-            foreach (RTHandle wrapper in m_BackbufferWrappers.Values)
+            foreach (RTHandle wrapper in m_Backbuffers)
             {
                 RTHandles.Release(wrapper);
             }
-            m_BackbufferWrappers.Clear();
+            m_Backbuffers.Clear();
+            m_BackbufferCount = 0;
             m_BackbufferViewIndices.Clear();
 
             FlushRetired();

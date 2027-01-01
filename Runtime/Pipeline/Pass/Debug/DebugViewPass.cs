@@ -231,7 +231,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle debugViewTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.DebugViewBuffer, debugDescriptor);
 
             {
-                RGComputePassHandle<DebugViewPassData> passHandle = m_RGBuilder.AddComputePass<DebugViewPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeDebugView));
+                RGComputePassHandle<DebugViewPassData> passHandle = m_RGBuilder.AddComputePass<DebugViewPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeDebugView));
                 ref DebugViewPassData passData = ref passHandle.GetPassData();
                 passData.resolution = new int2(context.dimensions.displaySize.x, context.dimensions.displaySize.y);
                 passData.kernel = m_Resources.kernels.debugView[(int)kind];

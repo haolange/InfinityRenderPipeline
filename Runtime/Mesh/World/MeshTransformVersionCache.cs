@@ -95,8 +95,6 @@ namespace InfinityTech.Rendering.MeshPipeline
         private static readonly int ID_TransformPatchCount = Shader.PropertyToID("_TransformPatchCount");
         private static readonly int ID_TransformChanges = Shader.PropertyToID("_TransformChanges");
         private readonly ComputeKernel m_InitializeKernel, m_CopyKernel, m_PatchKernel;
-        private static readonly ProfilingSampler s_Upload = new ProfilingSampler("UploadMeshTransformChanges");
-        private static readonly ProfilingSampler s_Build = new ProfilingSampler("ComputeMeshTransformVersion");
 
         internal MeshTransformVersionCache(ResourcePool pool, ComputeShader shader)
         {
@@ -226,7 +224,7 @@ namespace InfinityTech.Rendering.MeshPipeline
             if (version.changeCount > 0)
             {
                 {
-                    RGTransferPassHandle<UploadData> passHandle = graph.AddTransferPass<UploadData>(s_Upload);
+                    RGTransferPassHandle<UploadData> passHandle = graph.AddTransferPass<UploadData>(MeshDrawProfiling.transformUpload);
                     if (!externallyObserved)
                     {
                         passHandle.KeepImportedWritesLocal();
@@ -237,7 +235,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 }
             }
             {
-                RGComputePassHandle<BuildData> passHandle = graph.AddComputePass<BuildData>(s_Build);
+                RGComputePassHandle<BuildData> passHandle = graph.AddComputePass<BuildData>(MeshDrawProfiling.transformBuild);
                 if (!externallyObserved)
                 {
                     passHandle.KeepImportedWritesLocal();

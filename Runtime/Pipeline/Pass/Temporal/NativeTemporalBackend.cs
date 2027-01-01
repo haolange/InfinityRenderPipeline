@@ -56,9 +56,6 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         }
 
-        private static readonly ProfilingSampler s_NativeAASampler = new ProfilingSampler("ComputeTemporalNativeAA");
-        private static readonly ProfilingSampler s_NativeUpscaleSampler = new ProfilingSampler("ComputeTemporalNativeUpscale");
-
         private struct NativeTemporalPassData
         {
             public ComputeShader shader;
@@ -123,7 +120,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             {
                 RGComputePassHandle<NativeTemporalPassData> passHandle = graph.AddComputePass<NativeTemporalPassData>(
-                    isUpscaling ? s_NativeUpscaleSampler : s_NativeAASampler);
+                    PipelineProfiles.Get(isUpscaling ? CustomSamplerId.ComputeTemporalNativeUpscale : CustomSamplerId.ComputeTemporalNativeAA));
                 ref NativeTemporalPassData passData = ref passHandle.GetPassData();
                 passData.shader = kernel.shader;
                 passData.kernelIndex = kernel.index;

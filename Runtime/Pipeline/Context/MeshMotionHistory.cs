@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.Pipeline
         private MeshTransformVersion m_Accepted, m_Pending;
         internal MeshTransformVersion accepted => m_Accepted;
 
-        internal MeshMotionBinding Prepare(MeshTransformVersion current)
+        internal MeshMotionBinding Prepare(MeshTransformVersion current, bool resetHistory)
         {
             if (current == null)
             {
@@ -18,7 +18,8 @@ namespace InfinityTech.Rendering.Pipeline
             Rollback();
             m_Pending = current;
             current.Retain();
-            return new MeshMotionBinding(current, m_Accepted);
+            // A cut or a gap invalidates object motion along with the camera matrices. Still stage the new baseline.
+            return new MeshMotionBinding(current, resetHistory ? null : m_Accepted);
         }
         internal void Commit()
         {

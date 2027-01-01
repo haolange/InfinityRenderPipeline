@@ -9,8 +9,13 @@ using InfinityTech.Rendering.GPUResource;
 
 namespace InfinityTech.Rendering.Pipeline
 {
+#if UNITY_6000_7_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     internal static class HiZPassUtilityData
     {
+        internal static readonly ProfilingSampler HiZFromDepthSampler = new ProfilingSampler("FromDepth");
+        internal static readonly ProfilingSampler HiZReduceSampler = new ProfilingSampler("Reduce");
         internal static readonly int HistoryFurthest = Shader.PropertyToID("HistoryHiZFurthest");
         internal static readonly int RawDepth = Shader.PropertyToID("_HiZRawDepth");
         internal static readonly int SourceClosest = Shader.PropertyToID("_HiZSourceClosest");
@@ -83,7 +88,7 @@ namespace InfinityTech.Rendering.Pipeline
             ScreenSpaceCameraState ssState = context.state.GetScreenSpaceState();
             ssState.historyDepthValid = ssState.acceptedHiZ && historyDepthRead.valid;
 
-            RecordHiZ(depth, closest, furthest, historyDepthWrite, size.width, size.height, true, ProfilingSampler.Get(CustomSamplerId.ComputeHiZ));
+            RecordHiZ(depth, closest, furthest, historyDepthWrite, size.width, size.height, true, CustomSamplerId.ComputeHiZ);
             context.features.MarkProduced(EFrameFeature.HiZ);
         }
 
@@ -92,16 +97,16 @@ namespace InfinityTech.Rendering.Pipeline
             var depth = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
             var size = m_RGBuilder.GetTextureDescriptor(depth);
             var far = m_RGBuilder.CreateTexture(HiZDescriptor(size.width, size.height, "EarlyFurthestHiZ"));
-            RecordHiZ(depth, default, far, default, size.width, size.height, false, ProfilingSampler.Get(CustomSamplerId.ComputeEarlyFurthestHiZ));
+            RecordHiZ(depth, default, far, default, size.width, size.height, false, CustomSamplerId.ComputeEarlyFurthestHiZ);
             return far;
         }
 
         private void RecordHiZ(RGTextureHandle depthHandle, RGTextureHandle closestHandle, RGTextureHandle furthestHandle, RGTextureHandle historyDepthHandle,
-            int width, int height, bool async, ProfilingSampler sampler)
+            int width, int height, bool async, CustomSamplerId sampler)
         {
             ComputeKernel kernel = closestHandle.IsValid() ? m_Resources.kernels.hiZClosest : m_Resources.kernels.hiZFurthest;
             {
-                RGComputePassHandle<HiZPassData> passHandle = m_RGBuilder.AddComputePass<HiZPassData>(sampler);
+                RGComputePassHandle<HiZPassData> passHandle = m_RGBuilder.AddComputePass<HiZPassData>(PipelineProfiles.Get(sampler));
                 ref HiZPassData passData = ref passHandle.GetPassData();
                 passData = default;
                 passData.kernel = kernel;
@@ -124,6 +129,7 @@ namespace InfinityTech.Rendering.Pipeline
                     for (int first = 0; first < passData.mipCount; first += PyramidMipBatch.HiZMipsPerDispatch)
                     {
                         bool raw = first == 0;
+                        using var batchScope = commands.Profile(raw ? HiZPassUtilityData.HiZFromDepthSampler : HiZPassUtilityData.HiZReduceSampler);
                         int sourceMip = raw ? 0 : first - 1;
                         int2 source = raw ? passData.fullSize : math.max(1, passData.baseSize >> sourceMip);
                         int2 destination = math.max(1, passData.baseSize >> first);

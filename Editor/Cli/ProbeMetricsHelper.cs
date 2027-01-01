@@ -185,8 +185,7 @@ namespace InfinityTech.Rendering.Editor
             "RG.Execute.Submit",
             "Shadow.CasterQuery",
             "Shadows.DrawMesh",
-            "RenderLoop.DrawMesh",
-            "UpdateMeshWorldGPU"
+            "RenderLoop.DrawMesh"
         };
 
         internal static ProbeMeshSnapshotSummary CaptureMeshSnapshot(InfinityRenderPipelineBase pipeline)

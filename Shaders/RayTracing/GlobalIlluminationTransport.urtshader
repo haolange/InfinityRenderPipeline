@@ -14,13 +14,11 @@
 #define UNIFIED_RT_GROUP_SIZE_Y 1
 #define UNIFIED_RT_RAYGEN_FUNC TransportTrace
 
-#include "Packages/com.unity.render-pipelines.core/Runtime/UnifiedRayTracing/TraceRayAndQueryHit.hlsl"
+#include "../Library/RayTracing/SceneAcceleration.hlsl"
 #include "../Library/Common.hlsl"
 #include "../Library/RayTracing/RayTracingInstances.hlsl"
 #include "../Library/RayTracing/RayTracingGeometry.hlsl"
 #include "../Library/GlobalIllumination/GlobalIlluminationCommon.hlsl"
-
-UNIFIED_RT_DECLARE_ACCEL_STRUCT(g_SceneAccelStruct);
 
 Texture3D<uint> SRV_GlobalIlluminationPageTable;
 StructuredBuffer<ProbePageRecord> SRV_GlobalIlluminationPages;
@@ -632,7 +630,7 @@ void TransportTrace(UnifiedRT::DispatchInfo dispatchInfo)
     float3 origin = lattice + offset;
     // The reach counts from the probe, as the bake's does.
     float probeReach = max(reach - length(offset), 0.0);
-    UnifiedRT::RayTracingAccelStruct accel = UNIFIED_RT_GET_ACCEL_STRUCT(g_SceneAccelStruct);
+    UnifiedRT::RayTracingAccelStruct accel = GetSceneAcceleration();
 
     uint count = (uint)atlasParams.w;
     uint rayCount = count * GI_RAYS_PER_SOURCE;
