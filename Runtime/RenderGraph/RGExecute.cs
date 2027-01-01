@@ -462,6 +462,22 @@ namespace InfinityTech.Rendering.RenderGraph
                 passCompileInfo.completionFence = graphContext.cmdBuffer.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation, SynchronisationStageFlags.AllGPUOperations);
         }
 
+        // A ResourceReuseFence promises both the cross-queue sync fence and the CPU completion fence.
+        // Sync-only passes (needGraphicsFence without needResourceFence) construct only fence, never completionFence.
+        internal static InfinityTech.Rendering.GPUResource.ResourceReuseFence BuildPassReuseFence(in RGPassCompileInfo info)
+        {
+            bool hasResourceFence = info.needGraphicsFence && info.needResourceFence;
+            return new InfinityTech.Rendering.GPUResource.ResourceReuseFence
+            {
+                hasGraphics = !info.enableAsyncCompute && hasResourceFence,
+                hasCompute = info.enableAsyncCompute && hasResourceFence,
+                graphics = hasResourceFence ? info.fence : default,
+                compute = hasResourceFence ? info.fence : default,
+                graphicsCompletion = hasResourceFence ? info.completionFence : default,
+                computeCompletion = hasResourceFence ? info.completionFence : default
+            };
+        }
+
         private void ReleasePassResources(ref RGPassCompileInfo passCompileInfo)
         {
             foreach (int buffer in passCompileInfo.resourceReleaseList[(int)ERGResourceType.Buffer])
@@ -744,13 +760,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     bool groupedNative = info.pass.passType == EPassType.Raster && info.pass.enableNativeRenderPass && info.mergeGroup >= 0;
                     if (!groupedNative || info.mergeLast)
                     {
-                        var useFence = new InfinityTech.Rendering.GPUResource.ResourceReuseFence
-                        {
-                            hasGraphics = !info.enableAsyncCompute && info.needGraphicsFence,
-                            hasCompute = info.enableAsyncCompute && info.needGraphicsFence,
-                            graphics = info.fence, compute = info.fence,
-                            graphicsCompletion = info.completionFence, computeCompletion = info.completionFence
-                        };
+                        var useFence = BuildPassReuseFence(in info);
                         if (groupedNative)
                         {
                             RGNativePassGroup group = m_NativeGroups[info.mergeGroup];

@@ -1470,7 +1470,7 @@ namespace InfinityTech.Rendering.RenderGraph.Tests
 
                     using (MeshWorldUpdate update = fixture.world.BeginUpdate())
                     {
-                        Mesh mesh = fixture.Mesh(0);
+                        Mesh mesh = fixture.Mesh(1);
                         Material opaque = fixture.Material(0, 0);
                         MeshEntityId entity = MeshTestUtility.CreateEntity(update, new float3(3, 0, 0));
                         MeshTestUtility.SetSingleElement(update, entity, MeshTestUtility.Id(mesh), 0, MeshTestUtility.Id(opaque), MeshTestUtility.StateOf(opaque));
