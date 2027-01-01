@@ -80,11 +80,9 @@ float3 EnvironmentSpecular(inout ReflectionReceiver receiver, float3 reflectionW
 {
     float weight = 0;
     float3 probes = 0;
-#if defined(INFINITY_REFLECTION_PROBES)
-    probes = EvaluateReflectionProbes(receiver.positionWS, receiver.normalWS, reflectionWS, perceptualRoughness, positionSS, viewDepth, weight);
-    if (weight >= 1.0)
-        return probes;
-#endif
+    bool hasField = false;
+    float3 localRadiance = 0;
+    float localLuminance = 0;
 #if defined(INFINITY_BAKED_GLOBAL_ILLUMINATION)
     // The last visible cube leaving the frustum must not change the source of the residual.
     if (g_ReflectionProbesEnabled != 0)
@@ -94,13 +92,20 @@ float3 EnvironmentSpecular(inout ReflectionReceiver receiver, float3 reflectionW
             SampleGlobalIllumination(receiver.positionWS, receiver.fieldNormalWS, receiver.viewWS, receiver.field);
             receiver.fieldResolved = true;
         }
-        float3 localRadiance;
-        if (TryEvaluateFieldRadiance(receiver.field, reflectionWS, localRadiance))
-        {
-            return probes + localRadiance * (1.0 - weight);
-        }
+        float4 luminanceMoments = 0.2126 * receiver.field.moments.red + 0.7152 * receiver.field.moments.green
+            + 0.0722 * receiver.field.moments.blue;
+        localLuminance = ReflectionReference(luminanceMoments, reflectionWS);
+        hasField = TryEvaluateFieldRadiance(receiver.field, reflectionWS, localRadiance);
     }
 #endif
+#if defined(INFINITY_REFLECTION_PROBES)
+    probes = EvaluateReflectionProbes(receiver.positionWS, receiver.normalWS, reflectionWS, perceptualRoughness,
+        positionSS, viewDepth, hasField, localLuminance, weight);
+    if (weight >= 1.0)
+        return probes;
+#endif
+    if (hasField)
+        return probes + localRadiance * (1.0 - weight);
     return probes + SkySpecular(reflectionWS, perceptualRoughness) * (1.0 - weight);
 }
 

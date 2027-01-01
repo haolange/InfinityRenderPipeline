@@ -6,6 +6,8 @@
 //   FilterArrayToArray: a cube array (the sky, mip 0 only) -> slices [base, base + 6) at mip m.
 #pragma kernel FilterCubeToArray
 #pragma kernel FilterArrayToArray
+#pragma kernel ProjectProbeCube
+#pragma kernel ProjectProbeArray
 
 #include "../../Library/Common.hlsl"
 #include "../../Library/MonteCarlo.hlsl"
@@ -106,4 +108,44 @@ void FilterCubeToArray(uint3 id : SV_DispatchThreadID)
 void FilterArrayToArray(uint3 id : SV_DispatchThreadID)
 {
     Filter(false, id);
+}
+
+// One group per changed slot. Integrate the source before artist intensity and GGX filtering.
+// The uniform sphere mean and first moment use the same basis as the GI field.
+RWStructuredBuffer<float4> UAV_ReflectionProbeMoments;
+groupshared float4 ProbePartial[64];
+
+void ProjectProbe(bool fromCube, uint lane)
+{
+    float4 moments = 0;
+    [unroll]
+    for (uint index = lane; index < 512; index += 64)
+    {
+        float3 direction = UniformSampleSphere(Hammersley(index, 512)).xyz;
+        float3 color = SampleSource(fromCube, direction, max(0.0, log2(CubeFilter_Params.x / 16.0)));
+        moments += float4(1, direction) * dot(color, float3(0.2126, 0.7152, 0.0722));
+    }
+    ProbePartial[lane] = moments;
+    GroupMemoryBarrierWithGroupSync();
+    [unroll]
+    for (uint stride = 32; stride > 0; stride >>= 1)
+    {
+        if (lane < stride)
+            ProbePartial[lane] += ProbePartial[lane + stride];
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (lane == 0)
+        UAV_ReflectionProbeMoments[(uint)CubeFilter_Params.w] = ProbePartial[0] / 512.0;
+}
+
+[numthreads(64, 1, 1)]
+void ProjectProbeCube(uint lane : SV_GroupIndex)
+{
+    ProjectProbe(true, lane);
+}
+
+[numthreads(64, 1, 1)]
+void ProjectProbeArray(uint lane : SV_GroupIndex)
+{
+    ProjectProbe(false, lane);
 }

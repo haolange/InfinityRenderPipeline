@@ -13,6 +13,46 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class CubemapArraySamplingGpuTests
     {
+        [Test]
+        public void ProbeProjection_ConstantCubeAndArrayHaveMatchingLuminanceInSeparateSlots()
+        {
+            var shader = AssetDatabase.LoadAssetAtPath<ComputeShader>(
+                "Packages/com.infinity.render-pipeline/Shaders/Pass/Lighting/Compute_CubeFilter.compute");
+            var cube = new Cubemap(16, TextureFormat.RGBAFloat, false);
+            var array = new Texture2DArray(16, 16, 6, TextureFormat.RGBAFloat, false, true);
+            try
+            {
+                var colors = Enumerable.Repeat(new Color(0.25f, 0.5f, 0.75f, 1), 256).ToArray();
+                for (int face = 0; face < 6; face++)
+                {
+                    cube.SetPixels(colors, (CubemapFace)face);
+                    array.SetPixels(colors, face);
+                }
+                cube.Apply();
+                array.Apply();
+                using var moments = new ComputeBuffer(2, 16);
+                shader.SetVector("CubeFilter_HDRDecode", CubeFilterUtilityData.LinearHDRDecode);
+                for (int slot = 0; slot < 2; slot++)
+                {
+                    int kernel = shader.FindKernel(slot == 0 ? "ProjectProbeCube" : "ProjectProbeArray");
+                    shader.SetVector("CubeFilter_Params", new Vector4(16, 0, 0, slot));
+                    shader.SetTexture(kernel, slot == 0 ? "SRV_CubeSource" : "SRV_CubeArraySource",
+                        slot == 0 ? (Texture)cube : array);
+                    shader.SetBuffer(kernel, "UAV_ReflectionProbeMoments", moments);
+                    shader.Dispatch(kernel, 1, 1, 1);
+                }
+                var result = new Vector4[2];
+                moments.GetData(result);
+                Assert.Less(Vector4.Distance(result[0], result[1]), 0.0001f);
+                Assert.Less(Vector4.Distance(result[0], new Vector4(0.4649f, 0, 0, 0)), 0.003f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(cube);
+                Object.DestroyImmediate(array);
+            }
+        }
+
         private const float DirectionStep = 1e-5f;
         private const int CasesPerMip = 110;
 

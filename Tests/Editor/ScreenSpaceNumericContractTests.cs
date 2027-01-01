@@ -24,7 +24,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 fixture.RunOcclusion();
             }
-            File.WriteAllText(Path.Combine(output, "PASS.txt"), $"5 production GTAO kernels (SSR and SSGI are covered by StochasticSSRNumericTests and StochasticSSGINumericTests); full={width}x{height}; half={Mathf.Max(1, width >> 1)}x{Mathf.Max(1, height >> 1)}; raw finite, active writes, padded dispatch guards and bounded AO chain.\n");
+            File.WriteAllText(Path.Combine(output, "PASS.txt"), $"5 production GTAO kernels (SSR and SSGI are covered by StochasticSSRNumericTests and StochasticSSGINumericTests); full={width}x{height}; half={Mathf.Max(1, width >> 1)}x{Mathf.Max(1, height >> 1)}; raw finite, active writes, padded dispatch guards and bounded AO and SO chain.\n");
             TestContext.Progress.WriteLine(output);
         }
 
@@ -138,24 +138,29 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Texture2D depth = Solid(width, height, new Color(m_PlaneDepth, 0, 0, 0));
                 Texture2D normal = Solid(width, height, new Color(0.5f, 0.5f, 1, 0));
                 Texture2D gbufferBFull = Solid(m_Width, m_Height, new Color(0.5f, 0.5f, 0, 0));
-                Texture2D ray = Dispatch(shader, "OcclusionTrace", width, height, true,
-                    new[] { "UAV_OcclusionTexture" }, ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal))[0];
+                Texture2D gBufferA = Solid(m_Width, m_Height, new Color(0, 0, 0, 0.4f));
+                Texture2D ray = Dispatch(shader, "OcclusionTrace", width, height,
+                    new[] { "UAV_OcclusionTexture" }, ("SRV_GBufferA", gBufferA), ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal))[0];
                 RequireSignal(ray, "GTAO actual trace", 0.01f);
-                Texture2D spatialX = Dispatch(shader, "OcclusionSpatialX", width, height, true,
-                    new[] { "UAV_SpatialTexture" }, ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", ray))[0];
-                Texture2D spatialY = Dispatch(shader, "OcclusionSpatialY", width, height, true,
-                    new[] { "UAV_SpatialTexture" }, ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", spatialX))[0];
-                Texture2D temporal = Dispatch(shader, "OcclusionTemporal", width, height, true,
-                    new[] { "UAV_OcclusionHistoryTexture" }, ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", spatialY),
-                    ("SRV_MotionTexture", m_Motion), ("SRV_HistoryTexture", spatialY), ("SRV_HistoryDepthTexture", m_Depth), ("SRV_HistoryGBufferTextureB", gbufferBFull))[0];
-                Texture2D result = Dispatch(shader, "OcclusionUpsample", m_Width, m_Height, true,
-                    new[] { "UAV_UpsampleTexture" }, ("SRV_HalfResDepthTexture", depth), ("SRV_HalfResNormalTexture", normal), ("SRV_DepthTexture", m_Depth),
-                    ("SRV_NormalTexture", Solid(m_Width, m_Height, new Color(0.5f, 0.5f, 1, 0))), ("SRV_OcclusionTexture", temporal))[0];
-                foreach (Color value in result.GetPixels()) Assert.That(value.r, Is.InRange(0.0f, 1.0001f), "GTAO range");
+                Texture2D temporal = Dispatch(shader, "OcclusionTemporal", width, height,
+                    new[] { "UAV_OcclusionHistoryTexture" }, ("SRV_GBufferA", gBufferA), ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", ray),
+                    ("SRV_MotionTexture", m_Motion), ("SRV_HistoryTexture", ray), ("SRV_HistoryDepthTexture", m_Depth), ("SRV_HistoryGBufferTextureB", gbufferBFull))[0];
+                Texture2D spatialX = Dispatch(shader, "OcclusionSpatialX", width, height,
+                    new[] { "UAV_SpatialTexture" }, ("SRV_GBufferA", gBufferA), ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", temporal))[0];
+                Texture2D spatialY = Dispatch(shader, "OcclusionSpatialY", width, height,
+                    new[] { "UAV_SpatialTexture" }, ("SRV_GBufferA", gBufferA), ("SRV_DepthTexture", depth), ("SRV_NormalTexture", normal), ("SRV_OcclusionTexture", spatialX))[0];
+                Texture2D result = Dispatch(shader, "OcclusionUpsample", m_Width, m_Height,
+                    new[] { "UAV_UpsampleTexture" }, ("SRV_GBufferA", gBufferA), ("SRV_HalfResDepthTexture", depth), ("SRV_HalfResNormalTexture", normal), ("SRV_DepthTexture", m_Depth),
+                    ("SRV_NormalTexture", Solid(m_Width, m_Height, new Color(0.5f, 0.5f, 1, 0))), ("SRV_OcclusionTexture", spatialY))[0];
+                foreach (Color value in result.GetPixels())
+                {
+                    Assert.That(value.r, Is.InRange(0.0f, 1.0001f), "GTAO range");
+                    Assert.That(value.g, Is.InRange(0.99f, 1.0001f), "Open plane specular visibility");
+                }
                 RequireSignal(result, "GTAO final occlusion", 0.01f);
             }
 
-            private Texture2D[] Dispatch(ComputeShader shader, string kernelName, int width, int height, bool scalar,
+            private Texture2D[] Dispatch(ComputeShader shader, string kernelName, int width, int height,
                 string[] outputs, params (string name, Texture texture)[] inputs)
             {
                 int kernel = shader.FindKernel(kernelName);
@@ -163,7 +168,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 string label = (++m_Sequence).ToString("D2") + "-" + shader.name.Replace("(Clone)", "") + "-" + kernelName;
                 var targets = new RenderTexture[outputs.Length];
                 var requests = new AsyncGPUReadbackRequest[outputs.Length];
-                var outputScalars = new bool[outputs.Length];
                 var result = new Texture2D[outputs.Length];
                 using (var cmd = new CommandBuffer())
                 {
@@ -177,8 +181,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
                     for (int i = 0; i < outputs.Length; ++i)
                     {
-                        outputScalars[i] = scalar;
-                        var target = new RenderTexture(paddedWidth, paddedHeight, 0, outputScalars[i] ? GraphicsFormat.R32_SFloat : GraphicsFormat.R32G32B32A32_SFloat)
+                        var target = new RenderTexture(paddedWidth, paddedHeight, 0, GraphicsFormat.R32G32_SFloat)
                         {
                             enableRandomWrite = true,
                             hideFlags = HideFlags.HideAndDontSave,
@@ -206,7 +209,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     float[] raw = requests[i].GetData<float>().ToArray();
                     string rawPath = Path.Combine(m_Output, label + "-" + outputs[i] + ".f32");
                     using (var writer = new BinaryWriter(File.Create(rawPath))) foreach (float value in raw) writer.Write(value);
-                    int channels = outputScalars[i] ? 1 : 4;
+                    const int channels = 2;
                     Assert.AreEqual(paddedWidth * paddedHeight * channels, raw.Length, label + " raw length");
                     var colors = new Color[width * height];
                     int active = 0, protectedValues = 0;
@@ -225,7 +228,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         if (inside)
                         {
                             ++active;
-                            colors[y * width + x] = outputScalars[i] ? new Color(raw[index], 0, 0, 1) : new Color(raw[index], raw[index + 1], raw[index + 2], raw[index + 3]);
+                            colors[y * width + x] = new Color(raw[index], raw[index + 1], 0, 1);
                         }
                     }
                     result[i] = Pixels(width, height, colors);

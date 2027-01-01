@@ -15,6 +15,7 @@ namespace InfinityTech.Rendering.Pipeline
         public RGBufferHandle clusterHeadersHandle;
         public RGBufferHandle clusterIndicesHandle;
         public RGTextureHandle probeAtlasHandle;
+        public RGBufferHandle momentsHandle;
         public bool hasProbeAtlas;
 
         public static ReflectionInputs Query(RGBuilder graph, in ViewContext context)
@@ -27,6 +28,7 @@ namespace InfinityTech.Rendering.Pipeline
                 clusterHeadersHandle = graph.scoper.QueryBuffer(ReflectionShaderIDs.ProbeClusterHeaderBuffer),
                 clusterIndicesHandle = graph.scoper.QueryBuffer(ReflectionShaderIDs.ProbeClusterIndexBuffer),
                 probeAtlasHandle = probeAtlasHandle,
+                momentsHandle = hasProbeAtlas ? graph.scoper.QueryBuffer(ReflectionShaderIDs.ProbeMomentsBuffer) : default,
                 hasProbeAtlas = hasProbeAtlas
             };
         }
@@ -39,6 +41,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (hasProbeAtlas)
             {
                 passHandle.ReadTexture(probeAtlasHandle);
+                passHandle.ReadBuffer(momentsHandle);
             }
         }
 
@@ -63,6 +66,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (hasProbeAtlas)
             {
                 commands.SetGlobalTexture(ReflectionShaderIDs.ReflectionProbeAtlas, probeAtlasHandle);
+                commands.SetGlobalBuffer(ReflectionShaderIDs.ProbeMoments, momentsHandle);
             }
         }
     }
@@ -128,6 +132,9 @@ namespace InfinityTech.Rendering.Pipeline
         {
             public ComputeKernel filterCubeToArray;
             public ComputeKernel filterArrayToArray;
+            public ComputeKernel projectProbeCube;
+            public ComputeKernel projectProbeArray;
+            public RGBufferHandle momentsHandle;
             public ProbeCubeUpload[] uploads;
             public int uploadCount;
             public int resolution;
@@ -177,10 +184,15 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle atlasHandle = m_RGBuilder.ImportTexture(m_ReflectionProbeAtlas.GetAtlas());
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.ReflectionProbeAtlas, atlasHandle);
 
+            RGBufferHandle momentsHandle = m_RGBuilder.ImportBuffer(m_ReflectionProbeAtlas.GetMoments());
+            m_RGBuilder.scoper.RegisterBuffer(ReflectionShaderIDs.ProbeMomentsBuffer, momentsHandle);
             if (m_ReflectionProbeAtlas.TakeUploads(out ProbeCubeUpload[] uploads, out int uploadCount, out int batchIndex))
             {
                 RGComputePassHandle<ReflectionProbeFilterPassData> passHandle = m_RGBuilder.AddComputePass<ReflectionProbeFilterPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeReflectionProbes));
                 ref ReflectionProbeFilterPassData passData = ref passHandle.GetPassData();
+                passData.momentsHandle = passHandle.WriteBuffer(momentsHandle);
+                passData.projectProbeCube = m_Resources.kernels.projectProbeCube;
+                passData.projectProbeArray = m_Resources.kernels.projectProbeArray;
                 passData.filterCubeToArray = m_Resources.kernels.filterCubeToArray;
                 passData.filterArrayToArray = m_Resources.kernels.filterArrayToArray;
                 // Produced arrays can also be written by a different scope of this frame graph.
@@ -216,6 +228,8 @@ namespace InfinityTech.Rendering.Pipeline
                         using var filterScope = cmdEncoder.Profile(produced
                             ? ReflectionProbePassUtilityData.FilterProbeArraySampler
                             : ReflectionProbePassUtilityData.FilterProbeCubeSampler);
+                        CubeFilterUtilityData.ProjectProbe(cmdEncoder, produced ? passData.projectProbeArray : passData.projectProbeCube,
+                            upload, passData.momentsHandle);
                         for (int mip = 0; mip < passData.mipCount; ++mip)
                         {
                             float roughness = CubeFilterUtilityData.MipRoughness(mip, passData.mipCount);

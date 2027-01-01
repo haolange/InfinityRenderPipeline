@@ -528,6 +528,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 cmdEncoder.SetUnifiedTexture(data.shader, RTAOPassUtilityData.OwenScrambledSobolID, data.owenScrambledSobol, TextureView.Whole(data.owenScrambledSobol));
                 cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_DepthTexture, data.depthHandle);
                 cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_NormalTexture, data.normalHandle);
+                // The fixture's normal texture has a constant alpha of one (fully rough proxy).
+                cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_GBufferA, data.normalHandle);
                 cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.UAV_OcclusionTexture, data.occlusionHandle);
                 cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.UAV_HitDistance, data.hitDistanceHandle);
                 cmdEncoder.DispatchUnified(data.shader, data.traceScratch, 4u, 4u, 1u);
@@ -564,7 +566,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
             var depthRt = new RenderTexture(4, 4, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = false };
             var normalRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8G8B8A8_UNorm) { enableRandomWrite = false };
-            var occlusionRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8_UNorm) { enableRandomWrite = true };
+            var occlusionRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8G8_UNorm) { enableRandomWrite = true };
             var hitDistanceRt = new RenderTexture(4, 4, 0, GraphicsFormat.R8_UNorm) { enableRandomWrite = true };
             Assert.IsTrue(depthRt.Create());
             Assert.IsTrue(normalRt.Create());
@@ -670,14 +672,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsTrue(executed, "No render callback executed the RTAO graph.");
                 if (failure != null) throw failure;
 
-                AsyncGPUReadbackRequest readback = AsyncGPUReadback.Request(occlusionRt, 0, TextureFormat.R8);
+                AsyncGPUReadbackRequest readback = AsyncGPUReadback.Request(occlusionRt);
                 while (!readback.done) yield return null;
                 Assert.IsFalse(readback.hasError);
                 var data = readback.GetData<byte>();
-                Assert.Greater(data.Length, 0);
+                Assert.AreEqual(4 * 4 * 2, data.Length);
                 // Center pixel ((2,2) near uv=(0.625,0.625)) sits under the overhead canopy -> occluded (< 255).
                 int center = 2 * 4 + 2;
-                Assert.Less(data[center], (byte)255, "RTAO ray must hit the overhead canopy and reduce occlusion.");
+                Assert.Less(data[2 * center], (byte)255, "Canopy must reduce diffuse visibility.");
+                Assert.AreEqual(data[2 * center], data[2 * center + 1], "Fully rough SO matches AO.");
 
                 AsyncGPUReadbackRequest hitReadback = AsyncGPUReadback.Request(hitDistanceRt, 0, TextureFormat.R8);
                 while (!hitReadback.done) yield return null;

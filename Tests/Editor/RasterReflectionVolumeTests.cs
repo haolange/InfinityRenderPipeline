@@ -73,12 +73,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/Compute_ReflectionInfluenceContract.compute");
             int kernel = shader.FindKernel("EvaluateContract");
             using var records = new ComputeBuffer(2, System.Runtime.InteropServices.Marshal.SizeOf<ReflectionProbeRecord>());
-            using var weights = new ComputeBuffer(7, sizeof(float) * 4);
+            using var weights = new ComputeBuffer(8, sizeof(float) * 4);
             records.SetData(new[] { left, right });
             shader.SetBuffer(kernel, "SRV_Records", records);
             shader.SetBuffer(kernel, "UAV_Weights", weights);
             shader.Dispatch(kernel, 1, 1, 1);
-            var results = new Vector4[7];
+            var results = new Vector4[8];
             weights.GetData(results);
             Assert.AreEqual(new Vector4(1, 0, 0, 1), results[0], "shared wall receives only from the facing room");
             Assert.AreEqual(new Vector4(0, 0, 0, 1), results[1], "outside, tangent and floor contact");
@@ -87,6 +87,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.AreEqual(Vector4.zero, results[4], "absent field permits sky");
             Assert.AreEqual(new Vector4(0, 0, 0, 1), results[5], "a hidden cell cannot expose sky");
             Assert.AreEqual(new Vector4(1.75f, 1, 0, 1), results[6], "directional radiance with nonnegative channels");
+            Assert.AreEqual(new Vector4(1, 0, 2, 0.5f), results[7], "Equal energy, black, bounded gain and dim receiver");
         }
 
         [Test]

@@ -12,6 +12,140 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 {
     public class GtaoTemporalGpuTests
     {
+        private static Texture2D BindRoughness(ComputeShader shader, List<Object> owned, int width, int height, params int[] kernels)
+        {
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false, true);
+            owned.Add(texture);
+            var pixels = new Color32[width * height];
+            Array.Fill(pixels, new Color32(0, 0, 0, 128));
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            shader.SetVector("UpsampleSize", new Vector4(width, height, 1f / width, 1f / height));
+            foreach (int kernel in kernels)
+            {
+                shader.SetTexture(kernel, "SRV_GBufferA", texture);
+            }
+            return texture;
+        }
+
+        [Test]
+        public void SpecularSlices_MatchNumericalGGXIntegrationAndRespectHorizonSide()
+        {
+            var slices = new[]
+            {
+                new Vector4(0.6f, 0, 0.8f, 0.1f),
+                new Vector4(-0.6f, 0, 0.8f, 0.1f),
+                new Vector4(0.6f, 0.4f, 0.5f, 0.45f),
+                new Vector4(0, 0, 1, 0.7f),
+                new Vector4(1, 0, 0.01f, 0.0f),
+                new Vector4(0.1f, -0.4f, 0.1f, 1.0f)
+            };
+            var shader = AssetDatabase.LoadAssetAtPath<ComputeShader>(
+                "Packages/com.infinity.render-pipeline/Tests/Editor/Shaders/Compute_ReflectionInfluenceContract.compute");
+            int kernel = shader.FindKernel("IntegrateReflection");
+            using var inputs = new ComputeBuffer(slices.Length, 4 * sizeof(float));
+            using var output = new ComputeBuffer(slices.Length, 4 * sizeof(float));
+            inputs.SetData(slices);
+            shader.SetBuffer(kernel, "SRV_Slices", inputs);
+            shader.SetBuffer(kernel, "UAV_Weights", output);
+            shader.Dispatch(kernel, slices.Length, 1, 1);
+            var results = new Vector4[slices.Length];
+            output.GetData(results);
+            for (int index = 0; index < slices.Length; index++)
+            {
+                Vector4 slice = slices[index];
+                Vector3 normal = ((Vector3)slice).normalized;
+                double alpha = Math.Max(0.0025, slice.w * slice.w);
+                double total = 0, positive = 0, negative = 0;
+                const int steps = 16384;
+                for (int step = 0; step < steps; step++)
+                {
+                    double angle = ((step + 0.5) * 2 / steps - 1) * Math.PI;
+                    if (normal.z * Math.Cos(angle) + normal.x * Math.Sin(angle) <= 0)
+                        continue;
+                    double normalHalf = normal.z * Math.Cos(angle / 2) + normal.x * Math.Sin(angle / 2);
+                    double denominator = 1 - (1 - alpha * alpha) * normalHalf * normalHalf;
+                    double weight = Math.Abs(Math.Sin(angle)) / (denominator * denominator);
+                    total += weight;
+                    if (angle <= Math.PI / 3)
+                        positive += weight;
+                    if (angle >= -Math.PI / 3)
+                        negative += weight;
+                }
+                Assert.That(results[index].x, Is.EqualTo(positive / total).Within(0.002), slice.ToString());
+                Assert.That(results[index].y, Is.EqualTo(negative / total).Within(0.002), slice.ToString());
+                Assert.That(results[index].z, Is.EqualTo(1).Within(1e-5));
+            }
+            Assert.Less(results[0].x, 0.01f);
+            Assert.Greater(results[1].x, 0.99f);
+            Assert.Greater(results[0].w, 1f);
+            Assert.AreEqual(1f, results[5].w);
+        }
+
+        [Test]
+        public void Trace_UnobstructedGrazingSurface_DoesNotLoseSpecularVisibilityToSliceRotation()
+        {
+            const int size = 16;
+            var owned = new List<Object>();
+            var shader = Object.Instantiate(AssetDatabase.LoadAssetAtPath<ComputeShader>(
+                "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
+            owned.Add(shader);
+            int kernel = shader.FindKernel("OcclusionTrace");
+
+            void Bind(string name, int extent, Color value)
+            {
+                var texture = new Texture2D(extent, extent, TextureFormat.RGBAFloat, false, true);
+                owned.Add(texture);
+                var pixels = new Color[extent * extent];
+                Array.Fill(pixels, value);
+                texture.SetPixels(pixels);
+                texture.Apply();
+                shader.SetTexture(kernel, name, texture);
+                shader.SetVector(name + "_InfinityView", new Vector4(extent, extent, extent, extent));
+            }
+
+            try
+            {
+                shader.DisableKeyword("AO_FULL_RES");
+                Bind("SRV_DepthTexture", size, new Color(0.4f, 0, 0, 0));
+                Bind("SRV_NormalTexture", size, new Color(0.5f + 0.5f * Mathf.Sqrt(0.99f), 0.5f, 0.55f, 0));
+                Bind("SRV_GBufferA", size * 2, new Color(0, 0, 0, 0.1f));
+                shader.SetVector("Resolution", new Vector4(size, size, 1f / size, 1f / size));
+                shader.SetVector("UpsampleSize", new Vector4(size * 2, size * 2, 0.5f / size, 0.5f / size));
+                shader.SetInt("NumRay", 2);
+                shader.SetInt("NumStep", 2);
+                // Every tap is outside the radius, so the visible arc is the full hemisphere.
+                shader.SetFloat("Radius", 0.001f);
+                shader.SetFloat("HalfProjScale", 1f);
+                using var view = new UniformBinding<ViewUniform>(new ViewUniform
+                {
+                    matrix_WorldToView = Matrix4x4.identity,
+                    matrix_InvFlipYJitterProj = Matrix4x4.identity,
+                    view_DepthParameters = new Vector4(0.1f, 100, 1, 0)
+                });
+                var output = new RenderTexture(size, size, 0, GraphicsFormat.R8G8_UNorm) { enableRandomWrite = true };
+                owned.Add(output);
+                Assert.IsTrue(output.Create());
+                shader.SetTexture(kernel, "UAV_OcclusionTexture", output);
+                shader.Dispatch(kernel, 1, 1, 1);
+                var result = AsyncGPUReadback.Request(output);
+                result.WaitForCompletion();
+                Assert.IsFalse(result.hasError);
+                var data = result.GetData<byte>();
+                for (int index = 1; index < data.Length; index += 2)
+                {
+                    Assert.GreaterOrEqual(data[index], 253);
+                }
+            }
+            finally
+            {
+                foreach (Object item in owned)
+                {
+                    Object.DestroyImmediate(item);
+                }
+            }
+        }
+
         // Modes: 0 history clamped to the current neighborhood, 1 history flag off, 3 non-finite motion,
         // 4 reprojection off screen, 5 surface without a normal, 6 far depth, 8 previous projection behind the camera.
         [TestCase(0, false)]
@@ -37,6 +171,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
             owned.Add(shader);
             int kernel = shader.FindKernel("OcclusionTemporal");
+            BindRoughness(shader, owned, width * 2, height * 2, kernel);
 
             // Inputs: the active region holds the value, the padding outside the texture view holds NaN.
             Texture2D Input(string name, int w, int h, Color value)
@@ -98,9 +233,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Input("SRV_HistoryGBufferTextureB", width * 2, height * 2, new Color(.5f, .5f, 0, 0));
                 Color motion = mode == 3 ? new Color(float.NaN, float.NaN, 0, 0) : new Color(mode == 4 ? 2 : 0, 0, 0, 0);
                 Input("SRV_MotionTexture", width * 2, height * 2, motion);
-                RenderTexture history = Output("UAV_OcclusionHistoryTexture", GraphicsFormat.R32_SFloat);
+                RenderTexture history = Output("UAV_OcclusionHistoryTexture", GraphicsFormat.R32G32_SFloat);
                 shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
-                shader.SetVector("UpsampleSize", new Vector4(width * 2, height * 2, 1f / (width * 2), 1f / (height * 2)));
                 Matrix4x4 projection = Matrix4x4.identity;
                 if (mode == 8)
                 {
@@ -163,12 +297,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
             owned.Add(shader);
             int kernel=shader.FindKernel("OcclusionUpsample");
+            BindRoughness(shader, owned, 17, 19, kernel);
             void Input(string name,int width,int height,Color color)
             {
                 var texture=new Texture2D(width,height,TextureFormat.RGBAFloat,false,true);owned.Add(texture);
                 var pixels=new Color[width*height];Array.Fill(pixels,color);texture.SetPixels(pixels);texture.Apply();shader.SetTexture(kernel,name,texture);
             }
-            var output=new RenderTexture(17,19,0,GraphicsFormat.R32_SFloat){enableRandomWrite=true};owned.Add(output);
+            var output=new RenderTexture(17,19,0,GraphicsFormat.R32G32_SFloat){enableRandomWrite=true};owned.Add(output);
             try
             {
                 Assert.IsTrue(output.Create());
@@ -176,14 +311,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Input("SRV_NormalTexture",17,19,new Color(.5f,.5f,1,0));
                 Input("SRV_HalfResDepthTexture",8,9,new Color(.4f,0,0,0));
                 Input("SRV_HalfResNormalTexture",8,9,new Color(.5f,.5f,1,0));
-                Input("SRV_OcclusionTexture",8,9,new Color(.5f,0,0,0));
+                Input("SRV_OcclusionTexture",8,9,new Color(.5f,.75f,0,0));
                 shader.SetVector("Resolution",new Vector4(8,9,1f/8,1f/9));
-                shader.SetVector("UpsampleSize",new Vector4(17,19,1f/17,1f/19));
                 using var view=new UniformBinding<ViewUniform>(new ViewUniform{view_DepthParameters=new Vector4(.1f,100,1,0)});
                 shader.SetFloat("Power",power);shader.SetFloat("Intensity",intensity);
                 shader.SetTexture(kernel,"UAV_UpsampleTexture",output);shader.Dispatch(kernel,2,2,1);
                 var readback=AsyncGPUReadback.Request(output);readback.WaitForCompletion();Assert.IsFalse(readback.hasError);
-                foreach(float value in readback.GetData<float>())Assert.That(value,Is.EqualTo(expected).Within(2e-6));
+                foreach (Vector2 visibility in readback.GetData<Vector2>())
+                {
+                    Assert.That(visibility.x, Is.EqualTo(expected).Within(2e-6));
+                    Assert.That(visibility.y, Is.EqualTo(1f - intensity * 0.25f).Within(2e-6));
+                }
             }
             finally{foreach(var item in owned){if(item is RenderTexture texture)texture.Release();Object.DestroyImmediate(item);}}
         }
@@ -202,6 +340,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
             owned.Add(shader);
             int kernel = shader.FindKernel("OcclusionTemporal");
+            BindRoughness(shader, owned, width * 2, height * 2, kernel);
 
             Texture2D Input(int w, int h, Func<int, int, Color> fill)
             {
@@ -218,7 +357,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
             RenderTexture HistoryTarget()
             {
-                var rt = new RenderTexture(width, height, 0, GraphicsFormat.R8_UNorm)
+                var rt = new RenderTexture(width, height, 0, GraphicsFormat.R8G8_UNorm)
                 {
                     enableRandomWrite = true,
                     filterMode = FilterMode.Bilinear,
@@ -248,7 +387,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
 
                 shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
-                shader.SetVector("UpsampleSize", new Vector4(width * 2, height * 2, 1f / (width * 2), 1f / (height * 2)));
                 shader.SetVector("SRV_DepthTexture_InfinityView", new Vector4(width, height, width, height));
                 shader.SetVector("SRV_NormalTexture_InfinityView", new Vector4(width, height, width, height));
                 shader.SetVector("SRV_OcclusionTexture_InfinityView", new Vector4(width, height, width, height));
@@ -298,7 +436,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     {
                         if ((x + y) % 2 == 0)
                         {
-                            zeroMean += bytes[y * width + x] / 255.0;
+                            zeroMean += bytes[(y * width + x) * 2] / 255.0;
                             zeroCount++;
                         }
                     }
@@ -332,6 +470,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             int temporalKernel = shader.FindKernel("OcclusionTemporal");
             int spatialXKernel = shader.FindKernel("OcclusionSpatialX");
             int spatialYKernel = shader.FindKernel("OcclusionSpatialY");
+            BindRoughness(shader, owned, width * 2, height * 2, temporalKernel, spatialXKernel, spatialYKernel);
 
             Texture2D MakeTex(int w, int h, Func<int, int, Color> fill)
             {
@@ -348,7 +487,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
             RenderTexture MakeRT()
             {
-                var rt = new RenderTexture(width, height, 0, GraphicsFormat.R8_UNorm)
+                var rt = new RenderTexture(width, height, 0, GraphicsFormat.R8G8_UNorm)
                 {
                     enableRandomWrite = true,
                     filterMode = FilterMode.Bilinear,
@@ -372,7 +511,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 RenderTexture spatialYRT = MakeRT();
 
                 shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
-                shader.SetVector("UpsampleSize", new Vector4(width * 2, height * 2, 1f / (width * 2), 1f / (height * 2)));
                 shader.SetVector("SRV_DepthTexture_InfinityView", new Vector4(width, height, width, height));
                 shader.SetVector("SRV_NormalTexture_InfinityView", new Vector4(width, height, width, height));
                 shader.SetVector("SRV_OcclusionTexture_InfinityView", new Vector4(width, height, width, height));
@@ -426,7 +564,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 {
                     for (int x = 4; x < width - 4; ++x)
                     {
-                        double v = bytes[y * width + x] / 255.0;
+                        double v = bytes[(y * width + x) * 2] / 255.0;
                         sum += v;
                         sumSq += v * v;
                         count++;
@@ -459,6 +597,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
             owned.Add(shader);
             int kernel = shader.FindKernel("OcclusionUpsample");
+            BindRoughness(shader, owned, 8, 8, kernel);
             void Input(string name, int w, int h, Color[] pixels)
             {
                 var texture = new Texture2D(w, h, TextureFormat.RGBAFloat, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
@@ -467,7 +606,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 texture.Apply();
                 shader.SetTexture(kernel, name, texture);
             }
-            var output = new RenderTexture(8, 8, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = true };
+            var output = new RenderTexture(8, 8, 0, GraphicsFormat.R32G32_SFloat) { enableRandomWrite = true };
             owned.Add(output);
             try
             {
@@ -493,7 +632,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Input("SRV_HalfResNormalTexture", 4, 4, halfNormal);
                 Input("SRV_OcclusionTexture", 4, 4, halfOcclusion);
                 shader.SetVector("Resolution", new Vector4(4, 4, 0.25f, 0.25f));
-                shader.SetVector("UpsampleSize", new Vector4(8, 8, 0.125f, 0.125f));
                 using var view = new UniformBinding<ViewUniform>(new ViewUniform { view_DepthParameters = new Vector4(0.1f, 100f, 1f, 0f) });
                 shader.SetFloat("Power", 1f);
                 shader.SetFloat("Intensity", 1f);
@@ -505,7 +643,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.IsFalse(readback.hasError);
                 NativeArray<float> result = readback.GetData<float>();
                 // Full-res pixel (2, 2) sits inside the 3x3 window of half-res tap (1, 1): must fall back to 0.25, NOT 1.0!
-                Assert.That(result[2 * 8 + 2], Is.EqualTo(0.25f).Within(1e-4f));
+                Assert.That(result[(2 * 8 + 2) * 2], Is.EqualTo(0.25f).Within(1e-4f));
             }
             finally
             {
@@ -532,6 +670,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
             owned.Add(shader);
             int kernel = shader.FindKernel("OcclusionTemporal");
+            BindRoughness(shader, owned, width * 2, height * 2, kernel);
 
             Texture2D Input(string name, int w, int h, Color value)
             {
@@ -546,7 +685,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 return texture;
             }
 
-            var history = new RenderTexture(width, height, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = true };
+            var history = new RenderTexture(width, height, 0, GraphicsFormat.R32G32_SFloat) { enableRandomWrite = true };
             owned.Add(history);
             try
             {
@@ -568,7 +707,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Input("SRV_MotionTexture", width * 2, height * 2, Color.clear);
                 shader.SetTexture(kernel, "UAV_OcclusionHistoryTexture", history);
                 shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
-                shader.SetVector("UpsampleSize", new Vector4(width * 2, height * 2, 1f / (width * 2), 1f / (height * 2)));
                 using var view = new UniformBinding<ViewUniform>(new ViewUniform
                 {
                     matrix_InvViewFlipYJitterProj = Matrix4x4.identity,
@@ -615,6 +753,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
                 owned.Add(shader);
                 int kernel = shader.FindKernel("OcclusionTemporal");
+                BindRoughness(shader, owned, width * 2, height * 2, kernel);
 
                 Texture2D MakeTex(Func<int, int, Color> fill)
                 {
@@ -630,7 +769,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     return t;
                 }
 
-                var output = new RenderTexture(width, height, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = true };
+                var output = new RenderTexture(width, height, 0, GraphicsFormat.R32G32_SFloat) { enableRandomWrite = true };
                 owned.Add(output);
                 try
                 {
@@ -657,7 +796,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     shader.SetTexture(kernel, "SRV_MotionTexture", motion);
                     shader.SetTexture(kernel, "UAV_OcclusionHistoryTexture", output);
                     shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
-                    shader.SetVector("UpsampleSize", new Vector4(width * 2, height * 2, 1f / (width * 2), 1f / (height * 2)));
                     foreach (string s in new[] { "SRV_DepthTexture", "SRV_NormalTexture", "SRV_OcclusionTexture", "SRV_HistoryTexture" })
                         shader.SetVector(s + "_InfinityView", new Vector4(width, height, width, height));
                     foreach (string s in new[] { "SRV_HistoryDepthTexture", "SRV_HistoryGBufferTextureB", "SRV_MotionTexture" })
@@ -680,7 +818,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     var readback = AsyncGPUReadback.Request(output);
                     readback.WaitForCompletion();
                     Assert.IsFalse(readback.hasError);
-                    return readback.GetData<float>()[4 * width + 4];
+                    return readback.GetData<Vector2>()[4 * width + 4].x;
                 }
                 finally
                 {
@@ -712,6 +850,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
                 owned.Add(shader);
                 int kernel = shader.FindKernel("OcclusionSpatialX");
+                Texture2D roughness = BindRoughness(shader, owned, width * 2, height * 2, kernel);
+                // A material boundary at x=8 lies inside the continuous slope.
+                var smooth = new Color[16 * height * 2];
+                roughness.SetPixels(0, 0, 16, height * 2, smooth);
+                roughness.Apply();
                 shader.DisableKeyword("AO_FULL_RES");
                 shader.DisableKeyword("AO_HIT_DISTANCE");
 
@@ -731,7 +874,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     t.Apply();
                     return t;
                 }
-                var output = new RenderTexture(width, height, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = true };
+                var output = new RenderTexture(width, height, 0, GraphicsFormat.R32G32_SFloat) { enableRandomWrite = true };
                 owned.Add(output);
                 try
                 {
@@ -739,7 +882,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     // Continuous slope on x < 16 (3.0 + 0.15*x), then silhouette step to 8.0 on x >= 16.
                     Texture2D depth = MakeTex((x, _) => new Color(RawFromEye(x < 16 ? 3.0f + 0.15f * x : 8.0f), 0f, 0f, 0f));
                     Texture2D normal = MakeTex((_, _) => new Color(0.5f, 0.5f, 1f, 0f));
-                    Texture2D occ = MakeTex((x, _) => new Color(x < 16 ? ((x & 1) == 0 ? 0.2f : 0.8f) : 1.0f, 0f, 0f, 0f));
+                    Texture2D occ = MakeTex((x, _) => new Color(x < 16 ? ((x & 1) == 0 ? 0.2f : 0.8f) : 1.0f, x < 8 ? 0f : 1f, 0f, 0f));
 
                     shader.SetTexture(kernel, "SRV_DepthTexture", depth);
                     shader.SetTexture(kernel, "SRV_NormalTexture", normal);
@@ -764,14 +907,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     int count = 0;
                     for (int x = 4; x <= 11; ++x)
                     {
-                        float v = data[4 * width + x];
+                        float v = data[(4 * width + x) * 2];
                         sum += v;
                         sumSq += v * v;
                         count++;
                     }
                     double mean = sum / count;
                     float stdDev = (float)Math.Sqrt(Math.Max(0.0, sumSq / count - mean * mean));
-                    float leak = 1.0f - data[4 * width + 17];
+                    Assert.AreEqual(0f, data[(4 * width + 7) * 2 + 1], 1e-5f);
+                    Assert.AreEqual(1f, data[(4 * width + 8) * 2 + 1], 1e-5f);
+                    float leak = 1.0f - data[(4 * width + 17) * 2];
                     return (stdDev, leak);
                 }
                 finally
@@ -803,6 +948,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
                 owned.Add(shader);
                 int kernel = shader.FindKernel("OcclusionSpatialAtrous");
+                BindRoughness(shader, owned, width * 2, height * 2, kernel);
                 shader.DisableKeyword("AO_FULL_RES");
                 shader.EnableKeyword("AO_HIT_DISTANCE");
 
@@ -821,7 +967,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
                 RenderTexture MakeRT()
                 {
-                    var rt = new RenderTexture(width, height, 0, GraphicsFormat.R32_SFloat) { enableRandomWrite = true };
+                    var rt = new RenderTexture(width, height, 0, GraphicsFormat.R32G32_SFloat) { enableRandomWrite = true };
                     owned.Add(rt);
                     Assert.IsTrue(rt.Create());
                     return rt;
@@ -845,7 +991,6 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     });
                     shader.SetFloat("Sharpness", 0.5f);
                     shader.SetFloat("Radius", 5.0f);
-                    shader.SetInt("AO_HitDistChannel", 0);
 
                     Texture input = occ;
                     RenderTexture output = rtA;
@@ -867,12 +1012,12 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     readback.WaitForCompletion();
                     Assert.IsFalse(readback.hasError);
                     NativeArray<float> data = readback.GetData<float>();
-                    float contactEdge = data[16 * width + 11]; // darker = sharper contact edge preserved
+                    float contactEdge = data[(16 * width + 11) * 2]; // darker = sharper contact edge preserved
                     double sum = 0, sumSq = 0;
                     int count = 0;
                     for (int x = 34; x <= 54; ++x)
                     {
-                        float v = data[16 * width + x];
+                        float v = data[(16 * width + x) * 2];
                         sum += v;
                         sumSq += v * v;
                         count++;
@@ -893,8 +1038,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             Assert.Less(farStd, nearStd * 0.5f, "Far normalized HitDistance must widen Atrous passes to smooth open-wall noise.");
         }
 
-        [Test]
-        public void Temporal_HitDistancePackedR8G8_StabilizesBothVisibilityAndHitDistance()
+        [TestCase(1)]
+        [TestCase(2)]
+        public void Temporal_SeparateDistanceAndVisibility_StabilizesBothVisibilityAndHitDistance(int rayCount)
         {
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback)
             {
@@ -908,6 +1054,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 "Packages/com.infinity.render-pipeline/Shaders/Pass/ScreenSpace/Compute_GroundTruthOcclusion.compute"));
             owned.Add(shader);
             int kernel = shader.FindKernel("OcclusionTemporal");
+            Texture2D roughness = BindRoughness(shader, owned, width * 2, height * 2, kernel);
+            roughness.SetPixel(8, 8, Color.clear);
+            roughness.Apply();
             shader.DisableKeyword("AO_FULL_RES");
             shader.EnableKeyword("AO_HIT_DISTANCE");
 
@@ -933,9 +1082,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 tex.Apply();
                 return tex;
             }
-            RenderTexture MakePackedRT()
+            RenderTexture MakeHistory(GraphicsFormat format)
             {
-                var rt = new RenderTexture(width, height, 0, GraphicsFormat.R8G8_UNorm)
+                var rt = new RenderTexture(width, height, 0, format)
                 {
                     enableRandomWrite = true,
                     filterMode = FilterMode.Bilinear,
@@ -950,18 +1099,24 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 Texture2D depth = MakeTex((_, _) => new Color(0.4f, 0, 0, 0));
                 Texture2D normal = MakeTex((_, _) => new Color(0.5f, 0.5f, 1f, 0));
-                Texture2D occEven = MakeTex((x, y) => new Color(((x + y) & 1) == 0 ? 0.40f : 0.80f, 0, 0, 0));
-                Texture2D occOdd = MakeTex((x, y) => new Color(((x + y) & 1) == 0 ? 0.80f : 0.40f, 0, 0, 0));
+                shader.SetInt("NumRay", rayCount);
+                // One ray carries encoded weights 4 and 1/4. Multiple rays carry resolved visibility.
+                Color dark = new Color(0.4f, rayCount == 1 ? 0.8f : 0.3f, 0, 0);
+                Color bright = new Color(0.8f, rayCount == 1 ? 0.2f : 0.3f, 0, 0);
+                Texture2D occEven = MakeTex((x, y) => ((x + y) & 1) == 0 ? dark : bright);
+                Texture2D occOdd = MakeTex((x, y) => ((x + y) & 1) == 0 ? bright : dark);
                 Texture2D hitEven = MakeTex((x, y) => new Color(((x + y) & 1) == 0 ? 0.15f : 0.45f, 0, 0, 0));
                 Texture2D hitOdd = MakeTex((x, y) => new Color(((x + y) & 1) == 0 ? 0.45f : 0.15f, 0, 0, 0));
                 Texture2D historyDepth = MakeFullTex(new Color(0.4f, 0, 0, 0));
                 Texture2D historyGBufferB = MakeFullTex(new Color(0.5f, 0.5f, 0, 0.5f));
                 Texture2D motion = MakeFullTex(Color.clear);
-                RenderTexture historyA = MakePackedRT();
-                RenderTexture historyB = MakePackedRT();
+                RenderTexture historyA = MakeHistory(GraphicsFormat.R8G8_UNorm);
+                RenderTexture historyB = MakeHistory(GraphicsFormat.R8G8_UNorm);
+                RenderTexture readDistance = MakeHistory(GraphicsFormat.R8_UNorm);
+                RenderTexture writeDistance = MakeHistory(GraphicsFormat.R8_UNorm);
+                shader.SetVector("SRV_HistoryHitDistance_InfinityView", new Vector4(width, height, width, height));
 
                 shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
-                shader.SetVector("UpsampleSize", new Vector4(width * 2, height * 2, 1f / (width * 2), 1f / (height * 2)));
                 shader.SetVector("SRV_DepthTexture_InfinityView", new Vector4(width, height, width, height));
                 shader.SetVector("SRV_NormalTexture_InfinityView", new Vector4(width, height, width, height));
                 shader.SetVector("SRV_OcclusionTexture_InfinityView", new Vector4(width, height, width, height));
@@ -996,11 +1151,31 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     shader.SetTexture(kernel, "SRV_HistoryDepthTexture", historyDepth);
                     shader.SetTexture(kernel, "SRV_HistoryGBufferTextureB", historyGBufferB);
                     shader.SetTexture(kernel, "SRV_MotionTexture", motion);
-                    shader.SetTexture(kernel, "UAV_OcclusionPackedTexture", writeRT);
+                    shader.SetTexture(kernel, "UAV_OcclusionHistoryTexture", writeRT);
+                    shader.SetTexture(kernel, "SRV_HistoryHitDistance", readDistance);
+                    shader.SetTexture(kernel, "UAV_HitDistance", writeDistance);
+                    (readDistance, writeDistance) = (writeDistance, readDistance);
                     shader.Dispatch(kernel, 1, 1, 1);
                     (readRT, writeRT) = (writeRT, readRT);
+                    if (frame == 0)
+                    {
+                        var initial = AsyncGPUReadback.Request(readRT);
+                        initial.WaitForCompletion();
+                        Assert.IsFalse(initial.hasError);
+                        float firstSpecular = initial.GetData<byte>()[(8 * width + 8) * 2 + 1] / 255f;
+                        float boundary = initial.GetData<byte>()[(4 * width + 4) * 2 + 1] / 255f;
+                        Assert.That(boundary, Is.EqualTo(rayCount == 1 ? dark.r : dark.g).Within(1f / 255),
+                            "Disocclusion must not mix neighboring rough materials into a smooth surface.");
+                        float expected = rayCount == 1 ? (20 * dark.r + bright.r) / 21 : dark.g;
+                        Assert.That(firstSpecular, Is.EqualTo(expected).Within(1f / 255),
+                            "Disocclusion must resolve directional weights once, before history storage.");
+                    }
                 }
 
+                var distances = AsyncGPUReadback.Request(readDistance);
+                distances.WaitForCompletion();
+                Assert.IsFalse(distances.hasError);
+                var distanceBytes = distances.GetData<byte>();
                 AsyncGPUReadbackRequest readback = AsyncGPUReadback.Request(readRT, 0, TextureFormat.RG16);
                 readback.WaitForCompletion();
                 Assert.IsFalse(readback.hasError);
@@ -1014,7 +1189,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     {
                         int idx = (y * width + x) * 2;
                         double v = bytes[idx] / 255.0;
-                        double h = bytes[idx + 1] / 255.0;
+                        double h = distanceBytes[idx / 2] / 255.0;
                         visSum += v;
                         visSq += v * v;
                         hitSum += h;
@@ -1027,9 +1202,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 double visStd = Math.Sqrt(Math.Max(0.0, visSq / count - visMean * visMean));
                 double hitStd = Math.Sqrt(Math.Max(0.0, hitSq / count - hitMean * hitMean));
                 Assert.That((float)visMean, Is.InRange(0.56f, 0.64f), "Temporal R8G8_UNorm visibility must track the true mean.");
-                Assert.That((float)hitMean, Is.InRange(0.26f, 0.34f), "Temporal R8G8_UNorm hitDist must track the true mean.");
+                Assert.That((float)hitMean, Is.InRange(0.26f, 0.34f), "Temporal R8_UNorm hitDist must track the true mean.");
                 Assert.Less(visStd, 0.04, "Temporal R8G8_UNorm visibility must suppress frame-to-frame flicker.");
-                Assert.Less(hitStd, 0.04, "Temporal R8G8_UNorm hitDist must suppress frame-to-frame jitter.");
+                Assert.Less(hitStd, 0.04, "Temporal R8_UNorm hitDist must suppress frame-to-frame jitter.");
             }
             finally
             {
@@ -1057,6 +1232,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             owned.Add(shader);
             int historyKernel = shader.FindKernel("OcclusionSpatialAtrousHistory");
             int passKernel = shader.FindKernel("OcclusionSpatialAtrous");
+            BindRoughness(shader, owned, width * 2, height * 2, historyKernel, passKernel);
             shader.DisableKeyword("AO_FULL_RES");
             shader.EnableKeyword("AO_HIT_DISTANCE");
 
@@ -1112,19 +1288,20 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
                     return new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 0f);
                 });
-                Texture2D packedInput = MakeTex((x, y) =>
+                Texture2D visibilityInput = MakeTex((x, y) =>
                 {
                     float vis = x < 24 ? (((x + y) & 1) == 0 ? 0.25f : 0.85f) : (x < 36 ? 1.0f : 0.10f);
-                    float hit = x < 24 ? 0.85f : 0.90f;
-                    return new Color(vis, hit, 0f, 0f);
+                    return new Color(vis, 1f, 0f, 0f);
                 });
 
-                RenderTexture historyPackedRT = MakeRT(GraphicsFormat.R8G8_UNorm);
-                RenderTexture pingRT = MakeRT(GraphicsFormat.R8_UNorm);
-                RenderTexture pongRT = MakeRT(GraphicsFormat.R8_UNorm);
+                Texture2D hitInput = MakeTex((x, y) => new Color(x < 24 ? 0.85f : 0.90f, 0, 0, 0));
+                RenderTexture distanceRT = MakeRT(GraphicsFormat.R8_UNorm);
+                RenderTexture visibilityHistoryRT = MakeRT(GraphicsFormat.R8G8_UNorm);
+                RenderTexture pingRT = MakeRT(GraphicsFormat.R8G8_UNorm);
+                RenderTexture pongRT = MakeRT(GraphicsFormat.R8G8_UNorm);
 
                 shader.SetVector("Resolution", new Vector4(width, height, 1f / width, 1f / height));
-                foreach (string s in new[] { "SRV_DepthTexture", "SRV_NormalTexture", "SRV_OcclusionPackedTexture", "SRV_OcclusionTexture", "SRV_HitDistance" })
+                foreach (string s in new[] { "SRV_DepthTexture", "SRV_NormalTexture", "SRV_OcclusionTexture", "SRV_HitDistance" })
                     shader.SetVector(s + "_InfinityView", new Vector4(width, height, width, height));
                 using var view = new UniformBinding<ViewUniform>(new ViewUniform
                 {
@@ -1137,15 +1314,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 // Pass 0 (step = 1) writes stabilized R8G8_UNorm history.
                 shader.SetTexture(historyKernel, "SRV_DepthTexture", depth);
                 shader.SetTexture(historyKernel, "SRV_NormalTexture", normal);
-                shader.SetTexture(historyKernel, "SRV_OcclusionPackedTexture", packedInput);
-                shader.SetTexture(historyKernel, "UAV_OcclusionPackedTexture", historyPackedRT);
+                shader.SetTexture(historyKernel, "SRV_OcclusionTexture", visibilityInput);
+                shader.SetTexture(historyKernel, "SRV_HitDistance", hitInput);
+                shader.SetTexture(historyKernel, "UAV_HitDistance", distanceRT);
+                shader.SetTexture(historyKernel, "UAV_OcclusionHistoryTexture", visibilityHistoryRT);
                 shader.Dispatch(historyKernel, 3, 2, 1);
 
-                // Passes 1..3 (step = 2, 4, 8) read center hitDist from historyPackedRT.g.
-                shader.SetInt("AO_HitDistChannel", 1);
+                // Passes 1..3 (step = 2, 4, 8) read center hitDist from the R8 distance history.
                 (int step, Texture src, RenderTexture dst)[] passes =
                 {
-                    (2, historyPackedRT, pingRT),
+                    (2, visibilityHistoryRT, pingRT),
                     (4, pingRT, pongRT),
                     (8, pongRT, pingRT)
                 };
@@ -1155,16 +1333,16 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     shader.SetTexture(passKernel, "SRV_DepthTexture", depth);
                     shader.SetTexture(passKernel, "SRV_NormalTexture", normal);
                     shader.SetTexture(passKernel, "SRV_OcclusionTexture", p.src);
-                    shader.SetTexture(passKernel, "SRV_HitDistance", historyPackedRT);
+                    shader.SetTexture(passKernel, "SRV_HitDistance", distanceRT);
                     shader.SetTexture(passKernel, "UAV_SpatialTexture", p.dst);
                     shader.Dispatch(passKernel, 3, 2, 1);
                 }
 
-                AsyncGPUReadbackRequest histReadback = AsyncGPUReadback.Request(historyPackedRT, 0, TextureFormat.RG16);
+                AsyncGPUReadbackRequest histReadback = AsyncGPUReadback.Request(distanceRT);
                 histReadback.WaitForCompletion();
                 Assert.IsFalse(histReadback.hasError);
                 NativeArray<byte> histBytes = histReadback.GetData<byte>();
-                float pass0Hit = histBytes[(12 * width + 12) * 2 + 1] / 255.0f;
+                float pass0Hit = histBytes[12 * width + 12] / 255.0f;
                 Assert.GreaterOrEqual(pass0Hit, 0.80f, "Pass-0 history HitDistance must not suffer downward min-erosion.");
 
                 AsyncGPUReadbackRequest finalReadback = AsyncGPUReadback.Request(pingRT, 0, TextureFormat.R8);

@@ -100,6 +100,7 @@ namespace InfinityTech.Rendering.Pipeline
                     using (cmdEncoder.Profile(GTAOPassUtilityData.GTAOTraceSampler))
                     {
                         cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_DepthTexture, passData.denoise.traceDepthTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_GBufferA, passData.denoise.gBufferAHandle);
                         cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_NormalTexture, passData.denoise.traceNormalTextureHandle);
                         cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_OcclusionTexture, passData.denoise.traceOcclusionHandle);
                         cmdEncoder.DispatchCompute(shader, trace, passData.denoise.traceGroups.x, passData.denoise.traceGroups.y, 1);

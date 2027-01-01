@@ -65,11 +65,13 @@ float ComputeAtrousDepthWeight(float centerEyeDepth, float sampleEyeDepth, float
     return exp2(-edgeStop * edgeStop);
 }
 
-float2 EvaluateAtrousOcclusionHistory(uint2 pixel)
+float2 EvaluateAtrousOcclusionPass(uint2 pixel, uint step, bool storeHistory, out float distance)
 {
-    float2 outPacked = float2(1.0, 1.0);
+    distance = 1;
+    float2 outOcclusion = 1.0;
     float rawCenterDepth = SRV_DepthTexture.Load(int3(pixel, 0)).r;
-    float3 centerNormal = DecodeAONormalSample(SRV_NormalTexture.Load(int3(pixel, 0)));
+    float4 centerSample = SRV_NormalTexture.Load(int3(pixel, 0));
+    float3 centerNormal = DecodeAONormalSample(centerSample);
     float centerNormalLenSq = dot(centerNormal, centerNormal);
     if (!ScreenSpaceIsFarDepth(rawCenterDepth) && isfinite(rawCenterDepth) && all(isfinite(centerNormal)) && centerNormalLenSq > 1e-8)
     {
@@ -79,98 +81,21 @@ float2 EvaluateAtrousOcclusionHistory(uint2 pixel)
         float2 depthGrad = ComputeAtrousDepthGradient(int2(pixel), maxPixel, centerEyeDepth);
         float depthSensitivity = lerp(0.0, 2.5, saturate(Sharpness));
 
-        float2 rawCenterPacked = SRV_OcclusionPackedTexture.Load(int3(pixel, 0));
-        float centerVis = isfinite(rawCenterPacked.r) ? saturate(rawCenterPacked.r) : 1.0;
-        float centerHitDist = isfinite(rawCenterPacked.g) ? saturate(rawCenterPacked.g) : 1.0;
-        float blurFalloff = ComputeAtrousFalloff(centerHitDist);
-
-        float visSum = 0.25 * centerVis;
-        float visWeight = 0.25;
-        float hitSum = 0.25 * centerHitDist;
-        float hitWeight = 0.25;
-
-        [unroll]
-        for (int oy = -1; oy <= 1; ++oy)
-        [unroll]
-        for (int ox = -1; ox <= 1; ++ox)
-        {
-            if (ox == 0 && oy == 0)
-            {
-                continue;
-            }
-            int2 offset = int2(ox, oy);
-            int2 samplePixel = clamp(int2(pixel) + offset, 0, maxPixel);
-            float rawSampleDepth = SRV_DepthTexture.Load(int3(samplePixel, 0)).r;
-            if (ScreenSpaceIsFarDepth(rawSampleDepth) || !isfinite(rawSampleDepth))
-            {
-                continue;
-            }
-            float3 sampleNormal = DecodeAONormalSample(SRV_NormalTexture.Load(int3(samplePixel, 0)));
-            float sampleNormalLenSq = dot(sampleNormal, sampleNormal);
-            if (!all(isfinite(sampleNormal)) || sampleNormalLenSq <= 1e-8)
-            {
-                continue;
-            }
-            sampleNormal *= rsqrt(sampleNormalLenSq);
-
-            float2 samplePacked = SRV_OcclusionPackedTexture.Load(int3(samplePixel, 0));
-            if (!all(isfinite(samplePacked)))
-            {
-                continue;
-            }
-            samplePacked = saturate(samplePacked);
-
-            float sampleEyeDepth = ScreenSpaceLinearEyeDepth(rawSampleDepth);
-            float kernelW = (ox == 0 ? 0.5 : 0.25) * (oy == 0 ? 0.5 : 0.25);
-            float depthW = ComputeAtrousDepthWeight(centerEyeDepth, sampleEyeDepth, depthGrad, offset, depthSensitivity);
-            float normalW = ComputeAtrousNormalWeight(centerNormal, sampleNormal, centerHitDist);
-            float spatialW = exp2(-dot(float2(offset), float2(offset)) * blurFalloff);
-
-            float vw = kernelW * spatialW * depthW * normalW;
-            visSum += vw * samplePacked.r;
-            visWeight += vw;
-
-            // Unbiased depth-weighted spatial average stabilizes HitDistance without multi-frame inward erosion.
-            float hw = kernelW * depthW;
-            hitSum += hw * samplePacked.g;
-            hitWeight += hw;
-        }
-
-        float outVis = saturate(visSum / visWeight);
-        float outHit = saturate(hitSum / hitWeight);
-        outPacked = float2(
-            DitherUNorm8(outVis, pixel, FrameIndex),
-            DitherUNorm8(outHit, pixel, FrameIndex + 17u));
-    }
-    return outPacked;
-}
-
-float EvaluateAtrousOcclusionPass(uint2 pixel, uint step)
-{
-    float outOcclusion = 1.0;
-    float rawCenterDepth = SRV_DepthTexture.Load(int3(pixel, 0)).r;
-    float3 centerNormal = DecodeAONormalSample(SRV_NormalTexture.Load(int3(pixel, 0)));
-    float centerNormalLenSq = dot(centerNormal, centerNormal);
-    if (!ScreenSpaceIsFarDepth(rawCenterDepth) && isfinite(rawCenterDepth) && all(isfinite(centerNormal)) && centerNormalLenSq > 1e-8)
-    {
-        centerNormal *= rsqrt(centerNormalLenSq);
-        float centerEyeDepth = ScreenSpaceLinearEyeDepth(rawCenterDepth);
-        int2 maxPixel = max((int2)Resolution.xy - 1, 0);
-        float2 depthGrad = ComputeAtrousDepthGradient(int2(pixel), maxPixel, centerEyeDepth);
-        float depthSensitivity = lerp(0.0, 2.5, saturate(Sharpness));
-
-        float hitDist = 1.0;
-#if defined(AO_HIT_DISTANCE)
-        float4 hitSample = SRV_HitDistance.Load(int3(pixel, 0));
-        float rawHit = AO_HitDistChannel != 0u ? hitSample.g : hitSample.r;
-        hitDist = isfinite(rawHit) ? saturate(rawHit) : 1.0;
-#endif
+        float hitDist = saturate(SRV_HitDistance.Load(int3(pixel, 0)));
         float blurFalloff = ComputeAtrousFalloff(hitDist);
-
-        float rawCenterVis = SRV_OcclusionTexture.Load(int3(pixel, 0)).r;
-        float centerVis = isfinite(rawCenterVis) ? saturate(rawCenterVis) : 1.0;
-        float visSum = 0.25 * centerVis;
-        float visWeight = 0.25;
+        float roughness = SourceRoughness(pixel, centerSample);
+        // Without a temporal pass, step one is the first reader of raw one-ray weights.
+        bool resolveRay = !storeHistory && step == 1 && NumRay == 1;
+        float2 centerVisibility = saturate(SRV_OcclusionTexture.Load(int3(pixel, 0)).rg);
+        float2 visWeight = 0.25;
+        if (resolveRay)
+        {
+            visWeight.g *= DecodeSpecularWeight(centerVisibility.g);
+            centerVisibility.g = centerVisibility.r;
+        }
+        float2 visSum = visWeight * centerVisibility;
+        float hitSum = 0.25 * hitDist;
+        float hitWeight = 0.25;
         int stride = (int)max(step, 1u);
 
         [unroll]
@@ -189,7 +114,8 @@ float EvaluateAtrousOcclusionPass(uint2 pixel, uint step)
             {
                 continue;
             }
-            float3 sampleNormal = DecodeAONormalSample(SRV_NormalTexture.Load(int3(samplePixel, 0)));
+            float4 neighborSample = SRV_NormalTexture.Load(int3(samplePixel, 0));
+            float3 sampleNormal = DecodeAONormalSample(neighborSample);
             float sampleNormalLenSq = dot(sampleNormal, sampleNormal);
             if (!all(isfinite(sampleNormal)) || sampleNormalLenSq <= 1e-8)
             {
@@ -197,8 +123,8 @@ float EvaluateAtrousOcclusionPass(uint2 pixel, uint step)
             }
             sampleNormal *= rsqrt(sampleNormalLenSq);
 
-            float sampleVis = SRV_OcclusionTexture.Load(int3(samplePixel, 0)).r;
-            if (!isfinite(sampleVis))
+            float2 sampleVis = SRV_OcclusionTexture.Load(int3(samplePixel, 0)).rg;
+            if (!all(isfinite(sampleVis)))
             {
                 continue;
             }
@@ -209,12 +135,30 @@ float EvaluateAtrousOcclusionPass(uint2 pixel, uint step)
             float normalW = ComputeAtrousNormalWeight(centerNormal, sampleNormal, hitDist);
             float spatialW = exp2(-dot(float2(offset), float2(offset)) * blurFalloff);
 
-            float vw = kernelW * spatialW * depthW * normalW;
+            float neighborRoughness = SourceRoughness(samplePixel, neighborSample);
+            float2 vw = VisibilityWeights(kernelW * spatialW * depthW * normalW, dot(centerNormal, sampleNormal), roughness, neighborRoughness);
+            if (storeHistory)
+            {
+                // Keep the distance free from the normal-dependent visibility weights.
+                hitSum += kernelW * depthW * SRV_HitDistance.Load(int3(samplePixel, 0));
+                hitWeight += kernelW * depthW;
+            }
+            if (resolveRay)
+            {
+                vw.g *= DecodeSpecularWeight(sampleVis.g);
+                sampleVis.g = sampleVis.r;
+            }
             visSum += vw * saturate(sampleVis);
             visWeight += vw;
         }
 
         outOcclusion = saturate(visSum / visWeight);
+        if (storeHistory)
+        {
+            outOcclusion.r = DitherUNorm8(outOcclusion.r, pixel, FrameIndex);
+            outOcclusion.g = DitherUNorm8(outOcclusion.g, pixel, FrameIndex + 7u);
+            distance = DitherUNorm8(saturate(hitSum / hitWeight), pixel, FrameIndex + 17u);
+        }
     }
     return outOcclusion;
 }

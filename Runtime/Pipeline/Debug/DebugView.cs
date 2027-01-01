@@ -49,7 +49,8 @@ namespace InfinityTech.Rendering.Pipeline
         // transport only, none).
         GlobalIlluminationIrradiance,
         GlobalIlluminationCells,
-        GlobalIlluminationResidency
+        GlobalIlluminationResidency,
+        SpecularVisibility
     }
 }
 #endif

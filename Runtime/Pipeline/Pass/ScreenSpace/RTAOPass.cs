@@ -88,6 +88,7 @@ namespace InfinityTech.Rendering.Pipeline
             public Texture2D owenScrambledSobol;
             public RGTextureHandle depthTextureHandle;
             public RGTextureHandle normalTextureHandle;
+            public RGTextureHandle gBufferAHandle;
             public RGTextureHandle occlusionTextureHandle;
             public RGTextureHandle hitDistanceHandle;
         }
@@ -152,6 +153,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passData.scramblingTile = m_Resources.textures.blueNoiseScramblingTile;
                 passData.owenScrambledSobol = m_Resources.textures.blueNoiseOwenScrambledSobol;
                 passData.depthTextureHandle = passHandle.ReadTexture(targets.traceDepthTextureHandle);
+                passData.gBufferAHandle = passHandle.ReadTexture(targets.gBufferAHandle);
                 passData.normalTextureHandle = passHandle.ReadTexture(targets.traceNormalTextureHandle);
                 passData.occlusionTextureHandle = passHandle.WriteTexture(targets.traceOcclusionHandle);
                 passData.hitDistanceHandle = passHandle.WriteTexture(targets.hitDistanceHandle);
@@ -180,6 +182,7 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetUnifiedTexture(data.shader, RTAOPassUtilityData.ScramblingTileID, data.scramblingTile, TextureView.Whole(data.scramblingTile));
                     cmdEncoder.SetUnifiedTexture(data.shader, RTAOPassUtilityData.OwenScrambledSobolID, data.owenScrambledSobol, TextureView.Whole(data.owenScrambledSobol));
                     cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_DepthTexture, data.depthTextureHandle);
+                    cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_GBufferA, data.gBufferAHandle);
                     cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.SRV_NormalTexture, data.normalTextureHandle);
                     cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.UAV_OcclusionTexture, data.occlusionTextureHandle);
                     cmdEncoder.SetUnifiedTexture(data.shader, PassShaderIDs.UAV_HitDistance, data.hitDistanceHandle);

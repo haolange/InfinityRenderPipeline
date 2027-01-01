@@ -299,7 +299,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.Greater(oBelow, 0.99f);
                 Assert.That(cMid.a, Is.InRange(0.15f, 0.85f), "Roughness fade smoothly attenuates confidence inside top 15% of MaxRoughness.");
                 Assert.That(oMid, Is.EqualTo(cMid.a).Within(1f / 255f), "Roughness fade matches between confidence and directional occlusion.");
-                Assert.Less(cAt.a, 1e-5f, "At/above MaxRoughness SSR hands off completely to Lagarde RO.");
+                Assert.Less(cAt.a, 1e-5f, "At/above MaxRoughness SSR hands off completely to the environment weighted by specular visibility.");
                 Assert.Less(oAt, 1e-5f);
             }
         }

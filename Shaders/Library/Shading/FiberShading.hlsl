@@ -81,7 +81,7 @@ float3 EvaluateEnvironmentSpecular(ShadingData shading, ReflectionReceiver recei
     float3 R = reflect(-shading.V, shading.N);
     float fiberFresnel0 = IorToFresnel(FIBER_IOR, 1.0);
     float3 albedo = SpecularAlbedo(shading.splitSum, fiberFresnel0, 1) * shading.fiber.specular;
-    return ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(receiver, R, roughness, positionSS, viewDepth), roughness, shading.NoV) * albedo;
+    return ComposeEnvironmentSpecular(screenSpace, EnvironmentSpecular(receiver, R, roughness, positionSS, viewDepth)) * albedo;
 }
 
 SurfaceProxy ExportSurfaceProxy(ShadingData shading)

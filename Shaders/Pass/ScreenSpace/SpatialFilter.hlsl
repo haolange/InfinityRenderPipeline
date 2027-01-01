@@ -6,8 +6,8 @@
 
 #include "Common.hlsl"
 
-void AccumulateSpatialSample(float2 sampleUV, float tapRadius, float blurFalloff, float sceneDepth, float depthSlope, float3 centerNormal,
-    inout float totalOcclusion, inout float totalWeight)
+void AccumulateSpatialSample(float2 sampleUV, float tapRadius, float blurFalloff, float sceneDepth, float depthSlope, float3 centerNormal, float roughness,
+    inout float2 totalOcclusion, inout float2 totalWeight)
 {
     float rawDepth = InfinitySampleLevel(SRV_DepthTexture, Global_point_clamp_sampler, sampleUV, 0).r;
     if (ScreenSpaceIsFarDepth(rawDepth) || !isfinite(rawDepth))
@@ -15,7 +15,8 @@ void AccumulateSpatialSample(float2 sampleUV, float tapRadius, float blurFalloff
         return;
     }
 
-    float3 sampleNormal = DecodeAONormalSample(InfinitySampleLevel(SRV_NormalTexture, Global_point_clamp_sampler, sampleUV, 0));
+    float4 source = InfinitySampleLevel(SRV_NormalTexture, Global_point_clamp_sampler, sampleUV, 0);
+    float3 sampleNormal = DecodeAONormalSample(source);
     float sampleNormalLenSq = dot(sampleNormal, sampleNormal);
     if (!all(isfinite(sampleNormal)) || sampleNormalLenSq <= 1e-8)
     {
@@ -31,13 +32,14 @@ void AccumulateSpatialSample(float2 sampleUV, float tapRadius, float blurFalloff
     float normalWeight = pow2(saturate(dot(centerNormal, sampleNormal)));
     float weight = exp2(-tapRadius * tapRadius * blurFalloff - edgeStop * edgeStop) * normalWeight;
 
-    float occlusion = InfinitySampleLevel(SRV_OcclusionTexture, Global_point_clamp_sampler, sampleUV, 0).r;
-    totalWeight += weight;
-    totalOcclusion += weight * occlusion;
+    uint2 pixel = min((uint2)(saturate(sampleUV) * Resolution.xy), (uint2)Resolution.xy - 1);
+    float2 weights = VisibilityWeights(weight, dot(centerNormal, sampleNormal), roughness, SourceRoughness(pixel, source));
+    totalWeight += weights;
+    totalOcclusion += weights * InfinitySampleLevel(SRV_OcclusionTexture, Global_point_clamp_sampler, sampleUV, 0).rg;
 }
 
-void ProcessSpatialDirection(float2 screenUV, float2 deltaUV, float blurFalloff, float sceneDepth, float depthSlope, float3 centerNormal,
-    inout float totalOcclusion, inout float totalWeight)
+void ProcessSpatialDirection(float2 screenUV, float2 deltaUV, float blurFalloff, float sceneDepth, float depthSlope, float3 centerNormal, float roughness,
+    inout float2 totalOcclusion, inout float2 totalWeight)
 {
     static const int taps[6] = { 1, 2, 3, 4, 5, 8 };
 
@@ -45,16 +47,17 @@ void ProcessSpatialDirection(float2 screenUV, float2 deltaUV, float blurFalloff,
     for (int i = 0; i < 6; ++i)
     {
         float tapRadius = (float)taps[i];
-        AccumulateSpatialSample(screenUV + tapRadius * deltaUV, tapRadius, blurFalloff, sceneDepth, depthSlope, centerNormal, totalOcclusion, totalWeight);
+        AccumulateSpatialSample(screenUV + tapRadius * deltaUV, tapRadius, blurFalloff, sceneDepth, depthSlope, centerNormal, roughness, totalOcclusion, totalWeight);
     }
 }
 
-float BilateralBlurOcclusion(uint2 pixel, float2 screenUV, float2 deltaUV)
+float2 BilateralBlurOcclusion(uint2 pixel, float2 screenUV, float2 deltaUV)
 {
-    float outOcclusion = 1.0;
+    float2 outOcclusion = 1.0;
 
     float rawCenterDepth = SRV_DepthTexture.Load(int3(pixel, 0)).r;
-    float3 centerNormal = DecodeAONormalSample(SRV_NormalTexture.Load(int3(pixel, 0)));
+    float4 centerSample = SRV_NormalTexture.Load(int3(pixel, 0));
+    float3 centerNormal = DecodeAONormalSample(centerSample);
     float centerNormalLenSq = dot(centerNormal, centerNormal);
     if (!ScreenSpaceIsFarDepth(rawCenterDepth) && isfinite(rawCenterDepth) && all(isfinite(centerNormal)) && centerNormalLenSq > 1e-8)
     {
@@ -74,10 +77,11 @@ float BilateralBlurOcclusion(uint2 pixel, float2 screenUV, float2 deltaUV)
 
         float blurSigma = (float)BLUR_RADIUS * 0.5;
         float blurFalloff = 1.0 / (2.0 * blurSigma * blurSigma);
-        float totalWeight = 1.0;
-        float totalOcclusion = SRV_OcclusionTexture.Load(int3(pixel, 0)).r;
-        ProcessSpatialDirection(screenUV, -deltaUV, blurFalloff, sceneDepth, depthSlope, centerNormal, totalOcclusion, totalWeight);
-        ProcessSpatialDirection(screenUV, deltaUV, blurFalloff, sceneDepth, depthSlope, centerNormal, totalOcclusion, totalWeight);
+        float2 totalWeight = 1.0;
+        float2 totalOcclusion = SRV_OcclusionTexture.Load(int3(pixel, 0)).rg;
+        float roughness = SourceRoughness(pixel, centerSample);
+        ProcessSpatialDirection(screenUV, -deltaUV, blurFalloff, sceneDepth, depthSlope, centerNormal, roughness, totalOcclusion, totalWeight);
+        ProcessSpatialDirection(screenUV, deltaUV, blurFalloff, sceneDepth, depthSlope, centerNormal, roughness, totalOcclusion, totalWeight);
         outOcclusion = saturate(totalOcclusion / totalWeight);
     }
     return outOcclusion;

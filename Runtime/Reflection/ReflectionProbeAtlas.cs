@@ -144,6 +144,16 @@ namespace InfinityTech.Rendering.Reflection
             return descriptor;
         }
 
+        // One luminance L1 reference per atlas slot, published by the same upload batch.
+        internal BufferHandle GetMoments()
+        {
+            var descriptor = new BufferDescriptor(SlotCount, 4 * sizeof(float), GraphicsBuffer.Target.Structured)
+            {
+                name = "ReflectionProbeMoments"
+            };
+            return m_History.GetBuffer(ReflectionShaderIDs.ProbeMoments, descriptor);
+        }
+
         public TextureHandle GetAtlas()
         {
             TextureHandle atlasHandle = m_History.GetTexture(AtlasID, AtlasDescriptor(), out bool created);

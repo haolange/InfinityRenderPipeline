@@ -231,7 +231,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [UnityTest]
-        public IEnumerator RasterDeferred_SpecularOcclusion_UsesLagardeAndSSRDirectionalOcclusion()
+        public IEnumerator RasterDeferred_SpecularOcclusion_UsesGreenChannelAndSSRDirectionalOcclusion()
         {
             if (!SystemInfo.IsFormatSupported(GraphicsFormat.R8G8_UNorm, GraphicsFormatUsage.Sample))
             {
@@ -239,9 +239,10 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             const float ao = 0.2f;
             Result unoccludedResult = default;
-            Result lagardeSharpResult = default;
-            Result lagardeRoughResult = default;
+            Result partialResult = default;
+            Result blockedResult = default;
             Result ssrResult = default;
+            Result mixedResult = default;
             Result ssrBackfaceResult = default;
 
             yield return Dispatch(new Fixture
@@ -256,27 +257,41 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 environmentColor = Color.white,
                 occlusion = ao,
+                specularVisibility = 0.6f,
                 metallic = 1f,
                 roughness = 0.2f
-            }, v => lagardeSharpResult = v);
+            }, v => partialResult = v);
 
             yield return Dispatch(new Fixture
             {
                 environmentColor = Color.white,
                 occlusion = ao,
+                specularVisibility = 0f,
                 metallic = 1f,
-                roughness = 0.9f
-            }, v => lagardeRoughResult = v);
+                roughness = 0.2f
+            }, v => blockedResult = v);
 
             yield return Dispatch(new Fixture
             {
                 environmentColor = Color.white,
                 occlusion = 0.0f,
+                specularVisibility = 0.6f,
                 metallic = 1f,
                 roughness = 0.2f,
                 ssr = new Color(1, 1, 1, 1),
                 ssrConfOcc = new Vector2(1f, 1f)
             }, v => ssrResult = v);
+
+            yield return Dispatch(new Fixture
+            {
+                environmentColor = Color.white,
+                occlusion = 1f,
+                specularVisibility = 0.4f,
+                metallic = 1f,
+                roughness = 0.2f,
+                ssr = new Color(0.25f, 0.25f, 0.25f, 1),
+                ssrConfOcc = new Vector2(0.25f, 0.5f)
+            }, v => mixedResult = v);
 
             // Backface / unshaded SSR occluder: shadedConfidence=0, directionalOcclusion=1 blocks fallback IBL.
             yield return Dispatch(new Fixture
@@ -290,16 +305,17 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }, v => ssrBackfaceResult = v);
 
             float unoccludedSpec = unoccludedResult.color[0][0].r;
-            float lagardeSharpSpec = lagardeSharpResult.color[0][0].r;
-            float lagardeRoughSpec = lagardeRoughResult.color[0][0].r;
+            float partialSpec = partialResult.color[0][0].r;
+            float blockedSpec = blockedResult.color[0][0].r;
             float ssrSpec = ssrResult.color[0][0].r;
             float ssrBackfaceSpec = ssrBackfaceResult.color[0][0].r;
 
             Assert.Greater(unoccludedSpec, 0.2f, "Unoccluded surface keeps full environment specular");
-            Assert.Less(lagardeSharpSpec, unoccludedSpec, "Always-on Lagarde attenuates environment specular when AO < 1");
-            Assert.Greater(lagardeSharpSpec, unoccludedSpec * ao, "Lagarde is less dark than diffuse AO at roughness 0.2 and NdotV=1");
-            Assert.Less(lagardeRoughSpec, lagardeSharpSpec, "Rougher Lagarde specular is more strongly occluded than sharp grazing reflection");
-            Assert.That(ssrSpec, Is.EqualTo(unoccludedSpec).Within(1e-4f), "SSR with confidence=1 is never attenuated by diffuse AO");
+            Assert.That(partialSpec, Is.EqualTo(unoccludedSpec * 0.6f).Within(0.002f));
+            Assert.Less(blockedSpec, 1e-4f);
+            Assert.That(ssrSpec, Is.EqualTo(unoccludedSpec * 0.6f).Within(0.002f), "Full SSR receives SO once, independently of diffuse AO.");
+            Assert.That(mixedResult.color[0][0].r, Is.EqualTo(unoccludedSpec * 0.75f * 0.4f).Within(0.003f),
+                "Combine premultiplied SSR with uncovered environment before applying SO.");
             Assert.Less(ssrBackfaceSpec, 1e-4f, "SSR directional occlusion=1 blocks fallback IBL even when shaded confidence=0");
         }
 
@@ -354,6 +370,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             internal bool weightCases;
             internal int size = 16;
             internal float? occlusion;
+            internal float? specularVisibility;
             internal bool contact;
             internal Color sceneColor = Color.clear;
             internal GraphicsFormat sceneColorFormat = GraphicsFormat.R32G32B32A32_SFloat;
@@ -543,7 +560,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 material.SetTexture("SRV_GBufferTextureA", albedo); material.SetTexture("SRV_GBufferTextureB", normal);
                 if (ao)
                 {
-                    material.SetTexture("SRV_OcclusionTexture", Texture(new Color(fixture.occlusion.Value, 0, 0, 0)));
+                    material.SetTexture("SRV_OcclusionTexture", Texture(new Color(fixture.occlusion.Value, fixture.specularVisibility ?? fixture.occlusion.Value, 0, 0)));
                 }
                 if (ssgi)
                 {

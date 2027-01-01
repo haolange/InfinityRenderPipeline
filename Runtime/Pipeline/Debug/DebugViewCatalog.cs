@@ -61,6 +61,7 @@ namespace InfinityTech.Rendering.Pipeline
                 case EDebugView.GlobalIlluminationResidency:
                     return EDebugViewPanel.Lighting;
                 case EDebugView.AO:
+                case EDebugView.SpecularVisibility:
                 case EDebugView.SSR:
                 case EDebugView.SSGI:
                 case EDebugView.SSRTileClass:

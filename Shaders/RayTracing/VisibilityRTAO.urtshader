@@ -7,13 +7,16 @@
 
 #include "../Library/RayTracing/SceneAcceleration.hlsl"
 #include "../Library/GBufferNormal.hlsl"
+#include "../Library/SpecularVisibility.hlsl"
+
+Texture2D<float4> SRV_GBufferA;
 
 Texture2D<float> SRV_DepthTexture;
 Texture2D<float4> SRV_NormalTexture;
 Texture2D<float> _Ranking_Tile;
 Texture2D<float> _Scrambled_Tile;
 Texture2D<float> _ScrambledOwen_Noise;
-RWTexture2D<float> UAV_OcclusionTexture;
+RWTexture2D<float2> UAV_OcclusionTexture;
 RWTexture2D<float> UAV_HitDistance;
 
 float4 RTAO_Resolution;
@@ -100,6 +103,14 @@ void RTAOTrace(UnifiedRT::DispatchInfo dispatchInfo)
     int rays = max(1, RTAO_NumRays);
     float maxRadius = max(RTAO_Radius, 1e-4);
     float invRadius = rcp(maxRadius);
+    float4 other = mul(Matrix_InvViewFlipYJitterProj, float4(clip.xy, 0.5, 1));
+    float4 nearPoint = mul(Matrix_InvViewFlipYJitterProj, float4(clip.xy, 1 - RTAO_FarDepth, 1));
+    float3 view = normalize(nearPoint.xyz / nearPoint.w - other.xyz / other.w);
+    float roughness = SRV_GBufferA[(uint2)(uv * RTAO_FullResolution.xy)].a;
+    float normalView = saturate(dot(normal, view));
+    float alphaSquared = SpecularAlphaSquared(roughness);
+    float totalWeight = 0;
+    float blockedWeight = 0;
     float occluded = 0.0;
     float hitDistSum = 0.0;
     float hitCount = 0.0;
@@ -114,17 +125,22 @@ void RTAOTrace(UnifiedRT::DispatchInfo dispatchInfo)
         ray.tMin = 0.0;
         ray.tMax = RTAO_Radius;
         UnifiedRT::Hit hit = UnifiedRT::TraceRayClosestHit(dispatchInfo, accel, 0xFFu, ray, 0u);
+        float weight = SpecularRayWeight(normalView, saturate(dot(normal, ray.direction)), dot(view, ray.direction), alphaSquared);
+        totalWeight += weight;
         if (hit.IsValid())
         {
             float hitDist = clamp(hit.hitDistance, 0.0, maxRadius);
             float normalizedDist = saturate(hitDist * invRadius);
             float falloff = 1.0 - normalizedDist * normalizedDist * (3.0 - 2.0 * normalizedDist);
             occluded += falloff;
+            blockedWeight += weight * falloff;
             hitDistSum += normalizedDist;
             hitCount += 1.0;
         }
     }
 
-    UAV_OcclusionTexture[id] = saturate(1.0 - (occluded / (float)rays));
+    float visibility = saturate(1.0 - occluded / rays);
+    float specular = rays == 1 ? EncodeSpecularWeight(totalWeight) : saturate(1 - blockedWeight / totalWeight);
+    UAV_OcclusionTexture[id] = float2(visibility, specular);
     UAV_HitDistance[id] = hitCount > 0.0 ? saturate(hitDistSum / hitCount) : 1.0;
 }

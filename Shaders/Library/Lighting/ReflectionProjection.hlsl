@@ -97,10 +97,27 @@ float3 ReflectionProjectDirection(ReflectionProbeRecord record, float3 boxPositi
     return direction;
 }
 
+float3 ReflectionWorldDirection(ReflectionProbeRecord record, float3 directionBox)
+{
+    return mul(directionBox, float3x3(record.worldToBox0.xyz, record.worldToBox1.xyz, record.worldToBox2.xyz));
+}
+
+float ReflectionReference(float4 moments, float3 direction)
+{
+    return max(dot(moments, float4(1, 3 * direction)), moments.x * 0.05);
+}
+
+// Limit gain near a zero crossing of the truncated L1 without lifting black receivers.
+float ReflectionNormalization(float4 moments, float3 sampleDirection, float localLuminance)
+{
+    float reference = ReflectionReference(moments, sampleDirection);
+    return min(2.0, localLuminance / max(reference, 1e-12));
+}
+
 // The record's prefiltered cube at a box-space direction and perceptual roughness.
 float3 SampleReflectionAtlas(Texture2DArray<float4> atlas, ReflectionProbeRecord record, float3 directionBox, float perceptualRoughness)
 {
-    float3 directionWS = mul(directionBox, float3x3(record.worldToBox0.xyz, record.worldToBox1.xyz, record.worldToBox2.xyz));
+    float3 directionWS = ReflectionWorldDirection(record, directionBox);
     return SampleCubemapArraySeamless(atlas, (uint)record.parameters.y, directionWS, saturate(perceptualRoughness) * record.parameters.z)
         * record.parameters.x;
 }

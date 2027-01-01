@@ -24,6 +24,7 @@ StructuredBuffer<uint2> SRV_ProbeClusterHeaders;
 StructuredBuffer<uint> SRV_ProbeClusterIndices;
 #if defined(INFINITY_REFLECTION_PROBES)
 Texture2DArray<float4> SRV_ReflectionProbeAtlas;
+StructuredBuffer<float4> SRV_ReflectionProbeMoments;
 #endif
 
 void BeginProbeLoop(uint2 pixelCoord, float viewDepth, out SpatialClusterLoopState loop)
@@ -41,7 +42,7 @@ bool NextProbe(inout SpatialClusterLoopState loop, out uint probeIndex)
 #if defined(INFINITY_REFLECTION_PROBES)
 // Specular radiance from the probes reaching pixelCoord, and their total weight (0..1). The caller adds the residual radiance times
 // (1 - weight).
-float3 EvaluateReflectionProbes(float3 positionWS, float3 normalWS, float3 reflectionWS, float roughness, uint2 pixelCoord, float viewDepth, out float weight)
+float3 EvaluateReflectionProbes(float3 positionWS, float3 normalWS, float3 reflectionWS, float roughness, uint2 pixelCoord, float viewDepth, bool hasField, float localLuminance, out float weight)
 {
     float3 radiance = 0;
     weight = 0;
@@ -57,7 +58,15 @@ float3 EvaluateReflectionProbes(float3 positionWS, float3 normalWS, float3 refle
         if (influence <= 0) continue;
         float3 direction = ReflectionProjectDirection(probe, boxPosition, ReflectionBoxDirection(probe, reflectionWS));
         float contribution = influence * (1.0 - weight);
-        radiance += SampleReflectionAtlas(SRV_ReflectionProbeAtlas, probe, direction, roughness) * contribution;
+        float3 sampleDirection = ReflectionWorldDirection(probe, direction);
+        float scale = 1;
+        if (hasField)
+        {
+            float4 moments = SRV_ReflectionProbeMoments[(uint)probe.parameters.y / 6u];
+            float3 unitDirection = sampleDirection * rsqrt(max(dot(sampleDirection, sampleDirection), 1e-12));
+            scale = ReflectionNormalization(moments, unitDirection, localLuminance);
+        }
+        radiance += SampleReflectionAtlas(SRV_ReflectionProbeAtlas, probe, direction, roughness) * (contribution * scale);
         weight += contribution;
     }
     return radiance;

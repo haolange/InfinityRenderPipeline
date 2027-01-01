@@ -14,7 +14,7 @@
 // translucent pass declares none of them and its surfaces read the neutral values.
 
 #if defined(INFINITY_AO)
-Texture2D<float> SRV_OcclusionTexture;
+Texture2D<float2> SRV_OcclusionTexture;
 #endif
 #if defined(INFINITY_SSGI)
 // Premultiplied indirect irradiance; SRV_SSGIConfidenceTexture is its confidence.
@@ -33,9 +33,10 @@ Texture2D<float4> SRV_RasterReflection;
 
 struct ScreenSpaceLighting
 {
-    // Screen-space ambient occlusion times analytic indirect occlusion; it scales indirect diffuse and, through specular
-    // occlusion, environment specular, never emission or direct light.
+    // Screen-space ambient occlusion times analytic indirect occlusion; the two channels affect only
+    // residual diffuse and environment specular, never emission or direct light.
     float occlusion;
+    float specularVisibility;
     // SSGI premultiplied irradiance in rgb, confidence in a.
     float4 indirectDiffuse;
     // SSR premultiplied radiance and (shaded confidence, directional occlusion).
@@ -49,6 +50,7 @@ ScreenSpaceLighting NeutralScreenSpaceLighting()
 {
     ScreenSpaceLighting screenSpace;
     screenSpace.occlusion = 1;
+    screenSpace.specularVisibility = 1;
     screenSpace.indirectDiffuse = 0;
     screenSpace.reflection = 0;
     screenSpace.reflectionConfidence = 0;
@@ -61,10 +63,14 @@ ScreenSpaceLighting LoadScreenSpaceLighting(uint2 positionSS, float viewDepth, f
 {
     ScreenSpaceLighting screenSpace = NeutralScreenSpaceLighting();
 #if defined(INFINITY_AO)
-    screenSpace.occlusion = SRV_OcclusionTexture.Load(int3(positionSS, 0));
+    float2 visibility = SRV_OcclusionTexture.Load(int3(positionSS, 0));
+    screenSpace.occlusion = visibility.r;
+    screenSpace.specularVisibility = visibility.g;
 #endif
 #if defined(INFINITY_ANALYTIC_SHADOW)
-    screenSpace.occlusion *= EvaluateAnalyticIndirectOcclusion(positionSS, viewDepth, positionWS, normalWS, layer);
+    float analytic = EvaluateAnalyticIndirectOcclusion(positionSS, viewDepth, positionWS, normalWS, layer);
+    screenSpace.occlusion *= analytic;
+    screenSpace.specularVisibility *= analytic;
 #endif
 #if defined(INFINITY_SSGI)
     screenSpace.indirectDiffuse = float4(SRV_SSGITexture.Load(int3(positionSS, 0)).rgb, SRV_SSGIConfidenceTexture.Load(int3(positionSS, 0)));
@@ -78,13 +84,6 @@ ScreenSpaceLighting LoadScreenSpaceLighting(uint2 positionSS, float viewDepth, f
     return screenSpace;
 }
 
-// Lagarde and de Rousiers 2014 roughness-aware specular occlusion from diffuse occlusion and view angle.
-float SpecularOcclusion(float diffuseOcclusion, float perceptualRoughness, float NoV)
-{
-    float ao = saturate(diffuseOcclusion);
-    return saturate(pow(max(saturate(NoV) + ao, 1e-4), exp2(-16.0 * saturate(perceptualRoughness) - 1.0)) - 1.0 + ao);
-}
-
 // Indirect diffuse of a lobe with diffuse color diffuseColor: the irradiance occluded by the material and the screen,
 // then replaced by SSGI by its confidence. SSGI radiance is already lit and occluded, so only the color scales it.
 float3 ComposeIndirectDiffuse(ScreenSpaceLighting screenSpace, float3 diffuseColor, float3 irradiance, float materialOcclusion)
@@ -93,15 +92,14 @@ float3 ComposeIndirectDiffuse(ScreenSpaceLighting screenSpace, float3 diffuseCol
     return indirect * (1 - saturate(screenSpace.indirectDiffuse.a)) + diffuseColor * screenSpace.indirectDiffuse.rgb;
 }
 
-// The radiance one specular lobe reflects before its directional albedo: the raster reflection over the probe and sky
-// environment, occluded for the lobe's roughness, then replaced by SSR by its directional occlusion. Every specular lobe
-// of a pixel reads the same screen-space signals, each with its own environment and albedo.
-float3 ComposeEnvironmentSpecular(ScreenSpaceLighting screenSpace, float3 environment, float perceptualRoughness, float NoV)
+// Compose premultiplied reflection sources before applying receiver visibility once per lobe.
+// Directional coverage also removes fallback radiance for unshaded hits.
+float3 ComposeEnvironmentSpecular(ScreenSpaceLighting screenSpace, float3 environment)
 {
     float3 radiance = screenSpace.rasterReflection.rgb + environment * (1 - saturate(screenSpace.rasterReflection.a));
-    radiance *= SpecularOcclusion(screenSpace.occlusion, perceptualRoughness, NoV);
     float reflectionWeight = saturate(max(screenSpace.reflectionConfidence.x, screenSpace.reflectionConfidence.y));
-    return radiance * (1 - reflectionWeight) + screenSpace.reflection;
+    float3 reflection = radiance * (1 - reflectionWeight) + screenSpace.reflection;
+    return reflection * screenSpace.specularVisibility;
 }
 
 #endif

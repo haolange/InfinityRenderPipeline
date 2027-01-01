@@ -433,7 +433,7 @@ uint2 TileTracePixel(uint3 groupId, uint3 groupThreadId, out uint2 tile)
     return tile * SSR_TILE_SIZE + groupThreadId.xy;
 }
 
-// C1 Hermite handoff across the top 15% of [0, SSR_MaxRoughness] into Lagarde RO.
+// C1 Hermite handoff across the top 15% of [0, SSR_MaxRoughness] into the environment weighted by specular visibility.
 float ComputeSSRRoughnessFade(float roughness)
 {
     float fadeSpan = max(SSR_MaxRoughness * 0.15, 1e-4);

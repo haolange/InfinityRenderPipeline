@@ -576,7 +576,9 @@ Lights, reflection probes and decals follow one pattern: a module of the scene w
 
 ### Reflection
 
-Two paths fill the specular environment. They share `ReflectionProbeRecord`, whose influence and projection only `ReflectionRecordPack` builds and `ReflectionProjection.hlsl` evaluates, and the prefiltered probe atlas, so influence, fade, projection and roughness mapping agree.
+Unity 与 GI Probe 随 Atlas 槽位同步更新 float4 亮度矩。混合前用 GI Field 反射方向与 Probe 视差校正世界方向的 L1 亮度比归一化，两端下限各为均值的 5%，增益上限 2。强度只乘一次。缺页保留原值，不可见零场遮住天空。
+
+两条路径共用预滤 Atlas 与 `ReflectionProbeRecord`。`ReflectionRecordPack` 构建影响与投影数据，`ReflectionProjection.hlsl` 求值。
 
 | | Clustered probes | Raster reflection volumes |
 |---|---|---|
@@ -721,7 +723,7 @@ Screen-space passes publish per-pixel signals of the opaque depth, and deferred 
 |---|---|---|---|---|
 | `SSRBuffer`, `SSRConfidenceBuffer` | `SSRPass` | trace full or half, the rest full | radiance; `R8G8_UNorm` (confidence, directional occlusion) | the temporal output, not the spatial passes after it |
 | `SSGIBuffer`, `SSGIConfidenceBuffer` | `SSGIPass` | half, published full | irradiance; `R8_UNorm` confidence | `SVGF`: its first spatial pass. `TwoPhase`: its wide and its narrow spatial result, two separate histories |
-| `OcclusionBuffer` | `RTAOPass` or `GTAOPass` | RTAO full or half, GTAO half; published full | `R8_UNorm` visibility | GTAO: the temporal output. RTAO: its first spatial pass, packed with the hit distance in `R8G8_UNorm` |
+| `OcclusionBuffer` | `RTAOPass` 或 `GTAOPass` | RTAO 全或半分辨率，GTAO 半分辨率，输出内部全分辨率 | `R8G8_UNorm` 漫反射和镜面可见性 | GTAO 反馈时域结果。RTAO 反馈首次 À-Trous 结果，距离历史独立用 `R8_UNorm` |
 
 - Radiance and irradiance are premultiplied by their confidence and stored in the scene-color format, which has no alpha. A reader takes both textures: composition adds the premultiplied color as it is, and a reader that needs the radiance itself divides.
 - A forward pixel's GBuffer is its surface proxy, so it is traced like a deferred one. SSR skips surfaces rougher than `Max Roughness`.
@@ -731,7 +733,7 @@ Screen-space passes publish per-pixel signals of the opaque depth, and deferred 
 
 ### History
 
-The previous frame's surface is shared: `HiZPass` keeps `HistoryDepthBuffer`, `GBufferPass` keeps `HistoryGBufferB`, and each effect rejects a history sample against both. No effect stores an age (R19). `ScreenSpaceCameraState` records what the last accepted frame produced. A signal's history restarts when that frame did not produce it, or produced it differently: another SSGI denoise mode, the other occlusion producer, or another occlusion trace resolution. For SSGI it also keeps the frame index, because each frame traces another pixel of the 2 × 2 quad and the history is read at the position it was traced at.
+各效果用 `HiZPass` 的 `HistoryDepthBuffer` 和 `GBufferPass` 的 `HistoryGBufferB` 验证历史（R19）。`ScreenSpaceCameraState` 只记已接受帧。缺产出、切换 SSGI 降噪模式、遮蔽来源或分辨率均重置相应历史。SSGI 依靠帧号定位上帧 2×2 内的采样点。
 
 ### Composition
 
@@ -739,17 +741,26 @@ The previous frame's surface is shared: `HiZPass` keeps `HistoryDepthBuffer`, `G
 
 ```text
 diffuse  = color · irradiance · materialOcclusion · AO · (1 − ssgi.confidence) + color · ssgi.rgb
-specular = (rasterReflection.rgb + environment · (1 − rasterReflection.a)) · SpecularOcclusion(AO, roughness, NoV)
-           · (1 − max(ssr.confidence, ssr.directionalOcclusion)) + ssr.rgb
+fallback = rasterReflection.rgb + environment · (1 − rasterReflection.a)
+reflection = fallback · (1 − max(ssr.confidence, ssr.directionalOcclusion)) + ssr.rgb
+specular = reflection · SO
 ```
 
-- Ambient occlusion darkens only what SSGI and SSR did not replace; their hits are already lit and occluded.
-- Directional occlusion counts every hit and confidence only the shaded ones. A hit that cannot be shaded (a back face, or no valid previous color) removes the environment behind it and adds no light.
-- Both SSR weights fade to zero toward `Max Roughness`, so the handoff to the occluded environment has no edge.
+- AO 只乘未被 SSGI 替换的漫反射。每个镜面瓣在 ComposeEnvironmentSpecular 合成后统一乘一次 SO，包含预乘的 SSR。两种可见性各自已计入解析遮蔽。
+- SSR 方向遮蔽计全部命中，置信度只计着色命中。背面或无历史颜色仍挡住环境。
+- 两种权重在 `Max Roughness` 处平滑归零。
 
 ### Ambient occlusion
 
-One producer owns `OcclusionBuffer` in a frame. Ray-traced occlusion takes it when the pipeline records it, the asset, the Frame Settings and its Volume enable it, and the Unified Ray Tracing environment is ready with at least one instance; the first condition that fails is shown in the Rendering Debugger. Otherwise ground-truth occlusion takes it on a camera with temporal reconstruction, when the Frame Settings and its own Volume enable it. Unified Ray Tracing uses its hardware backend where the device supports one and its compute backend elsewhere, Metal included. Both producers share `AmbientOcclusionDenoise`. The scene it traces is in §17.
+AO 与 SO 共用同像素 GBuffer A 粗糙度、采样与 RG8，输出 R 为漫反射可见性、G 为镜面可见性。各瓣共享代理面 SO。GTAO 在有效半径内按平方分布采样，复用两侧 Horizon。GTSO 近似按切片解析积分 GGX 分布项乘立体角，用可见积分之和除以同切片无遮挡积分之和，粗糙极限过渡到归一化漫反射积分。无方向 RT 或查找表。
+
+RTAO 复用余弦射线，按 GGX 与 Smith 项加权距离衰减后的可见性。多射线直接归一化。单射线的 Trace G 暂存 w/(1+w)，首次合并解码并限权。时域接受历史时按权重更新 G，拒绝时合并同面邻域。关闭时域时由首轮 À-Trous 解码。历史与最终 G 始终为可见性。
+
+RG 独立限幅，共用几何权重。G 按法线、粗糙度阻止跨界混合，光滑面运动时降低历史权重。Power 只影响 R，Intensity 影响 RG。关闭时均为 1。SSGI TwoPhase 只读 R。
+
+RTAO 时域复用空间临时 RG8。首次 À-Trous 写双通道与独立 R8 距离历史，后续只读距离。无时域时读当前距离。
+
+每帧 `OcclusionBuffer` 只有一个来源。管线支持且资产、Frame Settings、Volume 启用、Unified Ray Tracing 就绪并有实例时优先光追（场景见 §17），否则 Rendering Debugger 显示首个失败条件。时域重建相机可按 Frame Settings 与 Volume 使用 GTAO。两者共用 `AmbientOcclusionDenoise`。光追优先硬件，否则用 Compute（含 Metal）。
 
 ### Subsurface scattering
 

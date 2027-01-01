@@ -1,6 +1,6 @@
 # Feature status
 
-Verification status for each feature. Older logs: [2026-12-23](../../Record/History/FeatureStatus-log-2026-12-23.md), [GI](../../Record/History/FeatureStatus-log-global-illumination-2026-12-22.md).
+历史记录 [2026-12-23](../../Record/History/FeatureStatus-log-2026-12-23.md), [GI](../../Record/History/FeatureStatus-log-global-illumination-2026-12-22.md).
 
 ## How to read and update it
 
@@ -11,8 +11,8 @@ Verification status for each feature. Older logs: [2026-12-23](../../Record/Hist
 | `Tests` | EditMode tests pass in last full run (below). |
 | `Image` | Captured frame inspected and accepted on that API. |
 
-- Cell = highest level, date, optional commit (`git log <commit>.. -- <path>`). Replace cells on new results; drop closed `Open` items.
-- Record only observed runs; `—` = unrecorded. Details go in commits; `Docs~/Record/History` only when cited.
+- 单元格记最高等级、日期和可选提交，更新时移除已关闭项。
+- 只记实测，— 代表无记录。详情入提交，按引用查历史。
 
 ## Last full EditMode run
 
@@ -59,7 +59,7 @@ No Vulkan runs recorded yet (no Vulkan column).
 | Cascade and local shadows | Image 2026-12-09 `49d1943a` | Tests | Shadow shapes in both halves of a rectangular atlas |
 | Contact shadows | Image 2026-11-17 | Tests | |
 | Analytic shadows and occlusion | Tests | Tests | An image with an occluder in view |
-| Reflection probes | Image 2026-11-15 `10d2360` | Tests | Cause of the historical purple or black output, in Shader Graph frames too; not reproduced since |
+| Reflection probes | Image 2026-11-15 `10d2360` | Image 2027-01-02 GI/Unity 归一化 A/B | Metal 归一化，历史紫黑未复现 |
 | Raster reflection volumes | Tests | Image 2026-12-06, judged by values | |
 | Sky light | Tests | Tests | An accepted image, since 2026-12-10 with the exact, about 2.6× dimmer sky ambient |
 | Atmosphere tables and sky lighting | Image 2026-11-17 | Tests | |
@@ -71,10 +71,10 @@ No Vulkan runs recorded yet (no Vulkan column).
 
 | Feature | Metal | Direct3D 12 | Open |
 |---|---|---|---|
-| GTAO | Image 2026-11-26 | Image 2026-12-03 | |
+| GTAO | Image 2026-11-26 | Image 2027-01-02 RG8 | Metal SO |
 | Frame-scope graph and ray tracing scene tables | Static | Static | RTAO unchanged on both backends. A fetched triangle matches its hit |
-| Ray-traced ambient occlusion | Image 2026-12-09 `49d1943a` | Image 2026-12-11 | Metal: SpeedTree reimport. An editable `.asset` mesh stays byte-identical after it is registered and the project saved. Shader load in a player |
-| SSR | Image 2026-11-26 | Image 2026-12-03 | |
+| Ray-traced ambient occlusion | Image 2026-12-09 `49d1943a` | Image 2027-01-02 RG8 + R8 | Metal SO, SpeedTree reimport. An editable `.asset` mesh stays byte-identical after it is registered and the project saved. Shader load in a player |
+| SSR | Image 2026-11-26 | Image 2027-01-02 SO A/B | |
 | SSGI | Image 2026-12-09 `a27ddee4` | Image 2026-12-03 | |
 | Screen-space subsurface scattering | Image 2026-11-26 | Tests | |
 | Temporal reconstruction: Native, STP, FSR, SGSR | Image, recorded 2026-11-29 | Image 2026-12-01, FSR only | More shimmer at lower SGSR quality, reported and not confirmed |
@@ -105,7 +105,7 @@ No Vulkan runs recorded yet (no Vulkan column).
 
 ## GPU time
 
-No per-feature GPU time: Metal reports whole encoders, `ProfilerRecorder` returned 0 in Editor, Windows unmeasured.
+2027-01-02 Spazon DX12 5090，SSR 关，GTSO 前后 350 样本整帧中位 4.19→3.84 ms。移动曾分配 1 次，复测四组 2100 Render 零 GC。无分项 GPU 计时。Metal 仅报整个 encoder，Editor `ProfilerRecorder` 读数为 0。
 
 | Frame | Metal, Apple M3 Max | Against | Method |
 |---|---|---|---|

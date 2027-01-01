@@ -14,6 +14,9 @@ namespace InfinityTech.Rendering.Reflection
 {
     internal static class ReflectionShaderIDs
     {
+        public static readonly int ProbeMoments = Shader.PropertyToID("SRV_ReflectionProbeMoments");
+        public static readonly int ProbeMomentsOutput = Shader.PropertyToID("UAV_ReflectionProbeMoments");
+        public static readonly RGResourceKey ProbeMomentsBuffer = new RGResourceKey("_ReflectionProbeMoments");
         public static readonly int ReflectionProbes = Shader.PropertyToID("SRV_ReflectionProbes");
         public static readonly int ProbeClusterHeaders = Shader.PropertyToID("SRV_ProbeClusterHeaders");
         public static readonly int ProbeClusterIndices = Shader.PropertyToID("SRV_ProbeClusterIndices");

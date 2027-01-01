@@ -48,19 +48,15 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
-        // SSR and SSGI sample already-lit color. Every surface-shading pass composes its indirect terms through
-        // ScreenSpaceLighting.hlsl: the material and screen occlusion apply once, then the screen-space signal replaces the
-        // occluded term by its confidence; nothing occludes the replacement.
         [Test]
-        public void IndirectComposition_OccludesOnceBeforeScreenSpaceReplacement()
+        public void IndirectComposition_ShadesDiffuseAndSpecularOnce()
         {
             string source = ReadPackageFile("Shaders/Library/Lighting/ScreenSpaceLighting.hlsl");
             AssertOccludedOnceBefore(source, "diffuseColor * irradiance * materialOcclusion * screenSpace.occlusion;",
                 "indirect * (1 - saturate(screenSpace.indirectDiffuse.a))");
-            AssertOccludedOnceBefore(source, "radiance *= SpecularOcclusion(screenSpace.occlusion, perceptualRoughness, NoV);",
-                "radiance * (1 - reflectionWeight) + screenSpace.reflection;");
-            int lastReplacement = source.IndexOf("radiance * (1 - reflectionWeight) + screenSpace.reflection;", StringComparison.Ordinal);
-            Assert.AreEqual(-1, source.IndexOf("occlusion", lastReplacement, StringComparison.OrdinalIgnoreCase), "Nothing after the replacement applies occlusion again.");
+            string compose = source.Substring(source.IndexOf("float3 ComposeEnvironmentSpecular", StringComparison.Ordinal));
+            Assert.AreEqual(1, Regex.Matches(compose, @"screenSpace\.specularVisibility").Count);
+            StringAssert.Contains("return reflection * screenSpace.specularVisibility;", compose);
 
             // Deferred shading keeps the geometry draw's indirect diffuse through the blend factor: the same occlusion and
             // SSGI confidence, applied once.

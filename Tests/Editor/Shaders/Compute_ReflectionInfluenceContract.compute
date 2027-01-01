@@ -1,4 +1,6 @@
 #pragma kernel EvaluateContract
+#pragma kernel IntegrateReflection
+#include "../../../Shaders/Library/SpecularVisibility.hlsl"
 #include "../../../Shaders/Library/GlobalIllumination/GlobalIlluminationSampling.hlsl"
 
 #include "../../../Shaders/Library/Lighting/ReflectionProjection.hlsl"
@@ -41,4 +43,26 @@ void EvaluateContract()
     field.moments.blue = float4(1, -0.5, 0, 0);
     available = TryEvaluateFieldRadiance(field, right, radiance);
     UAV_Weights[6] = float4(radiance, available ? 1 : 0);
+    float4 moments = float4(1, 0.25, 0, 0);
+    UAV_Weights[7] = float4(ReflectionNormalization(moments, right, 1.75),
+        ReflectionNormalization(moments, right, 0), ReflectionNormalization(moments, -right, 1.75),
+        ReflectionNormalization(moments, right, 0.875));
+}
+
+StructuredBuffer<float4> SRV_Slices;
+
+[numthreads(1, 1, 1)]
+void IntegrateReflection(uint3 id : SV_DispatchThreadID)
+{
+    float4 slice = SRV_Slices[id.x];
+    float3 normal = normalize(slice.xyz);
+    float variance = SpecularAlphaSquared(slice.w);
+    float2 openCosines = float2(-normal.x, normal.x) / length(normal.xz);
+    float2 mass = IntegrateSpecularSlice(float2(0.5, -1), openCosines, normal.z, normal.x, normal.y, variance);
+    float2 reverse = IntegrateSpecularSlice(float2(-1, 0.5), openCosines, normal.z, normal.x, normal.y, variance);
+    float2 open = IntegrateSpecularSlice(-1, openCosines, normal.z, normal.x, normal.y, variance);
+    float aligned = SpecularRayWeight(0.8, 0.8, 0.28, variance);
+    float offAxis = SpecularRayWeight(0.8, 0.8, 1, variance);
+    UAV_Weights[id.x] = float4(mass.x / mass.y, reverse.x / reverse.y, open.x / open.y,
+        DecodeSpecularWeight(EncodeSpecularWeight(aligned)) / DecodeSpecularWeight(EncodeSpecularWeight(offAxis)));
 }

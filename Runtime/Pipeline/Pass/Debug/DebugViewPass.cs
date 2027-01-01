@@ -61,6 +61,7 @@ namespace InfinityTech.Rendering.Pipeline
             Set(EDebugView.LightComplexity, EDebugViewKernel.LightLoop);
             Set(EDebugView.ReflectionProbeComplexity, EDebugViewKernel.LightLoop);
 
+            Set(EDebugView.SpecularVisibility, EDebugViewKernel.Optional, InfinityShaderIDs.OcclusionBuffer);
             Set(EDebugView.AO, EDebugViewKernel.Optional, InfinityShaderIDs.OcclusionBuffer);
             Set(EDebugView.SSR, EDebugViewKernel.ScreenSpaceRadiance, InfinityShaderIDs.SSRBuffer);
             Set(EDebugView.SSRTileClass, EDebugViewKernel.Optional, InfinityShaderIDs.SSRDebugBuffer);

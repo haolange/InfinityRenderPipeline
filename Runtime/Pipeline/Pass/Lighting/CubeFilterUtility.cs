@@ -3,6 +3,7 @@ using UnityEngine.Rendering;
 using InfinityTech.Core;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.RenderGraph;
+using InfinityTech.Rendering.Reflection;
 
 namespace InfinityTech.Rendering.Pipeline
 {
@@ -18,6 +19,24 @@ namespace InfinityTech.Rendering.Pipeline
         private static readonly int s_CubeSource = Shader.PropertyToID("SRV_CubeSource");
         private static readonly int s_ArraySource = Shader.PropertyToID("SRV_CubeArraySource");
         private static readonly int s_Target = Shader.PropertyToID("UAV_CubeArray");
+
+        internal static void ProjectProbe<TCommands>(in TCommands commands, in ComputeKernel kernel, in ProbeCubeUpload upload,
+            RGBufferHandle momentsHandle) where TCommands : struct, IComputeCommands
+        {
+            ComputeShader shader = kernel.shader;
+            commands.SetComputeVectorParam(shader, s_Params, new Vector4(upload.source.width, 0, 0, upload.slot));
+            if (upload.arrayHandle != null)
+            {
+                commands.SetComputeTextureParam(shader, kernel.index, s_ArraySource, upload.source, TextureView.Whole(upload.source));
+            }
+            else
+            {
+                commands.SetComputeTextureParam(shader, kernel.index, s_CubeSource, upload.source);
+                commands.SetComputeVectorParam(shader, s_HDRDecode, LinearHDRDecode);
+            }
+            commands.SetComputeBufferParam(shader, kernel.index, ReflectionShaderIDs.ProbeMomentsOutput, momentsHandle);
+            commands.DispatchCompute(shader, kernel.index, 1, 1, 1);
+        }
 
         internal static float MipRoughness(int mip, int mipCount) => mipCount > 1 ? mip / (float)(mipCount - 1) : 0.0f;
 

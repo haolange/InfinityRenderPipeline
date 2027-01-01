@@ -183,6 +183,7 @@ namespace InfinityTech.Rendering.Pipeline
         public static readonly RGResourceKey OcclusionBuffer = new RGResourceKey("_OcclusionTexture");
         public static readonly RGResourceKey OcclusionHalfBuffer = new RGResourceKey("_OcclusionHalfTexture");
         public static readonly RGResourceKey SpatialTempBuffer = new RGResourceKey("_SpatialTempTexture");
+        public static readonly RGResourceKey HistoryRTAOHitDistanceBuffer = new RGResourceKey("_HistoryRTAOHitDistance");
         public static readonly RGResourceKey HistoryOcclusionBuffer = new RGResourceKey("_HistoryOcclusionTexture");
         public static readonly RGResourceKey RTAOHitDistanceBuffer = new RGResourceKey("_RTAOHitDistanceTexture");
         public static readonly RGResourceKey ContactShadowBuffer = new RGResourceKey("_ContactShadowTexture");

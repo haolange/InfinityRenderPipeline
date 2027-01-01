@@ -61,7 +61,7 @@ void EnergyContract(uint3 id : SV_DispatchThreadID)
     }
     float3 replaced = id.x < 3
         ? ComposeIndirectDiffuse(screenSpace, 1, existing, 1)
-        : ComposeEnvironmentSpecular(screenSpace, existing, 1, 1);
+        : ComposeEnvironmentSpecular(screenSpace, existing);
     Results[id.x] = float4(direct + replaced, 1);
 }
 

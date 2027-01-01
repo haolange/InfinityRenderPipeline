@@ -28,21 +28,35 @@ cbuffer CBV_OcclusionParameters
     uint OcclusionPadding2;
 };
 uint AO_SpatialStep;
-uint AO_HitDistChannel;
+Texture2D<float4> SRV_GBufferA;
 
 Texture2D SRV_HalfResDepthTexture;
 Texture2D SRV_HalfResNormalTexture;
 Texture2D SRV_DepthTexture;
 Texture2D SRV_NormalTexture;
 Texture2D SRV_OcclusionTexture;
-Texture2D<float2> SRV_OcclusionPackedTexture;
+Texture2D<float> SRV_HistoryHitDistance;
 Texture2D SRV_HistoryTexture;
 Texture2D<float> SRV_HistoryDepthTexture;
 Texture2D SRV_HistoryGBufferTextureB;
 Texture2D SRV_MotionTexture;
-#if defined(AO_HIT_DISTANCE)
-Texture2D SRV_HitDistance;
+Texture2D<float> SRV_HitDistance;
+
+float SourceRoughness(uint2 pixel, float4 normalSample)
+{
+#if !defined(AO_FULL_RES)
+    uint offset = (uint)round(normalSample.a * 8);
+    pixel = pixel * 2 + uint2(offset % 3, offset / 3);
 #endif
+    return SRV_GBufferA[min(pixel, (uint2)UpsampleSize.xy - 1)].a;
+}
+
+float2 VisibilityWeights(float weight, float normalDot, float roughness, float neighborRoughness)
+{
+    float difference = abs(roughness - neighborRoughness);
+    float specular = saturate(1 - 4 * difference) * saturate(1 - (1 - normalDot) * lerp(16, 1, roughness));
+    return weight * float2(1, specular);
+}
 
 float3 DecodeAONormalSample(float4 sampleValue)
 {
