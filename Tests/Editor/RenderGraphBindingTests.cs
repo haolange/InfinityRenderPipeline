@@ -18,6 +18,42 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         private static readonly RenderTargetIdentifier s_External = new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget);
 
         [Test]
+        public void Backbuffers_KeepDistinctTargetsUntilClearAndReuseWrappersAcrossViews()
+        {
+            var factory = new RGResourceFactory();
+            var other = new RenderTargetIdentifier(Shader.PropertyToID("OtherOutput"));
+            var descriptor = new TextureDescriptor(16, 16) { name = "Output" };
+            try
+            {
+                RTHandle first = factory.GetTexture(factory.ImportBackbuffer(s_External, descriptor));
+                RTHandle second = factory.GetTexture(factory.ImportBackbuffer(other, descriptor));
+                Assert.AreNotSame(first, second);
+                Assert.AreSame(first, factory.GetTexture(factory.ImportBackbuffer(s_External, descriptor)));
+                Assert.AreEqual(s_External, first.nameID);
+                Assert.AreEqual(other, second.nameID);
+                factory.Clear();
+
+                RTHandle rebound = factory.GetTexture(factory.ImportBackbuffer(other, descriptor));
+                Assert.AreSame(first, rebound);
+                Assert.AreEqual(other, rebound.nameID);
+                factory.Clear();
+
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 64; ++i)
+                {
+                    factory.ImportBackbuffer((i & 1) == 0 ? s_External : other, descriptor);
+                    factory.Clear();
+                }
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.AreEqual(0L, allocated);
+            }
+            finally
+            {
+                factory.Dispose();
+            }
+        }
+
+        [Test]
         public void GraphTexture_BindsItsLogicalAndCapacityViewToAViewProperty()
         {
             var factory = new RGResourceFactory();

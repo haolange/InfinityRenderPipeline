@@ -699,19 +699,14 @@ namespace InfinityTech.Rendering.MeshPipeline
             m_World.gpuBackend.UploadViewBatch(commands, batch.gpuPayload, batch.cpuViewMask, batch.cpuLodSelection, batch.gpuEntityCount, m_World.stats);
         }
 
-        internal void Upload(int index, CommandBuffer commands)
+        internal void Upload(int index, in RGTransferEncoder encoder)
         {
             MeshDrawListRecord record = m_Lists[index];
             RequireUnchanged(record);
             ProfilingSampler consumer = record.cache.passSampler;
-            consumer.Begin(commands);
-            try
+            using (encoder.Profile(consumer))
             {
-                m_World.cpuBackend.Upload(commands, record.cache, ref record.build, record.cpuInstancesHandle, record.cpuFadesHandle);
-            }
-            finally
-            {
-                consumer.End(commands);
+                m_World.cpuBackend.Upload(encoder.m_Core.commands, record.cache, ref record.build, record.cpuInstancesHandle, record.cpuFadesHandle);
             }
             int baseView = RootBaseView(ViewOfList(index));
             CompleteBatchCulling(m_Views[baseView].batchIndex);
@@ -734,22 +729,17 @@ namespace InfinityTech.Rendering.MeshPipeline
             MeshDrawListRecord record = m_Lists[index];
             RequireUnchanged(record);
             ProfilingSampler consumer = record.cache.passSampler;
-            encoder.BeginSample(consumer);
-            try
+            using (encoder.Group(consumer))
             {
                 m_World.gpuBackend.ProduceDrawList(encoder, record.payload, record.cache, ref record.build, record.tables,
                     viewMaskHandle, viewLodHandle, viewBitMask, drawnHandle, m_World.stats);
-            }
-            finally
-            {
-                encoder.EndSample(consumer);
             }
             int baseView = RootBaseView(ViewOfList(index));
             CompleteBatchCulling(m_Views[baseView].batchIndex);
             m_Lists[index] = record;
         }
 
-        internal void SubmitMeshDrawList(CommandBuffer commands, in RGMeshDrawListHandle drawsHandle)
+        internal void SubmitMeshDrawList(CommandBuffer commands, RGProfiles profiles, in RGMeshDrawListHandle drawsHandle)
         {
             if (!IsLive(drawsHandle))
             {
@@ -772,11 +762,11 @@ namespace InfinityTech.Rendering.MeshPipeline
             MeshMotionBinding motion = m_Views[viewIndex].motion;
             if (record.backend == EMeshDrawBackendPolicy.GPUIndirect)
             {
-                m_World.gpuBackend.SubmitMeshDrawList(commands, record.payload, record.cache, record.build, record.tables, motion, viewIndex, m_World.stats);
+                m_World.gpuBackend.SubmitMeshDrawList(commands, profiles, record.payload, record.cache, record.build, record.tables, motion, viewIndex, m_World.stats);
             }
             else
             {
-                m_World.cpuBackend.SubmitMeshDrawList(commands, record.cache, record.build, record.cpuInstancesHandle, record.cpuFadesHandle, record.tables, motion, viewIndex, m_World.stats);
+                m_World.cpuBackend.SubmitMeshDrawList(commands, profiles, record.cache, record.build, record.cpuInstancesHandle, record.cpuFadesHandle, record.tables, motion, viewIndex, m_World.stats);
             }
         }
 

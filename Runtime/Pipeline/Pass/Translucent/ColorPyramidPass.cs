@@ -32,7 +32,8 @@ namespace InfinityTech.Rendering.Pipeline
                 for (int written = 1; written <= PyramidMipBatch.ColorPyramidMipsPerDispatch; ++written)
                 {
                     int first = batch * PyramidMipBatch.ColorPyramidMipsPerDispatch;
-                    samplers[batch * PyramidMipBatch.ColorPyramidMipsPerDispatch + written - 1] = new ProfilingSampler($"ColorPyramid_Mip{first}-{first + written - 1}");
+                    samplers[batch * PyramidMipBatch.ColorPyramidMipsPerDispatch + written - 1] =
+                        new ProfilingSampler(written == 1 ? $"Mip{first}" : $"Mip{first}To{first + written - 1}");
                 }
             }
             return samplers;
@@ -56,25 +57,26 @@ namespace InfinityTech.Rendering.Pipeline
                 int groupsX = kernel.GroupsX(outWidth);
                 int groupsY = kernel.GroupsY(outHeight);
                 ProfilingSampler mipSample = s_BatchSamplers[batch * PyramidMipBatch.ColorPyramidMipsPerDispatch + writeCount - 1];
-                cmdEncoder.BeginSample(mipSample);
-                cmdEncoder.SetComputeIntParam(shader, ColorPyramid_MipWriteCountID, writeCount);
-                cmdEncoder.SetComputeIntParam(shader, ColorPyramid_SrcScaleID, copySource ? 1 : 2);
-                cmdEncoder.SetComputeVectorParam(shader, ColorPyramid_SizeID, new Vector4(srcWidth, srcHeight, 1.0f / srcWidth, 1.0f / srcHeight));
-                cmdEncoder.SetComputeVectorParam(shader, ColorPyramid_DstSizeID, new Vector4(outWidth, outHeight, 1.0f / outWidth, 1.0f / outHeight));
-                if (copySource)
+                using (cmdEncoder.Profile(mipSample))
                 {
-                    cmdEncoder.SetComputeTextureParam(shader, kernel.index, SRV_ColorTextureID, sourceTextureHandle);
-                }
-                else
-                {
-                    cmdEncoder.SetComputeTextureParam(shader, kernel.index, SRV_ColorTextureID, pyramidTextureHandle, srcMip);
-                }
+                    cmdEncoder.SetComputeIntParam(shader, ColorPyramid_MipWriteCountID, writeCount);
+                    cmdEncoder.SetComputeIntParam(shader, ColorPyramid_SrcScaleID, copySource ? 1 : 2);
+                    cmdEncoder.SetComputeVectorParam(shader, ColorPyramid_SizeID, new Vector4(srcWidth, srcHeight, 1.0f / srcWidth, 1.0f / srcHeight));
+                    cmdEncoder.SetComputeVectorParam(shader, ColorPyramid_DstSizeID, new Vector4(outWidth, outHeight, 1.0f / outWidth, 1.0f / outHeight));
+                    if (copySource)
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, kernel.index, SRV_ColorTextureID, sourceTextureHandle);
+                    }
+                    else
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, kernel.index, SRV_ColorTextureID, pyramidTextureHandle, srcMip);
+                    }
 
-                cmdEncoder.SetComputeTextureParam(shader, kernel.index, UAV_ColorPyramidID, pyramidTextureHandle, startMip);
-                int secondMip = writeCount > 1 ? startMip + 1 : startMip;
-                cmdEncoder.SetComputeTextureParam(shader, kernel.index, UAV_ColorPyramid1ID, pyramidTextureHandle, secondMip);
-                cmdEncoder.DispatchCompute(shader, kernel.index, groupsX, groupsY, 1);
-                cmdEncoder.EndSample(mipSample);
+                    cmdEncoder.SetComputeTextureParam(shader, kernel.index, UAV_ColorPyramidID, pyramidTextureHandle, startMip);
+                    int secondMip = writeCount > 1 ? startMip + 1 : startMip;
+                    cmdEncoder.SetComputeTextureParam(shader, kernel.index, UAV_ColorPyramid1ID, pyramidTextureHandle, secondMip);
+                    cmdEncoder.DispatchCompute(shader, kernel.index, groupsX, groupsY, 1);
+                }
             }
         }
     }
@@ -123,7 +125,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle lightingTextureHandle = m_RGBuilder.scoper.QueryTexture(context.sceneColor.fogged);
 
             {
-                RGComputePassHandle<ColorPyramidPassData> passHandle = m_RGBuilder.AddComputePass<ColorPyramidPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeColorPyramid));
+                RGComputePassHandle<ColorPyramidPassData> passHandle = m_RGBuilder.AddComputePass<ColorPyramidPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeColorPyramid));
                 ref ColorPyramidPassData passData = ref passHandle.GetPassData();
                 passData.mipCount = mipCount;
                 passData.resolution = new int2(width, height);

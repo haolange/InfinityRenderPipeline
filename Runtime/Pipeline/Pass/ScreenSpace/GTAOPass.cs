@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal static class GTAOPassUtilityData
     {
-        internal static readonly ProfilingSampler GTAOTraceSampler = new ProfilingSampler("GTAO_Trace");
+        internal static readonly ProfilingSampler GTAOTraceSampler = new ProfilingSampler("Trace");
         internal static readonly float[] TemporalOffsets = { 0.0f, 0.5f, 0.25f, 0.75f };
         internal static readonly float[] TemporalDirections = { 0.0f, 0.5f, 0.25f, 0.75f };
     }
@@ -75,7 +75,7 @@ namespace InfinityTech.Rendering.Pipeline
             };
 
             {
-                RGComputePassHandle<GTAOPassData> passHandle = m_RGBuilder.AddComputePass<GTAOPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeGroundTruthOcclusion));
+                RGComputePassHandle<GTAOPassData> passHandle = m_RGBuilder.AddComputePass<GTAOPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeGroundTruthOcclusion));
                 ref GTAOPassData passData = ref passHandle.GetPassData();
                 passData = default;
                 passData.traceKernel = m_Resources.kernels.occlusionTrace.index;
@@ -97,12 +97,13 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetComputeConstantBufferParam(shader, AmbientOcclusionDenoiseUtilityData.CBV_OcclusionParametersID, passData.denoise.parametersHandle);
 
                     int trace = passData.traceKernel;
-                    cmdEncoder.BeginSample(GTAOPassUtilityData.GTAOTraceSampler);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_DepthTexture, passData.denoise.traceDepthTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_NormalTexture, passData.denoise.traceNormalTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_OcclusionTexture, passData.denoise.traceOcclusionHandle);
-                    cmdEncoder.DispatchCompute(shader, trace, passData.denoise.traceGroups.x, passData.denoise.traceGroups.y, 1);
-                    cmdEncoder.EndSample(GTAOPassUtilityData.GTAOTraceSampler);
+                    using (cmdEncoder.Profile(GTAOPassUtilityData.GTAOTraceSampler))
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_DepthTexture, passData.denoise.traceDepthTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.SRV_NormalTexture, passData.denoise.traceNormalTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, trace, PassShaderIDs.UAV_OcclusionTexture, passData.denoise.traceOcclusionHandle);
+                        cmdEncoder.DispatchCompute(shader, trace, passData.denoise.traceGroups.x, passData.denoise.traceGroups.y, 1);
+                    }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     passData.traceSnapshot.Record(cmdEncoder, passData.denoise.traceOcclusionHandle);
 #endif

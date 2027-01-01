@@ -15,13 +15,19 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly ScriptableRenderContext m_Context;
         public bool NativeSubmitted { get; private set; }
         internal ContextFrameSubmission(ScriptableRenderContext context) { m_Context = context; NativeSubmitted = false; }
-        public void Queue(CommandBuffer commands) => m_Context.ExecuteCommandBuffer(commands);
+        public void Queue(CommandBuffer commands)
+        {
+            using var queueScope = PipelineCpuMarkers.s_FrameQueueFences.Auto();
+            m_Context.ExecuteCommandBuffer(commands);
+        }
+
         public void Submit()
         {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             using (new PipelineFrameMeasurement.NativeSubmitScope(true))
 #endif
             {
+                using var nativeScope = PipelineCpuMarkers.s_FrameNativeSubmit.Auto();
                 m_Context.Submit();
             }
             NativeSubmitted = true;

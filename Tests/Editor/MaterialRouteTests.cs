@@ -10,16 +10,11 @@ namespace InfinityTech.Rendering.Pipeline.Tests
     public class MaterialRouteTests
     {
         [Test]
-        public void RayTracingSampler_UsesActualBackendAndRejectsUnknownBackend()
+        public void RayTracingStage_IdentifiesTheBackendAndRejectsUnavailable()
         {
-            Assert.AreEqual(CustomSamplerId.ComputeRayTracedOcclusion,
-                InfinityRayTracingEnvironment.OcclusionSampler(UnityEngine.Rendering.UnifiedRayTracing.RayTracingBackend.Compute));
-            Assert.AreEqual(CustomSamplerId.RayTracingOcclusion,
-                InfinityRayTracingEnvironment.OcclusionSampler(UnityEngine.Rendering.UnifiedRayTracing.RayTracingBackend.Hardware));
-            Assert.Throws<ArgumentOutOfRangeException>(() => InfinityRayTracingEnvironment.OcclusionSampler(
-                (UnityEngine.Rendering.UnifiedRayTracing.RayTracingBackend)255));
-            using (var env = new InfinityRayTracingEnvironment())
-                Assert.Throws<InvalidOperationException>(() => { var backend = env.Backend; });
+            Assert.AreEqual("TraceCompute", RTAOPassUtilityData.TraceSampler(ERayTracingBackend.Compute).name);
+            Assert.AreEqual("TraceHardware", RTAOPassUtilityData.TraceSampler(ERayTracingBackend.Hardware).name);
+            Assert.Throws<ArgumentOutOfRangeException>(() => RTAOPassUtilityData.TraceSampler(ERayTracingBackend.Unavailable));
         }
 
         [Test]

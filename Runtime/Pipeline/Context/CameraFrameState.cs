@@ -174,6 +174,7 @@ namespace InfinityTech.Rendering.Pipeline
         // This camera threw while recording or executing.
         internal void CameraFailed(bool queueUncertain)
         {
+            cameraUniform.Discard();
             historyCache?.GraphFailed(queueUncertain);
             for (int i = 0; i < m_ExtensionHighWater; ++i)
             {
@@ -182,13 +183,21 @@ namespace InfinityTech.Rendering.Pipeline
             EndFailedFrame();
         }
 
-        // The frame's submission failed after this camera was prepared.
-        internal void RollbackFrame()
+        // A replay writes only the pending side. Keep its storage for the next redraw, never rotate it into history.
+        internal void RollbackFrame(bool replay)
         {
-            historyCache?.RollbackPending();
+            cameraUniform.Discard();
+            if (replay) historyCache?.BeginFrame();
+            else historyCache?.RollbackPending();
             for (int i = 0; i < m_ExtensionHighWater; ++i)
             {
                 m_Extensions[i]?.RollbackFrame();
+            }
+            if (replay)
+            {
+                preparedThisRender = false;
+                executeSucceeded = false;
+                return;
             }
             EndFailedFrame();
         }

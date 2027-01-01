@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
+using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.GPUResource;
 
 namespace InfinityTech.Rendering.MeshPipeline
@@ -73,7 +74,7 @@ namespace InfinityTech.Rendering.MeshPipeline
 
         private static long BufferBytes(in BufferHandle handle) => handle.buffer != null ? (long)handle.buffer.count * handle.buffer.stride : 0L;
 
-        internal void SubmitMeshDrawList(CommandBuffer commands, MeshPassCache cache, in MeshDrawListBuild build, in BufferHandle instancesHandle, in BufferHandle fadesHandle,
+        internal void SubmitMeshDrawList(CommandBuffer commands, RGProfiles profiles, MeshPassCache cache, in MeshDrawListBuild build, in BufferHandle instancesHandle, in BufferHandle fadesHandle,
             in MeshWorldGPUTables tables, in MeshMotionBinding motion, int viewIndex = 0, MeshWorldStats stats = null)
         {
             if (build.draws.Length == 0)
@@ -85,7 +86,7 @@ namespace InfinityTech.Rendering.MeshPipeline
                 return;
             }
             using var cpuDraw = cache.drawMarker.Auto();
-            ProfilingSampler marker = MeshDrawProfiling.DrawSampler(cache.desc, false);
+            ProfilingSampler marker = profiles.Stage(MeshDrawProfiling.DrawSampler(cache.desc, false));
             marker.Begin(commands);
             bool dithering = false;
             int drawCalls = 0;

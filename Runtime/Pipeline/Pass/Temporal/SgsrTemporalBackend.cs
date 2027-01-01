@@ -38,11 +38,6 @@ namespace InfinityTech.Rendering.Pipeline
         private static readonly int s_HistoryID = Shader.PropertyToID("SgsrHistory");
         private static readonly int s_DisplayInput = Shader.PropertyToID("SRV_SgsrDisplayInput");
 
-        private static readonly ProfilingSampler s_ConvertSampler = new ProfilingSampler("ComputeTemporalSGSR.Convert");
-        private static readonly ProfilingSampler s_ActivateSampler = new ProfilingSampler("ComputeTemporalSGSR.Activate");
-        private static readonly ProfilingSampler s_UpscaleSampler = new ProfilingSampler("ComputeTemporalSGSR.Upscale");
-        private static readonly ProfilingSampler s_SharpenSampler = new ProfilingSampler("ComputeTemporalSGSR.Sharpen");
-
         private struct ConvertData
         {
             public ComputeKernel kernel;
@@ -110,7 +105,7 @@ namespace InfinityTech.Rendering.Pipeline
                 renderSize.x, renderSize.y, "SgsrDepthClip", GraphicsFormat.R8_UNorm, FilterMode.Bilinear, ETextureSizingDomain.Internal));
 
             {
-                RGComputePassHandle<ConvertData> passHandle = graph.AddComputePass<ConvertData>(s_ConvertSampler);
+                RGComputePassHandle<ConvertData> passHandle = graph.AddComputePass<ConvertData>(PipelineProfiles.Get(CustomSamplerId.ComputeTemporalSGSRConvert));
                 ref ConvertData data = ref passHandle.GetPassData();
                 data.kernel = convert;
                 data.size = renderSize;
@@ -132,7 +127,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             {
-                RGComputePassHandle<ActivateData> passHandle = graph.AddComputePass<ActivateData>(s_ActivateSampler);
+                RGComputePassHandle<ActivateData> passHandle = graph.AddComputePass<ActivateData>(PipelineProfiles.Get(CustomSamplerId.ComputeTemporalSGSRActivate));
                 ref ActivateData data = ref passHandle.GetPassData();
                 data.kernel = activate;
                 data.size = renderSize;
@@ -152,7 +147,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             {
-                RGComputePassHandle<UpscaleData> passHandle = graph.AddComputePass<UpscaleData>(s_UpscaleSampler);
+                RGComputePassHandle<UpscaleData> passHandle = graph.AddComputePass<UpscaleData>(PipelineProfiles.Get(CustomSamplerId.ComputeTemporalSGSRUpscale));
                 ref UpscaleData data = ref passHandle.GetPassData();
                 data.kernel = upscale;
                 data.size = displaySize;
@@ -189,7 +184,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             if (executionContext.sharpenDisplay)
             {
-                RGComputePassHandle<SharpenData> passHandle = graph.AddComputePass<SharpenData>(s_SharpenSampler);
+                RGComputePassHandle<SharpenData> passHandle = graph.AddComputePass<SharpenData>(PipelineProfiles.Get(CustomSamplerId.ComputeTemporalSGSRSharpen));
                 ref SharpenData data = ref passHandle.GetPassData();
                 data.kernel = sharpen;
                 data.size = displaySize;

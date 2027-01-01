@@ -81,7 +81,7 @@ namespace InfinityTech.Rendering.Pipeline
                 return;
             }
 
-            RGComputePassHandle<ShadingLookupPassData> passHandle = m_RGBuilder.AddComputePass<ShadingLookupPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeShadingLookup));
+            RGComputePassHandle<ShadingLookupPassData> passHandle = m_RGBuilder.AddComputePass<ShadingLookupPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeShadingLookup));
             m_Production.tables = m_Tables;
             m_Production.generateLookup = !lookupHit;
             m_Production.generateProfiles = !profilesHit;

@@ -28,8 +28,6 @@ namespace InfinityTech.Rendering.Pipeline
     /// </summary>
     internal sealed class CameraPreamblePass
     {
-        private static readonly ProfilingSampler s_CameraPreamble = new ProfilingSampler("CameraPreamble");
-
         private static readonly RGTransferPassExecuteAction<CameraPreamblePassData> s_Execute =
             static (in CameraPreamblePassData data, in RGTransferEncoder encoder) => Execute(in data, encoder.m_Core.commands);
 
@@ -44,6 +42,7 @@ namespace InfinityTech.Rendering.Pipeline
             public ProbeVolumeIntegration probeVolumes;
             public VolumeStack volumeStack;
             public bool temporal;
+            public FrameClock clock;
             public CullingResults cullingResults;
         }
 
@@ -54,7 +53,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal void Record(RGBuilder graph, in ViewContext context, ProbeVolumeIntegration probeVolumes, in CameraLightingUniforms lightingUniforms)
         {
-            RGTransferPassHandle<CameraPreamblePassData> passHandle = graph.AddTransferPass<CameraPreamblePassData>(s_CameraPreamble);
+            RGTransferPassHandle<CameraPreamblePassData> passHandle = graph.AddTransferPass<CameraPreamblePassData>(PipelineProfiles.Get(CustomSamplerId.UploadCameraPreamble));
             passHandle.EnablePassCulling(false);
             ref CameraPreamblePassData passData = ref passHandle.GetPassData();
             passData.camera = context.camera;
@@ -66,6 +65,7 @@ namespace InfinityTech.Rendering.Pipeline
             passData.probeVolumes = probeVolumes;
             passData.volumeStack = context.state.volumeStack;
             passData.temporal = context.policy.temporal;
+            passData.clock = context.clock;
             passData.cullingResults = context.cullingResults;
             passHandle.SetExecuteFunc(s_Execute);
         }
@@ -81,12 +81,18 @@ namespace InfinityTech.Rendering.Pipeline
                 data.lightingState.decalUniform.Upload(cmd, data.lightingUniforms.decal);
                 data.lightingState.analyticShadowUniform.Upload(cmd, data.lightingUniforms.analyticShadow);
             }
-            data.probeVolumes.SetupCamera(cmd, data.camera, data.volumeStack, data.temporal);
+            using (PipelineCpuMarkers.s_CameraSetupProbeVolumes.Auto())
+            {
+                data.probeVolumes.SetupCamera(cmd, data.camera, data.volumeStack, data.temporal, data.clock);
+            }
             VFXCameraXRSettings cameraXRSettings;
             cameraXRSettings.viewTotal = 1;
             cameraXRSettings.viewCount = 1;
             cameraXRSettings.viewOffset = 0;
-            VFXManager.ProcessCameraCommand(data.camera, cmd, cameraXRSettings, data.cullingResults);
+            using (PipelineCpuMarkers.s_CameraProcessVFX.Auto())
+            {
+                VFXManager.ProcessCameraCommand(data.camera, cmd, cameraXRSettings, data.cullingResults);
+            }
         }
     }
 }

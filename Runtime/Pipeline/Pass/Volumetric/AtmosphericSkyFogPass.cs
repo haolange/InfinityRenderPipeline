@@ -51,7 +51,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (!context.policy.physicalAtmosphere)
             {
                 RGTextureHandle ggxPrefilterHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.AtmosphereGGXPrefilter);
-                RGComputePassHandle<AtmosphericSkyFogPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericSkyFogPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeAtmosphericSkyAndFog));
+                RGComputePassHandle<AtmosphericSkyFogPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericSkyFogPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeAtmosphericSkyAndFog));
                 ref AtmosphericSkyFogPassData passData = ref passHandle.GetPassData();
                 passData.parametersHandle = passHandle.WriteConstants(AtmosphericLUTPass.CreateAtmosphereConstants(parameter, Vector4.zero, Vector4.zero));
                 passData.resolution = resolution;
@@ -83,7 +83,7 @@ namespace InfinityTech.Rendering.Pipeline
             SkyLightState skyLight = context.skyLight;
 
             {
-                RGComputePassHandle<AtmosphericSkyFogPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericSkyFogPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeAtmosphericSkyAndFog));
+                RGComputePassHandle<AtmosphericSkyFogPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericSkyFogPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeAtmosphericSkyAndFog));
                 ref AtmosphericSkyFogPassData passData = ref passHandle.GetPassData();
                 AtmosphereConstants constants = AtmosphericLUTPass.CreateAtmosphereConstants(parameter, sunDirection, sunIlluminance);
                 constants.skyBackgroundMode = skyLight.usesCubemapBackground ? 1 : 0;

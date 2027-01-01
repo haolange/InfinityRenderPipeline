@@ -49,7 +49,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 state.executeSucceeded = true;
                 state.CommitFrame();
                 state.BeginFrame();
-                state.RollbackFrame();
+                state.RollbackFrame(false);
                 state.BeginFrame();
                 state.CameraFailed(false);
                 state.FlushRetired(default);

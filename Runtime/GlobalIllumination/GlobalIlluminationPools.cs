@@ -178,6 +178,17 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 _ => throw new ArgumentOutOfRangeException(nameof(buffer), buffer, "Not a fixed global illumination buffer."),
             };
             descriptor.name = s_BufferNames[(int)buffer];
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            if (IsMutable(buffer))
+            {
+                descriptor.target |= GraphicsBuffer.Target.CopySource;
+                if (m_Replay)
+                {
+                    descriptor.target |= GraphicsBuffer.Target.CopyDestination;
+                    return m_History.GetWriteBuffer(s_BufferIDs[(int)buffer], descriptor);
+                }
+            }
+#endif
             return m_History.GetBuffer(s_BufferIDs[(int)buffer], descriptor);
         }
 
@@ -210,6 +221,13 @@ namespace InfinityTech.Rendering.GlobalIllumination
                 _ => throw new ArgumentOutOfRangeException(nameof(texture), texture, "Unknown global illumination texture."),
             };
             descriptor.name = s_TextureNames[(int)texture];
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            if (m_Replay)
+            {
+                created = false;
+                return m_History.GetWriteTexture(s_TextureIDs[(int)texture], descriptor);
+            }
+#endif
             return m_History.GetTexture(s_TextureIDs[(int)texture], descriptor, out created);
         }
 
@@ -253,13 +271,80 @@ namespace InfinityTech.Rendering.GlobalIllumination
             wrapMode = TextureWrapMode.Clamp,
         };
 
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        private bool m_Replay;
+        private bool m_HasReplayStorage;
+
+        // Upload streams and tables are rebuilt before use. Runtime transport also mutates sources and surfels.
+        private bool IsMutable(EGlobalIlluminationBuffer buffer)
+            => buffer == EGlobalIlluminationBuffer.SurfelClusters
+                || (m_RuntimeTransport && buffer is EGlobalIlluminationBuffer.SurfelRuntime
+                    or EGlobalIlluminationBuffer.Surfels or EGlobalIlluminationBuffer.Sources);
+
+        // Seed the pending side before importing it into either graph. The next redraw reads the same baseline.
+        internal void PrepareReplay(CommandBuffer commands)
+        {
+            m_HasReplayStorage = true;
+            for (int index = 0; index < s_TextureIDs.Length; ++index)
+            {
+                TextureHandle sourceHandle = AcquireTexture((EGlobalIlluminationTexture)index, out _);
+                TextureHandle targetHandle = m_History.GetWriteTexture(s_TextureIDs[index], sourceHandle.descriptor);
+                commands.CopyTexture(sourceHandle.texture.rt, targetHandle.texture.rt);
+            }
+            for (int index = 0; index < s_BufferIDs.Length; ++index)
+            {
+                var buffer = (EGlobalIlluminationBuffer)index;
+                if (!IsMutable(buffer)) continue;
+                BufferHandle sourceHandle = AcquireBuffer(buffer);
+                BufferDescriptor descriptor = sourceHandle.descriptor;
+                descriptor.target |= GraphicsBuffer.Target.CopyDestination;
+                BufferHandle targetHandle = m_History.GetWriteBuffer(s_BufferIDs[index], descriptor);
+                commands.CopyBuffer(sourceHandle.buffer, targetHandle.buffer);
+            }
+            m_Replay = true;
+        }
+
+        internal TextureHandle CopyReflection(CommandBuffer commands, int slot, in TextureHandle sourceHandle)
+        {
+            TextureHandle targetHandle = m_History.GetWriteTexture(s_ReflectionIDs[slot], sourceHandle.descriptor);
+            commands.CopyTexture(sourceHandle.texture.rt, targetHandle.texture.rt);
+            return targetHandle;
+        }
+#endif
+
         public void BeginFrame() => m_History.BeginFrame();
 
-        public void GraphFailed(bool queueUncertain) => m_History.GraphFailed(queueUncertain);
+        public void GraphFailed(bool queueUncertain)
+        {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            m_Replay = false;
+#endif
+            m_History.GraphFailed(queueUncertain);
+        }
 
-        public void CommitFrame() => m_History.CommitFrame();
+        public void CommitFrame()
+        {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            if (m_HasReplayStorage)
+            {
+                m_History.RollbackPending();
+                m_HasReplayStorage = false;
+            }
+#endif
+            m_History.CommitFrame();
+        }
 
-        public void RollbackPending() => m_History.RollbackPending();
+        public void RollbackPending()
+        {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            if (m_Replay)
+            {
+                m_Replay = false;
+                return;
+            }
+#endif
+            m_History.RollbackPending();
+        }
 
         public void FlushRetired(ResourceReuseFence fence) => m_History.FlushRetired(fence);
 

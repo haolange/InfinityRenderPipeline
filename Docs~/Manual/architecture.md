@@ -60,6 +60,16 @@ internal sealed class DepthPass
 
 `static_check passroot` rejects a pass that names the pipeline or the render context. Pass types, attachments, per-pass constants and profiling names are in [§5](../../ARCHITECTURE.md#5-render-graph).
 
+### 查看 Profiling 层级
+
+Frame Debugger 左侧根表示整帧。展开 `GlobalIllumination` 查看共享 GI，例如 `ComputeSurfelRelighting`。展开相机查看独立 Pass 和多 Pass 功能组，例如 `MainCamera/TemporalReconstruction/ComputeFSRAccumulate`。不同后端会显示各自的 Pass。
+
+一个 Feature 可以包含多个 Pass。例如 `PostProcessingPass` 在 `graph.Profile(...)` 中注册 Bloom 和合成 Pass，`ComputeBloom` 在回调中用 `encoder.Profile(...)` 分开 `Downsample` 和 `Upsample`。这两种 Scope 分别覆盖编译后的执行区间与当前命令。分组内还要标记子阶段时，用 `encoder.Group(...)` 打开父级。评估 CPU 录制成本时查看 `Record.*`。
+
+例如反射和间接光的追踪步骤在树中都叫 `Trace`。Unity Profiler 中按 `ComputeScreenSpaceReflection/Trace` 和 `ComputeScreenSpaceIndirect/Trace` 区分，主线程内联采样带有 `Inl_` 前缀。若与 Frame Debugger 同时录制 Profiler 或启用 Record Pass Timings，命令流保留完整名称。单独查看 Frame Debugger 时可见短名。Infinity Timings 按实际登记的 Pass 路径列出耗时，同一相机内重复执行和多相机执行均累计。
+
+在 Play 模式显式选择 Game Camera，给 `infinity_frame_tree_start` 传入新的 `outputDirectory`、`camera`、`scene`。仅核对层级时加 `--pathsOnly true`，通过 `infinity_frame_tree_status` 检查完成状态、相机与全部事件路径。此模式只取一次事件列表，`dataReady` 为 false，不提供逐事件附件、Kernel 或耗时。默认完整模式会激活 Game 标签，逐事件回放并读取原生数据，事件树变化时报告失败。重放期间请保持相机、场景及窗口尺寸不变。选中 Draw 或 Dispatch 后可折叠父节点。两种模式均可用 `infinity_frame_tree_cancel` 取消。
+
 ## Writing a pipeline
 
 A pipeline derives `InfinityRenderPipelineBase`, gives the base constructor its `PipelineCapabilities`, builds its passes and overrides `RecordFrame`, for work no camera owns, and `RecordCamera`. The base owns everything else in a frame: camera preparation, culling, the light context, volumes, history, graph execution and submission.

@@ -70,11 +70,11 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle sidebandHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.SidebandBuffer);
             RGBufferHandle profileBufferHandle = m_RGBuilder.scoper.QueryBuffer(InfinityShaderIDs.DiffusionProfiles);
 
-            using (new RGProfilingScope(m_RGBuilder, ProfilingSampler.Get(CustomSamplerId.RasterSubsurfaceScattering)))
+            using (m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.SubsurfaceScattering)))
             {
                 // The stencil test reads the depth-stencil attachment; the shaders sample its depth through the same handle.
                 {
-                    RGRasterPassHandle<SubsurfacePassData> passHandle = m_RGBuilder.AddRasterPass<SubsurfacePassData>(ProfilingSampler.Get(CustomSamplerId.RasterSubsurfaceExtract));
+                    RGRasterPassHandle<SubsurfacePassData> passHandle = m_RGBuilder.AddRasterPass<SubsurfacePassData>(PipelineProfiles.Get(CustomSamplerId.RasterSubsurfaceExtract));
                     passHandle.SetColorAttachment(irradianceTextureHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
                     passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
                     ref SubsurfacePassData passData = ref passHandle.GetPassData();
@@ -92,7 +92,7 @@ namespace InfinityTech.Rendering.Pipeline
                     });
                 }
                 {
-                    RGRasterPassHandle<SubsurfacePassData> passHandle = m_RGBuilder.AddRasterPass<SubsurfacePassData>(ProfilingSampler.Get(CustomSamplerId.RasterSubsurfaceScatter));
+                    RGRasterPassHandle<SubsurfacePassData> passHandle = m_RGBuilder.AddRasterPass<SubsurfacePassData>(PipelineProfiles.Get(CustomSamplerId.RasterSubsurfaceScatter));
                     passHandle.SetColorAttachment(lightingTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                     passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
                     ref SubsurfacePassData passData = ref passHandle.GetPassData();

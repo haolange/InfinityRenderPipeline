@@ -59,8 +59,13 @@ namespace InfinityTech.Rendering.Pipeline
             internal int mipCount;
             internal int2 size;
         }
+#if UNITY_6000_7_OR_NEWER
+        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
         private static class TemporalColorBindings
         {
+            internal static readonly ProfilingSampler TemporalColorFromHistorySampler = new ProfilingSampler("FromHistory");
+            internal static readonly ProfilingSampler TemporalColorReduceSampler = new ProfilingSampler("Reduce");
             internal static readonly int Color = Shader.PropertyToID("SRV_TemporalColor"),
                 Mips = Shader.PropertyToID("SRV_TemporalColorMips"),
                 CBV_TemporalColorParameters = Shader.PropertyToID("CBV_TemporalColorParameters"),
@@ -112,7 +117,7 @@ namespace InfinityTech.Rendering.Pipeline
             RenderCaptureService.current?.RecordTemporalColorState(context.camera, source, context.temporalRequirements.isUpscaling);
 #endif
             {
-                RGComputePassHandle<TemporalColorMipData> passHandle = m_RGBuilder.AddComputePass<TemporalColorMipData>(ProfilingSampler.Get(CustomSamplerId.ComputeTemporalColorPyramid));
+                RGComputePassHandle<TemporalColorMipData> passHandle = m_RGBuilder.AddComputePass<TemporalColorMipData>(PipelineProfiles.Get(CustomSamplerId.ComputeTemporalColorPyramid));
                 passHandle.EnableAsyncCompute(true);
                 ref TemporalColorMipData passData = ref passHandle.GetPassData();
                 passData = default;
@@ -139,6 +144,9 @@ namespace InfinityTech.Rendering.Pipeline
                     int2 inputSize = passData.size;
                     for (int mip = 0; mip < passData.mipCount; ++mip)
                     {
+                        using var mipScope = commands.Profile(mip == 0
+                            ? TemporalColorBindings.TemporalColorFromHistorySampler
+                            : TemporalColorBindings.TemporalColorReduceSampler);
                         int2 outputSize = math.max(1, passData.size / (1 << (mip + 1)));
                         commands.SetComputeIntParam(shader, TemporalColorBindings.SourceMip, mip - 1);
                         commands.SetComputeVectorParam(shader, ColorPyramidPassUtilityData.ColorPyramid_SizeID, new Vector4(inputSize.x,inputSize.y,0,0));

@@ -49,13 +49,13 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly int CBV_SSRParametersID = Shader.PropertyToID("CBV_SSRParameters");
         internal static readonly int SRV_TileListID = Shader.PropertyToID("SRV_TileList");
         internal static readonly int UAV_TileListID = Shader.PropertyToID("UAV_TileList");
-        internal static readonly ProfilingSampler SSRClassifySampler = new ProfilingSampler("SSR_Classify");
-        internal static readonly ProfilingSampler SSRTraceSampler = new ProfilingSampler("SSR_Trace");
-        internal static readonly ProfilingSampler SSRResolveSampler = new ProfilingSampler("SSR_Resolve");
-        internal static readonly ProfilingSampler SSRTemporalSampler = new ProfilingSampler("SSR_Temporal");
-        internal static readonly ProfilingSampler SSRBilateralSampler = new ProfilingSampler("SSR_Bilateral");
+        internal static readonly ProfilingSampler SSRClassifySampler = new ProfilingSampler("Classify");
+        internal static readonly ProfilingSampler SSRTraceSampler = new ProfilingSampler("Trace");
+        internal static readonly ProfilingSampler SSRResolveSampler = new ProfilingSampler("Resolve");
+        internal static readonly ProfilingSampler SSRTemporalSampler = new ProfilingSampler("Temporal");
+        internal static readonly ProfilingSampler SSRBilateralSampler = new ProfilingSampler("Bilateral");
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-        internal static readonly ProfilingSampler SSRDebugSampler = new ProfilingSampler("SSR_Debug");
+        internal static readonly ProfilingSampler SSRDebugSampler = new ProfilingSampler("Debug");
 #endif
         // Tile classes; also the order of the argument triplets and of the tile list segments.
         internal const int ClassHiZ = 0;
@@ -279,7 +279,7 @@ namespace InfinityTech.Rendering.Pipeline
             InfinityRenderPipelineRuntimeTextures textures = m_Resources.textures;
 
             {
-                RGComputePassHandle<SSRPassData> passHandle = m_RGBuilder.AddComputePass<SSRPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeScreenSpaceReflection));
+                RGComputePassHandle<SSRPassData> passHandle = m_RGBuilder.AddComputePass<SSRPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeScreenSpaceReflection));
                 ref SSRPassData passData = ref passHandle.GetPassData();
                 passData.parametersHandle = passHandle.WriteConstants(new SSRParameters
                 {
@@ -402,119 +402,125 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetKeyword(shader, passData.captureHitKeyword, passData.captureRayHit);
                     cmdEncoder.SetComputeConstantBufferParam(shader, SSRPassUtilityData.CBV_SSRParametersID, passData.parametersHandle);
 
-                    cmdEncoder.BeginSample(SSRPassUtilityData.SSRClassifySampler);
-                    int clearArgs = passData.clearArgsKernel;
-                    cmdEncoder.SetComputeBufferParam(shader, clearArgs, PassShaderIDs.UAV_TileArgs, passData.tileArgsHandle);
-                    cmdEncoder.DispatchCompute(shader, clearArgs, 1, 1, 1);
-                    int classify = passData.classifyKernel;
-                    BindSSRSurface(cmdEncoder, shader, classify, passData);
-                    cmdEncoder.SetComputeBufferParam(shader, classify, PassShaderIDs.UAV_TileArgs, passData.tileArgsHandle);
-                    cmdEncoder.SetComputeBufferParam(shader, classify, SSRPassUtilityData.UAV_TileListID, passData.tileListHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, classify, SSRPassUtilityData.UAV_TileClassID, passData.tileClassHandle);
-                    if (passData.captureRayHit)
+                    using (cmdEncoder.Profile(SSRPassUtilityData.SSRClassifySampler))
                     {
-                        cmdEncoder.SetComputeTextureParam(shader, classify, PassShaderIDs.UAV_RayHit, passData.rayHitHandle);
+                        int clearArgs = passData.clearArgsKernel;
+                        cmdEncoder.SetComputeBufferParam(shader, clearArgs, PassShaderIDs.UAV_TileArgs, passData.tileArgsHandle);
+                        cmdEncoder.DispatchCompute(shader, clearArgs, 1, 1, 1);
+                        int classify = passData.classifyKernel;
+                        BindSSRSurface(cmdEncoder, shader, classify, passData);
+                        cmdEncoder.SetComputeBufferParam(shader, classify, PassShaderIDs.UAV_TileArgs, passData.tileArgsHandle);
+                        cmdEncoder.SetComputeBufferParam(shader, classify, SSRPassUtilityData.UAV_TileListID, passData.tileListHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, classify, SSRPassUtilityData.UAV_TileClassID, passData.tileClassHandle);
+                        if (passData.captureRayHit)
+                        {
+                            cmdEncoder.SetComputeTextureParam(shader, classify, PassShaderIDs.UAV_RayHit, passData.rayHitHandle);
+                        }
+                        cmdEncoder.SetComputeBufferParam(shader, classify, SSRPassUtilityData.UAV_RayCountID, passData.rayCountHandle);
+                        cmdEncoder.SetComputeBufferParam(shader, classify, SSRPassUtilityData.UAV_RayOffsetID, passData.rayOffsetHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, classify, PassShaderIDs.SRV_HistoryVariance, passData.historyVarianceHandle);
+                        cmdEncoder.DispatchCompute(shader, classify, tileCount.x, tileCount.y, 1);
                     }
-                    cmdEncoder.SetComputeBufferParam(shader, classify, SSRPassUtilityData.UAV_RayCountID, passData.rayCountHandle);
-                    cmdEncoder.SetComputeBufferParam(shader, classify, SSRPassUtilityData.UAV_RayOffsetID, passData.rayOffsetHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, classify, PassShaderIDs.SRV_HistoryVariance, passData.historyVarianceHandle);
-                    cmdEncoder.DispatchCompute(shader, classify, tileCount.x, tileCount.y, 1);
-                    cmdEncoder.EndSample(SSRPassUtilityData.SSRClassifySampler);
 
-                    cmdEncoder.BeginSample(SSRPassUtilityData.SSRTraceSampler);
-                    RecordSSRTrace(cmdEncoder, shader, passData.traceKernel, passData);
-                    cmdEncoder.EndSample(SSRPassUtilityData.SSRTraceSampler);
+                    using (cmdEncoder.Profile(SSRPassUtilityData.SSRTraceSampler))
+                    {
+                        RecordSSRTrace(cmdEncoder, shader, passData.traceKernel, passData);
+                    }
 
                     int groupsX = passData.resolveGroups.x;
                     int groupsY = passData.resolveGroups.y;
 
                     if (!passData.directResolve)
                     {
-                        cmdEncoder.BeginSample(SSRPassUtilityData.SSRResolveSampler);
-                        int resolve = passData.resolveKernel;
-                        BindSSRSurface(cmdEncoder, shader, resolve, passData);
-                        cmdEncoder.SetComputeBufferParam(shader, resolve, SSRPassUtilityData.SRV_SamplesID, passData.samplesHandle);
-                        cmdEncoder.SetComputeBufferParam(shader, resolve, SSRPassUtilityData.SRV_RayCountID, passData.rayCountHandle);
-                        cmdEncoder.SetComputeBufferParam(shader, resolve, SSRPassUtilityData.SRV_RayOffsetID, passData.rayOffsetHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, resolve, SSRPassUtilityData.UAV_ResolvedID, passData.resolvedHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, resolve, SSRPassUtilityData.UAV_ResolvedConfidenceID, passData.resolvedConfidenceHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, resolve, PassShaderIDs.UAV_HitDistance, passData.hitDistanceHandle);
-                        cmdEncoder.DispatchCompute(shader, resolve, groupsX, groupsY, 1);
-                        cmdEncoder.EndSample(SSRPassUtilityData.SSRResolveSampler);
+                        using (cmdEncoder.Profile(SSRPassUtilityData.SSRResolveSampler))
+                        {
+                            int resolve = passData.resolveKernel;
+                            BindSSRSurface(cmdEncoder, shader, resolve, passData);
+                            cmdEncoder.SetComputeBufferParam(shader, resolve, SSRPassUtilityData.SRV_SamplesID, passData.samplesHandle);
+                            cmdEncoder.SetComputeBufferParam(shader, resolve, SSRPassUtilityData.SRV_RayCountID, passData.rayCountHandle);
+                            cmdEncoder.SetComputeBufferParam(shader, resolve, SSRPassUtilityData.SRV_RayOffsetID, passData.rayOffsetHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, resolve, SSRPassUtilityData.UAV_ResolvedID, passData.resolvedHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, resolve, SSRPassUtilityData.UAV_ResolvedConfidenceID, passData.resolvedConfidenceHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, resolve, PassShaderIDs.UAV_HitDistance, passData.hitDistanceHandle);
+                            cmdEncoder.DispatchCompute(shader, resolve, groupsX, groupsY, 1);
+                        }
                     }
 
                     // Temporal
-                    cmdEncoder.BeginSample(SSRPassUtilityData.SSRTemporalSampler);
-                    int temporalKernel = passData.temporalKernel;
-                    BindSSRSurface(cmdEncoder, shader, temporalKernel, passData);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.SRV_ResolvedID, passData.resolvedHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.SRV_ResolvedConfidenceID, passData.resolvedConfidenceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HitDistance, passData.hitDistanceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryVariance, passData.historyVarianceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.UAV_Variance, passData.varianceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryDepthTexture, passData.historyDepthHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryGBufferTextureB, passData.historyGBufferBHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryRadiance, passData.historyRadianceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.SRV_HistoryRadianceConfidenceID, passData.historyConfidenceHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.UAV_Temporal, passData.temporalHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.UAV_TemporalConfidenceID, passData.temporalConfidenceHandle);
-                    cmdEncoder.DispatchCompute(shader, temporalKernel, groupsX, groupsY, 1);
-                    cmdEncoder.EndSample(SSRPassUtilityData.SSRTemporalSampler);
+                    using (cmdEncoder.Profile(SSRPassUtilityData.SSRTemporalSampler))
+                    {
+                        int temporalKernel = passData.temporalKernel;
+                        BindSSRSurface(cmdEncoder, shader, temporalKernel, passData);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.SRV_ResolvedID, passData.resolvedHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.SRV_ResolvedConfidenceID, passData.resolvedConfidenceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HitDistance, passData.hitDistanceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryVariance, passData.historyVarianceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.UAV_Variance, passData.varianceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_MotionTexture, passData.motionTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryDepthTexture, passData.historyDepthHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryGBufferTextureB, passData.historyGBufferBHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.SRV_HistoryRadiance, passData.historyRadianceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.SRV_HistoryRadianceConfidenceID, passData.historyConfidenceHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, PassShaderIDs.UAV_Temporal, passData.temporalHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, temporalKernel, SSRPassUtilityData.UAV_TemporalConfidenceID, passData.temporalConfidenceHandle);
+                        cmdEncoder.DispatchCompute(shader, temporalKernel, groupsX, groupsY, 1);
+                    }
 
                     if (passData.spatialPasses > 0)
                     {
-                        cmdEncoder.BeginSample(SSRPassUtilityData.SSRBilateralSampler);
-                        int bilateral = passData.bilateralKernel;
-                        BindSSRSurface(cmdEncoder, shader, bilateral, passData);
-                        for (int pass = 0; pass < passData.spatialPasses; ++pass)
+                        using (cmdEncoder.Profile(SSRPassUtilityData.SSRBilateralSampler))
                         {
-                            int remaining = passData.spatialPasses - 1 - pass;
-                            bool writeFinal = remaining == 0;
-                            bool writeScratch = remaining == 1;
-                            RGTextureHandle inputColorHandle = pass == 0
-                                ? passData.temporalHandle
-                                : ((remaining + 1) % 2 == 1 ? passData.spatialScratchHandle : passData.filteredHandle);
-                            RGTextureHandle inputConfidenceHandle = pass == 0
-                                ? passData.temporalConfidenceHandle
-                                : ((remaining + 1) % 2 == 1 ? passData.spatialScratchConfidenceHandle : passData.filteredConfidenceHandle);
-                            RGTextureHandle outputColorHandle = writeFinal
-                                ? passData.filteredHandle
-                                : (writeScratch ? passData.spatialScratchHandle : passData.filteredHandle);
-                            RGTextureHandle outputConfidenceHandle = writeFinal
-                                ? passData.filteredConfidenceHandle
-                                : (writeScratch ? passData.spatialScratchConfidenceHandle : passData.filteredConfidenceHandle);
-                            RGTextureHandle inputVarianceHandle = pass == 0
-                                ? passData.varianceHandle
-                                : (pass % 2 == 1 ? passData.spatialVarianceAHandle : passData.spatialVarianceBHandle);
-                            RGTextureHandle outputVarianceHandle = pass % 2 == 0 ? passData.spatialVarianceAHandle : passData.spatialVarianceBHandle;
+                            int bilateral = passData.bilateralKernel;
+                            BindSSRSurface(cmdEncoder, shader, bilateral, passData);
+                            for (int pass = 0; pass < passData.spatialPasses; ++pass)
+                            {
+                                int remaining = passData.spatialPasses - 1 - pass;
+                                bool writeFinal = remaining == 0;
+                                bool writeScratch = remaining == 1;
+                                RGTextureHandle inputColorHandle = pass == 0
+                                    ? passData.temporalHandle
+                                    : ((remaining + 1) % 2 == 1 ? passData.spatialScratchHandle : passData.filteredHandle);
+                                RGTextureHandle inputConfidenceHandle = pass == 0
+                                    ? passData.temporalConfidenceHandle
+                                    : ((remaining + 1) % 2 == 1 ? passData.spatialScratchConfidenceHandle : passData.filteredConfidenceHandle);
+                                RGTextureHandle outputColorHandle = writeFinal
+                                    ? passData.filteredHandle
+                                    : (writeScratch ? passData.spatialScratchHandle : passData.filteredHandle);
+                                RGTextureHandle outputConfidenceHandle = writeFinal
+                                    ? passData.filteredConfidenceHandle
+                                    : (writeScratch ? passData.spatialScratchConfidenceHandle : passData.filteredConfidenceHandle);
+                                RGTextureHandle inputVarianceHandle = pass == 0
+                                    ? passData.varianceHandle
+                                    : (pass % 2 == 1 ? passData.spatialVarianceAHandle : passData.spatialVarianceBHandle);
+                                RGTextureHandle outputVarianceHandle = pass % 2 == 0 ? passData.spatialVarianceAHandle : passData.spatialVarianceBHandle;
 
-                            cmdEncoder.SetComputeIntParam(shader, SSRPassUtilityData.SSR_SpatialStepID, 1 << pass);
-                            cmdEncoder.SetComputeTextureParam(shader, bilateral, PassShaderIDs.SRV_Temporal, inputColorHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, bilateral, SSRPassUtilityData.SRV_TemporalConfidenceID, inputConfidenceHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, bilateral, PassShaderIDs.SRV_Variance, inputVarianceHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, bilateral, PassShaderIDs.UAV_Output, outputColorHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, bilateral, SSRPassUtilityData.UAV_OutputConfidenceID, outputConfidenceHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, bilateral, PassShaderIDs.UAV_Variance, outputVarianceHandle);
-                            cmdEncoder.DispatchCompute(shader, bilateral, groupsX, groupsY, 1);
+                                cmdEncoder.SetComputeIntParam(shader, SSRPassUtilityData.SSR_SpatialStepID, 1 << pass);
+                                cmdEncoder.SetComputeTextureParam(shader, bilateral, PassShaderIDs.SRV_Temporal, inputColorHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, bilateral, SSRPassUtilityData.SRV_TemporalConfidenceID, inputConfidenceHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, bilateral, PassShaderIDs.SRV_Variance, inputVarianceHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, bilateral, PassShaderIDs.UAV_Output, outputColorHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, bilateral, SSRPassUtilityData.UAV_OutputConfidenceID, outputConfidenceHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, bilateral, PassShaderIDs.UAV_Variance, outputVarianceHandle);
+                                cmdEncoder.DispatchCompute(shader, bilateral, groupsX, groupsY, 1);
+                            }
                         }
-                        cmdEncoder.EndSample(SSRPassUtilityData.SSRBilateralSampler);
                     }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                     if (passData.runDebug)
                     {
-                        cmdEncoder.BeginSample(SSRPassUtilityData.SSRDebugSampler);
-                        int debugKernel = passData.debugKernel;
-                        cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_TileClassID, passData.tileClassHandle);
-                        if (passData.captureRayHit)
+                        using (cmdEncoder.Profile(SSRPassUtilityData.SSRDebugSampler))
                         {
-                            cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_RayHitID, passData.rayHitHandle);
+                            int debugKernel = passData.debugKernel;
+                            cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_TileClassID, passData.tileClassHandle);
+                            if (passData.captureRayHit)
+                            {
+                                cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_RayHitID, passData.rayHitHandle);
+                            }
+                            cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_ResolvedID, passData.resolvedHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_ResolvedConfidenceID, passData.resolvedConfidenceHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.UAV_DebugID, passData.debugHandle);
+                            cmdEncoder.DispatchCompute(shader, debugKernel, passData.debugGroups.x, passData.debugGroups.y, 1);
                         }
-                        cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_ResolvedID, passData.resolvedHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.SRV_ResolvedConfidenceID, passData.resolvedConfidenceHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, debugKernel, SSRPassUtilityData.UAV_DebugID, passData.debugHandle);
-                        cmdEncoder.DispatchCompute(shader, debugKernel, passData.debugGroups.x, passData.debugGroups.y, 1);
-                        cmdEncoder.EndSample(SSRPassUtilityData.SSRDebugSampler);
                     }
 #endif
                 });

@@ -66,8 +66,13 @@ namespace InfinityTech.Rendering.Pipeline
         }
     }
 
+#if UNITY_6000_7_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     internal static class ReflectionProbePassUtilityData
     {
+        internal static readonly ProfilingSampler FilterProbeArraySampler = new ProfilingSampler("FilterArray");
+        internal static readonly ProfilingSampler FilterProbeCubeSampler = new ProfilingSampler("FilterCube");
         // Importance samples per texel of a probe mip; the source mips carry the low frequencies.
         internal const int FilterSampleCount = 32;
         internal static readonly int RasterReflectionResolutionID = Shader.PropertyToID("_RasterReflectionResolution");
@@ -75,8 +80,6 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class ReflectionProbePass
     {
-        private static readonly ProfilingSampler s_UploadReflection = new ProfilingSampler("UploadReflectionData");
-
         private readonly RGBuilder m_RGBuilder;
         private readonly InfinityRenderPipelineResources m_Resources;
         private readonly ReflectionProbeAtlas m_ReflectionProbeAtlas;
@@ -125,7 +128,7 @@ namespace InfinityTech.Rendering.Pipeline
 
         internal void UploadReflectionData(ReflectionContext context)
         {
-            RGTransferPassHandle<ReflectionUploadPassData> passHandle = m_RGBuilder.AddTransferPass<ReflectionUploadPassData>(s_UploadReflection);
+            RGTransferPassHandle<ReflectionUploadPassData> passHandle = m_RGBuilder.AddTransferPass<ReflectionUploadPassData>(PipelineProfiles.Get(CustomSamplerId.UploadReflectionData));
             passHandle.GetPassData().context = context;
             m_RGBuilder.scoper.RegisterBuffer(ReflectionShaderIDs.ReflectionProbeBuffer, passHandle.WriteBuffer(m_RGBuilder.ImportBuffer(context.ProbeBuffer, "ReflectionProbeBuffer")));
             m_RGBuilder.scoper.RegisterBuffer(ReflectionShaderIDs.ProbeClusterHeaderBuffer, passHandle.WriteBuffer(m_RGBuilder.ImportBuffer(context.ClusterHeaderBuffer, "ProbeClusterHeaderBuffer")));
@@ -148,7 +151,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             if (m_ReflectionProbeAtlas.TakeUploads(out ProbeCubeUpload[] uploads, out int uploadCount))
             {
-                RGComputePassHandle<ReflectionProbeFilterPassData> passHandle = m_RGBuilder.AddComputePass<ReflectionProbeFilterPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeReflectionProbes));
+                RGComputePassHandle<ReflectionProbeFilterPassData> passHandle = m_RGBuilder.AddComputePass<ReflectionProbeFilterPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeReflectionProbes));
                 ref ReflectionProbeFilterPassData passData = ref passHandle.GetPassData();
                 passData.filterCubeToArray = m_Resources.kernels.filterCubeToArray;
                 passData.filterArrayToArray = m_Resources.kernels.filterArrayToArray;
@@ -173,6 +176,9 @@ namespace InfinityTech.Rendering.Pipeline
                         // Intensity and HDR decode stay in the record (params.x), so a changed intensity needs no refilter. A
                         // produced cube (ReflectionCubeSource) is a 6-slice array.
                         bool produced = upload.source.dimension == TextureDimension.Tex2DArray;
+                        using var filterScope = cmdEncoder.Profile(produced
+                            ? ReflectionProbePassUtilityData.FilterProbeArraySampler
+                            : ReflectionProbePassUtilityData.FilterProbeCubeSampler);
                         for (int mip = 0; mip < passData.mipCount; ++mip)
                         {
                             float roughness = CubeFilterUtilityData.MipRoughness(mip, passData.mipCount);
@@ -223,7 +229,7 @@ namespace InfinityTech.Rendering.Pipeline
                 PerObjectData.None, false));
 
             {
-                RGRasterPassHandle<RasterReflectionPassData> passHandle = m_RGBuilder.AddRasterPass<RasterReflectionPassData>(ProfilingSampler.Get(CustomSamplerId.RasterReflections));
+                RGRasterPassHandle<RasterReflectionPassData> passHandle = m_RGBuilder.AddRasterPass<RasterReflectionPassData>(PipelineProfiles.Get(CustomSamplerId.RasterReflections));
                 passHandle.EnablePassCulling(false);
                 passHandle.SetColorAttachment(rasterReflectionHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
                 passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);

@@ -55,12 +55,12 @@ namespace InfinityTech.Rendering.Pipeline
         internal static readonly string HistoryOcclusionTextureName = "HistoryOcclusionTexture";
         internal static readonly string HitDistanceTextureName = "RTAOHitDistanceTexture";
 
-        internal static readonly ProfilingSampler AOSpatialXSampler = new ProfilingSampler("AO_SpatialX");
-        internal static readonly ProfilingSampler AOSpatialYSampler = new ProfilingSampler("AO_SpatialY");
-        internal static readonly ProfilingSampler AOSpatialAtrousSampler = new ProfilingSampler("AO_SpatialAtrous");
-        internal static readonly ProfilingSampler AOTemporalSampler = new ProfilingSampler("AO_Temporal");
-        internal static readonly ProfilingSampler AOUpsampleSampler = new ProfilingSampler("AO_Upsample");
-        internal static readonly ProfilingSampler AOFinalizeSampler = new ProfilingSampler("AO_Finalize");
+        internal static readonly ProfilingSampler AOSpatialXSampler = new ProfilingSampler("SpatialX");
+        internal static readonly ProfilingSampler AOSpatialYSampler = new ProfilingSampler("SpatialY");
+        internal static readonly ProfilingSampler AOSpatialAtrousSampler = new ProfilingSampler("SpatialAtrous");
+        internal static readonly ProfilingSampler AOTemporalSampler = new ProfilingSampler("Temporal");
+        internal static readonly ProfilingSampler AOUpsampleSampler = new ProfilingSampler("Upsample");
+        internal static readonly ProfilingSampler AOFinalizeSampler = new ProfilingSampler("Finalize");
     }
 
     internal struct AmbientOcclusionDenoiseTargets
@@ -315,7 +315,7 @@ namespace InfinityTech.Rendering.Pipeline
             )
         {
             RGComputePassHandle<AmbientOcclusionDenoiseDispatchData> passHandle =
-                graph.AddComputePass<AmbientOcclusionDenoiseDispatchData>(ProfilingSampler.Get(CustomSamplerId.ComputeAmbientOcclusionDenoise));
+                graph.AddComputePass<AmbientOcclusionDenoiseDispatchData>(PipelineProfiles.Get(CustomSamplerId.ComputeAmbientOcclusionDenoise));
             ref AmbientOcclusionDenoiseDispatchData passData = ref passHandle.GetPassData();
             passData = BindPassResources(passHandle, resources, in targets, in parameters
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
@@ -374,26 +374,27 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle spatialSourceHandle = data.traceOcclusionHandle;
             if (data.useTemporal)
             {
-                int temporal = data.temporalKernel;
-                cmdEncoder.BeginSample(AmbientOcclusionDenoiseUtilityData.AOTemporalSampler);
-                cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_DepthTexture, data.traceDepthTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_NormalTexture, data.traceNormalTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_OcclusionTexture, data.traceOcclusionHandle);
-                if (data.useHitDistance)
-                {
-                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_HitDistance, data.hitDistanceHandle);
-                }
-                cmdEncoder.SetComputeTextureParam(shader, temporal, AmbientOcclusionDenoiseUtilityData.SRV_HistoryTextureID, data.historyOcclusionHandle);
-                cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_HistoryDepthTexture, data.historyDepthTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_HistoryGBufferTextureB, data.historyNormalTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_MotionTexture, data.motionTextureHandle);
                 RGTextureHandle temporalOutputHandle = data.useHitDistance ? data.temporalPackedHandle : data.pendingOcclusionHandle;
-                int temporalOutputID = data.useHitDistance
-                    ? AmbientOcclusionDenoiseUtilityData.UAV_OcclusionPackedTextureID
-                    : AmbientOcclusionDenoiseUtilityData.PendingHistoryID;
-                cmdEncoder.SetComputeTextureParam(shader, temporal, temporalOutputID, temporalOutputHandle);
-                cmdEncoder.DispatchCompute(shader, temporal, traceGroupsX, traceGroupsY, 1);
-                cmdEncoder.EndSample(AmbientOcclusionDenoiseUtilityData.AOTemporalSampler);
+                int temporal = data.temporalKernel;
+                using (cmdEncoder.Profile(AmbientOcclusionDenoiseUtilityData.AOTemporalSampler))
+                {
+                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_DepthTexture, data.traceDepthTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_NormalTexture, data.traceNormalTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_OcclusionTexture, data.traceOcclusionHandle);
+                    if (data.useHitDistance)
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_HitDistance, data.hitDistanceHandle);
+                    }
+                    cmdEncoder.SetComputeTextureParam(shader, temporal, AmbientOcclusionDenoiseUtilityData.SRV_HistoryTextureID, data.historyOcclusionHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_HistoryDepthTexture, data.historyDepthTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_HistoryGBufferTextureB, data.historyNormalTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, temporal, PassShaderIDs.SRV_MotionTexture, data.motionTextureHandle);
+                    int temporalOutputID = data.useHitDistance
+                        ? AmbientOcclusionDenoiseUtilityData.UAV_OcclusionPackedTextureID
+                        : AmbientOcclusionDenoiseUtilityData.PendingHistoryID;
+                    cmdEncoder.SetComputeTextureParam(shader, temporal, temporalOutputID, temporalOutputHandle);
+                    cmdEncoder.DispatchCompute(shader, temporal, traceGroupsX, traceGroupsY, 1);
+                }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 data.temporalSnapshot.Record(cmdEncoder, temporalOutputHandle);
 #endif
@@ -402,67 +403,70 @@ namespace InfinityTech.Rendering.Pipeline
 
             if (data.useHitDistance)
             {
-                cmdEncoder.BeginSample(AmbientOcclusionDenoiseUtilityData.AOSpatialAtrousSampler);
-                if (data.useTemporal)
+                using (cmdEncoder.Profile(AmbientOcclusionDenoiseUtilityData.AOSpatialAtrousSampler))
                 {
-                    int atrousHistory = data.spatialAtrousHistoryKernel;
-                    cmdEncoder.SetComputeTextureParam(shader, atrousHistory, PassShaderIDs.SRV_DepthTexture, data.traceDepthTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, atrousHistory, PassShaderIDs.SRV_NormalTexture, data.traceNormalTextureHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, atrousHistory, AmbientOcclusionDenoiseUtilityData.SRV_OcclusionPackedTextureID, data.temporalPackedHandle);
-                    cmdEncoder.SetComputeTextureParam(shader, atrousHistory, AmbientOcclusionDenoiseUtilityData.UAV_OcclusionPackedTextureID, data.pendingOcclusionHandle);
-                    cmdEncoder.DispatchCompute(shader, atrousHistory, traceGroupsX, traceGroupsY, 1);
-#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                    data.spatialXSnapshot.Record(cmdEncoder, data.pendingOcclusionHandle);
-#endif
+                    if (data.useTemporal)
+                    {
+                        int atrousHistory = data.spatialAtrousHistoryKernel;
+                        cmdEncoder.SetComputeTextureParam(shader, atrousHistory, PassShaderIDs.SRV_DepthTexture, data.traceDepthTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, atrousHistory, PassShaderIDs.SRV_NormalTexture, data.traceNormalTextureHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, atrousHistory, AmbientOcclusionDenoiseUtilityData.SRV_OcclusionPackedTextureID, data.temporalPackedHandle);
+                        cmdEncoder.SetComputeTextureParam(shader, atrousHistory, AmbientOcclusionDenoiseUtilityData.UAV_OcclusionPackedTextureID, data.pendingOcclusionHandle);
+                        cmdEncoder.DispatchCompute(shader, atrousHistory, traceGroupsX, traceGroupsY, 1);
+    #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        data.spatialXSnapshot.Record(cmdEncoder, data.pendingOcclusionHandle);
+    #endif
 
-                    int atrous = data.spatialAtrousKernel;
-                    cmdEncoder.SetComputeIntParam(shader, AmbientOcclusionDenoiseUtilityData.AO_HitDistChannelID, 1);
-                    DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 2u, data.pendingOcclusionHandle, data.pendingOcclusionHandle, data.traceOcclusionHandle);
-                    DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 4u, data.traceOcclusionHandle, data.pendingOcclusionHandle, data.spatialTempHandle);
-                    DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 8u, data.spatialTempHandle, data.pendingOcclusionHandle, data.traceOcclusionHandle);
-#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                    data.spatialYSnapshot.Record(cmdEncoder, data.traceOcclusionHandle);
-#endif
+                        int atrous = data.spatialAtrousKernel;
+                        cmdEncoder.SetComputeIntParam(shader, AmbientOcclusionDenoiseUtilityData.AO_HitDistChannelID, 1);
+                        DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 2u, data.pendingOcclusionHandle, data.pendingOcclusionHandle, data.traceOcclusionHandle);
+                        DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 4u, data.traceOcclusionHandle, data.pendingOcclusionHandle, data.spatialTempHandle);
+                        DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 8u, data.spatialTempHandle, data.pendingOcclusionHandle, data.traceOcclusionHandle);
+    #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        data.spatialYSnapshot.Record(cmdEncoder, data.traceOcclusionHandle);
+    #endif
+                    }
+                    else
+                    {
+                        int atrous = data.spatialAtrousKernel;
+                        cmdEncoder.SetComputeIntParam(shader, AmbientOcclusionDenoiseUtilityData.AO_HitDistChannelID, 0);
+                        DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 1u, data.traceOcclusionHandle, data.hitDistanceHandle, data.spatialTempHandle);
+    #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        data.spatialXSnapshot.Record(cmdEncoder, data.spatialTempHandle);
+    #endif
+                        DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 2u, data.spatialTempHandle, data.hitDistanceHandle, data.traceOcclusionHandle);
+                        DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 4u, data.traceOcclusionHandle, data.hitDistanceHandle, data.spatialTempHandle);
+                        DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 8u, data.spatialTempHandle, data.hitDistanceHandle, data.traceOcclusionHandle);
+    #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                        data.spatialYSnapshot.Record(cmdEncoder, data.traceOcclusionHandle);
+    #endif
+                    }
                 }
-                else
-                {
-                    int atrous = data.spatialAtrousKernel;
-                    cmdEncoder.SetComputeIntParam(shader, AmbientOcclusionDenoiseUtilityData.AO_HitDistChannelID, 0);
-                    DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 1u, data.traceOcclusionHandle, data.hitDistanceHandle, data.spatialTempHandle);
-#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                    data.spatialXSnapshot.Record(cmdEncoder, data.spatialTempHandle);
-#endif
-                    DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 2u, data.spatialTempHandle, data.hitDistanceHandle, data.traceOcclusionHandle);
-                    DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 4u, data.traceOcclusionHandle, data.hitDistanceHandle, data.spatialTempHandle);
-                    DispatchAtrousStep(cmdEncoder, shader, atrous, in data, 8u, data.spatialTempHandle, data.hitDistanceHandle, data.traceOcclusionHandle);
-#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                    data.spatialYSnapshot.Record(cmdEncoder, data.traceOcclusionHandle);
-#endif
-                }
-                cmdEncoder.EndSample(AmbientOcclusionDenoiseUtilityData.AOSpatialAtrousSampler);
             }
             else
             {
                 int spatialX = data.spatialXKernel;
-                cmdEncoder.BeginSample(AmbientOcclusionDenoiseUtilityData.AOSpatialXSampler);
-                cmdEncoder.SetComputeTextureParam(shader, spatialX, PassShaderIDs.SRV_DepthTexture, data.traceDepthTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, spatialX, PassShaderIDs.SRV_NormalTexture, data.traceNormalTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, spatialX, PassShaderIDs.SRV_OcclusionTexture, spatialSourceHandle);
-                cmdEncoder.SetComputeTextureParam(shader, spatialX, AmbientOcclusionDenoiseUtilityData.UAV_SpatialTextureID, data.spatialTempHandle);
-                cmdEncoder.DispatchCompute(shader, spatialX, traceGroupsX, traceGroupsY, 1);
-                cmdEncoder.EndSample(AmbientOcclusionDenoiseUtilityData.AOSpatialXSampler);
+                using (cmdEncoder.Profile(AmbientOcclusionDenoiseUtilityData.AOSpatialXSampler))
+                {
+                    cmdEncoder.SetComputeTextureParam(shader, spatialX, PassShaderIDs.SRV_DepthTexture, data.traceDepthTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, spatialX, PassShaderIDs.SRV_NormalTexture, data.traceNormalTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, spatialX, PassShaderIDs.SRV_OcclusionTexture, spatialSourceHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, spatialX, AmbientOcclusionDenoiseUtilityData.UAV_SpatialTextureID, data.spatialTempHandle);
+                    cmdEncoder.DispatchCompute(shader, spatialX, traceGroupsX, traceGroupsY, 1);
+                }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 data.spatialXSnapshot.Record(cmdEncoder, data.spatialTempHandle);
 #endif
 
                 int spatialY = data.spatialYKernel;
-                cmdEncoder.BeginSample(AmbientOcclusionDenoiseUtilityData.AOSpatialYSampler);
-                cmdEncoder.SetComputeTextureParam(shader, spatialY, PassShaderIDs.SRV_DepthTexture, data.traceDepthTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, spatialY, PassShaderIDs.SRV_NormalTexture, data.traceNormalTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, spatialY, PassShaderIDs.SRV_OcclusionTexture, data.spatialTempHandle);
-                cmdEncoder.SetComputeTextureParam(shader, spatialY, AmbientOcclusionDenoiseUtilityData.UAV_SpatialTextureID, data.traceOcclusionHandle);
-                cmdEncoder.DispatchCompute(shader, spatialY, traceGroupsX, traceGroupsY, 1);
-                cmdEncoder.EndSample(AmbientOcclusionDenoiseUtilityData.AOSpatialYSampler);
+                using (cmdEncoder.Profile(AmbientOcclusionDenoiseUtilityData.AOSpatialYSampler))
+                {
+                    cmdEncoder.SetComputeTextureParam(shader, spatialY, PassShaderIDs.SRV_DepthTexture, data.traceDepthTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, spatialY, PassShaderIDs.SRV_NormalTexture, data.traceNormalTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, spatialY, PassShaderIDs.SRV_OcclusionTexture, data.spatialTempHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, spatialY, AmbientOcclusionDenoiseUtilityData.UAV_SpatialTextureID, data.traceOcclusionHandle);
+                    cmdEncoder.DispatchCompute(shader, spatialY, traceGroupsX, traceGroupsY, 1);
+                }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 data.spatialYSnapshot.Record(cmdEncoder, data.traceOcclusionHandle);
 #endif
@@ -471,26 +475,28 @@ namespace InfinityTech.Rendering.Pipeline
             if (!data.fullRes)
             {
                 int upsample = data.upsampleKernel;
-                cmdEncoder.BeginSample(AmbientOcclusionDenoiseUtilityData.AOUpsampleSampler);
-                cmdEncoder.SetComputeTextureParam(shader, upsample, AmbientOcclusionDenoiseUtilityData.SRV_HalfResDepthTextureID, data.halfResDepthTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, upsample, AmbientOcclusionDenoiseUtilityData.SRV_HalfResNormalTextureID, data.halfResNormalTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_DepthTexture, data.fullResDepthTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_NormalTexture, data.fullResNormalTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_OcclusionTexture, data.traceOcclusionHandle);
-                cmdEncoder.SetComputeTextureParam(shader, upsample, AmbientOcclusionDenoiseUtilityData.UAV_UpsampleTextureID, data.outputOcclusionHandle);
-                cmdEncoder.DispatchCompute(shader, upsample, fullGroupsX, fullGroupsY, 1);
-                cmdEncoder.EndSample(AmbientOcclusionDenoiseUtilityData.AOUpsampleSampler);
+                using (cmdEncoder.Profile(AmbientOcclusionDenoiseUtilityData.AOUpsampleSampler))
+                {
+                    cmdEncoder.SetComputeTextureParam(shader, upsample, AmbientOcclusionDenoiseUtilityData.SRV_HalfResDepthTextureID, data.halfResDepthTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, upsample, AmbientOcclusionDenoiseUtilityData.SRV_HalfResNormalTextureID, data.halfResNormalTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_DepthTexture, data.fullResDepthTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_NormalTexture, data.fullResNormalTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, upsample, PassShaderIDs.SRV_OcclusionTexture, data.traceOcclusionHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, upsample, AmbientOcclusionDenoiseUtilityData.UAV_UpsampleTextureID, data.outputOcclusionHandle);
+                    cmdEncoder.DispatchCompute(shader, upsample, fullGroupsX, fullGroupsY, 1);
+                }
             }
             else
             {
                 int finalize = data.finalizeKernel;
-                cmdEncoder.BeginSample(AmbientOcclusionDenoiseUtilityData.AOFinalizeSampler);
-                cmdEncoder.SetComputeTextureParam(shader, finalize, PassShaderIDs.SRV_DepthTexture, data.fullResDepthTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, finalize, PassShaderIDs.SRV_NormalTexture, data.fullResNormalTextureHandle);
-                cmdEncoder.SetComputeTextureParam(shader, finalize, PassShaderIDs.SRV_OcclusionTexture, data.traceOcclusionHandle);
-                cmdEncoder.SetComputeTextureParam(shader, finalize, AmbientOcclusionDenoiseUtilityData.UAV_UpsampleTextureID, data.outputOcclusionHandle);
-                cmdEncoder.DispatchCompute(shader, finalize, fullGroupsX, fullGroupsY, 1);
-                cmdEncoder.EndSample(AmbientOcclusionDenoiseUtilityData.AOFinalizeSampler);
+                using (cmdEncoder.Profile(AmbientOcclusionDenoiseUtilityData.AOFinalizeSampler))
+                {
+                    cmdEncoder.SetComputeTextureParam(shader, finalize, PassShaderIDs.SRV_DepthTexture, data.fullResDepthTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, finalize, PassShaderIDs.SRV_NormalTexture, data.fullResNormalTextureHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, finalize, PassShaderIDs.SRV_OcclusionTexture, data.traceOcclusionHandle);
+                    cmdEncoder.SetComputeTextureParam(shader, finalize, AmbientOcclusionDenoiseUtilityData.UAV_UpsampleTextureID, data.outputOcclusionHandle);
+                    cmdEncoder.DispatchCompute(shader, finalize, fullGroupsX, fullGroupsY, 1);
+                }
             }
         }
     }

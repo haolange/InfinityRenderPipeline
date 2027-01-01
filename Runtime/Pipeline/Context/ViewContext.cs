@@ -145,6 +145,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly int decalCount;
         internal readonly PreviewEnvironmentSource previewEnvironment;
         internal readonly ScriptableRenderContext scriptableRenderContext;
+        internal readonly FrameClock clock;
         internal readonly int frame;
         internal readonly ShadowmaskMode shadowmaskMode;
 
@@ -189,6 +190,7 @@ namespace InfinityTech.Rendering.Pipeline
             decalCount = scene.decalCount;
             previewEnvironment = scene.previewEnvironment;
             scriptableRenderContext = frameContext.scriptableRenderContext;
+            clock = frameContext.clock;
             frame = frameContext.frame;
             shadowmaskMode = frameContext.shadowmaskMode;
         }

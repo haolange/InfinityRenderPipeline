@@ -30,7 +30,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             RendererList overlay = context.scriptableRenderContext.CreateUIOverlayRendererList(context.camera);
             {
-                RGRasterPassHandle<UIOverlayPassData> passHandle = m_RGBuilder.AddRasterPass<UIOverlayPassData>(ProfilingSampler.Get(CustomSamplerId.RasterUIOverlay));
+                RGRasterPassHandle<UIOverlayPassData> passHandle = m_RGBuilder.AddRasterPass<UIOverlayPassData>(PipelineProfiles.Get(CustomSamplerId.RasterUIOverlay));
                 passHandle.EnablePassCulling(false);
                 passHandle.EnableNativeRenderPass(false);
                 passHandle.SetColorAttachment(displayColorHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);

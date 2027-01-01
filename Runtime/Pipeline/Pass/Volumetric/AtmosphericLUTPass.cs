@@ -46,21 +46,21 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal static class AtmosphericLUTPassUtilityData
     {
-        internal static readonly ProfilingSampler AtmoTransmittanceSampler = new ProfilingSampler("AtmoTransmittance");
-        internal static readonly ProfilingSampler AtmoMultiScatterSampler = new ProfilingSampler("AtmoMultiScatter");
-        internal static readonly ProfilingSampler AtmoSkyViewSampler = new ProfilingSampler("AtmoSkyView");
-        internal static readonly ProfilingSampler AtmoAerialSampler = new ProfilingSampler("AtmoAerial");
-        internal static readonly ProfilingSampler AtmoSunSampler = new ProfilingSampler("AtmoSun");
-        internal static readonly ProfilingSampler AtmoCubemapSampler = new ProfilingSampler("AtmoCubemap");
-        internal static readonly ProfilingSampler AtmoSHProjectSampler = new ProfilingSampler("AtmoSHProject");
-        internal static readonly ProfilingSampler AtmoSHReduceSampler = new ProfilingSampler("AtmoSHReduce");
+        internal static readonly ProfilingSampler AtmoTransmittanceSampler = new ProfilingSampler("Transmittance");
+        internal static readonly ProfilingSampler AtmoMultiScatterSampler = new ProfilingSampler("MultiScatter");
+        internal static readonly ProfilingSampler AtmoSkyViewSampler = new ProfilingSampler("SkyView");
+        internal static readonly ProfilingSampler AtmoAerialSampler = new ProfilingSampler("Aerial");
+        internal static readonly ProfilingSampler AtmoSunSampler = new ProfilingSampler("Sun");
+        internal static readonly ProfilingSampler AtmoCubemapSampler = new ProfilingSampler("Cubemap");
+        internal static readonly ProfilingSampler AtmoSHProjectSampler = new ProfilingSampler("SHProject");
+        internal static readonly ProfilingSampler AtmoSHReduceSampler = new ProfilingSampler("SHReduce");
         private static readonly ProfilingSampler[] s_GgxMips = new ProfilingSampler[16];
 
         internal static ProfilingSampler GgxMipSampler(int mip)
         {
             if ((uint)mip >= (uint)s_GgxMips.Length)
                 throw new System.ArgumentOutOfRangeException(nameof(mip));
-            return s_GgxMips[mip] ?? (s_GgxMips[mip] = new ProfilingSampler("AtmoGGXMip" + mip));
+            return s_GgxMips[mip] ?? (s_GgxMips[mip] = new ProfilingSampler("GGXMip" + mip));
         }
         internal static readonly string TransmittanceName = "AtmosphereTransmittanceLUT";
         internal static readonly string MultiScatteringName = "AtmosphereMultiScatteringLUT";
@@ -323,7 +323,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 
             {
-                RGComputePassHandle<AtmosphericLUTPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericLUTPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeAtmosphericLUT));
+                RGComputePassHandle<AtmosphericLUTPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericLUTPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeAtmosphericLUT));
                 m_AtmosphereProduction.shared = m_AtmosphereSharedCache;
                 m_AtmosphereProduction.view = atmosphereState.atmosphereViewCache;
                 m_AtmosphereProduction.generateShared = generateShared;
@@ -394,40 +394,45 @@ namespace InfinityTech.Rendering.Pipeline
 
                     if (passData.generateShared != 0)
                     {
-                        cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoTransmittanceSampler);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.transmittanceKernel.index, AtmosphericLUTPassUtilityData.UAV_TransmittanceLUTID, passData.transmittanceLUTHandle);
-                        cmdEncoder.DispatchCompute(shader, passData.transmittanceKernel.index, passData.transmittanceKernel.GroupsX(passData.parameter.transmittanceLUTWidth), passData.transmittanceKernel.GroupsY(passData.parameter.transmittanceLUTHeight), 1);
-                        cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoTransmittanceSampler);
+                        using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoTransmittanceSampler))
+                        {
+                            cmdEncoder.SetComputeTextureParam(shader, passData.transmittanceKernel.index, AtmosphericLUTPassUtilityData.UAV_TransmittanceLUTID, passData.transmittanceLUTHandle);
+                            cmdEncoder.DispatchCompute(shader, passData.transmittanceKernel.index, passData.transmittanceKernel.GroupsX(passData.parameter.transmittanceLUTWidth), passData.transmittanceKernel.GroupsY(passData.parameter.transmittanceLUTHeight), 1);
+                        }
 
-                        cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoMultiScatterSampler);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.multiScatteringKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.multiScatteringKernel.index, AtmosphericLUTPassUtilityData.UAV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
-                        cmdEncoder.DispatchCompute(shader, passData.multiScatteringKernel.index, passData.multiScatteringKernel.GroupsX(passData.parameter.multiScatteringLUTSize), passData.multiScatteringKernel.GroupsY(passData.parameter.multiScatteringLUTSize), 1);
-                        cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoMultiScatterSampler);
+                        using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoMultiScatterSampler))
+                        {
+                            cmdEncoder.SetComputeTextureParam(shader, passData.multiScatteringKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, passData.multiScatteringKernel.index, AtmosphericLUTPassUtilityData.UAV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
+                            cmdEncoder.DispatchCompute(shader, passData.multiScatteringKernel.index, passData.multiScatteringKernel.GroupsX(passData.parameter.multiScatteringLUTSize), passData.multiScatteringKernel.GroupsY(passData.parameter.multiScatteringLUTSize), 1);
+                        }
                     }
 
                     if (passData.generateView != 0)
                     {
-                        cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoSkyViewSampler);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.skyViewKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.skyViewKernel.index, AtmosphericLUTPassUtilityData.SRV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.skyViewKernel.index, AtmosphericLUTPassUtilityData.UAV_SkyViewLUTID, passData.skyViewLUTHandle);
-                        cmdEncoder.DispatchCompute(shader, passData.skyViewKernel.index, passData.skyViewKernel.GroupsX(passData.parameter.skyViewLUTWidth), passData.skyViewKernel.GroupsY(passData.parameter.skyViewLUTHeight), 1);
-                        cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoSkyViewSampler);
+                        using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoSkyViewSampler))
+                        {
+                            cmdEncoder.SetComputeTextureParam(shader, passData.skyViewKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, passData.skyViewKernel.index, AtmosphericLUTPassUtilityData.SRV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, passData.skyViewKernel.index, AtmosphericLUTPassUtilityData.UAV_SkyViewLUTID, passData.skyViewLUTHandle);
+                            cmdEncoder.DispatchCompute(shader, passData.skyViewKernel.index, passData.skyViewKernel.GroupsX(passData.parameter.skyViewLUTWidth), passData.skyViewKernel.GroupsY(passData.parameter.skyViewLUTHeight), 1);
+                        }
 
-                        cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoAerialSampler);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, AtmosphericLUTPassUtilityData.SRV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, AtmosphericLUTPassUtilityData.UAV_AerialPerspectiveLUTID, passData.aerialPerspectiveLUTHandle);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, AtmosphericLUTPassUtilityData.UAV_AerialTransmittanceID, passData.aerialTransmittanceHandle);
-                        cmdEncoder.DispatchCompute(shader, passData.aerialPerspectiveKernel.index, passData.aerialPerspectiveKernel.GroupsX(passData.parameter.aerialPerspectiveSize), passData.aerialPerspectiveKernel.GroupsY(passData.parameter.aerialPerspectiveSize), passData.aerialPerspectiveKernel.GroupsZ(passData.parameter.aerialPerspectiveSize));
-                        cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoAerialSampler);
+                        using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoAerialSampler))
+                        {
+                            cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, AtmosphericLUTPassUtilityData.SRV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, AtmosphericLUTPassUtilityData.UAV_AerialPerspectiveLUTID, passData.aerialPerspectiveLUTHandle);
+                            cmdEncoder.SetComputeTextureParam(shader, passData.aerialPerspectiveKernel.index, AtmosphericLUTPassUtilityData.UAV_AerialTransmittanceID, passData.aerialTransmittanceHandle);
+                            cmdEncoder.DispatchCompute(shader, passData.aerialPerspectiveKernel.index, passData.aerialPerspectiveKernel.GroupsX(passData.parameter.aerialPerspectiveSize), passData.aerialPerspectiveKernel.GroupsY(passData.parameter.aerialPerspectiveSize), passData.aerialPerspectiveKernel.GroupsZ(passData.parameter.aerialPerspectiveSize));
+                        }
 
-                        cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoSunSampler);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.sunBufferKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
-                        cmdEncoder.SetComputeBufferParam(shader, passData.sunBufferKernel.index, AtmosphericLUTPassUtilityData.UAV_SunBufferID, passData.sunBufferHandle);
-                        cmdEncoder.DispatchCompute(shader, passData.sunBufferKernel.index, 1, 1, 1);
-                        cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoSunSampler);
+                        using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoSunSampler))
+                        {
+                            cmdEncoder.SetComputeTextureParam(shader, passData.sunBufferKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
+                            cmdEncoder.SetComputeBufferParam(shader, passData.sunBufferKernel.index, AtmosphericLUTPassUtilityData.UAV_SunBufferID, passData.sunBufferHandle);
+                            cmdEncoder.DispatchCompute(shader, passData.sunBufferKernel.index, 1, 1, 1);
+                        }
                     }
 
                     if (passData.generateIBL != 0 || passData.generateCustomSkyIBL != 0 || passData.generatePreviewIBL != 0)
@@ -435,54 +440,59 @@ namespace InfinityTech.Rendering.Pipeline
                         int cubemapGroups = passData.cubemapKernel.GroupsX(passData.parameter.cubemapSize);
                         if (passData.generatePreviewIBL != 0 || passData.generateCustomSkyIBL != 0)
                         {
-                            cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
-                            if (passData.sourceCubemap != null)
+                            using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoCubemapSampler))
                             {
-                                CubeFilterUtilityData.FilterCubeToArray(cmdEncoder, passData.filterCubeToArrayKernel, passData.sourceCubemap, 1.0f,
-                                    passData.sourceHdrDecode, passData.atmosphereCubemapHandle, passData.parameter.cubemapSize, 0, 0.0f, 0, 1);
+                                if (passData.sourceCubemap != null)
+                                {
+                                    CubeFilterUtilityData.FilterCubeToArray(cmdEncoder, passData.filterCubeToArrayKernel, passData.sourceCubemap, 1.0f,
+                                        passData.sourceHdrDecode, passData.atmosphereCubemapHandle, passData.parameter.cubemapSize, 0, 0.0f, 0, 1);
+                                }
+                                else if (passData.generatePreviewIBL != 0)
+                                {
+                                    cmdEncoder.SetComputeTextureParam(shader, passData.previewStudioCubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
+                                    cmdEncoder.DispatchCompute(shader, passData.previewStudioCubemapKernel.index, cubemapGroups, cubemapGroups, 6);
+                                }
+                                else
+                                {
+                                    cmdEncoder.SetComputeTextureParam(shader, passData.clearAtmosphereCubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
+                                    cmdEncoder.DispatchCompute(shader, passData.clearAtmosphereCubemapKernel.index, cubemapGroups, cubemapGroups, 6);
+                                }
                             }
-                            else if (passData.generatePreviewIBL != 0)
-                            {
-                                cmdEncoder.SetComputeTextureParam(shader, passData.previewStudioCubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
-                                cmdEncoder.DispatchCompute(shader, passData.previewStudioCubemapKernel.index, cubemapGroups, cubemapGroups, 6);
-                            }
-                            else
-                            {
-                                cmdEncoder.SetComputeTextureParam(shader, passData.clearAtmosphereCubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
-                                cmdEncoder.DispatchCompute(shader, passData.clearAtmosphereCubemapKernel.index, cubemapGroups, cubemapGroups, 6);
-                            }
-                            cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
                         }
                         else
                         {
-                            cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
-                            cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, AtmosphericLUTPassUtilityData.SRV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
-                            cmdEncoder.DispatchCompute(shader, passData.cubemapKernel.index, cubemapGroups, cubemapGroups, 6);
-                            cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                            using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoCubemapSampler))
+                            {
+                                cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, PassShaderIDs.SRV_TransmittanceLUT, passData.transmittanceLUTHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, AtmosphericLUTPassUtilityData.SRV_MultiScatteringLUTID, passData.multiScatteringLUTHandle);
+                                cmdEncoder.SetComputeTextureParam(shader, passData.cubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
+                                cmdEncoder.DispatchCompute(shader, passData.cubemapKernel.index, cubemapGroups, cubemapGroups, 6);
+                            }
                         }
 
-                        cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoSHProjectSampler);
-                        cmdEncoder.SetComputeTextureParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.SRV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
-                        cmdEncoder.SetComputeBufferParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.UAV_SHPartialID, passData.shPartialHandle);
-                        cmdEncoder.DispatchCompute(shader, passData.shProjectKernel.index, cubemapGroups, cubemapGroups, 6);
-                        cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoSHProjectSampler);
+                        using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoSHProjectSampler))
+                        {
+                            cmdEncoder.SetComputeTextureParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.SRV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
+                            cmdEncoder.SetComputeBufferParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.UAV_SHPartialID, passData.shPartialHandle);
+                            cmdEncoder.DispatchCompute(shader, passData.shProjectKernel.index, cubemapGroups, cubemapGroups, 6);
+                        }
 
-                        cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoSHReduceSampler);
-                        cmdEncoder.SetComputeBufferParam(shader, passData.shReduceKernel.index, AtmosphericLUTPassUtilityData.UAV_SHPartialID, passData.shPartialHandle);
-                        cmdEncoder.SetComputeBufferParam(shader, passData.shReduceKernel.index, AtmosphericLUTPassUtilityData.UAV_SHCoefficientsID, passData.shCoefficientsHandle);
-                        cmdEncoder.DispatchCompute(shader, passData.shReduceKernel.index, 1, 1, 1);
-                        cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoSHReduceSampler);
+                        using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoSHReduceSampler))
+                        {
+                            cmdEncoder.SetComputeBufferParam(shader, passData.shReduceKernel.index, AtmosphericLUTPassUtilityData.UAV_SHPartialID, passData.shPartialHandle);
+                            cmdEncoder.SetComputeBufferParam(shader, passData.shReduceKernel.index, AtmosphericLUTPassUtilityData.UAV_SHCoefficientsID, passData.shCoefficientsHandle);
+                            cmdEncoder.DispatchCompute(shader, passData.shReduceKernel.index, 1, 1, 1);
+                        }
 
                         for (int mip = 0; mip < passData.ggxMipCount; ++mip)
                         {
                             ProfilingSampler ggxMarker = AtmosphericLUTPassUtilityData.GgxMipSampler(mip);
-                            cmdEncoder.BeginSample(ggxMarker);
-                            float roughness = passData.ggxMipCount > 1 ? mip / (float)(passData.ggxMipCount - 1) : 0.0f;
-                            CubeFilterUtilityData.FilterArrayToArray(cmdEncoder, passData.filterArrayToArrayKernel, passData.atmosphereCubemapHandle, passData.ggxPrefilterHandle,
-                                passData.parameter.cubemapSize, mip, roughness, 0, 32);
-                            cmdEncoder.EndSample(ggxMarker);
+                            using (cmdEncoder.Profile(ggxMarker))
+                            {
+                                float roughness = passData.ggxMipCount > 1 ? mip / (float)(passData.ggxMipCount - 1) : 0.0f;
+                                CubeFilterUtilityData.FilterArrayToArray(cmdEncoder, passData.filterArrayToArrayKernel, passData.atmosphereCubemapHandle, passData.ggxPrefilterHandle,
+                                    passData.parameter.cubemapSize, mip, roughness, 0, 32);
+                            }
                         }
                     }
                 });
@@ -527,7 +537,7 @@ namespace InfinityTech.Rendering.Pipeline
             };
             RGBufferHandle shPartialHandle = m_RGBuilder.CreateBuffer(partialDsc);
 
-            RGComputePassHandle<AtmosphericLUTPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericLUTPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeAtmosphericLUT));
+            RGComputePassHandle<AtmosphericLUTPassData> passHandle = m_RGBuilder.AddComputePass<AtmosphericLUTPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeAtmosphericLUT));
             m_AtmosphereProduction.shared = m_AtmosphereSharedCache;
             m_AtmosphereProduction.view = null;
             m_AtmosphereProduction.generateShared = false;
@@ -572,39 +582,44 @@ namespace InfinityTech.Rendering.Pipeline
 
                 if (passData.sourceCubemap != null)
                 {
-                    cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
-                    CubeFilterUtilityData.FilterCubeToArray(cmdEncoder, passData.filterCubeToArrayKernel, passData.sourceCubemap, 1.0f,
-                        passData.sourceHdrDecode, passData.atmosphereCubemapHandle, passData.parameter.cubemapSize, 0, 0.0f, 0, 1);
-                    cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                    using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoCubemapSampler))
+                    {
+                        CubeFilterUtilityData.FilterCubeToArray(cmdEncoder, passData.filterCubeToArrayKernel, passData.sourceCubemap, 1.0f,
+                            passData.sourceHdrDecode, passData.atmosphereCubemapHandle, passData.parameter.cubemapSize, 0, 0.0f, 0, 1);
+                    }
                 }
                 else
                 {
-                    cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
-                    cmdEncoder.SetComputeTextureParam(shader, passData.previewStudioCubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
-                    cmdEncoder.DispatchCompute(shader, passData.previewStudioCubemapKernel.index, cubemapGroups, cubemapGroups, 6);
-                    cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoCubemapSampler);
+                    using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoCubemapSampler))
+                    {
+                        cmdEncoder.SetComputeTextureParam(shader, passData.previewStudioCubemapKernel.index, AtmosphericLUTPassUtilityData.UAV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
+                        cmdEncoder.DispatchCompute(shader, passData.previewStudioCubemapKernel.index, cubemapGroups, cubemapGroups, 6);
+                    }
                 }
 
-                cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoSHProjectSampler);
-                cmdEncoder.SetComputeTextureParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.SRV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
-                cmdEncoder.SetComputeBufferParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.UAV_SHPartialID, passData.shPartialHandle);
-                cmdEncoder.DispatchCompute(shader, passData.shProjectKernel.index, cubemapGroups, cubemapGroups, 6);
-                cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoSHProjectSampler);
+                using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoSHProjectSampler))
+                {
+                    cmdEncoder.SetComputeTextureParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.SRV_AtmosphereCubemapID, passData.atmosphereCubemapHandle);
+                    cmdEncoder.SetComputeBufferParam(shader, passData.shProjectKernel.index, AtmosphericLUTPassUtilityData.UAV_SHPartialID, passData.shPartialHandle);
+                    cmdEncoder.DispatchCompute(shader, passData.shProjectKernel.index, cubemapGroups, cubemapGroups, 6);
+                }
 
-                cmdEncoder.BeginSample(AtmosphericLUTPassUtilityData.AtmoSHReduceSampler);
-                cmdEncoder.SetComputeBufferParam(shader, passData.shReduceKernel.index, AtmosphericLUTPassUtilityData.UAV_SHPartialID, passData.shPartialHandle);
-                cmdEncoder.SetComputeBufferParam(shader, passData.shReduceKernel.index, AtmosphericLUTPassUtilityData.UAV_SHCoefficientsID, passData.shCoefficientsHandle);
-                cmdEncoder.DispatchCompute(shader, passData.shReduceKernel.index, 1, 1, 1);
-                cmdEncoder.EndSample(AtmosphericLUTPassUtilityData.AtmoSHReduceSampler);
+                using (cmdEncoder.Profile(AtmosphericLUTPassUtilityData.AtmoSHReduceSampler))
+                {
+                    cmdEncoder.SetComputeBufferParam(shader, passData.shReduceKernel.index, AtmosphericLUTPassUtilityData.UAV_SHPartialID, passData.shPartialHandle);
+                    cmdEncoder.SetComputeBufferParam(shader, passData.shReduceKernel.index, AtmosphericLUTPassUtilityData.UAV_SHCoefficientsID, passData.shCoefficientsHandle);
+                    cmdEncoder.DispatchCompute(shader, passData.shReduceKernel.index, 1, 1, 1);
+                }
 
                 for (int mip = 0; mip < passData.ggxMipCount; ++mip)
                 {
                     ProfilingSampler ggxMarker = AtmosphericLUTPassUtilityData.GgxMipSampler(mip);
-                    cmdEncoder.BeginSample(ggxMarker);
-                    float roughness = passData.ggxMipCount > 1 ? mip / (float)(passData.ggxMipCount - 1) : 0.0f;
-                    CubeFilterUtilityData.FilterArrayToArray(cmdEncoder, passData.filterArrayToArrayKernel, passData.atmosphereCubemapHandle, passData.ggxPrefilterHandle,
-                        passData.parameter.cubemapSize, mip, roughness, 0, 32);
-                    cmdEncoder.EndSample(ggxMarker);
+                    using (cmdEncoder.Profile(ggxMarker))
+                    {
+                        float roughness = passData.ggxMipCount > 1 ? mip / (float)(passData.ggxMipCount - 1) : 0.0f;
+                        CubeFilterUtilityData.FilterArrayToArray(cmdEncoder, passData.filterArrayToArrayKernel, passData.atmosphereCubemapHandle, passData.ggxPrefilterHandle,
+                            passData.parameter.cubemapSize, mip, roughness, 0, 32);
+                    }
                 }
             });
         }

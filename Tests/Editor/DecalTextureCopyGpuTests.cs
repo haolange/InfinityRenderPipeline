@@ -190,7 +190,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         private static void RecordCopy(RGBuilder graph, RenderTexture target, TextureDescriptor targetDescriptor, Material material, int maskPass, Texture source)
         {
             RGTextureHandle targetHandle = graph.ImportBackbuffer(new RenderTargetIdentifier(target), targetDescriptor);
-            RGRasterPassHandle<CopyPassData> passHandle = graph.AddRasterPass<CopyPassData>(new ProfilingSampler("CopyDecalTexture"));
+            RGRasterPassHandle<CopyPassData> passHandle = graph.AddRasterPass<CopyPassData>(PipelineProfiles.Get(CustomSamplerId.RasterDecalTextureCopy));
             passHandle.EnablePassCulling(false);
             passHandle.EnableNativeRenderPass(false);
             passHandle.SetColorAttachment(targetHandle, 0, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, 1, 1);

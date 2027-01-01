@@ -15,13 +15,8 @@ namespace InfinityTech.Rendering.TerrainPipeline
         internal Mesh[] meshes;
         internal Material material;
         internal NativeList<int2> countOffsets;
-        private ProfilingSampler m_DrawProfiler;
+        private static readonly ProfilingSampler s_DrawProfiler = new ProfilingSampler("DrawTerrainBatch");
         internal NativeList<TerrainDrawCommand> terrainDrawCommands;
-
-        public TerrainPassProcessor()
-        {
-            m_DrawProfiler = new ProfilingSampler("RasterDrawTerrainBatcher");
-        }
 
         internal void DispatchSetup()
         {
@@ -35,7 +30,7 @@ namespace InfinityTech.Rendering.TerrainPipeline
 
         internal void DispatchDraw(CommandBuffer cmdBuffer, in int passIndex)
         {
-            using (new ProfilingScope(cmdBuffer, m_DrawProfiler))
+            using (new ProfilingScope(cmdBuffer, s_DrawProfiler))
             {
                 for (int i = 0; i < terrainDrawCommands.Length; ++i)
                 {

@@ -198,7 +198,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             //Add ColorGradePass
             {
-                RGComputePassHandle<CombineLutPassData> passHandle = m_RGBuilder.AddComputePass<CombineLutPassData>(ProfilingSampler.Get(CustomSamplerId.ComputeCombineLuts));
+                RGComputePassHandle<CombineLutPassData> passHandle = m_RGBuilder.AddComputePass<CombineLutPassData>(PipelineProfiles.Get(CustomSamplerId.ComputeColorGradingLUT));
                 //Setup Phase
                 ref CombineLutPassData passData = ref passHandle.GetPassData();
                 passData.combineLUTShader = m_Resources.shaders.combineLUTShader;

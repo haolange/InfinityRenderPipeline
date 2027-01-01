@@ -244,8 +244,9 @@ namespace InfinityTech.Rendering.Editor
             ReloadLock.Release(MotionHolder);
         }
 
-        [CliCommand("infinity_frame_tree_start", "Export the explicitly selected Game camera frame tree through the existing engine, restoring native state afterwards.")]
-        public static object FrameTreeStart(string outputDirectory, string camera, string scene) => FrameDebuggerCapture.Start(outputDirectory, camera, scene);
+        [CliCommand("infinity_frame_tree_start", "Export the frame tree for an explicit Game camera. pathsOnly snapshots event paths without replaying payloads.")]
+        public static object FrameTreeStart(string outputDirectory, string camera, string scene, bool pathsOnly = false)
+            => FrameDebuggerCapture.Start(outputDirectory, camera, scene, pathsOnly);
         [CliCommand("infinity_frame_tree_status", "Read frame tree status and evidence.")]
         public static object FrameTreeStatus() => FrameDebuggerCapture.Status();
         [CliCommand("infinity_frame_tree_cancel", "Cancel frame tree capture and restore Frame Debugger and pause state.")]

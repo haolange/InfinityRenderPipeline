@@ -14,7 +14,6 @@ namespace InfinityTech.Rendering.Pipeline
             m_RGBuilder = graph;
         }
 
-        private static readonly ProfilingSampler s_LightUpload = new ProfilingSampler("UploadLightData");
         private struct LightUploadPassData
         {
             public LightContext context;
@@ -23,7 +22,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal void UploadLightData(LightContext context)
         {
             {
-                RGTransferPassHandle<LightUploadPassData> passHandle = m_RGBuilder.AddTransferPass<LightUploadPassData>(s_LightUpload);
+                RGTransferPassHandle<LightUploadPassData> passHandle = m_RGBuilder.AddTransferPass<LightUploadPassData>(PipelineProfiles.Get(CustomSamplerId.UploadLightData));
                 passHandle.GetPassData().context = context;
                 m_RGBuilder.scoper.RegisterBuffer(LightShaderIDs.LightRecordBuffer, passHandle.WriteBuffer(m_RGBuilder.ImportBuffer(context.LightRecordBuffer, "LightRecordBuffer")));
                 m_RGBuilder.scoper.RegisterBuffer(LightShaderIDs.LightTileRectBuffer, passHandle.WriteBuffer(m_RGBuilder.ImportBuffer(context.TileRectBuffer, "LightTileRectBuffer")));
