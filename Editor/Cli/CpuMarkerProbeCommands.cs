@@ -106,9 +106,11 @@ namespace InfinityTech.Rendering.Editor
         private readonly bool m_PreviousProfilerEnabled;
         private readonly int m_PreviousProfilerMaxMem;
         private readonly bool m_PreviousAllocationCallstacks;
+        private readonly bool m_PreviousProfileEditor;
         private readonly SceneShadowOverrideScope m_ShadowScope;
         private readonly FrameTimingCollector m_FrameTimings = new FrameTimingCollector();
         private readonly string[] m_Names;
+        private readonly int[] m_CoverageGroups;
         private readonly ProfilerRecorder[] m_Recorders;
         private readonly long[] m_TimeNs;
         private readonly long[] m_Calls;
@@ -172,6 +174,7 @@ namespace InfinityTech.Rendering.Editor
             Add(names, markers, MeshCpuMarkers.Names, MeshCpuMarkers.Markers);
             Add(names, markers, RGCpuMarkers.Names, RGCpuMarkers.Markers);
             m_Names = names.ToArray();
+            m_CoverageGroups = Array.ConvertAll(m_Names, CoverageGroup);
             m_Recorders = new ProfilerRecorder[markers.Count];
             m_TimeNs = new long[markers.Count];
             m_Calls = new long[markers.Count];
@@ -203,6 +206,7 @@ namespace InfinityTech.Rendering.Editor
             m_PreviousProfilerEnabled = Profiler.enabled;
             m_PreviousProfilerMaxMem = Profiler.maxUsedMemory;
             m_PreviousAllocationCallstacks = Profiler.enableAllocationCallstacks;
+            m_PreviousProfileEditor = ProfilerDriver.profileEditor;
             try
             {
                 if (!string.IsNullOrEmpty(request.meshBackend))
@@ -340,7 +344,7 @@ namespace InfinityTech.Rendering.Editor
                 Read(ref m_Recorders[i], out long time, out int calls);
                 m_TimeNs[i] += time;
                 m_Calls[i] += calls;
-                int group = CoverageGroup(m_Names[i]);
+                int group = m_CoverageGroups[i];
                 if (group >= 0)
                 {
                     m_CoverageTimeNs[group] += time;
@@ -503,6 +507,7 @@ namespace InfinityTech.Rendering.Editor
         private void StartAllocations()
         {
             m_Allocating = true;
+            ProfilerDriver.profileEditor = m_Request.includeSceneView;
             m_Status = "Allocations";
             ProfilerDriver.enabled = true;
             Profiler.enabled = true;
@@ -636,9 +641,9 @@ namespace InfinityTech.Rendering.Editor
                 File.WriteAllText(Path.Combine(m_Request.outputDirectory, "alloc-stacks.txt"), text.ToString());
                 return;
             }
-            using (HierarchyFrameDataView view = ProfilerDriver.GetHierarchyFrameDataView(frame, 0, (HierarchyFrameDataView.ViewModes)0, HierarchyFrameDataView.columnGcMemory, false))
+            using (RawFrameDataView view = ProfilerDriver.GetRawFrameDataView(frame, 0))
             {
-                var children = new List<int>(64);
+                var addresses = new List<ulong>(64);
                 var path = new List<string>(32);
                 var totals = new Dictionary<string, double>();
                 // Each camera records under its own sampler, named after the camera, so a path names its camera.
@@ -650,7 +655,12 @@ namespace InfinityTech.Rendering.Editor
                         sceneCameras.Add("Inl_" + open.camera.name);
                     }
                 }
-                Walk(view, view.GetRootItemID(), children, path, totals, sceneCameras);
+                int allocation = view.GetMarkerId("GC.Alloc");
+                int sample = 0;
+                while (sample < view.sampleCount)
+                {
+                    Walk(view, ref sample, allocation, addresses, path, totals, sceneCameras);
+                }
                 var rows = new List<KeyValuePair<string, double>>(totals);
                 rows.Sort((a, b) => b.Value.CompareTo(a.Value));
                 for (int i = 0; i < rows.Count; ++i)
@@ -661,28 +671,30 @@ namespace InfinityTech.Rendering.Editor
             File.WriteAllText(Path.Combine(m_Request.outputDirectory, "alloc-stacks.txt"), text.ToString());
         }
 
-        private static void Walk(HierarchyFrameDataView view, int id, List<int> children, List<string> path, Dictionary<string, double> totals, HashSet<string> sceneCameras)
+        // Resolve each allocation's own stack before aggregation. A hierarchy item can merge unrelated allocations.
+        private static void Walk(RawFrameDataView view, ref int cursor, int allocation, List<ulong> addresses,
+            List<string> path, Dictionary<string, double> totals, HashSet<string> sceneCameras)
         {
-            string name = view.GetItemName(id);
-            path.Add(name);
-            if (name == "GC.Alloc")
+            int sample = cursor++;
+            path.Add(view.GetSampleName(sample));
+            if (view.GetSampleMarkerId(sample) == allocation)
             {
-                double bytes = view.GetItemColumnDataAsDouble(id, HierarchyFrameDataView.columnGcMemory);
-                string stack = view.ResolveItemCallstack(id);
-                string key = (Interests(path) ? "record-or-execute" : "other") + " " + CameraTypeOf(path, sceneCameras) + "\n" + string.Join(" > ", path) + "\n" + stack;
+                addresses.Clear();
+                view.GetSampleCallstack(sample, addresses);
+                var stack = new StringBuilder();
+                foreach (ulong address in addresses)
+                {
+                    stack.AppendLine(view.ResolveMethodInfo(address).methodName);
+                }
+                string key = (Interests(path) ? "record-or-execute" : "other") + " " + CameraTypeOf(path, sceneCameras)
+                    + "\n" + string.Join(" > ", path) + "\n" + stack;
                 totals.TryGetValue(key, out double sum);
-                totals[key] = sum + bytes;
+                totals[key] = sum + view.GetSampleMetadataAsLong(sample, 0);
             }
-            children.Clear();
-            view.GetItemChildren(id, children);
-            var ids = new int[children.Count];
-            for (int i = 0; i < children.Count; ++i)
+            int children = view.GetSampleChildrenCount(sample);
+            for (int i = 0; i < children; ++i)
             {
-                ids[i] = children[i];
-            }
-            for (int i = 0; i < ids.Length; ++i)
-            {
-                Walk(view, ids[i], children, path, totals, sceneCameras);
+                Walk(view, ref cursor, allocation, addresses, path, totals, sceneCameras);
             }
             path.RemoveAt(path.Count - 1);
         }
@@ -761,6 +773,7 @@ namespace InfinityTech.Rendering.Editor
             Profiler.enableAllocationCallstacks = m_PreviousAllocationCallstacks;
             Profiler.enabled = m_PreviousProfilerEnabled;
             ProfilerDriver.enabled = m_PreviousProfiler;
+            ProfilerDriver.profileEditor = m_PreviousProfileEditor;
             Profiler.maxUsedMemory = m_PreviousProfilerMaxMem;
             m_ShadowScope?.Dispose();
             Application.runInBackground = m_PreviousRunInBackground;

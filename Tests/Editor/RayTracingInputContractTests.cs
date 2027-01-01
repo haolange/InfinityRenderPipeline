@@ -514,7 +514,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             passHandle.SetExecuteFunc((in RTAOBlueNoisePassData data, in RGRaytracingEncoder cmdEncoder) =>
             {
                 cmdEncoder.BuildUnifiedAccel(data.accel, data.buildScratch);
-                cmdEncoder.SetUnifiedAccelerationStructure(data.shader, "g_SceneAccelStruct", data.accel);
+                cmdEncoder.SetUnifiedAccelerationStructure(data.shader, string.Empty, data.accel);
                 cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.NumRaysID, 2);
                 cmdEncoder.SetUnifiedFloat(data.shader, RTAOPassUtilityData.RadiusID, 5.0f);
                 cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.HalfResID, 0);

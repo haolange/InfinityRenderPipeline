@@ -165,7 +165,7 @@ namespace InfinityTech.Rendering.Pipeline
                     }
 
                     using var traceScope = cmdEncoder.Profile(data.traceSampler);
-                    cmdEncoder.SetUnifiedAccelerationStructure(data.shader, "g_SceneAccelStruct", data.accel);
+                    cmdEncoder.SetUnifiedAccelerationStructure(data.shader, string.Empty, data.accel);
                     cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.NumRaysID, data.numRays);
                     cmdEncoder.SetUnifiedFloat(data.shader, RTAOPassUtilityData.RadiusID, data.radius);
                     cmdEncoder.SetUnifiedInt(data.shader, RTAOPassUtilityData.HalfResID, data.halfRes ? 1 : 0);

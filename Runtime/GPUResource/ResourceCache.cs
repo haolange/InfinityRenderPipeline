@@ -426,7 +426,9 @@ namespace InfinityTech.Rendering.GPUResource
                 estimatedAllocatedBytes -= entry.bytes;
                 m_Retired.RemoveAt(i);
             }
-            while (estimatedAllocatedBytes - estimatedRetiredBytes > watermark)
+            // The retention budget covers returned entries. Live leases cannot be evicted and
+            // must not force the pool to discard every reusable buffer between camera submissions.
+            while (estimatedIdleBytes > watermark)
             {
                 int bucket = 0, index = -1;
                 long oldest = long.MaxValue;
@@ -456,6 +458,7 @@ namespace InfinityTech.Rendering.GPUResource
                 if (entries.Count == 0)
                 {
                     m_ResourcePool.Remove(bucket);
+                    m_EmptyBuckets.Push(entries);
                 }
                 estimatedIdleBytes -= entry.bytes;
                 estimatedRetiredBytes += entry.bytes;

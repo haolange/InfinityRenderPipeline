@@ -162,8 +162,8 @@ namespace InfinityTech.Rendering.RenderGraph
         internal int RetiredResourceCount => m_RetiredTextures.Count + m_RetiredBuffers.Count;
         private readonly Dictionary<GraphicsBuffer, int> m_ImportedBuffers = new Dictionary<GraphicsBuffer, int>();
         private readonly Dictionary<RenderTargetIdentifier, int> m_ImportedTextures = new Dictionary<RenderTargetIdentifier, int>();
-        private RTHandle m_Backbuffer;
-        private RenderTargetIdentifier m_BackbufferIdentifier;
+        private readonly List<RTHandle> m_Backbuffers = new List<RTHandle>(1);
+        private int m_BackbufferCount;
         // Slot objects survive Clear with their generation, so a slot reused next frame cannot match a handle from the previous graph.
         private DynamicArray<IRGResource>[] m_Resources = new DynamicArray<IRGResource>[(int)ERGResourceType.Max];
 
@@ -494,7 +494,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         // The backbuffer has no owning RenderTexture, so it can only be bound as a RenderTargetIdentifier.
-        // Imported resources skip Create/Release, which keeps the single RTHandle wrapper valid across frames.
+        // A wrapper is leased to one distinct identifier until the graph finishes recording commands.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal RGTextureHandle ImportBackbuffer(in RenderTargetIdentifier backBuffer, in TextureDescriptor descriptor)
         {
@@ -504,21 +504,22 @@ namespace InfinityTech.Rendering.RenderGraph
                 SetImportedTextureDescriptor(resource, descriptor);
                 return TextureHandle(existing);
             }
-            // RTHandle.SetTexture is internal to CoreRP, so rebinding is done by reallocating on identifier change.
-            if (m_Backbuffer == null || !m_BackbufferIdentifier.Equals(backBuffer))
+            RTHandle wrapper;
+            if (m_BackbufferCount == m_Backbuffers.Count)
             {
-                if (m_Backbuffer != null)
-                {
-                    RTHandles.Release(m_Backbuffer);
-                }
-
-                m_Backbuffer = RTHandles.Alloc(backBuffer, "Backbuffer");
-                m_BackbufferIdentifier = backBuffer;
+                wrapper = RTHandles.Alloc(backBuffer, "Backbuffer");
+                m_Backbuffers.Add(wrapper);
             }
+            else
+            {
+                wrapper = m_Backbuffers[m_BackbufferCount];
+                RTHandleStaticHelpers.SetRTHandleUserManagedWrapper(ref wrapper, backBuffer);
+            }
+            ++m_BackbufferCount;
 
             int newHandle = AddNewResource((int)ERGResourceType.Texture, m_Resources[(int)ERGResourceType.Texture], out RGTexture texResource);
             m_ImportedTextures.Add(backBuffer, newHandle);
-            texResource.resource = m_Backbuffer;
+            texResource.resource = wrapper;
             texResource.descriptor = descriptor;
             texResource.hasExplicitDescriptor = true;
             texResource.imported = true;
@@ -624,6 +625,7 @@ namespace InfinityTech.Rendering.RenderGraph
             constants.Clear();
             m_ImportedBuffers.Clear();
             m_ImportedTextures.Clear();
+            m_BackbufferCount = 0;
             // A failed graph may never reach compiled last-use releases. Preserve those allocations
             // outside the reusable pool until the enclosing frame has been submitted.
             for (int i = 0; i < m_Resources[(int)ERGResourceType.Texture].size; i++)
@@ -666,11 +668,12 @@ namespace InfinityTech.Rendering.RenderGraph
 
         internal void Dispose()
         {
-            if (m_Backbuffer != null)
+            foreach (RTHandle wrapper in m_Backbuffers)
             {
-                RTHandles.Release(m_Backbuffer);
-                m_Backbuffer = null;
+                RTHandles.Release(wrapper);
             }
+            m_Backbuffers.Clear();
+            m_BackbufferCount = 0;
 
             FlushRetired();
             constants.Dispose();

@@ -39,7 +39,7 @@ The realtime clock advances in Edit mode and ignores time scale. The frame numbe
 - Hot paths are structs and Burst jobs with an explicit `Allocator` (`Persistent`, `TempJob` or `Temp`), chosen by the last reader as AGENTS R17 orders the classes. `unsafe` is limited to native containers and culling jobs. Burst jobs do not capture managed delegates.
 - `MeshDrawCommandKey`, `BufferDescriptor` and `TextureDescriptor` use field-level `Equals`; `GetHashCode` only accelerates lookup.
 - Filter, grouping and sort are three operations, not one hash. Sort keys saturate each segment to its bit width before packing; silent truncation is not saturation.
-- Steady state allocates no managed memory inside `Render`: after warmup, with fixed object counts and a fixed feature set, for stationary and moving objects, and for every camera of a frame, Scene and Game views together. Growth, registration, feature toggles and requested diagnostics are outside that path. The measurement counts `GC.Alloc` per `Render` call and reports it per camera type; an allocation inside a Unity Editor API is Editor-only and is listed in §16 with its call stack.
+- `Render` 稳态零托管分配。预热后固定对象数量与功能集，覆盖静止、运动对象和同帧全部相机。扩容、注册、功能切换和按需诊断另计。按相机类型逐次测 GC.Alloc，Editor 内部分配须附调用栈（§16）。
 - A resource the compiled shader variant does not sample is not bound. Reuse does not shorten recording, submission, cancellation or completion ownership.
 
 ## 2. Layout
@@ -277,11 +277,12 @@ These passes run outside native render passes:
 - Attachment Load is a read. Depth that a later effect or capture consumes is stored.
 - Frame Debugger 根即整帧，`FrameScope` 仅标识图。`GlobalIllumination` 与 Camera 平级。共享更新随可见性按需补充、同版复用。
 - 多 Pass 功能用 `graph.Profile` 和 `EFeatureProfileId` 名词分组，单 Pass 直列。`Add*Pass`、`Declare*Pass` 自带标记。`PipelineProfiles` 将稳定 ID 映射为局部名，保留 RG 类型前缀（Transfer 用 Copy/Upload），省父级、留对象与算法。Stage 用 `encoder.Profile`，嵌套用 `encoder.Group`，沿用 Unity 绘制域。
-- `RGProfiles` 缓存实际 Feature/Pass/Stage 路径。同路径跨相机累计，异父同名分开。Profiler 与图导出用全路径，单独重放用局部名。Unity 同名 Marker 共享，Profiler 或计时同时开启时优先全路径。`Pass Sum` 只加已注册 Pass，队列可重叠。
+- `RGProfiles` 按父级与局部 Sampler 引用缓存 Feature/Pass/Stage，仅注册时构造路径。同路径跨相机累计，异父同名分开。Profiler 与图导出用全路径，单独重放用局部名。Unity 同名 Marker 共享，Profiler 或计时同时开启时优先全路径。`Pass Sum` 只加已注册 Pass，队列可重叠。
 - 编译按存活 Pass 的连续区间、队列与原生边界拆分，按嵌套进入、逆序退出，失败补关并保留原异常和事务。标记不影响调度和裁剪。非开发 Player 跳过空采样器。
 - `CommandBufferPool.Get()` 留空。Camera 和图外工作用 `ProfilingScope(cmd, sampler)` 同记 CPU Inline 与命令流，上传可无叶事件。纯 CPU 用无 cmd 的 Scope 或静态只读 ProfilerMarker，禁同名字符串 Sample。
 - CPU 用 `域.操作`。Frame、Scene 管帧与场景，Camera 从相机内的 BeginState 开始。Light、Shadow、Mesh 各计本域，探针、贴花与解析阴影独立于灯光。
 - 帧图和相机图共用 `RecordRG`、`ExecuteRG`。录制用 `Record.*`，上传和绘制分开。编译、执行用 `RG.Compile.*`、`RG.Execute.*`。`Frame.NativeSubmit` 仅计最终 Submit。CPU 统计在 EndFrame 读闭合样本，覆盖率只加直接子项。
+- Native Group 按并发高水位保留，清图归零有效数量。Scope 按最终 Pass 索引有序插入并去重。
 - RAW, WAR and WAW hazards compile on the effective queue, gated by device async-compute and fence support. An async-queue fence is never queried as a CPU completion signal on a Metal device that does not support it.
 - Native submit, queueing the final fence and accepting the frame transaction are three results. A fence that was never queued acknowledges no work.
 
@@ -297,7 +298,7 @@ These passes run outside native render passes:
 | the other GPU queue | behind a queued wait on the earlier use |
 | CPU `SetData` | with no recorded or queued use left and a CPU-queryable completion passed; otherwise the caller needs another allocation. A new CPU frame is not such a completion |
 
-After each successful submission the pool evicts what has been idle for more than two submissions, oldest first, while it holds more than its retention watermark, and destroys it once its fence passes. The CPU never waits. The watermark bounds what the pool keeps, not what a frame may use. The byte counters are format estimates, not driver residency.
+每次成功提交后，缓存水位只计算已归还且未进入退役队列的估算字节（纹理 400 MiB、缓冲区 64 MiB）。超出时从闲置超过两次提交的资源中按最早归还顺序淘汰。栅栏通过且最后读者完成才销毁，CPU 不等待。活跃租约不挤占闲置预算，水位不代表驱动驻留量。
 
 ### History
 
@@ -762,7 +763,7 @@ The Volume owns the enable flag and the sample count; the pipeline asset owns th
 - Hit color is the accepted unsharpened previous frame. SSR temporal hysteresis for reconstruction variance stays 0.5.
 - Only `_SUBSURFACE_SCREENSPACE` materials scatter, and they are Forward opaque. Profiles are 1..15 in the sideband; the material stores 0..14.
 - `RayTracingOcclusion` 按后端细分为 `TraceCompute` 或 `TraceHardware`。
-- Unity imports `VisibilityRTAO.urtshader` as compute and ray tracing subassets. Its `only_renderers` directive uses Unity 6.6's `dx12`, `vulkan`, and `metal` compiler identifiers.
+- `VisibilityRTAO.urtshader` 导入 Compute 与 RayTracing 子资产（dx12、vulkan、metal）。GI 与 RTAO 各绑定一个场景，空前缀对应 `SceneAcceleration.hlsl` 中 Core RP 的原始后缀，避免逐次拼接。
 
 ## 12. Atmosphere, fog, clouds and translucency
 
@@ -883,7 +884,7 @@ A shader import invalidates the resource revision. The next frame builds the ker
 - Public history is unsharpened linear HDR. Native blends in linear RGB. Each imported backend owns the space, weights and encoding of its reference accumulation. Display sharpening writes `TemporalOutputBuffer`.
 - Native renderer-list draws use `unity_MatrixPreviousM` and skinned previous positions. The pipeline keeps no second native pose history, sets no property block for motion and never substitutes another camera's latest object pose.
 - Encoded targets never alias `PostProcessBuffer` or `DisplayColorBuffer`. A later output draw encodes an already composed buffer and does not grade again. Read-only post bypass may alias its source. An overlay writer requires its own target.
-- The backbuffer enters only through `ImportBackbuffer`; `RTHandle.SetTexture` is internal to Core RP; rebinding reallocates when the identifier changes. `ReactiveMask` has no standalone clear dispatch.
+- `ImportBackbuffer` 对同图不同目标分别持有 RTHandle 包装器，清图后用 `SetRTHandleUserManagedWrapper` 重绑，仅释放包装器。`ReactiveMask` 无单独清零。
 - Editor overlays depth-test against `DisplayDepthBuffer`, recorded only when an overlay needs it. The camera depth serves only at display size without jitter; otherwise `RasterEditorDisplayDepth` (Editor-only) redraws the frame's opaque depth lists (main, two-stage recovery, renderer list) on the display grid with the unjittered view (`CameraUniform.CreateViewUniform(unjittered: true)`) and restores the camera's view constants, so gizmo occlusion matches the unjittered silhouettes at every jitter phase. Resampling jittered depth cannot: the silhouette texels move with the jitter.
 - `TAAConfidenceBuffer` is created only by the Native backend, in a frame whose capture requests confidence or `TAAReprojection`.
 - Capture changes neither debug view nor history, unless its request locks history resets.
@@ -1045,10 +1046,7 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 - Light editor transaction rollback uses Unity's group-wide Undo API. Newer groups recorded by reentrant callbacks can be within the rollback range.
 - Image-regression baselines are per graphics API, not per GPU vendor, and are absent until recorded on a verified Editor.
 - Validation scenes for decals, local lights and translucency have shown sky bands, dark triangles and cube blotches. The cause is not established.
-- With the Scene view and the Game view both rendering, `infinity_cpu_markers_start` counts managed allocations inside whichever marker is on the stack.
-  - The 2026-11-18 Scene_Spazon probe, Release, warmup 120, sample 30, recorded Game 1 and SceneView 7 allocations per call on GPU Indirect, camera still and moving, and Game 71 and SceneView 7 on CPU Direct. The longer CPU record covers more of the same profiler walk, which is why its Game count is higher.
-  - Every stack is `ProfilerSession::EnablePlaymode` → `ScriptingProfiler::WalkScriptingMetaData` → `mono_string_new`, or `NativeInputSystem.NotifyBeforeUpdate`. A Game-only probe's steady windows are 0, and `nativeSubmitAllocations` is 0.
-  - `EmitWorldGeometryForSceneView`, `CreateGizmoRendererList` and `Handles.ShouldRenderGizmos` remain Editor calls on the Scene-view path; they are not the owners of these bytes.
+- Editor 双视图的历史抓取曾在 `ProfilerSession::EnablePlaymode → ScriptingProfiler::WalkScriptingMetaData → mono_string_new` 和 `NativeInputSystem.NotifyBeforeUpdate` 观察到分配。不可据此豁免新样本。按原始 GC.Alloc 事件取栈再汇总。当前结果见 FeatureStatus。
 
 ## 17. Ray tracing scene and global illumination
 

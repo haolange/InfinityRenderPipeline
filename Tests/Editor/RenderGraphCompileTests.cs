@@ -868,6 +868,67 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void AlternatingGraphs_ReuseNativeGroupsAndProfileStorageAfterWarmup()
+        {
+            var graph = Graph();
+            try
+            {
+                var compile = (Action)typeof(RGBuilder).GetMethod("CompilePass",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    .CreateDelegate(typeof(Action), graph);
+                var feature = new ProfilingSampler("Feature");
+                var raster = new ProfilingSampler("RasterColor");
+                var compute = new ProfilingSampler("ComputeWork");
+                var stage = new ProfilingSampler("Resolve");
+
+                void CompilePair()
+                {
+                    using (graph.Profile(feature))
+                    {
+                        var pass = graph.AddComputePass<PassData>(compute);
+                        pass.EnablePassCulling(false);
+                        pass.SetExecuteFunc((in PassData data, in RGComputeEncoder encoder) => { });
+                    }
+                    compile();
+                    if (graph.NativeGroupCount != 0)
+                        throw new InvalidOperationException("An inactive native group survived the camera graph.");
+                    graph.ClearRecordedGraph();
+
+                    using (graph.Profile(feature))
+                    {
+                        for (int i = 0; i < 2; ++i)
+                        {
+                            var pass = graph.AddRasterPass<PassData>(raster);
+                            pass.SetColorAttachment(graph.CreateTexture(Color("Output", 4 << i)), 0,
+                                RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                            pass.EnablePassCulling(false);
+                            pass.SetExecuteFunc((in PassData data, in RGRasterEncoder encoder) => { });
+                        }
+                    }
+                    compile();
+                    if (graph.NativeGroupCount != 2)
+                        throw new InvalidOperationException("Different attachment sizes require separate native groups.");
+                    graph.profiles.Resolve(graph.GetPass(0).profile, stage);
+                    graph.ClearRecordedGraph();
+                }
+
+                CompilePair();
+                CompilePair();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 32; ++i)
+                {
+                    CompilePair();
+                }
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.AreEqual(0L, allocated);
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
+        [Test]
         public void ProfilingScope_PartialNativeGroupOverlap_MovesPartialSubpassesInsideSubpass()
         {
             var graph = Graph();

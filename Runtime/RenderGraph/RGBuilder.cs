@@ -140,6 +140,7 @@ namespace InfinityTech.Rendering.RenderGraph
         internal RGProfiles profiles => m_Resources.profiles;
         private ProfilingSampler currentFeature => m_OpenScopes.Count == 0 ? null : m_OpenScopes[m_OpenScopes.Count - 1].qualified;
         private readonly List<RGProfileScope> m_OpenScopes = new List<RGProfileScope>(4);
+        private int m_NativeGroupCount;
         private readonly List<RGNativePassGroup> m_NativeGroups = new List<RGNativePassGroup>(8);
         // Set by the owner of graph-level work that the core does not model, such as mesh draw lists.
         internal IRGGraphExtension extension;
@@ -360,7 +361,7 @@ namespace InfinityTech.Rendering.RenderGraph
 
         internal RGPassCompileInfo CompiledPass(int index) => m_PassCompileInfos[index];
 
-        internal int NativeGroupCount => m_NativeGroups.Count;
+        internal int NativeGroupCount => m_NativeGroupCount;
 
         internal RGNativePassGroup NativeGroup(int index) => m_NativeGroups[index];
 
@@ -755,10 +756,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
             m_ProfileScopes.Clear();
             m_OpenScopes.Clear();
-            for (int i = 0; i < m_NativeGroups.Count; ++i)
-            {
-                m_NativeGroups[i].Clear();
-            }
+            ClearNativeGroups();
             m_ExtensionContributed = false;
             try
             {

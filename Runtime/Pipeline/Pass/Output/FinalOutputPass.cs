@@ -31,7 +31,7 @@ namespace InfinityTech.Rendering.Pipeline
             int2 display = context.dimensions.displaySize;
             var descriptor = new InfinityTech.Rendering.GPUResource.TextureDescriptor
             {
-                name = texture != null ? texture.name : "DisplayBackbuffer",
+                name = texture != null ? "CameraTargetTexture" : "DisplayBackbuffer",
                 width = texture != null ? texture.width : display.x, height = texture != null ? texture.height : display.y,
                 colorFormat = context.outputDecision.backbufferFormat, dimension = TextureDimension.Tex2D, slices = 1
             };

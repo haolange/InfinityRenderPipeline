@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.RenderGraph
     internal sealed class RGProfiles
     {
 #if ENABLE_PROFILER
-        private readonly Dictionary<(string parent, string label), ProfilingSampler> m_Paths = new();
+        private readonly Dictionary<(ProfilingSampler parent, ProfilingSampler label), ProfilingSampler> m_Paths = new();
 #endif
         internal bool localLabels;
         internal Action<ProfilingSampler, ProfilingSampler> passRegistered;
@@ -45,7 +45,7 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 return null;
             }
-            var key = (parent?.name, label.name);
+            var key = (parent, label);
             if (!m_Paths.TryGetValue(key, out ProfilingSampler sampler))
             {
                 sampler = parent == null ? label : new ProfilingSampler(parent.name + "/" + label.name);

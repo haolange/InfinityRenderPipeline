@@ -537,7 +537,7 @@ namespace InfinityTech.Rendering.Pipeline
                 passHandle.EnablePassCulling(false);
                 passHandle.SetExecuteFunc((in GlobalIlluminationVisibilityPassData data, in RGRaytracingEncoder commands) =>
                 {
-                    commands.SetUnifiedAccelerationStructure(data.shader, "g_SceneAccelStruct", data.accel);
+                    commands.SetUnifiedAccelerationStructure(data.shader, string.Empty, data.accel);
                     commands.SetUnifiedConstantBuffer(data.shader, GlobalIlluminationPassUtilityData.GlobalIlluminationUniformID, data.uniformHandle);
                     commands.SetUnifiedInt(data.shader, GlobalIlluminationPassUtilityData.FrameIndexID, data.frameIndex);
                     commands.SetUnifiedBuffer(data.shader, GlobalIlluminationPassUtilityData.SRV_PagesID, data.pagesHandle);
@@ -738,7 +738,7 @@ namespace InfinityTech.Rendering.Pipeline
             passHandle.SetExecuteFunc((in GlobalIlluminationTransportPassData data, in RGRaytracingEncoder commands) =>
             {
                 IRayTracingShader shader = data.shader;
-                commands.SetUnifiedAccelerationStructure(shader, "g_SceneAccelStruct", data.accel);
+                commands.SetUnifiedAccelerationStructure(shader, string.Empty, data.accel);
                 commands.SetUnifiedConstantBuffer(shader, GlobalIlluminationPassUtilityData.GlobalIlluminationUniformID, data.uniformHandle);
                 commands.SetUnifiedInt(shader, GlobalIlluminationPassUtilityData.FrameIndexID, data.frameIndex);
                 commands.SetUnifiedVector(shader, GlobalIlluminationPassUtilityData.TransportParamsID, data.parameters);

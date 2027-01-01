@@ -103,7 +103,7 @@ No feature has run on Vulkan, so the tables have no Vulkan column; the first res
 
 ## Profiling
 
-2027-01-01，Unity 6000.7.1f1 Windows DX12，RTX 5090，Scene_Spazon_Dynamic。GI 与 MainCamera 平级，186/186 事件归属唯一。1075 次重绘树稳定，Draw、Dispatch 折叠保持。退出后三帧颜色、深度、运动回读首帧重置，次帧恢复。Profiler 主、渲染线程各 10 条独立路径，计时 56 行无重名，三帧导出保留路径。双相机 360 事件，GI 一份，Bloom 分阶段。90 帧 CPU 137 项无重名或负值，RecordRG、ExecuteRG 各 2 次/帧，NativeSubmit 1 次/帧。窗口及深度、GBuffer A/B、DisplayColor 回读通过。Metal、Vulkan、Player 待验。
+2027-01-02 Unity 6000.7.1f1 Win DX12 RTX 5090 Scene_Spazon_Dynamic。Game ± Scene View，静止、移动。预热后每视图 3×100，共 1800 次 Render 含 NativeSubmit 均零 GC。CPU 137 项，两线程各 10 条独立路径，60 项计时无重名。GI 与相机平级，186 事件无歧义。1072 次重绘树稳定，Draw/Dispatch 保持折叠。退出后三帧颜色、深度、运动正常，次帧历史恢复。双相机 360 事件，GI 一份。Metal/Vulkan/Player 待验。
 
 ## GPU time
 
