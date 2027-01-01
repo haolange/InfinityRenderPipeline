@@ -122,7 +122,7 @@ namespace InfinityTech.Rendering.Pipeline
                     intensity = settings.intensity,
                     fadeDistance = settings.fadeDistance
                 });
-                LightLoopInputs lightLoop = LightTileMaskPass.QueryLightLoop(m_RGBuilder, context);
+                LightLoopInputs lightLoop = LightTileMaskPass.QueryLightLoop(m_RGBuilder, context, includeCookies: false);
                 lightLoop.Read(passHandle);
                 passData.lightLoop = lightLoop;
                 passData.lightRecordBufferHandle = passHandle.ReadBuffer(m_RGBuilder.scoper.QueryBuffer(LightShaderIDs.LightRecordBuffer));
