@@ -342,12 +342,11 @@ namespace InfinityTech.Rendering.RenderGraph
             for (int i = 0; i < totalCount; ++i)
             {
                 m_PassList.Add(m_ScheduledPasses[i]);
+                m_PassCompileInfos[i] = m_TempPassCompileInfos[i];
+                m_TempPassCompileInfos[i] = default;
             }
             m_ScheduledPasses.Clear();
-
-            DynamicArray<RGPassCompileInfo> previousInfos = m_PassCompileInfos;
-            m_PassCompileInfos = m_TempPassCompileInfos;
-            m_TempPassCompileInfos = previousInfos;
+            m_TempPassCompileInfos.Clear();
 
             RebuildResourceUsers();
         }

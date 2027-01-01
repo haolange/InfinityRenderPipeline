@@ -48,6 +48,7 @@ namespace InfinityTech.Rendering.RenderGraph
         private bool[] m_IsDeclared = Array.Empty<bool>();
         private bool[] m_HasLiveOutgoing = Array.Empty<bool>();
         private int[] m_ConsumerLimit = Array.Empty<int>();
+        private int[] m_EffectiveLimitDecl = Array.Empty<int>();
         private int[] m_TopoOrder = Array.Empty<int>();
         private int[] m_ScheduledOrder = Array.Empty<int>();
         private bool[] m_FeedsAsync = Array.Empty<bool>();
@@ -84,6 +85,7 @@ namespace InfinityTech.Rendering.RenderGraph
         // Transient lifetime pressure tracking for Priority 4 tie-breaking.
         private int[][] m_RemainingLiveUsers = { Array.Empty<int>(), Array.Empty<int>() };
         private int[][] m_UserStamp = { Array.Empty<int>(), Array.Empty<int>() };
+        private bool[][] m_ResourceStarted = { Array.Empty<bool>(), Array.Empty<bool>() };
         private int m_CurrentStamp;
 
         // Ready queue & native render-pass group continuation scratch.
@@ -176,6 +178,7 @@ namespace InfinityTech.Rendering.RenderGraph
             EnsureBool(ref m_IsDeclared, passCount);
             EnsureBool(ref m_HasLiveOutgoing, passCount);
             EnsureInt(ref m_ConsumerLimit, passCount, -1);
+            EnsureInt(ref m_EffectiveLimitDecl, passCount, -1);
             EnsureInt(ref m_TopoOrder, passCount);
             EnsureInt(ref m_ScheduledOrder, passCount);
             EnsureBool(ref m_FeedsAsync, passCount);
@@ -189,6 +192,7 @@ namespace InfinityTech.Rendering.RenderGraph
             Array.Clear(m_IsDeclared, 0, passCount);
             Array.Clear(m_HasLiveOutgoing, 0, passCount);
             Array.Fill(m_ConsumerLimit, -1, 0, passCount);
+            Array.Fill(m_EffectiveLimitDecl, -1, 0, passCount);
             Array.Clear(m_FeedsAsync, 0, passCount);
 
             EnsureInt(ref m_TexturePhysicalSlot, textureCount);
@@ -212,6 +216,8 @@ namespace InfinityTech.Rendering.RenderGraph
                 }
                 EnsureInt(ref m_RemainingLiveUsers[type], count);
                 EnsureInt(ref m_UserStamp[type], count);
+                EnsureBool(ref m_ResourceStarted[type], count);
+                Array.Clear(m_ResourceStarted[type], 0, count);
             }
 
             EnsureInt(ref m_ScopeEntryPass, scopeCount, -1);
@@ -852,6 +858,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 return m_ScheduledOrder;
             }
 
+            ComputeEffectiveLimitDecl(passes);
             if (asyncComputeSupported)
             {
                 ComputeFeedsAsync(passInfos);
@@ -953,6 +960,46 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                 }
                 m_HasLiveOutgoing[u] = hasLive;
+            }
+        }
+
+        private void ComputeEffectiveLimitDecl(List<IRGPass> passes)
+        {
+            for (int p = 0; p < m_PassCount; ++p)
+            {
+                if (!m_IsDeclared[p])
+                {
+                    m_EffectiveLimitDecl[p] = passes[p].declarationIndex;
+                }
+                else
+                {
+                    int limit = m_ConsumerLimit[p];
+                    m_EffectiveLimitDecl[p] = limit >= 0 ? passes[limit].declarationIndex : -1;
+                }
+            }
+
+            for (int i = m_PassCount - 1; i >= 0; --i)
+            {
+                int u = m_TopoOrder[i];
+                if (!m_IsDeclared[u])
+                {
+                    continue;
+                }
+                int best = m_EffectiveLimitDecl[u];
+                for (int edge = m_Head[u]; edge >= 0; edge = m_EdgeNext[edge])
+                {
+                    int v = m_EdgeTo[edge];
+                    if (!m_IsDeclared[v])
+                    {
+                        continue;
+                    }
+                    int limitV = m_EffectiveLimitDecl[v];
+                    if (limitV >= 0 && (best < 0 || limitV < best))
+                    {
+                        best = limitV;
+                    }
+                }
+                m_EffectiveLimitDecl[u] = best;
             }
         }
 
@@ -1065,6 +1112,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 if (m_UserStamp[type][handle.index] != stamp)
                 {
                     m_UserStamp[type][handle.index] = stamp;
+                    m_ResourceStarted[type][handle.index] = true;
                     m_RemainingLiveUsers[type][handle.index]--;
                 }
             }
@@ -1095,7 +1143,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 if (m_UserStamp[type][handle.index] != stamp)
                 {
                     m_UserStamp[type][handle.index] = stamp;
-                    if (m_RemainingLiveUsers[type][handle.index] == 1)
+                    if (m_ResourceStarted[type][handle.index] && m_RemainingLiveUsers[type][handle.index] == 1)
                     {
                         freed++;
                     }
@@ -1138,6 +1186,8 @@ namespace InfinityTech.Rendering.RenderGraph
             int bestNode = m_Ready[0];
             bool bestCulled = passInfos[bestNode].culled;
             int bestRank = bestCulled ? -1 : ComputeRank(bestNode, passes[bestNode], ref passInfos[bestNode], hasOpenGroup, openGroupScope, asyncComputeSupported, isAttachmentRaster, canJoinOpenGroup);
+            int bestEffDecl = m_EffectiveLimitDecl[bestNode];
+            bool bestDeclared = m_IsDeclared[bestNode];
             int bestFreed = (!bestCulled && asyncComputeSupported) ? CountFreedTransients(passes[bestNode], resources) : 0;
             int bestDecl = passes[bestNode].declarationIndex;
 
@@ -1167,6 +1217,8 @@ namespace InfinityTech.Rendering.RenderGraph
                         bestNode = candidate;
                         bestCulled = culled;
                         bestRank = culled ? -1 : ComputeRank(candidate, pass, ref passInfos[candidate], hasOpenGroup, openGroupScope, asyncComputeSupported, isAttachmentRaster, canJoinOpenGroup);
+                        bestEffDecl = m_EffectiveLimitDecl[candidate];
+                        bestDeclared = m_IsDeclared[candidate];
                         bestFreed = (!culled && asyncComputeSupported) ? CountFreedTransients(pass, resources) : 0;
                         bestDecl = decl;
                     }
@@ -1179,6 +1231,8 @@ namespace InfinityTech.Rendering.RenderGraph
                     bestSlot = i;
                     bestNode = candidate;
                     bestRank = rank;
+                    bestEffDecl = m_EffectiveLimitDecl[candidate];
+                    bestDeclared = m_IsDeclared[candidate];
                     bestFreed = asyncComputeSupported ? CountFreedTransients(pass, resources) : 0;
                     bestDecl = decl;
                     continue;
@@ -1187,11 +1241,15 @@ namespace InfinityTech.Rendering.RenderGraph
                 {
                     continue;
                 }
+                int effDecl = m_EffectiveLimitDecl[candidate];
+                bool declared = m_IsDeclared[candidate];
                 int freed = asyncComputeSupported ? CountFreedTransients(pass, resources) : 0;
-                if (freed > bestFreed || (freed == bestFreed && decl < bestDecl))
+                if (IsBetterWithinRank(effDecl, declared, freed, decl, bestEffDecl, bestDeclared, bestFreed, bestDecl))
                 {
                     bestSlot = i;
                     bestNode = candidate;
+                    bestEffDecl = effDecl;
+                    bestDeclared = declared;
                     bestFreed = freed;
                     bestDecl = decl;
                 }
@@ -1200,12 +1258,30 @@ namespace InfinityTech.Rendering.RenderGraph
             return bestSlot;
         }
 
+        private static bool IsBetterWithinRank(int effDecl, bool declared, int freed, int decl,
+            int bestEffDecl, bool bestDeclared, int bestFreed, int bestDecl)
+        {
+            if (effDecl != bestEffDecl)
+            {
+                return effDecl < bestEffDecl;
+            }
+            if (declared != bestDeclared)
+            {
+                return declared;
+            }
+            if (freed != bestFreed)
+            {
+                return freed > bestFreed;
+            }
+            return decl < bestDecl;
+        }
+
         // Higher rank runs sooner:
         // 4: native render-pass continuation (never split an open group)
-        // 3: declared producer placement (before its first consumer group)
+        // 3: unanchored declared pass (no sequenced consumer)
         // 2: async compute hoisting (when supported)
         // 1: graphics pass feeding a pending async pass (when supported)
-        // 0: ordinary pass
+        // 0: ordinary pass or consumer-anchored declared producer (ordered by effective consumer declarationIndex)
         private int ComputeRank(int node, IRGPass pass, ref RGPassCompileInfo info, bool hasOpenGroup,
             int openGroupScope, bool asyncComputeSupported, RGIsAttachmentRaster isAttachmentRaster, RGCanJoinOpenGroup canJoinOpenGroup)
         {
@@ -1213,7 +1289,7 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 return 4;
             }
-            if (m_IsDeclared[node])
+            if (m_IsDeclared[node] && m_EffectiveLimitDecl[node] < 0)
             {
                 return 3;
             }

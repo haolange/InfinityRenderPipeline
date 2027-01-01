@@ -764,6 +764,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     }
                     {
                         RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(asyncLast);
+                        passHandle.ReadBuffer(handoffHandle);
                         passHandle.EnableAsyncCompute(true);
                         passHandle.EnablePassCulling(false);
                         passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });

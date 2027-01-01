@@ -595,6 +595,123 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        [Test]
+        public void SchedulePasses_VaryingPassCounts_NeverAliasesCompileInfoLists()
+        {
+            var graph = new RGBuilder("CompileInfoAliasing", null, true);
+            try
+            {
+                void RunFrame(int count, bool hoistLast)
+                {
+                    for (int i = 0; i < count; ++i)
+                    {
+                        RGTextureHandle targetHandle = graph.CreateTexture(ColorDesc("Target" + i));
+                        RGComputePassHandle<PassData> passHandle = graph.AddComputePass<PassData>(new ProfilingSampler("Pass" + i));
+                        passHandle.EnablePassCulling(false);
+                        if (hoistLast && i == count - 1)
+                        {
+                            passHandle.EnableAsyncCompute(true);
+                        }
+                        passHandle.WriteTexture(targetHandle);
+                        passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                    }
+                    Compile(graph);
+                    var seenCreateLists = new HashSet<List<int>[]>();
+                    var seenReleaseLists = new HashSet<List<int>[]>();
+                    for (int i = 0; i < graph.CompiledPassCount; ++i)
+                    {
+                        RGPassCompileInfo info = graph.CompiledPass(i);
+                        Assert.IsTrue(seenCreateLists.Add(info.resourceCreateList), $"Pass {i} aliases resourceCreateList.");
+                        Assert.IsTrue(seenReleaseLists.Add(info.resourceReleaseList), $"Pass {i} aliases resourceReleaseList.");
+                    }
+                    graph.ClearRecordedGraph();
+                }
+
+                // Grow -> reorder -> shrink -> reorder -> regrow previously aliased stale tail slots when swapping DynamicArrays.
+                RunFrame(6, true);
+                RunFrame(4, true);
+                RunFrame(6, false);
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
+        [Test]
+        public void DeclaredProducers_SitImmediatelyBeforeTheirOwnConsumerGroup()
+        {
+            var graph = new RGBuilder("ProducerNearConsumer", null, true);
+            try
+            {
+                RGTextureHandle geoTargetHandle = graph.CreateTexture(ColorDesc("GeoTarget"));
+                RGTextureHandle shadowTargetHandle = graph.CreateTexture(ColorDesc("ShadowTarget"));
+                RGBufferHandle geoBatchHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "GeoBatch" });
+                RGBufferHandle shadowBatchHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "ShadowBatch" });
+                RGBufferHandle depthArgsHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "DepthArgs" });
+                RGBufferHandle gbufferArgsHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "GBufferArgs" });
+                RGBufferHandle cascadeArgsHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "CascadeArgs" });
+                RGBufferHandle localArgsHandle = graph.CreateBuffer(new BufferDescriptor(1, sizeof(uint)) { name = "LocalArgs" });
+
+                void AddDeclaredTransfer(string name, RGBufferHandle outputHandle)
+                {
+                    RGTransferPassHandle<PassData> passHandle = graph.DeclareTransferPass<PassData>(new ProfilingSampler(name));
+                    passHandle.WriteBuffer(outputHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGTransferEncoder commands) => { });
+                }
+
+                void AddDeclaredProducer(string name, RGBufferHandle inputHandle, RGBufferHandle outputHandle)
+                {
+                    RGComputePassHandle<PassData> passHandle = graph.DeclareComputePass<PassData>(new ProfilingSampler(name));
+                    passHandle.ReadBuffer(inputHandle);
+                    passHandle.WriteBuffer(outputHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+
+                void AddRasterConsumer(string name, RGTextureHandle targetHandle, RGBufferHandle argsHandle, RenderBufferLoadAction load)
+                {
+                    RGRasterPassHandle<PassData> passHandle = graph.AddRasterPass<PassData>(new ProfilingSampler(name));
+                    passHandle.EnablePassCulling(false);
+                    passHandle.SetColorAttachment(targetHandle, 0, load, RenderBufferStoreAction.Store);
+                    passHandle.ReadBuffer(argsHandle);
+                    passHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+                }
+
+                AddDeclaredTransfer("UploadGeoBatch", geoBatchHandle);
+                AddDeclaredProducer("ProduceDepth", geoBatchHandle, depthArgsHandle);
+                AddDeclaredProducer("ProduceGBuffer", geoBatchHandle, gbufferArgsHandle);
+                AddDeclaredTransfer("UploadShadowBatch", shadowBatchHandle);
+                AddDeclaredProducer("ProduceCascade", shadowBatchHandle, cascadeArgsHandle);
+                AddDeclaredProducer("ProduceLocal", shadowBatchHandle, localArgsHandle);
+                AddRasterConsumer("RasterDepth", geoTargetHandle, depthArgsHandle, RenderBufferLoadAction.Clear);
+                AddRasterConsumer("RasterGBuffer", geoTargetHandle, gbufferArgsHandle, RenderBufferLoadAction.Load);
+                AddRasterConsumer("RasterCascade", shadowTargetHandle, cascadeArgsHandle, RenderBufferLoadAction.Clear);
+                AddRasterConsumer("RasterLocal", shadowTargetHandle, localArgsHandle, RenderBufferLoadAction.Load);
+
+                Compile(graph);
+                int depth = IndexOf(graph, "RasterDepth");
+                int gbuffer = IndexOf(graph, "RasterGBuffer");
+                int cascade = IndexOf(graph, "RasterCascade");
+                int prodDepth = IndexOf(graph, "ProduceDepth");
+                int prodGBuffer = IndexOf(graph, "ProduceGBuffer");
+                int prodCascade = IndexOf(graph, "ProduceCascade");
+                int prodLocal = IndexOf(graph, "ProduceLocal");
+
+                Assert.Less(prodDepth, depth);
+                Assert.Less(prodGBuffer, depth);
+                Assert.Greater(prodCascade, gbuffer);
+                Assert.Less(prodCascade, cascade);
+                Assert.Greater(prodLocal, gbuffer);
+                Assert.Less(prodLocal, cascade);
+                Assert.AreEqual(graph.CompiledPass(depth).mergeGroup, graph.CompiledPass(gbuffer).mergeGroup);
+                Assert.AreNotEqual(graph.CompiledPass(depth).mergeGroup, graph.CompiledPass(cascade).mergeGroup);
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
         private static void AddComputeJob(RGBuilder graph, ComputeShader shader, string name,
             RGBufferHandle inputHandle, RGBufferHandle outputHandle, int value, bool async)
         {
