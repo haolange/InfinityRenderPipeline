@@ -44,6 +44,7 @@ namespace InfinityTech.Rendering.Reflection
     {
         public ProbeCubeKey key;
         public Texture source;
+        public RTHandle arrayHandle;
         public int slot;
 
         public ProbeCubeKey Key => key;
@@ -157,6 +158,19 @@ namespace InfinityTech.Rendering.Reflection
         // every slot is in use this frame or pinned. A pinned entry keeps its slot across frames.
         public bool Acquire(in ProbeCubeKey key, Texture source, uint updateCount, bool realtime, bool pinned, int frame, out int slot)
         {
+            return Acquire(new ProbeCubeUpload { key = key, source = source }, updateCount, realtime, pinned, frame, out slot);
+        }
+
+        internal bool AcquireProduced(in ProbeCubeKey key, RTHandle arrayHandle, uint version, int frame, out int slot)
+        {
+            return Acquire(new ProbeCubeUpload { key = key, source = arrayHandle.rt, arrayHandle = arrayHandle },
+                version, false, false, frame, out slot);
+        }
+
+        private bool Acquire(ProbeCubeUpload upload, uint updateCount, bool realtime, bool pinned, int frame, out int slot)
+        {
+            ProbeCubeKey key = upload.key;
+            Texture source = upload.source;
             slot = -1;
             if (!Enabled)
             {
@@ -181,7 +195,8 @@ namespace InfinityTech.Rendering.Reflection
                 content.Reserve(frame, updateCount, sourceState);
                 if (source != null)
                 {
-                    m_Uploads.Pending.Add(new ProbeCubeUpload { key = key, source = source, slot = entry.slot });
+                    upload.slot = entry.slot;
+                    m_Uploads.Pending.Add(upload);
                 }
             }
             entry.Content = content;

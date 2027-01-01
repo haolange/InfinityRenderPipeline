@@ -218,15 +218,17 @@ A camera failing in prepare, cull or record calls `DiscardScope`, marks `CameraF
 
 ### Dependencies and scheduling
 
-`RG.Compile.Dependencies` builds `RGDependencyGraph` across sequenced and declared passes (`DeclareComputePass`, `DeclareTransferPass`): RAW/WAR/WAW (buffers by index, textures by canonical physical slot), `ScopeEntry`, `OrderedScope` (serializes cameras; root → camera 0 stays data-dependent), `SideEffect` (`RasterEditorDisplayDepth`, `RasterGizmos`, `RasterUIOverlay`, `RasterFinalOutput`), and `DeclaredPreGroup` (unified cycle errors). After `RG.Compile.Cull`, `RG.Compile.Schedule` runs a deterministic list scheduler: declared producers first, native-group continuation (`ApplyMemoryless`), `m_AsyncComputeSupported`-gated async hoisting ahead of non-feeding Graphics, lifetime tie-break, `declarationIndex` final tie-break. `declarationIndex` stays distinct from execution `index`. Editor/checks expose `ERGSchedulingMode` (`Default`, `DeclarationOrder`, `ReverseReady`, `DeterministicShuffle`). `RGDebugSession` publishes `"Frame"` `RGGraphSnapshot` (`scopes`, `recordOrder`, `edges`, `compileMarkers`, `declarationIndex`, `scopeLabel`) for `InfinityRenderGraphViewer`.
+`RG.Compile.Dependencies` 统一处理顺序与声明 Pass。`RGDependencyGraph` 按 Buffer 索引、Texture 物理身份建 RAW/WAR/WAW 边，另含 ScopeEntry、OrderedScope、SideEffect 和 DeclaredPreGroup。裁剪后按就绪集拓扑调度，优先续接原生组，支持时前移异步工作及其前驱，按消费者位置、寿命与声明序确定顺序。`declarationIndex` 保留录制身份，`index` 表示执行位置。Viewer 读取 Frame 快照的 Scope、声明序、边和编译标记。
+
+默认调度先收拢 OrderedScope 子树，再收拢按附件兼容性识别的候选原生组。沿拓扑标记组外后继，将区间内外部输入链与独立工作、组成员、后继稳定分区。离组再回组的依赖禁止收拢。相机按序连续，根工作按真实依赖安排；采样跟随执行。检查模式可扰动就绪顺序。图集过滤声明生产数组的纹理读取，与跨域写入共享物理身份。
 
 ### Native groups and segments
 
-Adjacent raster passes merge into one native render pass. Passes of one queue merge into one submission segment, which is queued as a unit.
+兼容 Raster 合并，组首等待对侧队列最晚生产者，组尾发信号。同队列按 Segment 提交。
 
 | Between two passes | New native group | New segment |
 |---|---|---|
-| the queue changes, or the later one waits on a fence of the other queue | yes | yes |
+| queue change or group-entry wait | yes | yes |
 | the earlier one signals a fence the other queue waits on | no | yes, after its group |
 | the later one creates a resource with the physical descriptor of one released in the open segment | no | yes, before its group |
 | a pass outside native render passes stands between them, or one of them is outside | yes | no |
@@ -1029,7 +1031,7 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 
 - Several recorded passes can contain no draws (`RasterDBuffer` without a DBuffer shader, `LocalShadows/RasterShadowMap` without local casters). Frame Debugger may omit them. Cascade shadows still bind their target when the draw count is zero.
 - Hi-Z, half-resolution geometry, lookup tables, light masks and the screen-space producers are async-eligible where the device allows; standalone GPU overlap remains unmeasured.
-- `RGDependencyGraph` + `SchedulePasses` hoist async-eligible passes (gated on `EffectiveAsyncComputeSupported`, keeping local order otherwise). DX12 RTX 5090 verification confirmed 6/6 async passes (GTAO 34→30, SSR 41→31, SSGI 42→32) hoisted ahead of `RasterCascadeShadow` (40→42), -10.76 MiB peak VRAM (`100.53 MB` vs `111.82 MB`), +0.42 ms `ExecuteRG` / +0.08 ms `CompileRG` / +0.09 ms `NativeSubmit` CPU, `0/0/0` `GC.Alloc`, and 0 fence errors on ON/OFF/ON. Editor DX12 `FrameTimingManager.gpuFrameTime` only measures ~0.029 ms (blit/present), so full scene GPU overlap timing requires a Player build or PIX/Nsight/RenderDoc capture.
+- 异步前移受 `EffectiveAsyncComputeSupported` 约束。连续相机段会限制跨 Scope 的重叠机会。DX12 Editor 的 `FrameTimingManager.gpuFrameTime` 实测只覆盖约 0.029 ms 的窗口输出，执行序与队列归属不证明 GPU 重叠时间，须用 Player 或 GPU 时间线验证。
 - Custom depth is not allocated. A user pass that only marks pixels uses stencil bits 3–7. A depth target for marked renderers is not created.
 - A pipeline without `EFrameFeature.TemporalReconstruction` does not jitter, but the history of the features it records still runs: `CameraRenderPolicy.temporal` decides that history, not the capabilities. Only the desktop pipeline runs today.
 - Per-camera state of a pipeline is an extension of `CameraFrameState` created on first use, but the desktop pipeline's extensions (`LightingCameraState`, `AtmosphereCameraState`) are declared in the frame infrastructure (`Runtime/Pipeline/Context/`), which therefore names `ShadowUniform`, `LightLoopUniform` and `CombineLutCache`. `pipelinebase` lists these as the allowed exceptions.

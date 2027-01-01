@@ -51,6 +51,9 @@ namespace InfinityTech.Rendering.RenderGraph
         private int[] m_EffectiveLimitDecl = Array.Empty<int>();
         private int[] m_TopoOrder = Array.Empty<int>();
         private int[] m_ScheduledOrder = Array.Empty<int>();
+        private enum EPlacement : byte { Before, Member, After }
+        private EPlacement[] m_Placement = Array.Empty<EPlacement>();
+        private int[] m_PackedOrder = Array.Empty<int>();
         private int[] m_OldToNew = Array.Empty<int>();
         private bool[] m_FeedsAsync = Array.Empty<bool>();
         private int[] m_PassScope = Array.Empty<int>();
@@ -193,6 +196,11 @@ namespace InfinityTech.Rendering.RenderGraph
             EnsureInt(ref m_TopoOrder, passCount);
             EnsureInt(ref m_ScheduledOrder, passCount);
             EnsureInt(ref m_OldToNew, passCount);
+            EnsureInt(ref m_PackedOrder, passCount);
+            if (m_Placement.Length < passCount)
+            {
+                Array.Resize(ref m_Placement, m_PackedOrder.Length);
+            }
             EnsureBool(ref m_FeedsAsync, passCount);
             EnsureInt(ref m_PassScope, passCount);
             EnsureInt(ref m_SubtreeOwner, passCount);
@@ -857,7 +865,7 @@ namespace InfinityTech.Rendering.RenderGraph
         }
 
         internal int[] Schedule(List<IRGPass> passes, DynamicArray<RGPassCompileInfo> passInfos, RGResourceFactory resources,
-            bool asyncComputeSupported,
+            List<RGScopeRecord> scopes, List<RGNativePassGroup> groups, bool asyncComputeSupported,
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             ERGSchedulingMode mode, uint seed,
 #endif
@@ -959,7 +967,130 @@ namespace InfinityTech.Rendering.RenderGraph
                 m_OldToNew[m_ScheduledOrder[i]] = i;
             }
 
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            if (mode != ERGSchedulingMode.Default)
+            {
+                return m_ScheduledOrder;
+            }
+#endif
+            PackSchedulingUnits(scopes, groups, passInfos);
             return m_ScheduledOrder;
+        }
+
+        // Refine the async-prioritized topological order before lifetime, fence and segment planning.
+        // An ordered subtree is one scheduling unit. Inside it, use the same attachment compatibility
+        // as declared-producer placement, including graphs with no declared producers.
+        private void PackSchedulingUnits(List<RGScopeRecord> scopes, List<RGNativePassGroup> groups,
+            DynamicArray<RGPassCompileInfo> passInfos)
+        {
+            for (int scope = 1; scope < scopes.Count; ++scope)
+            {
+                if (scopes[scope].discarded || scopes[scope].boundary != ERGSchedulingBoundary.OrderedScope)
+                {
+                    continue;
+                }
+                m_ScopePasses.Clear();
+                for (int pass = 0; pass < m_PassCount; ++pass)
+                {
+                    if (!passInfos[pass].culled && IsInScopeSubtree(m_PassScope[pass], scope, scopes))
+                    {
+                        m_ScopePasses.Add(pass);
+                    }
+                }
+                PackUnit(m_ScopePasses);
+            }
+
+            foreach (RGNativePassGroup group in groups)
+            {
+                if (group.joinedPasses.Count < 2)
+                {
+                    continue;
+                }
+                m_ScopePasses.Clear();
+                foreach (IRGPass pass in group.joinedPasses)
+                {
+                    if (!passInfos[pass.index].culled)
+                    {
+                        m_ScopePasses.Add(pass.index);
+                    }
+                }
+                PackUnit(m_ScopePasses);
+            }
+        }
+
+        private void PackUnit(List<int> members)
+        {
+            if (members.Count < 2)
+            {
+                return;
+            }
+            int first = m_PassCount;
+            int last = -1;
+            foreach (int pass in members)
+            {
+                first = Math.Min(first, m_OldToNew[pass]);
+                last = Math.Max(last, m_OldToNew[pass]);
+            }
+            int length = last - first + 1;
+            if (length == members.Count)
+            {
+                return;
+            }
+
+            // In topological order the complement of the descendants is predecessor-closed.
+            // This includes every external input chain, even for the last subpass. Keep that
+            // prefix (including independent ready work) ahead of the uninterrupted unit.
+            Array.Clear(m_Placement, first, length);
+            foreach (int pass in members)
+            {
+                m_Placement[m_OldToNew[pass]] = EPlacement.Member;
+            }
+            int afterCount = 0;
+            for (int position = first; position <= last; ++position)
+            {
+                EPlacement placement = m_Placement[position];
+                if (placement == EPlacement.Before)
+                {
+                    continue;
+                }
+                for (int edge = m_Head[m_ScheduledOrder[position]]; edge >= 0; edge = m_EdgeNext[edge])
+                {
+                    int target = m_OldToNew[m_EdgeTo[edge]];
+                    if (target > last || m_Placement[target] == EPlacement.After)
+                    {
+                        continue;
+                    }
+                    if (m_Placement[target] == EPlacement.Member)
+                    {
+                        // An external path back into this unit forbids contraction.
+                        if (placement == EPlacement.After)
+                        {
+                            return;
+                        }
+                        continue;
+                    }
+                    m_Placement[target] = EPlacement.After;
+                    ++afterCount;
+                }
+            }
+
+            // Stable within each partition: preserve hoisting, subpass order and queue affinity.
+            int before = first;
+            int after = last + 1 - afterCount;
+            int member = after - members.Count;
+            for (int position = first; position <= last; ++position)
+            {
+                int pass = m_ScheduledOrder[position];
+                int destination = m_Placement[position] switch
+                {
+                    EPlacement.Member => member++,
+                    EPlacement.After => after++,
+                    _ => before++
+                };
+                m_PackedOrder[destination] = pass;
+                m_OldToNew[pass] = destination;
+            }
+            Array.Copy(m_PackedOrder, first, m_ScheduledOrder, first, length);
         }
 
         private void ComputeHasLiveOutgoing(DynamicArray<RGPassCompileInfo> passInfos)

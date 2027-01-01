@@ -238,6 +238,83 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
         }
 
+        [TestCase(ERGSchedulingBoundary.None, true, false)]
+        [TestCase(ERGSchedulingBoundary.None, true, true)]
+        [TestCase(ERGSchedulingBoundary.OrderedScope, true, false)]
+        [TestCase(ERGSchedulingBoundary.OrderedScope, false, false)]
+        public void LateSubpassInput_PreparesExternalChainBeforeOpeningGroup(ERGSchedulingBoundary boundary, bool asyncSupported, bool asyncInput)
+        {
+            var graph = new RGBuilder("ExternalInput", null, asyncSupported);
+            try
+            {
+                RGTextureHandle sourceHandle = graph.CreateTexture(ColorDesc("Source"));
+                RGTextureHandle lookupHandle = graph.CreateTexture(ColorDesc("Lookup"));
+                RGTextureHandle colorHandle = graph.CreateTexture(ColorDesc("Color"));
+                RGTextureHandle resultHandle = graph.CreateTexture(ColorDesc("Result"));
+
+                RGComputePassHandle<PassData> uploadPassHandle = graph.AddComputePass<PassData>(new ProfilingSampler("PrepareSource"));
+                uploadPassHandle.WriteTexture(sourceHandle);
+                uploadPassHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                RGComputePassHandle<PassData> lookupPassHandle = graph.AddComputePass<PassData>(new ProfilingSampler("BuildLookup"));
+                lookupPassHandle.EnableAsyncCompute(asyncInput);
+                lookupPassHandle.ReadTexture(sourceHandle);
+                lookupPassHandle.WriteTexture(lookupHandle);
+                lookupPassHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+
+                using (graph.BeginScope(new ProfilingSampler("View"), boundary))
+                {
+                    RGTransferPassHandle<PassData> entryPassHandle = graph.AddTransferPass<PassData>(new ProfilingSampler("EnterView"));
+                    entryPassHandle.SetScopeEntryBarrier();
+                    entryPassHandle.EnablePassCulling(false);
+                    entryPassHandle.SetExecuteFunc((in PassData data, in RGTransferEncoder commands) => { });
+
+                    RGRasterPassHandle<PassData> firstPassHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterBase"));
+                    firstPassHandle.EnablePassCulling(false);
+                    firstPassHandle.SetColorAttachment(colorHandle, 0, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store);
+                    firstPassHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+
+                    RGRasterPassHandle<PassData> secondPassHandle = graph.AddRasterPass<PassData>(new ProfilingSampler("RasterLayer"));
+                    secondPassHandle.ReadTexture(lookupHandle);
+                    secondPassHandle.SetColorAttachment(colorHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+                    secondPassHandle.SetExecuteFunc((in PassData data, in RGRasterEncoder commands) => { });
+
+                    RGComputePassHandle<PassData> resolvePassHandle = graph.AddComputePass<PassData>(new ProfilingSampler("Resolve"));
+                    resolvePassHandle.EnablePassCulling(false);
+                    resolvePassHandle.EnableAsyncCompute(true);
+                    resolvePassHandle.ReadTexture(colorHandle);
+                    resolvePassHandle.WriteTexture(resultHandle);
+                    resolvePassHandle.SetExecuteFunc((in PassData data, in RGComputeEncoder commands) => { });
+                }
+
+                Compile(graph);
+                int firstIndex = IndexOf(graph, "RasterBase");
+                int secondIndex = IndexOf(graph, "RasterLayer");
+                int lookupIndex = IndexOf(graph, "BuildLookup");
+                Assert.Less(IndexOf(graph, "PrepareSource"), lookupIndex);
+                Assert.Less(lookupIndex, firstIndex);
+                if (boundary == ERGSchedulingBoundary.OrderedScope)
+                {
+                    Assert.Less(lookupIndex, IndexOf(graph, "EnterView"));
+                }
+                Assert.AreEqual(firstIndex + 1, secondIndex);
+                Assert.GreaterOrEqual(graph.CompiledPass(firstIndex).mergeGroup, 0);
+                Assert.AreEqual(graph.CompiledPass(firstIndex).mergeGroup, graph.CompiledPass(secondIndex).mergeGroup);
+                if (asyncInput)
+                {
+                    Assert.AreEqual(lookupIndex, graph.CompiledPass(firstIndex).syncToPassIndex);
+                    Assert.AreEqual(firstIndex, graph.CompiledPass(lookupIndex).syncFromPassIndex);
+                    Assert.AreEqual(-1, graph.CompiledPass(secondIndex).syncToPassIndex);
+                }
+                int resolveIndex = IndexOf(graph, "Resolve");
+                Assert.Greater(resolveIndex, secondIndex);
+                Assert.AreEqual(asyncSupported, graph.CompiledPass(resolveIndex).enableAsyncCompute);
+            }
+            finally
+            {
+                graph.Dispose();
+            }
+        }
+
         [Test]
         public void OrderedScope_SerializesCameras_WhileLeavingFrameScopeDataDependent()
         {

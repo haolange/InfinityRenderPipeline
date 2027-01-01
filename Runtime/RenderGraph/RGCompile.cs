@@ -279,10 +279,10 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 m_PassList.Capacity = totalCount;
             }
+            Ensure(ref m_ProvisionalGroupStart, sequencedCount);
+            BuildProvisionalGroupStarts(sequencedCount);
             if (declaredCount > 0)
             {
-                Ensure(ref m_ProvisionalGroupStart, sequencedCount);
-                BuildProvisionalGroupStarts(sequencedCount);
                 for (int i = 0; i < declaredCount; ++i)
                 {
                     m_PassList.Add(m_DeclaredPasses[i]);
@@ -304,7 +304,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 return;
             }
             int[] order = m_DependencyGraph.Schedule(
-                m_PassList, m_PassCompileInfos, m_Resources, EffectiveAsyncComputeSupported,
+                m_PassList, m_PassCompileInfos, m_Resources, m_ScopeRecords, m_ProvisionalGroups, EffectiveAsyncComputeSupported,
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 schedulingMode, schedulingSeed,
 #endif
@@ -421,6 +421,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
             using (RGCpuMarkers.s_CompileSegments.Auto())
             {
+                PlanQueueWaits();
                 BuildSegments();
                 ConformGroupsToSegments();
                 HoistGroupCreates();
@@ -550,16 +551,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 m_CullStack.Add(new RGCullItem { type = type, index = index });
         }
 
-        private void UpdatePassSynchronization(ref RGPassCompileInfo currentPassInfo, ref RGPassCompileInfo producerPassInfo, int currentPassIndex, int lastProducer, ref int lastSyncIndex)
-        {
-            lastSyncIndex = lastProducer;
-            currentPassInfo.syncToPassIndex = lastProducer;
-            producerPassInfo.needGraphicsFence = true;
-            if (producerPassInfo.syncFromPassIndex == -1)
-                producerPassInfo.syncFromPassIndex = currentPassIndex;
-        }
-
-        private void UpdateResourceSynchronization(ref int lastGraphicsPipeSync, ref int lastComputePipeSync, int currentPassIndex, int type, int resourceIndex, bool writesResource)
+        private int FindResourceDependency(int currentPassIndex, int type, int resourceIndex, bool writesResource)
         {
             ref RGPassCompileInfo current = ref m_PassCompileInfos[currentPassIndex];
             int dependency = FindCrossQueueDependency(currentPassIndex, current.enableAsyncCompute, m_ResourcesCompileInfos[type][resourceIndex], writesResource);
@@ -575,17 +567,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                 }
             }
-            if (dependency < 0)
-            {
-                return;
-            }
-            if (current.enableAsyncCompute)
-            {
-                if (dependency > lastGraphicsPipeSync)
-                    UpdatePassSynchronization(ref current, ref m_PassCompileInfos[dependency], currentPassIndex, dependency, ref lastGraphicsPipeSync);
-            }
-            else if (dependency > lastComputePipeSync)
-                UpdatePassSynchronization(ref current, ref m_PassCompileInfos[dependency], currentPassIndex, dependency, ref lastComputePipeSync);
+            return dependency;
         }
 
         private int FindCrossQueueDependency(int currentPassIndex, bool currentAsync, in RGResourceCompileInfo resourceInfo, bool writesResource)
@@ -650,26 +632,52 @@ namespace InfinityTech.Rendering.RenderGraph
             return Math.Max(GetLatestValidReadIndex(resourceInfo), GetLatestValidWriteIndex(resourceInfo));
         }
 
-        private void UpdateResource()
+        // A native render pass cannot wait between subpasses. On each queue, waiting for the
+        // latest external producer also covers every earlier producer on that same queue.
+        private void PlanQueueWaits()
         {
-            int lastComputePipeSync = -1;
-            int lastGraphicsPipeSync = -1;
+            int lastGraphicsWait = -1;
+            int lastComputeWait = -1;
+            int latestProducer = -1;
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
-                ref RGPassCompileInfo passInfo = ref m_PassCompileInfos[passIndex];
-                if (passInfo.culled)
+                ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
+                if (info.culled)
                 {
                     continue;
                 }
                 for (int type = 0; type < (int)ERGResourceType.Max; ++type)
                 {
-                    foreach (RGResourceHandle resourceHandle in passInfo.pass.resourceReadLists[type])
-                        UpdateResourceSynchronization(ref lastGraphicsPipeSync, ref lastComputePipeSync, passIndex, type, resourceHandle.index, false);
-                    foreach (RGResourceHandle resourceHandle in passInfo.pass.resourceWriteLists[type])
-                        UpdateResourceSynchronization(ref lastGraphicsPipeSync, ref lastComputePipeSync, passIndex, type, resourceHandle.index, true);
+                    foreach (RGResourceHandle resourceHandle in info.pass.resourceReadLists[type])
+                    {
+                        latestProducer = Math.Max(latestProducer, FindResourceDependency(passIndex, type, resourceHandle.index, false));
+                    }
+                    foreach (RGResourceHandle resourceHandle in info.pass.resourceWriteLists[type])
+                    {
+                        latestProducer = Math.Max(latestProducer, FindResourceDependency(passIndex, type, resourceHandle.index, true));
+                    }
                 }
-            }
+                if (info.mergeGroup >= 0 && !info.mergeLast)
+                {
+                    continue;
+                }
 
+                ref int lastWait = ref (info.enableAsyncCompute ? ref lastComputeWait : ref lastGraphicsWait);
+                if (latestProducer > lastWait)
+                {
+                    int entry = info.mergeGroup < 0 ? passIndex : m_NativeGroups[info.mergeGroup].firstPass;
+                    ref RGPassCompileInfo producer = ref m_PassCompileInfos[latestProducer];
+                    m_PassCompileInfos[entry].syncToPassIndex = latestProducer;
+                    producer.needGraphicsFence = true;
+                    producer.syncFromPassIndex = entry;
+                    lastWait = latestProducer;
+                }
+                latestProducer = -1;
+            }
+        }
+
+        private void UpdateResource()
+        {
             bool hasAsync = false;
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
                 hasAsync |= !m_PassCompileInfos[passIndex].culled && m_PassCompileInfos[passIndex].enableAsyncCompute;
@@ -1199,7 +1207,7 @@ namespace InfinityTech.Rendering.RenderGraph
             group.subpasses.Add(subpass);
         }
 
-        // Frame and camera graphs alternate on one builder. Only the active prefix belongs to this graph.
+        // Only the active prefix belongs to the current frame graph.
         private void ClearNativeGroups()
         {
             for (int i = 0; i < m_NativeGroupCount; ++i)
@@ -1813,7 +1821,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     {
                         continue;
                     }
-                    // Recording order is usually execution order. Only declared passes can arrive out of order.
+                    // Feature members follow scheduled order, including reordered sequenced passes.
                     int insert = m_ProfileIndices.Count;
                     while (insert > 0 && m_ProfileIndices[insert - 1] > pass.index)
                     {

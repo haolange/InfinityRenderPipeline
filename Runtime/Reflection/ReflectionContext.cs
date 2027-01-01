@@ -385,8 +385,8 @@ namespace InfinityTech.Rendering.Reflection
         private static bool TryAdmitProduced(ReflectionProbeAtlas atlas, in ReflectionCubeSource cube, in ProbeCandidate candidate, int frame, out AdmittedProbe admitted)
         {
             admitted = default;
-            var key = new ProbeCubeKey(UnityEntityId.ToUInt64(cube.cubeArray), cube.contentId);
-            if (!atlas.Acquire(key, cube.cubeArray, cube.version, false, false, frame, out int slot))
+            var key = new ProbeCubeKey(UnityEntityId.ToUInt64(cube.cubeArrayHandle.rt), cube.contentId);
+            if (!atlas.AcquireProduced(key, cube.cubeArrayHandle, cube.version, frame, out int slot))
             {
                 return false;
             }

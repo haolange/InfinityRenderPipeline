@@ -60,6 +60,37 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
+        public void ProducedCube_UploadRetainsGraphIdentity()
+        {
+            var pool = new ResourcePool();
+            var atlas = new ReflectionProbeAtlas(pool);
+            var texture = new RenderTexture(16, 16, 0)
+            {
+                dimension = UnityEngine.Rendering.TextureDimension.Tex2DArray,
+                volumeDepth = 6
+            };
+            texture.Create();
+            var arrayHandle = UnityEngine.Rendering.RTHandles.Alloc(texture);
+            try
+            {
+                atlas.Configure(64, 2);
+                atlas.BeginFrame();
+                Assert.IsTrue(atlas.AcquireProduced(new ProbeCubeKey(7, 8), arrayHandle, 1, 1, out _));
+                Assert.IsTrue(atlas.TakeUploads(out ProbeCubeUpload[] uploads, out int count));
+                Assert.AreEqual(1, count);
+                Assert.AreSame(arrayHandle, uploads[0].arrayHandle);
+                Assert.AreSame(texture, uploads[0].Source);
+            }
+            finally
+            {
+                atlas.Dispose();
+                pool.Dispose();
+                arrayHandle.Release();
+                UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
+        [Test]
         public void TakeUploads_ReusesTheArray_AndMarksProduced()
         {
             var pool = new ResourcePool();

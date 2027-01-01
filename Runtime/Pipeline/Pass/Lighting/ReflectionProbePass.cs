@@ -183,6 +183,15 @@ namespace InfinityTech.Rendering.Pipeline
                 ref ReflectionProbeFilterPassData passData = ref passHandle.GetPassData();
                 passData.filterCubeToArray = m_Resources.kernels.filterCubeToArray;
                 passData.filterArrayToArray = m_Resources.kernels.filterArrayToArray;
+                // Produced arrays can also be written by a different scope of this frame graph.
+                for (int index = 0; index < uploadCount; ++index)
+                {
+                    RTHandle arrayHandle = uploads[index].arrayHandle;
+                    if (arrayHandle != null)
+                    {
+                        passHandle.ReadTexture(m_RGBuilder.ImportTexture(arrayHandle));
+                    }
+                }
                 passData.uploads = uploads;
                 passData.uploadCount = uploadCount;
                 passData.resolution = m_ReflectionProbeAtlas.Resolution;
@@ -203,7 +212,7 @@ namespace InfinityTech.Rendering.Pipeline
                         }
                         // Intensity and HDR decode stay in the record (params.x), so a changed intensity needs no refilter. A
                         // produced cube (ReflectionCubeSource) is a 6-slice array.
-                        bool produced = upload.source.dimension == TextureDimension.Tex2DArray;
+                        bool produced = upload.arrayHandle != null;
                         using var filterScope = cmdEncoder.Profile(produced
                             ? ReflectionProbePassUtilityData.FilterProbeArraySampler
                             : ReflectionProbePassUtilityData.FilterProbeCubeSampler);

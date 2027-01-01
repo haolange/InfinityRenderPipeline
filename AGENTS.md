@@ -49,7 +49,7 @@ On conflict: P1–P4, then P5–P6, then P7, then local readability. P8 decides 
 | R15 | Classify uncalled code before acting: in-development feature, domain query, or mechanism API completeness: keep off hot paths; replaced design remnant, dependency duplicate, or unowned vendored code: delete (R9); write-only/unwired meaningful code: wire it; test-only read: test the real path; diagnostics: R16. | Code deleted only because nothing calls it today. |
 | R16 | Diagnostics and validation compile only under UNITY_EDITOR or UNITY_ENABLE_CHECKS; a release build has no branch to them. | A validation, capture or debug symbol reachable in a release build. |
 | R17 | Scratch lives as long as its last reader (P4) and avoids the managed heap at evaluation rate. Use the shortest class covering the last reader: none (direct write), `stackalloc`/fixed list, `Allocator.Temp`, `TempJob`, the graph arena, or a persistent owner container cleared by count with named high water. Managed APIs use one caller-owned array (R6). | At evaluation rate: managed `new`, capturing lambda, boxing, string building, `ArrayPool.Shared`, or same-call persistent scratch. |
-| R18 | Order is derived. A dependency is a parameter or a declared read; a call means the same whatever ran before it. | A registry where the latest entry wins, a second identical call that changes meaning, or a key whose referent changes with record order. |
+| R18 | 顺序由依赖推导。按参数或声明读写确定语义，禁止隐式依赖录制顺序。默认调度按整组外部依赖连续安排相机和候选 Native Group。 | 验证晚读输入、异步前移、相机连续性及真实队列等待。 |
 | R19 | Format matches physical domain: `[0, 1]` coverage, confidence, occlusion and compressed-luma spread use `UNorm` (`R8`/`R8G8_UNorm`, `±0.5/255` IGN dither before recurrent EMA store); HDR radiance uses `B10G11R11_UFloatPack32`; `16/32-bit Float` is only for motion, unbounded distance, depth or signed radiance moments. Validity comes from `HistoryDepthBuffer` + `HistoryGBufferB`, never per-effect age textures. | An `SFloat` `[0, 1]` weight, mask or variance target, or a per-effect age texture. |
 
 ## 3. Conventions
@@ -89,7 +89,7 @@ Conventions are uniform choices, not principles; static checks enforce some, rev
 
 涉及渲染热路径须用 `infinity_cpu_markers_start` 实测。预热后分别跑相机静止、移动，覆盖单 Game 和 Game 与 Scene View 同开。逐视图核对每个窗口有样本且每次 Render 与 NativeSubmit 的 GC.Alloc 为零。非零须查栈，单列 Editor 自身分配，禁止用平均值取整、漏测视图或关闭功能宣称通过。采样改动复验层级与重放。
 
-用可检出真实错误的代表用例验证机制。实现者自测，独立复核者按批验收，未通过则退回并阻塞依赖批次。无 Editor 时以 `Tools/StaticCheck/` 加独立复核为静态门槛。全仓核查消费方，含 `Editor/Cli`、文档和测试，运行及画面保留 `TODO(UNVERIFIED)`。
+用代表用例验证机制。实现者自测，独立复核者按批验收，未通过则退回并阻塞依赖批次。无 Editor 时以 `Tools/StaticCheck/` 加独立复核为静态门槛。全仓核查消费方，含 `Editor/Cli`、文档和测试，运行及画面保留 `TODO(UNVERIFIED)`。
 
 A format capability uses one usage mask on every graphics API. No scripting define or `graphicsDeviceType` selects it. An OS this machine cannot run stays open in FeatureStatus, cited from that API's format contract; one OS does not prove another.
 

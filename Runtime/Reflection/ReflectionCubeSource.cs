@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace InfinityTech.Rendering.Reflection
 {
@@ -10,7 +11,7 @@ namespace InfinityTech.Rendering.Reflection
     internal struct ReflectionCubeSource
     {
         public ulong contentId;
-        public Texture cubeArray;
+        public RTHandle cubeArrayHandle;
         public uint version;
         public Vector3 capturePosition;
         public Vector3 projectionExtents;

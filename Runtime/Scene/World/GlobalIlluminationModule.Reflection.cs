@@ -244,7 +244,7 @@ namespace InfinityTech.Rendering.SceneModules
                 m_ReflectionCubes.Add(new ReflectionCubeSource
                 {
                     contentId = m_SlotContents[slot],
-                    cubeArray = m_SlotTexturesHandle[slot].texture.rt,
+                    cubeArrayHandle = m_SlotTexturesHandle[slot].texture,
                     version = (uint)m_ReflectionSchedule.LastCompleted(slot),
                     capturePosition = new Vector3(record.centerX, record.centerY, record.centerZ),
                     projectionExtents = room.extents,
