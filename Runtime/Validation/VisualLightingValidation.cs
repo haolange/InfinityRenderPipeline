@@ -455,7 +455,13 @@ namespace InfinityTech.Rendering.Pipeline
                     {
                         return;
                     }
-                    var allocator = ((InfinityRenderPipelineBase)RenderPipelineManager.currentPipeline).renderContext.sceneWorld.lights.context.ShadowAllocator;
+                    RenderContext renderContext = ((InfinityRenderPipelineBase)RenderPipelineManager.currentPipeline).renderContext;
+                    if (!renderContext.cameras.states.TryGetValue(CameraStateTable.CameraId(m_Camera), out CameraFrameState cameraState)
+                        || !cameraState.TryGetExtension(CameraViewContexts.Key, out CameraViewContexts viewContexts))
+                    {
+                        throw new InvalidOperationException("The validation camera has no light view context.");
+                    }
+                    var allocator = viewContexts.lights.ShadowAllocator;
                     Vector4 sphere = allocator.CascadeSpheres[boundary];
                     Vector3 receiver = m_Receivers[0].transform.position;
                     float radial = sphere.w - Mathf.Pow(receiver.x - sphere.x, 2) - Mathf.Pow(receiver.y - sphere.y, 2);

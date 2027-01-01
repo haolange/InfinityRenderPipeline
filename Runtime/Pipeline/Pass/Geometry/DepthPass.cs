@@ -97,6 +97,7 @@ namespace InfinityTech.Rendering.Pipeline
 
             RGRasterPassHandle<EditorOverlayDepthPassData> passHandle = m_RGBuilder.AddRasterPass<EditorOverlayDepthPassData>(
                 PipelineProfiles.Get(wireframe ? CustomSamplerId.RasterSceneWireDepth : CustomSamplerId.RasterEditorOverlayDepth));
+            passHandle.EnablePassCulling(false);
             passHandle.EnableNativeRenderPass(false);
             passHandle.SetDepthStencilAttachment(depthHandle, RenderBufferLoadAction.Clear, RenderBufferStoreAction.Store, EDepthAccess.Write);
             ref EditorOverlayDepthPassData data = ref passHandle.GetPassData();

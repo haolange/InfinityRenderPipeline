@@ -128,6 +128,23 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
+        internal static int AggregateRetiredLightBufferCount(Dictionary<int, CameraFrameState> states)
+        {
+            if (states == null)
+            {
+                return 0;
+            }
+            int total = 0;
+            foreach (CameraFrameState state in states.Values)
+            {
+                if (state.TryGetExtension(CameraViewContexts.Key, out CameraViewContexts viewContexts))
+                {
+                    total += viewContexts.lights.RetiredBufferCount;
+                }
+            }
+            return total;
+        }
+
         internal static void EndFrame(in PipelineFrameResult result)
         {
             if (!result.frameValid)

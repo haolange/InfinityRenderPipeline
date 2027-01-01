@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using InfinityTech.Core;
+using InfinityTech.Rendering.MeshPipeline;
 using InfinityTech.Rendering.SceneModules;
 
 namespace InfinityTech.Rendering.Pipeline
@@ -18,6 +19,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly bool replay;
         internal readonly double realtime;
         internal readonly SceneWorld sceneWorld;
+        internal readonly EMeshDrawBackendPolicy meshBackendPolicy;
         // Cameras this Render call draws; 0 for a call without cameras.
         internal readonly int cameraCount;
         // The Game and Scene view cameras of this Render call: where resident data follows the viewers. Preview and
@@ -25,13 +27,14 @@ namespace InfinityTech.Rendering.Pipeline
         // call: read it while recording, do not keep it.
         internal readonly List<ViewInterestPoint> interestPoints;
 
-        internal FrameScopeContext(in FrameContext frameContext, SceneWorld sceneWorld, int cameraCount, List<ViewInterestPoint> interestPoints)
+        internal FrameScopeContext(in FrameContext frameContext, SceneWorld sceneWorld, EMeshDrawBackendPolicy meshBackendPolicy, int cameraCount, List<ViewInterestPoint> interestPoints)
         {
             scriptableRenderContext = frameContext.scriptableRenderContext;
             frame = frameContext.frame;
             replay = frameContext.clock.replay;
             realtime = frameContext.realtime;
             this.sceneWorld = sceneWorld;
+            this.meshBackendPolicy = meshBackendPolicy;
             this.cameraCount = cameraCount;
             this.interestPoints = interestPoints;
         }
