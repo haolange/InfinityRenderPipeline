@@ -1,6 +1,6 @@
 # InfinityRP contributor and agent specification
 
-This document is normative for `com.infinity.render-pipeline`. System contracts are normative in [ARCHITECTURE.md](ARCHITECTURE.md) (§16: known limits). [FeatureStatus](Docs~/Project/Status/FeatureStatus.md) records verification, the [Manual](Docs~/Manual/index.md) covers authoring, [History](Docs~/Record/History) is immutable evidence. Each fact lives in exactly one of them.
+[架构](ARCHITECTURE.md) 定义契约，[状态](Docs~/Project/Status/FeatureStatus.md) 记录验证，[手册](Docs~/Manual/index.md) 指导创作，[历史](Docs~/Record/History) 只读。
 
 ## 1. Model and principles
 
@@ -91,7 +91,7 @@ Conventions are uniform choices, not principles; static checks enforce some, rev
 
 用代表用例验证机制。实现者自测，独立复核者按批验收，未通过则退回并阻塞依赖批次。无 Editor 时以 `Tools/StaticCheck/` 加独立复核为静态门槛。全仓核查消费方，含 `Editor/Cli`、文档和测试，运行及画面保留 `TODO(UNVERIFIED)`。
 
-A format capability uses one usage mask on every graphics API. No scripting define or `graphicsDeviceType` selects it. An OS this machine cannot run stays open in FeatureStatus, cited from that API's format contract; one OS does not prove another.
+格式支持按统一 usage mask 判断，不按平台分支。跨平台逐项实测。透明 Stage、分辨率和合成职责分离。验证空组、切换与奇数尺寸。移动采样覆盖可见性改变导致的资源槽位变化。VFX 验证实际生成的 Pass 和绘制。
 
 Living documents: update `AGENTS.md` and `ARCHITECTURE.md` after changes (truth in, obsolete out, no log, one source per fact; no `DESIGN.md`).
 

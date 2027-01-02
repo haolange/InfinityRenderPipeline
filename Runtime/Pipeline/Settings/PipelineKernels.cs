@@ -362,6 +362,8 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly int finalOutput;
         internal readonly int postCombine;
         internal readonly int copyShadowDepthTile;
+        internal readonly int translucentHalfDepth;
+        internal readonly int translucentResolve;
         internal readonly int subsurfaceExtract;
         internal readonly int subsurfaceScatter;
 #if UNITY_EDITOR
@@ -374,6 +376,8 @@ namespace InfinityTech.Rendering.Pipeline
             finalOutput = Find(material, "RasterFinalOutput");
             postCombine = Find(material, "RasterPostCombine");
             copyShadowDepthTile = Find(material, "RasterCopyShadowDepthTile");
+            translucentHalfDepth = Find(material, "RasterTranslucentHalfDepth");
+            translucentResolve = Find(material, "RasterTranslucentResolve");
             subsurfaceExtract = Find(material, "RasterSubsurfaceExtract");
             subsurfaceScatter = Find(material, "RasterSubsurfaceScatter");
 #if UNITY_EDITOR

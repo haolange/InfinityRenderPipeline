@@ -139,6 +139,34 @@
         }
         Pass
         {
+            Name "RasterTranslucentHalfDepth"
+            ZTest Always ZWrite On ColorMask 0 Cull Off
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex HalfVertex
+            #pragma fragment HalfDepth
+            #include "../Library/TranslucentReconstruction.hlsl"
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "RasterTranslucentResolve"
+            ZTest Always ZWrite Off Cull Off
+            Blend 0 One OneMinusSrcAlpha
+            Blend 1 One One
+            BlendOp 1 Max
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex HalfVertex
+            #pragma fragment ResolveHalf
+            #pragma multi_compile _ INFINITY_WRITE_REACTIVE_MASK
+            #include "../Library/TranslucentReconstruction.hlsl"
+            ENDHLSL
+        }
+
+        Pass
+        {
             Name "RasterCopyShadowDepthTile"
             ZTest Always ZWrite On ColorMask 0 Cull Off
             HLSLPROGRAM

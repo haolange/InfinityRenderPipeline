@@ -33,9 +33,8 @@ Texture2D<float4> SRV_RasterReflection;
 
 struct ScreenSpaceLighting
 {
-    // Screen-space ambient occlusion times analytic indirect occlusion; the two channels affect only
-    // residual diffuse and environment specular, never emission or direct light.
-    float occlusion;
+    float skyVisibility;
+    float analyticVisibility;
     float specularVisibility;
     // SSGI premultiplied irradiance in rgb, confidence in a.
     float4 indirectDiffuse;
@@ -49,7 +48,8 @@ struct ScreenSpaceLighting
 ScreenSpaceLighting NeutralScreenSpaceLighting()
 {
     ScreenSpaceLighting screenSpace;
-    screenSpace.occlusion = 1;
+    screenSpace.skyVisibility = 1;
+    screenSpace.analyticVisibility = 1;
     screenSpace.specularVisibility = 1;
     screenSpace.indirectDiffuse = 0;
     screenSpace.reflection = 0;
@@ -64,12 +64,12 @@ ScreenSpaceLighting LoadScreenSpaceLighting(uint2 positionSS, float viewDepth, f
     ScreenSpaceLighting screenSpace = NeutralScreenSpaceLighting();
 #if defined(INFINITY_AO)
     float2 visibility = SRV_OcclusionTexture.Load(int3(positionSS, 0));
-    screenSpace.occlusion = visibility.r;
+    screenSpace.skyVisibility = visibility.r;
     screenSpace.specularVisibility = visibility.g;
 #endif
 #if defined(INFINITY_ANALYTIC_SHADOW)
     float analytic = EvaluateAnalyticIndirectOcclusion(positionSS, viewDepth, positionWS, normalWS, layer);
-    screenSpace.occlusion *= analytic;
+    screenSpace.analyticVisibility = analytic;
     screenSpace.specularVisibility *= analytic;
 #endif
 #if defined(INFINITY_SSGI)
@@ -84,11 +84,17 @@ ScreenSpaceLighting LoadScreenSpaceLighting(uint2 positionSS, float viewDepth, f
     return screenSpace;
 }
 
-// Indirect diffuse of a lobe with diffuse color diffuseColor: the irradiance occluded by the material and the screen,
-// then replaced by SSGI by its confidence. SSGI radiance is already lit and occluded, so only the color scales it.
-float3 ComposeIndirectDiffuse(ScreenSpaceLighting screenSpace, float3 diffuseColor, float3 irradiance, float materialOcclusion)
+// The source is selected per pixel, including failed field lookups that fall back to the sky.
+float DiffuseVisibility(ScreenSpaceLighting screenSpace, bool hasBakedLighting)
 {
-    float3 indirect = diffuseColor * irradiance * materialOcclusion * screenSpace.occlusion;
+    return screenSpace.analyticVisibility * (hasBakedLighting ? 1.0 : screenSpace.skyVisibility);
+}
+
+// Indirect diffuse of a lobe with diffuse color diffuseColor: material and source visibility,
+// then replaced by SSGI by its confidence. SSGI radiance is already lit and occluded, so only the color scales it.
+float3 ComposeIndirectDiffuse(ScreenSpaceLighting screenSpace, float3 diffuseColor, float3 irradiance, float materialOcclusion, bool hasBakedLighting)
+{
+    float3 indirect = diffuseColor * irradiance * materialOcclusion * DiffuseVisibility(screenSpace, hasBakedLighting);
     return indirect * (1 - saturate(screenSpace.indirectDiffuse.a)) + diffuseColor * screenSpace.indirectDiffuse.rgb;
 }
 

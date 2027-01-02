@@ -138,7 +138,8 @@ Shader "InfinityPipeline/DeferredShading"
                 ReflectionReceiver receiver = CreateReflectionReceiver(positionWS, receiverNormalWS, proxy.normalWS, viewDir);
                 float3 specular = EvaluateEnvironmentSpecular(shading, receiver, pixelCoord, viewDepth, screenSpace);
                 float3 indirectDiffuse = GeometryDiffuseColor(shading) * screenSpace.indirectDiffuse.rgb;
-                float alpha = screenSpace.occlusion * (1.0 - saturate(screenSpace.indirectDiffuse.a));
+                bool hasBakedLighting = sideband.DiffuseRatio > 0;
+                float alpha = DiffuseVisibility(screenSpace, hasBakedLighting) * (1.0 - saturate(screenSpace.indirectDiffuse.a));
                 return float4(max(0, LightingResultTotal(direct) + specular + indirectDiffuse), alpha);
             }
             ENDHLSL

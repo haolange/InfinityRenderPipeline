@@ -49,7 +49,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
                     InfinityPasses.Meta(target),
                 }
             };
-            context.AddSubShader(subShader);
+            target.AddSurface(ref context, subShader);
         }
 
         public override void GetFields(ref TargetFieldContext context)

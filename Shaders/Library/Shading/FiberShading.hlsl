@@ -71,7 +71,7 @@ float3 GeometryDiffuseColor(ShadingData shading)
 
 float3 EvaluateEnvironmentDiffuse(ShadingData shading, BakedLighting baked, ScreenSpaceLighting screenSpace)
 {
-    return ComposeIndirectDiffuse(screenSpace, GeometryDiffuseColor(shading), EnvironmentIrradiance(baked, shading.N), shading.surface.occlusion);
+    return ComposeIndirectDiffuse(screenSpace, GeometryDiffuseColor(shading), EnvironmentIrradiance(baked, shading.N), shading.surface.occlusion, HasBakedLighting(baked));
 }
 
 // The primary reflection as a GGX lobe of the strand's roughness on the view-facing normal, with the cuticle's Fresnel.

@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using InfinityTech.Rendering.RenderGraph;
 using InfinityTech.Rendering.GPUResource;
@@ -93,7 +94,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             RGTextureHandle gbufferTextureBHandle;
             ScreenSpaceCameraState ssState = context.state.GetScreenSpaceState();
-            if (context.policy.temporal)
+            if (context.policy.temporal || (context.state.vfxBuffers & UnityEngine.VFX.VFXCameraBufferTypes.Normal) != 0)
             {
                 HistoryRead historyGBufferBRead = context.historyCache.Read(InfinityShaderIDs.HistoryGBufferB, gbufferBDsc, context.resetsHistory);
                 RGTextureHandle historyGBufferBHandle = m_RGBuilder.ImportTexture(historyGBufferBRead.textureHandle);
@@ -124,6 +125,8 @@ namespace InfinityTech.Rendering.Pipeline
             if (sideband)
             {
                 TextureDescriptor sidebandDsc = GBufferPassUtilityData.CreateSidebandDescriptor(width, height);
+                if (context.diffuseSourceOnly)
+                    sidebandDsc.colorFormat = GraphicsFormat.R8_UNorm;
                 sidebandHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.SidebandBuffer, sidebandDsc);
             }
 

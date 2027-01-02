@@ -100,8 +100,14 @@ namespace InfinityTech.Rendering.MaterialPipeline
         // The routing contract of a shader, from the subshader tags the composition compiler and the Shader Graph target
         // write: the routes it may take, the material keywords that require the forward route, and the keyword of
         // screen-space subsurface scattering. Resolved once per shader and dropped when shaders import.
+        // Reserved only for explicitly authored T0/T2 passes. Native unlit and Canvas queues are unchanged.
+        internal const int HalfResolutionQueue = 5000;
+
         private sealed class ShaderRouting
         {
+#if UNITY_EDITOR
+            internal LocalKeywordSpace keywordSpace;
+#endif
             internal bool routesDeferred;
             internal bool routesForward;
             internal LocalKeyword[] forwardKeywords;
@@ -127,11 +133,26 @@ namespace InfinityTech.Rendering.MaterialPipeline
             s_ShaderRoutings.Clear();
         }
 
+        private static bool IsEnabled(Material material, in LocalKeyword keyword)
+        {
+#if UNITY_EDITOR
+            // ValidateMaterial can run inside shader import before the keyword-space invalidation notification.
+            return material.IsKeywordEnabled(keyword.name);
+#else
+            return material.IsKeywordEnabled(keyword);
+#endif
+        }
+
         private static ShaderRouting ResolveRouting(Shader shader)
         {
             if (s_ShaderRoutings.TryGetValue(shader, out ShaderRouting cached))
             {
-                return cached;
+#if UNITY_EDITOR
+                if (cached.keywordSpace != shader.keywordSpace)
+                    s_ShaderRoutings.Remove(shader);
+                else
+#endif
+                    return cached;
             }
             string routes = shader.FindSubshaderTagValue(0, s_RoutesTag).name;
             if (string.IsNullOrEmpty(routes))
@@ -139,6 +160,9 @@ namespace InfinityTech.Rendering.MaterialPipeline
                 throw new InvalidOperationException($"Shader '{shader.name}' declares no InfinityRoutes tag, so it cannot take a surface route.");
             }
             var routing = new ShaderRouting();
+#if UNITY_EDITOR
+            routing.keywordSpace = shader.keywordSpace;
+#endif
             foreach (string route in routes.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 routing.routesDeferred |= route == "Deferred";
@@ -188,7 +212,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
             float displacement = 0.0f;
             for (int index = 0; index < routing.displacementKeywords.Length; ++index)
             {
-                if (material.IsKeywordEnabled(routing.displacementKeywords[index]))
+                if (IsEnabled(material, routing.displacementKeywords[index]))
                 {
                     float bound = material.GetFloat(routing.displacementBounds[index]);
                     if (!(bound >= 0.0f) || float.IsInfinity(bound))
@@ -213,7 +237,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
         {
             foreach (LocalKeyword keyword in routing.forwardKeywords)
             {
-                if (material.IsKeywordEnabled(keyword))
+                if (IsEnabled(material, keyword))
                 {
                     return keyword.name;
                 }
@@ -223,7 +247,7 @@ namespace InfinityTech.Rendering.MaterialPipeline
 
         private static bool SubsurfaceEnabled(Material material, ShaderRouting routing)
         {
-            return routing.hasSubsurfaceKeyword && material.IsKeywordEnabled(routing.subsurfaceKeyword);
+            return routing.hasSubsurfaceKeyword && IsEnabled(material, routing.subsurfaceKeyword);
         }
 
         // Validation only: never writes. The route must be one the shader takes, and a keyword that requires the forward
@@ -312,7 +336,8 @@ namespace InfinityTech.Rendering.MaterialPipeline
             string alwaysRenderMotion = displaces ? "true" : material.shader.FindSubshaderTagValue(0, s_AlwaysRenderMotionVectorsTag).name ?? string.Empty;
             if (material.GetTag(s_AlwaysRenderMotionVectorsTag.name, false) != alwaysRenderMotion)
                 material.SetOverrideTag(s_AlwaysRenderMotionVectorsTag.name, displaces ? "true" : "");
-            if (!opaque && material.renderQueue != (int)RenderQueue.Transparent)
+            bool halfResolution = (stage == 1 || stage == 3) && material.renderQueue == HalfResolutionQueue;
+            if (!opaque && !halfResolution && material.renderQueue != (int)RenderQueue.Transparent)
                 material.renderQueue = (int)RenderQueue.Transparent;
             else if (opaque && material.renderQueue >= (int)RenderQueue.Transparent)
                 material.renderQueue = (int)RenderQueue.Geometry;

@@ -280,7 +280,7 @@ pass Unlit
     name "SRPDefaultUnlit";
     lightmode "SRPDefaultUnlit";
     kind unlit;
-    state "ZWrite Off", "Cull [_CullMode|Off]", "Blend SrcAlpha OneMinusSrcAlpha";
+    state "ZWrite Off", "Cull [_CullMode|Off]", "Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha";
     pragmas "multi_compile_instancing";
     stages surface;
     include "Packages/com.infinity.render-pipeline/Shaders/Library/Pass/PassCommon.hlsl";
@@ -295,7 +295,7 @@ pass UnlitT2
     name "RasterTranslucentT2Pass";
     lightmode "RasterTranslucentT2Pass";
     kind unlit;
-    state "ZWrite Off", "Cull [_CullMode|Off]", "Blend SrcAlpha OneMinusSrcAlpha";
+    state "ZWrite Off", "Cull [_CullMode|Off]", "Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha";
     pragmas "multi_compile_instancing", "multi_compile _ INFINITY_WRITE_REACTIVE_MASK";
     define INFINITY_PASS_TRANSLUCENT_STAGE;
     stages surface;

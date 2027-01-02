@@ -266,6 +266,8 @@ float4 _TerrainHeightmapTexture_InfinityView;
 float4 _TerrainHolesTexture_InfinityView;
 float4 _TerrainNormalmapTexture_InfinityView;
 float4 _TranslucentDepthTexture_InfinityView;
+float4 _TranslucentHalfColor_InfinityView;
+float4 _TranslucentHalfDepth_InfinityView;
 float4 _VolumetricFogTexture_InfinityView;
 float4 _VolumetricFogTransmittance_InfinityView;
 float4 rw_new_locks_InfinityView;

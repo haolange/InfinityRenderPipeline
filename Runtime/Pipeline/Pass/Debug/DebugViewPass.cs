@@ -174,6 +174,8 @@ namespace InfinityTech.Rendering.Pipeline
                 {
                     foreach (RGResourceKey input in binding.inputs)
                     {
+                        if (input == InfinityShaderIDs.SidebandBuffer && context.diffuseSourceOnly)
+                            continue;
                         if (m_RGBuilder.scoper.TryQueryTexture(input, out optionalTextureHandle))
                         {
                             found = true;

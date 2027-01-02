@@ -25,6 +25,7 @@ $splice(PassKeywords)
 $splice(GraphKeywords)
 
 // Defines
+$features.graphVFX: #define HAVE_VFX_MODIFICATION
 $Attributes.normalOS: #define ATTRIBUTES_NEED_NORMAL
 $Attributes.tangentOS: #define ATTRIBUTES_NEED_TANGENT
 $Attributes.uv0: #define ATTRIBUTES_NEED_TEXCOORD0
@@ -110,6 +111,13 @@ $splice(GraphPixel)
 
 // --------------------------------------------------
 // Build Graph Inputs
+#ifdef HAVE_VFX_MODIFICATION
+#define VFX_SRP_ATTRIBUTES Attributes
+#define VFX_SRP_VARYINGS Varyings
+#define VFX_SRP_SURFACE_INPUTS SurfaceDescriptionInputs
+#endif
+$features.graphVFX: $include("VFXConfig.template.hlsl")
+
 
 $features.graphVertex:  $include("BuildVertexDescriptionInputs.template.hlsl")
 $features.graphPixel:   $include("BuildSurfaceDescriptionInputs.template.hlsl")
@@ -117,7 +125,38 @@ $features.graphPixel:   $include("BuildSurfaceDescriptionInputs.template.hlsl")
 // --------------------------------------------------
 // Main
 
+#ifdef HAVE_VFX_MODIFICATION
+SurfaceDescriptionInputs ParticleSurfaceInputs(Varyings input)
+{
+    $SurfaceDescriptionInputs.elementToWorld: BuildElementToWorld(input);
+    $SurfaceDescriptionInputs.worldToElement: BuildWorldToElement(input);
+    SurfaceDescriptionInputs output = BuildSurfaceDescriptionInputs(input);
+#if VFX_USE_GRAPH_VALUES
+    uint instanceActiveIndex = asuint(UNITY_ACCESS_INSTANCED_PROP(PerInstance, _InstanceActiveIndex));
+    $splice(VFXLoadGraphValues)
+#endif
+    $splice(VFXSetFragInputs)
+    return output;
+}
+#endif
+
 $splice(PostGraphIncludes)
+
+#ifdef HAVE_VFX_MODIFICATION
+#if NULL_GEOMETRY_INPUT
+PackedVaryings VertVFX(uint vertexID : VERTEXID_SEMANTIC, uint instanceID : INSTANCEID_SEMANTIC)
+{
+    Attributes input = (Attributes)0;
+    input.vertexID = vertexID;
+    input.instanceID = instanceID;
+    return vert(input);
+}
+#else
+PackedVaryings VertVFX(Attributes input) { return vert(input); }
+#endif
+
+
+#endif
 
 ENDHLSL
 }

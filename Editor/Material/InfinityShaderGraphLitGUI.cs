@@ -22,6 +22,7 @@ namespace InfinityTech.Rendering.Editor
             Popup(stage, "Translucent Stage", s_Stages);
             if (stage != null && !stage.hasMixedValue && stage.floatValue == 2)
                 Float(materialEditor, FindProperty("_RefractionStrength", properties, false), "Refraction Strength");
+            InfinityMaterialGUI.DrawTranslucentResolution(materialEditor);
             bool routeChanged = EditorGUI.EndChangeCheck();
 
             EditorGUILayout.Space();

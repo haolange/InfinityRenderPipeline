@@ -111,23 +111,39 @@ namespace InfinityTech.Rendering.RenderGraph
         }
     }
 
+    // Repack references by total edge count. Resource indices can shift as visibility changes.
+    internal struct RGPassRange
+    {
+        internal int count;
+        private int m_Start;
+
+        internal void Reserve(ref int offset)
+        {
+            m_Start = offset;
+            offset += count;
+            count = 0;
+        }
+
+        internal void Append(int[] indices, int passIndex)
+        {
+            indices[m_Start + count++] = passIndex;
+        }
+
+        internal readonly ReadOnlySpan<int> Read(int[] indices) => indices.AsSpan(m_Start, count);
+    }
+
     internal struct RGResourceCompileInfo
     {
         public int refCount;
         public int lastGraphicsUse, lastComputeUse;
         public bool cullClosed;
-        public List<int> consumers;
-        public List<int> producers;
+        public RGPassRange consumers;
+        public RGPassRange producers;
 
         public void Reset()
         {
-            if (producers == null)
-                producers = new List<int>();
-            if (consumers == null)
-                consumers = new List<int>();
-
-            producers.Clear();
-            consumers.Clear();
+            producers = default;
+            consumers = default;
             lastGraphicsUse = lastComputeUse = -1;
             cullClosed = false;
             refCount = 0;
@@ -209,6 +225,7 @@ namespace InfinityTech.Rendering.RenderGraph
         private DynamicArray<RGPassCompileInfo> m_PassCompileInfos;
         private DynamicArray<RGPassCompileInfo> m_TempPassCompileInfos;
         private DynamicArray<RGResourceCompileInfo>[] m_ResourcesCompileInfos;
+        private int[] m_ResourceUsers = Array.Empty<int>();
         private RGRendererListContext m_RendererListRecords = new RGRendererListContext();
 
         private readonly bool m_AsyncComputeSupported;
@@ -554,6 +571,13 @@ namespace InfinityTech.Rendering.RenderGraph
         /// Record renderer list parameters. The native list is created after pass culling, only for a consumed list.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal RGRendererListHandle ImportRendererList(RendererList prepared)
+        {
+            if (!prepared.isValid)
+                throw new System.ArgumentException("Cannot import an invalid renderer list.", nameof(prepared));
+            return m_RendererListRecords.Declare(default, prepared);
+        }
+
         public RGRendererListHandle CreateRendererList(in RendererListParams parameters)
         {
             return m_RendererListRecords.Declare(parameters);

@@ -49,6 +49,7 @@ namespace InfinityTech.Rendering.RenderGraph
         public ShadowDrawingSettings shadowSettings;
         public List<int> consumerPassIndices;
         public ERGRendererListCompileState state;
+        public RendererList prepared;
         public RendererList created;
     }
 
@@ -67,6 +68,8 @@ namespace InfinityTech.Rendering.RenderGraph
 
         public RendererList Create(ref RGRendererListRecord record)
         {
+            if (record.prepared.isValid)
+                return record.prepared;
             if (record.kind == ERGRendererListKind.Shadow)
             {
                 return m_Context.CreateShadowRendererList(ref record.shadowSettings);
@@ -129,7 +132,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 && m_Records[listHandle.index].generation == listHandle.generation;
         }
 
-        public RGRendererListHandle Declare(in RendererListParams parameters)
+        public RGRendererListHandle Declare(in RendererListParams parameters, RendererList prepared = default)
         {
             int index = m_Records.Count;
             int generation = NextRecordGeneration();
@@ -138,6 +141,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 kind = ERGRendererListKind.Renderers,
                 generation = generation,
                 parameters = parameters,
+                prepared = prepared,
                 consumerPassIndices = RentConsumers(),
                 state = ERGRendererListCompileState.Declared,
                 created = RendererList.nullRendererList

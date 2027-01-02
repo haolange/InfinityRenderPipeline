@@ -13,6 +13,12 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal static class CascadeShadowPassUtilityData
     {
+        internal static readonly ProfilingSampler[] CascadeMarkers =
+        {
+            new ProfilingSampler("Cascade0"), new ProfilingSampler("Cascade1"),
+            new ProfilingSampler("Cascade2"), new ProfilingSampler("Cascade3")
+        };
+
         internal static readonly string TextureName = "CascadeShadowMapTexture";
 
         // _ShadowFilterParams of ShadowSampling.hlsl.
@@ -190,7 +196,7 @@ namespace InfinityTech.Rendering.Pipeline
                         {
                             continue;
                         }
-                        ProfilingSampler cascadeMarker = MeshDrawProfiling.SliceSampler(cascade);
+                        ProfilingSampler cascadeMarker = CascadeShadowPassUtilityData.CascadeMarkers[cascade];
                         using (cmdEncoder.Group(cascadeMarker))
                         {
                             Vector4 rect = passData.tileRects[cascade];

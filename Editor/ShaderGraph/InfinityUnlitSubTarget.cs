@@ -21,6 +21,8 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         {
             base.Setup(ref context);
             context.AddAssetDependency(kSourceCodeGuid, AssetCollection.Flags.SourceDependency);
+            if (!context.HasCustomEditorForRenderPipeline(InfinityTarget.kPipelineAssetType) && string.IsNullOrEmpty(target.customEditorGUI))
+                context.AddCustomEditorForRenderPipeline("InfinityTech.Rendering.Editor.InfinityShaderGraphUnlitGUI", InfinityTarget.kPipelineAssetType);
             var subShader = new SubShaderDescriptor
             {
                 pipelineTag = InfinityTarget.kPipelineTag,
@@ -32,7 +34,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
                     InfinityPasses.RasterTranslucentT2UnlitPass(target),
                 }
             };
-            context.AddSubShader(subShader);
+            target.AddSurface(ref context, subShader);
         }
 
         public override void GetFields(ref TargetFieldContext context)

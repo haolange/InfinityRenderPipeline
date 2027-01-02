@@ -13,6 +13,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             FrameSettings reflection = FrameSettings.ReflectionDefaults;
             Assert.IsFalse(reflection.IsEnabled(EFrameSetting.ScreenSpaceReflection));
             Assert.IsFalse(reflection.IsEnabled(EFrameSetting.ContactShadows));
+            Assert.IsFalse(reflection.IsEnabled(EFrameSetting.HalfResolutionTransparency));
             Assert.IsTrue(reflection.IsEnabled(EFrameSetting.ReflectionProbes));
             Assert.IsTrue(reflection.IsEnabled(EFrameSetting.VolumetricFog));
 

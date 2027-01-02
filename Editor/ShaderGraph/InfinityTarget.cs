@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
 using UnityEditor.ShaderGraph;
+using UnityEditor.VFX;
 using UnityEditor.ShaderGraph.Internal;
 using UnityEditor.ShaderGraph.Serialization;
 
@@ -41,12 +42,12 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
     }
 
     /// <summary>
-    /// Shader Graph target of the Infinity Render Pipeline. This code compiles into Unity.ShaderGraph.Editor through the
-    /// asmref next to it (ARCHITECTURE.md §15 Contracts): Target and SubTarget are internal in Shader Graph 17.6.
+    /// Shader Graph target of the Infinity Render Pipeline. This code compiles into Unity.VisualEffectGraph.Editor through the
+    /// local asmref so the VFX code generator can resolve the target and binder in the same assembly.
     /// It references Infinity only by strings, which Tools/StaticCheck/static_check.py verifies: the pipeline asset
     /// type name, package include and template paths, LightMode tags and material GUI class names.
     /// </summary>
-    internal sealed class InfinityTarget : Target
+    internal sealed class InfinityTarget : Target, IMaySupportVFX, IRequireVFXContext
     {
         private static readonly GUID kSourceCodeGuid = new GUID("1a15634840a54fe1b327af47162afd61"); // InfinityTarget.cs
 
@@ -59,7 +60,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         public const string kTemplatePath = kPackagePath + "/Editor/ShaderGraph/Templates/ShaderPass.template";
         public const string kIncludePath = kPackagePath + "/Editor/ShaderGraph/Includes/";
         public static readonly string[] kSharedTemplateDirectories =
-            GenerationUtils.GetDefaultSharedTemplateDirectories().Union(new[] { kPackagePath + "/Editor/ShaderGraph/Templates" }).ToArray();
+            GenerationUtils.GetDefaultSharedTemplateDirectories().Union(new[] { kPackagePath + "/Editor/ShaderGraph/Templates", "Packages/com.unity.visualeffectgraph/Editor/ShaderGraph/Templates" }).ToArray();
 
         private List<SubTarget> m_SubTargets;
         private List<string> m_SubTargetNames;
@@ -124,6 +125,39 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
 
         public override bool WorksWithSRP(RenderPipelineAsset scriptableRenderPipeline) => IsInfinityPipeline(scriptableRenderPipeline);
 
+        private VFXContext m_VFXContext;
+        private VFXTaskCompiledData m_VFXData;
+
+        public bool CanSupportVFX() => activeSubTarget is InfinityLitSubTarget || activeSubTarget is InfinityUnlitSubTarget;
+        public bool SupportsVFX() => CanSupportVFX();
+
+        public void ConfigureContextData(VFXContext context, VFXTaskCompiledData data)
+        {
+            m_VFXContext = context;
+            m_VFXData = data;
+        }
+
+        internal void AddSurface(ref TargetSetupContext context, SubShaderDescriptor descriptor)
+        {
+            bool unlit = activeSubTarget is InfinityUnlitSubTarget;
+            string blend = unlit || translucent ? blendMode.ToString() : "Opaque";
+            descriptor.customTags += $" \"InfinityVFX\" = \"True\" \"InfinityBlend\" = \"{blend}\"";
+            if (m_VFXContext != null)
+            {
+                var selected = new PassCollection();
+                string color = unlit ? "RasterTranslucentT2Pass" : translucent ? $"RasterTranslucent{translucentStage}Pass" : "RasterForwardPass";
+                foreach (var pass in descriptor.passes)
+                {
+                    string mode = pass.descriptor.lightMode;
+                    if (mode == color || mode == "ShadowCaster" || (!unlit && !translucent && (mode == "RasterDepthPass" || mode == "MotionVectors")))
+                        selected.Add(pass.descriptor);
+                }
+                descriptor.passes = selected;
+                descriptor = VFXSubTarget.PostProcessSubShader(descriptor, m_VFXContext, m_VFXData);
+            }
+            context.AddSubShader(descriptor);
+        }
+
         public override void Setup(ref TargetSetupContext context)
         {
             context.AddAssetDependency(kSourceCodeGuid, AssetCollection.Flags.SourceDependency);
@@ -145,6 +179,8 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
 
         public override void GetFields(ref TargetFieldContext context)
         {
+            if (m_VFXContext != null)
+                VFXSubTarget.GetFields(ref context, m_VFXContext);
             context.AddField(Fields.GraphVertex);
             context.AddField(Fields.GraphPixel);
             m_ActiveSubTarget.value.GetFields(ref context);

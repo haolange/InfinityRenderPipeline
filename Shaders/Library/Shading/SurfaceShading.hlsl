@@ -186,9 +186,9 @@ float3 GeometryDiffuseColor(ShadingData shading)
 
 float3 EvaluateEnvironmentDiffuse(ShadingData shading, BakedLighting baked, ScreenSpaceLighting screenSpace)
 {
-    float3 diffuse = ComposeIndirectDiffuse(screenSpace, GeometryDiffuseColor(shading), EnvironmentIrradiance(baked, shading.N), shading.surface.occlusion);
+    float3 diffuse = ComposeIndirectDiffuse(screenSpace, GeometryDiffuseColor(shading), EnvironmentIrradiance(baked, shading.N), shading.surface.occlusion, HasBakedLighting(baked));
 #if defined(_TRANSMISSION)
-    float3 backIrradiance = EnvironmentIrradiance(baked, -shading.N) * shading.surface.occlusion * screenSpace.occlusion;
+    float3 backIrradiance = EnvironmentIrradiance(baked, -shading.N) * shading.surface.occlusion * DiffuseVisibility(screenSpace, HasBakedLighting(baked));
     diffuse += shading.surface.transmissionColor * shading.baseTransmittance * backIrradiance;
 #endif
     return diffuse;

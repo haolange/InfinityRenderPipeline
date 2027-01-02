@@ -132,6 +132,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly SceneColorKeys sceneColor;
         // The geometry draw allocates the sideband because one of its readers records this camera.
         internal readonly bool sideband;
+        internal readonly bool diffuseSourceOnly;
         internal readonly HistoryCache historyCache;
         internal readonly CameraUniform cameraUniform;
         internal readonly CullingResults cullingResults;
@@ -176,7 +177,10 @@ namespace InfinityTech.Rendering.Pipeline
 #else
             sceneColor = new SceneColorKeys(setup.state.features, setup.temporalActive);
 #endif
-            sideband = ResolveSideband(setup.state.features, setup.featureSupport.renderingLayers, scene.lights);
+            bool fullSideband = ResolveSideband(setup.state.features, setup.featureSupport.renderingLayers, scene.lights);
+            diffuseSourceOnly = !fullSideband && (setup.state.features.ShouldRecord(EFrameFeature.GTAO)
+                || setup.state.features.ShouldRecord(EFrameFeature.RTAO));
+            sideband = fullSideband || diffuseSourceOnly;
             historyCache = setup.state.historyCache;
             cameraUniform = setup.state.cameraUniform;
             cullingResults = scene.cullingResults;

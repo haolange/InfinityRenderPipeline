@@ -53,6 +53,7 @@ namespace InfinityTech.Rendering.Editor
         private static bool s_Selected;
         private static EditorWindow s_GameView, s_PreviousFocus;
         private static int s_EventsHash;
+        private static bool s_HasCandidate;
 
         internal static void Start() => Start(null, null, null);
 
@@ -113,6 +114,7 @@ namespace InfinityTech.Rendering.Editor
                 cameraSampler = cameraSampler };
             s_Deadline = EditorApplication.timeSinceStartup + 30;
             s_EventIndex = 0;
+            s_HasCandidate = false;
             s_Selected = false;
             try
             {
@@ -154,7 +156,18 @@ namespace InfinityTech.Rendering.Editor
                 Array events = (Array)RequireMethod("GetFrameEvents").Invoke(null, null);
                 if (s_Evidence.events.Count == 0)
                 {
-                    s_EventsHash = (int)s_Utility.GetProperty("eventsHash", Static).GetValue(null);
+                    // Pausing a maximized Game view can restore the dock and resize the render targets.
+                    // Start only after the same tree survived a repaint. Never rebase a partial capture.
+                    int hash = (int)s_Utility.GetProperty("eventsHash", Static).GetValue(null);
+                    if (!s_HasCandidate || s_EventsHash != hash)
+                    {
+                        if (EditorApplication.timeSinceStartup > s_Deadline)
+                            throw new TimeoutException("Frame Debugger did not produce a stable event tree.");
+                        s_HasCandidate = true;
+                        s_EventsHash = hash;
+                        Repaint();
+                        return;
+                    }
                     s_Evidence.nativeCount = count;
                     s_Evidence.eventCount = events.Length;
                     bool targetFound = false;

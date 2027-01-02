@@ -16,6 +16,14 @@ Lit graphs have the passes of `InfinityPipeline/Surface`: depth, GBuffer, emissi
 
 Unlit draws in translucent stage T2. Decal graphs project through the box: Base Color, Normal, Metallic, Roughness, Occlusion and Alpha. The material's Target (the decal inspector) selects the DBuffer pass or the GBuffer blend; Replace Normal clip-replaces the GBuffer sample. Assign the material to a Decal Component in Drawn mode: a clustered decal takes its look from an `InfinityPipeline/Decal` material only.
 
+## VFX Graph
+
+在粒子 Output 的 Inspector 里选择 Lighting、Stage 和 Half Resolution。Lit 复用管线表面光照，Unlit 直接输出粒子颜色。T0 参与雾和折射背景，T2 在折射之后合成。软粒子读取不透明深度。细线与高频纹理宜用 Full。
+
+原生 Full 透明粒子的 Sorting Priority 从 −50 到 50，对应队列 3000 到 3100。Half 固定在 5000。
+
+使用 Shader Graph Output 时选 Infinity Lit 或 Unlit 图，渲染阶段和混合由图决定。Decal 不作为粒子 Output。验证时看 Frame Debugger 的 “VFX.ParticleSystem.RenderQuadIndirect”，只出现 `VFX.Update` 不代表有实际绘制。
+
 ## Limits
 
 Scene Depth is available in decal graphs only. Scene Color is available in T1 only. The Fog node returns no fog. Motion vectors assume rigid object motion. Vertex animation in the graph does not reach the previous position.

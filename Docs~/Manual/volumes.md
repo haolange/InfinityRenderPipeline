@@ -44,4 +44,4 @@ The gathered light carries physical multi-bounce feedback from the accepted prev
 
 ## Ambient and specular occlusion
 
-**Screen Space Ambient Occlusion** 与 **Ray Traced Ambient Occlusion** 共用降噪，分别用地平线与射线估计可见性。Intensity 同时控制环境漫反射与镜面遮蔽，GTAO Power 只控制漫反射。通过 Rendering Debugger 的 AO 和 Specular Visibility 查看两项结果。白色表示可见，黑色表示遮挡。SO 统一衰减由天空、探针、Raster Reflection Volume 和 SSR 合成的间接镜面光。SSGI 命中的光照保持原值。
+**Screen Space Ambient Occlusion** 与 **Ray Traced Ambient Occlusion** 共用降噪，分别用地平线与射线估计可见性。Intensity 控制 Sky 漫反射回退与镜面遮蔽，GTAO Power 只控制前者。Lightmap、GI Field、APV、LPPV 和 Light Probes 不再乘屏幕 AO。材质 AO 与解析遮蔽仍独立生效。通过 Rendering Debugger 的 AO 和 Specular Visibility 查看两项结果。白色表示可见，黑色表示遮挡。SO 统一衰减由天空、探针、Raster Reflection Volume 和 SSR 合成的间接镜面光。SSGI 命中的光照保持原值。

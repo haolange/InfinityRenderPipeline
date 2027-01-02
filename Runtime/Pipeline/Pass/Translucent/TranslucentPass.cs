@@ -11,6 +11,9 @@ namespace InfinityTech.Rendering.Pipeline
 {
     internal static class TranslucentPassUtilityData
     {
+        internal static readonly int HalfDepthID = Shader.PropertyToID("_TranslucentHalfDepth");
+        internal static readonly int HalfColorID = Shader.PropertyToID("_TranslucentHalfColor");
+        internal static readonly int PixelScaleID = Shader.PropertyToID("_TranslucentPixelScale");
         internal static readonly GlobalKeyword ReactiveKeyword = GlobalKeyword.Create("INFINITY_WRITE_REACTIVE_MASK");
         internal static readonly string DepthTextureName = "TranslucentDepthTexture";
         internal static readonly GlobalKeyword VolumetricFogKeyword = GlobalKeyword.Create("_VOLUMETRIC_FOG");
@@ -20,15 +23,17 @@ namespace InfinityTech.Rendering.Pipeline
 
     internal sealed class TranslucentPass
     {
+        private readonly InfinityRenderPipelineResources m_Resources;
         private readonly RGBuilder m_RGBuilder;
         private readonly GlobalIlluminationModule m_GlobalIllumination;
         private readonly InfinityRenderPipelineAsset.Settings m_Settings;
         private readonly MeshPassId m_TranslucentDepthMeshPass, m_TranslucentT0MeshPass, m_TranslucentT1MeshPass, m_TranslucentT2MeshPass;
 
-        internal TranslucentPass(RGBuilder graph, in InfinityRenderPipelineAsset.Settings settings, MeshPassId translucentDepthMeshPass,
+        internal TranslucentPass(RGBuilder graph, InfinityRenderPipelineResources resources, in InfinityRenderPipelineAsset.Settings settings, MeshPassId translucentDepthMeshPass,
             MeshPassId translucentT0MeshPass, MeshPassId translucentT1MeshPass, MeshPassId translucentT2MeshPass, GlobalIlluminationModule globalIllumination)
         {
             m_GlobalIllumination = globalIllumination;
+            m_Resources = resources;
             m_RGBuilder = graph;
             m_Settings = settings;
             m_TranslucentDepthMeshPass = translucentDepthMeshPass;
@@ -47,6 +52,8 @@ namespace InfinityTech.Rendering.Pipeline
         {
             public RGMeshDrawListHandle meshDrawListHandle;
             public RGRendererListHandle rendererListHandle;
+            public bool halfResolution;
+            public RGTextureHandle sceneDepthHandle;
             public bool writeReactive;
             public bool bindFog;
             public bool bindAerial;
@@ -74,7 +81,7 @@ namespace InfinityTech.Rendering.Pipeline
             RGTextureHandle translucentDepthTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.TranslucentDepthBuffer, translucentDepthDsc);
 
             RGRendererListHandle depthRendererListHandle = m_RGBuilder.CreateRendererList(CameraRendererLists.Create(context.cullingResults, context.camera, InfinityPassIDs.RasterTranslucentDepthPass,
-                InfinityRenderQueue.k_RenderQueue_AllTransparent, SortingCriteria.QuantizedFrontToBack, PerObjectData.None, m_Settings.enableInstanceBatch));
+                new RenderQueueRange(InfinityMeshPasses.TranslucentQueueMin, InfinityMeshPasses.TranslucentQueueMax), SortingCriteria.QuantizedFrontToBack, PerObjectData.None, m_Settings.enableInstanceBatch));
 
             {
                 RGRasterPassHandle<TranslucentDepthPassData> passHandle = m_RGBuilder.AddRasterPass<TranslucentDepthPassData>(PipelineProfiles.Get(CustomSamplerId.RasterTranslucentDepth));
@@ -93,30 +100,127 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
+        // These attachments belong to this camera recording. Reusing color introduces the WAR edge
+        // from T0 resolve to T2 clear and prevents the scheduler from keeping two half colors alive.
+        private RGTextureHandle m_HalfDepthHandle;
+        private RGTextureHandle m_HalfColorHandle;
+        private readonly HalfResolutionLists m_HalfResolutionLists = new HalfResolutionLists();
+
+        internal void Prepare(in ViewContext context)
+        {
+            m_HalfDepthHandle = default;
+            m_HalfColorHandle = default;
+            m_HalfResolutionLists.Prepare(context, m_Settings.enableInstanceBatch);
+        }
+
         internal void RasterTranslucentT0(in ViewContext context, in RGMeshViewHandle viewHandle)
         {
-            RasterTranslucentColor(context, viewHandle, m_TranslucentT0MeshPass, InfinityPassIDs.RasterTranslucentT0Pass, CustomSamplerId.RasterTranslucentT0, bindFog: true, bindPyramid: false);
+            RenderColor(context, viewHandle, m_TranslucentT0MeshPass, InfinityPassIDs.RasterTranslucentT0Pass, CustomSamplerId.RasterTranslucentT0, bindFog: true, bindPyramid: false);
+            RenderLowResolutionGroup(context, viewHandle, InfinityPassIDs.RasterTranslucentT0Pass, bindFog: true);
         }
 
         internal void RasterTranslucentT1(in ViewContext context, in RGMeshViewHandle viewHandle)
         {
-            RasterTranslucentColor(context, viewHandle, m_TranslucentT1MeshPass, InfinityPassIDs.RasterTranslucentT1Pass, CustomSamplerId.RasterTranslucentT1, bindFog: false, bindPyramid: true);
+            RenderColor(context, viewHandle, m_TranslucentT1MeshPass, InfinityPassIDs.RasterTranslucentT1Pass, CustomSamplerId.RasterTranslucentT1, bindFog: false, bindPyramid: true);
         }
 
         internal void RasterTranslucentT2(in ViewContext context, in RGMeshViewHandle viewHandle)
         {
-            RasterTranslucentColor(context, viewHandle, m_TranslucentT2MeshPass, InfinityPassIDs.RasterTranslucentT2Pass, CustomSamplerId.RasterTranslucentT2, bindFog: false, bindPyramid: false);
+            RenderColor(context, viewHandle, m_TranslucentT2MeshPass, InfinityPassIDs.RasterTranslucentT2Pass, CustomSamplerId.RasterTranslucentT2, bindFog: false, bindPyramid: false);
+            RenderLowResolutionGroup(context, viewHandle, InfinityPassIDs.RasterTranslucentT2Pass, bindFog: false);
         }
 
-        // MeshComponent content is drawn back to front before the native renderer list in the same pass. The two lists are
-        // sorted separately: there is no distance order between MeshComponent and native translucent renderers.
-        private void RasterTranslucentColor(in ViewContext context, in RGMeshViewHandle viewHandle, MeshPassId meshPass, ShaderTagId lightMode,
-            CustomSamplerId samplerId, bool bindFog, bool bindPyramid)
+        internal const PerObjectData LightingData = PerObjectData.Lightmaps | PerObjectData.LightProbe | PerObjectData.ShadowMask
+            | PerObjectData.OcclusionProbe | PerObjectData.LightProbeProxyVolume | PerObjectData.OcclusionProbeProxyVolume;
+
+        private void RenderLowResolutionGroup(in ViewContext context, in RGMeshViewHandle viewHandle, ShaderTagId lightMode, bool bindFog)
         {
+            MeshPassId lowPass = bindFog ? InfinityMeshPasses.TranslucentHalfT0 : InfinityMeshPasses.TranslucentHalfT2;
+            RendererList native = m_HalfResolutionLists.Get(context, bindFog);
+            if (!native.isValid && context.meshes.GetPassCache(lowPass).memberEntityCount == 0)
+                return;
+
+            bool half = context.frameSettings.IsEnabled(EFrameSetting.HalfResolutionTransparency);
+            if (half && !m_HalfDepthHandle.IsValid())
+            {
+                var size = context.dimensions.internalSize;
+                int width = (size.x + 1) / 2;
+                int height = (size.y + 1) / 2;
+                var descriptor = new TextureDescriptor(width, height, ETextureSizingDomain.Internal, 2)
+                {
+                    name = "TranslucentHalfDepth",
+                    dimension = TextureDimension.Tex2D,
+                    depthStencilFormat = GraphicsFormat.D16_UNorm,
+                    colorFormat = GraphicsFormat.None
+                };
+                m_HalfDepthHandle = m_RGBuilder.CreateTexture(descriptor);
+                RecordReconstruction(context, m_HalfDepthHandle, default, CustomSamplerId.RasterTranslucentHalfDepth);
+                descriptor.name = "TranslucentHalfColor";
+                descriptor.depthStencilFormat = GraphicsFormat.None;
+                descriptor.colorFormat = GraphicsFormat.R16G16B16A16_SFloat;
+                descriptor.clearColor = Color.clear;
+                m_HalfColorHandle = m_RGBuilder.CreateTexture(descriptor);
+            }
+            RenderColor(context, viewHandle, lowPass, lightMode,
+                half ? (bindFog ? CustomSamplerId.RasterTranslucentHalfT0 : CustomSamplerId.RasterTranslucentHalfT2)
+                     : (bindFog ? CustomSamplerId.RasterTranslucentT0 : CustomSamplerId.RasterTranslucentT2), bindFog, false,
+                native.isValid ? m_RGBuilder.ImportRendererList(native) : default, m_HalfColorHandle, m_HalfDepthHandle);
+            if (half)
+                RecordReconstruction(context, m_HalfDepthHandle, m_HalfColorHandle, bindFog ? CustomSamplerId.RasterTranslucentResolveT0 : CustomSamplerId.RasterTranslucentResolveT2);
+        }
+
+        private struct ReconstructionData
+        {
+            internal RGTextureHandle depthHandle, halfDepthHandle, colorHandle;
+            internal int pass;
+            internal bool reactive;
+        }
+
+        private void RecordReconstruction(in ViewContext context, RGTextureHandle halfDepthHandle, RGTextureHandle colorHandle, CustomSamplerId id)
+        {
+            var pass = m_RGBuilder.AddRasterPass<ReconstructionData>(PipelineProfiles.Get(id));
+            ref var data = ref pass.GetPassData();
+            data = default;
+            data.depthHandle = pass.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer));
+            data.reactive = colorHandle.IsValid() && context.temporalRequirements.requiresReactiveMask;
+            if (colorHandle.IsValid())
+            {
+                data.pass = m_Resources.blitPasses.translucentResolve;
+                data.halfDepthHandle = pass.ReadTexture(halfDepthHandle);
+                data.colorHandle = pass.ReadTexture(colorHandle);
+                pass.SetColorAttachment(m_RGBuilder.scoper.QueryTexture(context.sceneColor.fogged), 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+                if (data.reactive)
+                {
+                    pass.SetColorAttachment(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.ReactiveMaskBuffer), 1, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+                    pass.SetDepthStencilAttachment(data.depthHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+                }
+            }
+            else
+            {
+                data.pass = m_Resources.blitPasses.translucentHalfDepth;
+                pass.SetDepthStencilAttachment(halfDepthHandle, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, EDepthAccess.Write);
+            }
+            pass.SetExecuteFunc((in ReconstructionData input, in RGRasterEncoder commands) =>
+            {
+                commands.SetGlobalTexture(PassShaderIDs.InfinitySourceDepth, input.depthHandle);
+                if (input.colorHandle.IsValid())
+                {
+                    commands.SetKeyword(TranslucentPassUtilityData.ReactiveKeyword, input.reactive);
+                    commands.SetGlobalTexture(TranslucentPassUtilityData.HalfDepthID, input.halfDepthHandle);
+                    commands.SetGlobalTexture(TranslucentPassUtilityData.HalfColorID, input.colorHandle);
+                }
+                commands.DrawProcedural(Matrix4x4.identity, GraphicsUtility.BlitMaterial, input.pass, MeshTopology.Triangles, 3);
+            });
+        }
+
+        private void RenderColor(in ViewContext context, in RGMeshViewHandle viewHandle, MeshPassId meshPass, ShaderTagId lightMode,
+            CustomSamplerId samplerId, bool bindFog, bool bindPyramid, RGRendererListHandle preparedHandle = default, RGTextureHandle colorHandle = default, RGTextureHandle depthHandle = default)
+        {
+            bool half = colorHandle.IsValid();
             RGMeshDrawListHandle meshDrawListHandle = m_RGBuilder.CreateMeshDrawList(viewHandle, meshPass);
             RGTextureHandle sceneColorHandle = m_RGBuilder.scoper.QueryTexture(context.sceneColor.fogged);
             RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
-            bool writeReactive = context.temporalRequirements.requiresReactiveMask;
+            bool writeReactive = !half && context.temporalRequirements.requiresReactiveMask;
             bool initializeReactive = false;
             RGTextureHandle reactiveMaskHandle = default;
             if (writeReactive && !m_RGBuilder.scoper.TryQueryTexture(InfinityShaderIDs.ReactiveMaskBuffer, out reactiveMaskHandle))
@@ -131,7 +235,7 @@ namespace InfinityTech.Rendering.Pipeline
                 reactiveMaskHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.ReactiveMaskBuffer, descriptor);
                 initializeReactive = true;
             }
-            bool writeMotion = context.features.ShouldRecord(EFrameFeature.Motion);
+            bool writeMotion = !half && context.features.ShouldRecord(EFrameFeature.Motion);
             RGTextureHandle motionTextureHandle = writeMotion ? m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.MotionBuffer) : default;
 
             bool hasFog = bindFog && context.features.ShouldRecord(EFrameFeature.VolumetricFog);
@@ -149,33 +253,34 @@ namespace InfinityTech.Rendering.Pipeline
             float aerialDistance = context.atmosphere.aerialPerspectiveDistance;
 
             // Lit translucent surfaces read the renderer's baked lighting like forward opaque ones.
-            PerObjectData perObjectData = PerObjectData.Lightmaps | PerObjectData.LightProbe | PerObjectData.OcclusionProbe | PerObjectData.ShadowMask
-                | PerObjectData.LightProbeProxyVolume | PerObjectData.OcclusionProbeProxyVolume;
-            if (writeMotion)
+            RGRendererListHandle rendererListHandle = preparedHandle;
+            if (meshPass.index == m_TranslucentT0MeshPass.index || meshPass.index == m_TranslucentT1MeshPass.index || meshPass.index == m_TranslucentT2MeshPass.index)
             {
-                perObjectData |= PerObjectData.MotionVectors;
+                PerObjectData perObjectData = LightingData;
+                if (writeMotion)
+                    perObjectData |= PerObjectData.MotionVectors;
+                var parameters = samplerId == CustomSamplerId.RasterTranslucentT2
+                    ? CameraRendererLists.CreateWithUnlit(context.cullingResults, context.camera, lightMode, InfinityRenderQueue.k_RenderQueue_AllTransparent,
+                        SortingCriteria.CommonTransparent, perObjectData, m_Settings.enableInstanceBatch)
+                    : CameraRendererLists.Create(context.cullingResults, context.camera, lightMode, InfinityRenderQueue.k_RenderQueue_AllTransparent,
+                        SortingCriteria.CommonTransparent, perObjectData, m_Settings.enableInstanceBatch);
+                rendererListHandle = m_RGBuilder.CreateRendererList(parameters);
             }
-            // T2 also draws materials that only have Unity's unlit pass.
-            RendererListParams listParameters = samplerId == CustomSamplerId.RasterTranslucentT2
-                ? CameraRendererLists.CreateWithUnlit(context.cullingResults, context.camera, lightMode, InfinityRenderQueue.k_RenderQueue_AllTransparent,
-                    SortingCriteria.CommonTransparent, perObjectData, m_Settings.enableInstanceBatch)
-                : CameraRendererLists.Create(context.cullingResults, context.camera, lightMode, InfinityRenderQueue.k_RenderQueue_AllTransparent,
-                    SortingCriteria.CommonTransparent, perObjectData, m_Settings.enableInstanceBatch);
-            RGRendererListHandle rendererListHandle = m_RGBuilder.CreateRendererList(listParameters);
-
             {
                 RGRasterPassHandle<TranslucentColorPassData> passHandle = m_RGBuilder.AddRasterPass<TranslucentColorPassData>(PipelineProfiles.Get(samplerId));
                 passHandle.EnablePassCulling(false);
-                passHandle.SetColorAttachment(sceneColorHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+                passHandle.SetColorAttachment(half ? colorHandle : sceneColorHandle, 0, half ? RenderBufferLoadAction.Clear : RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                 if (writeReactive)
                     passHandle.SetColorAttachment(reactiveMaskHandle, 1, initializeReactive ? RenderBufferLoadAction.Clear : RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
                 if (writeMotion)
                     passHandle.SetColorAttachment(motionTextureHandle, writeReactive ? 2 : 1, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
-                passHandle.SetDepthStencilAttachment(depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
+                passHandle.SetDepthStencilAttachment(half ? depthHandle : depthTextureHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.ReadOnly);
 
                 ref TranslucentColorPassData passData = ref passHandle.GetPassData();
                 passData.meshDrawListHandle = passHandle.UseMeshDrawList(meshDrawListHandle);
-                passData.rendererListHandle = passHandle.UseRendererList(rendererListHandle);
+                passData.halfResolution = half;
+                passData.sceneDepthHandle = passHandle.ReadTexture(depthTextureHandle);
+                passData.rendererListHandle = rendererListHandle.IsValid ? passHandle.UseRendererList(rendererListHandle) : default;
                 passData.writeReactive = writeReactive;
                 passData.bindFog = hasFog;
                 passData.bindAerial = hasAerial;
@@ -203,6 +308,8 @@ namespace InfinityTech.Rendering.Pipeline
 
                 passHandle.SetExecuteFunc((in TranslucentColorPassData passData, in RGRasterEncoder cmdEncoder) =>
                 {
+                    cmdEncoder.SetGlobalTexture(InfinityShaderIDs.DepthBuffer, passData.sceneDepthHandle);
+                    cmdEncoder.SetGlobalFloat(TranslucentPassUtilityData.PixelScaleID, passData.halfResolution ? 2 : 1);
                     cmdEncoder.SetKeyword(TranslucentPassUtilityData.ReactiveKeyword, passData.writeReactive);
                     cmdEncoder.SetKeyword(TranslucentPassUtilityData.VolumetricFogKeyword, passData.bindFog);
                     cmdEncoder.SetKeyword(TranslucentPassUtilityData.AerialKeyword, passData.bindAerial);
@@ -226,7 +333,10 @@ namespace InfinityTech.Rendering.Pipeline
                     cmdEncoder.SetGlobalTexture(InfinityShaderIDs.TranslucentDepthBuffer, passData.translucentDepthHandle);
                     passData.lighting.BindGlobal(cmdEncoder);
                     cmdEncoder.SubmitMeshDrawList(passData.meshDrawListHandle);
-                    cmdEncoder.DrawRendererList(passData.rendererListHandle);
+                    if (passData.rendererListHandle.IsValid)
+                        cmdEncoder.DrawRendererList(passData.rendererListHandle);
+                    if (passData.halfResolution)
+                        cmdEncoder.SetGlobalFloat(TranslucentPassUtilityData.PixelScaleID, 1);
                 });
             }
         }

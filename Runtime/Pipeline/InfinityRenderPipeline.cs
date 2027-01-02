@@ -118,7 +118,7 @@ namespace InfinityTech.Rendering.Pipeline
                 m_ForwardPass = new ForwardPass(graph, settings, InfinityMeshPasses.Forward, renderContext.sceneWorld.globalIllumination);
                 m_SubsurfacePass = new SubsurfacePass(graph, resources, settings);
                 m_AtmosphericSkyFogPass = new AtmosphericSkyFogPass(graph, resources);
-                m_TranslucentPass = new TranslucentPass(graph, settings, InfinityMeshPasses.TranslucentDepth,
+                m_TranslucentPass = new TranslucentPass(graph, resources, settings, InfinityMeshPasses.TranslucentDepth,
                     InfinityMeshPasses.TranslucentT0, InfinityMeshPasses.TranslucentT1, InfinityMeshPasses.TranslucentT2, renderContext.sceneWorld.globalIllumination);
                 m_VolumetricCloudPass = new VolumetricCloudPass(graph, resources);
                 m_VolumetricFogPass = new VolumetricFogPass(graph, resources);
@@ -198,6 +198,7 @@ namespace InfinityTech.Rendering.Pipeline
         // The camera's pass list in submission order. Each record call has its own CPU marker.
         private protected override void RecordCamera(in ViewContext context, CommandBuffer cmdBuffer)
         {
+            m_TranslucentPass.Prepare(context);
             // PHASE 0: frame-constant async. Zero RG-resource inputs; submit first
             // so the whole geometry raster window can overlap them.
             using (PipelineCpuMarkers.s_RecordUploadLightData.Auto())

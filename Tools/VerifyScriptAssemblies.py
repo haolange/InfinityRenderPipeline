@@ -29,7 +29,10 @@ def main(project, package, live=False):
     for root, dirs, files in os.walk(package):
         dirs[:] = [d for d in dirs if not skipped(d)]
         for name in files:
-            if name.endswith('.asmdef'):
+            if name.endswith('.asmref'):
+                with open(os.path.join(root, name), encoding='utf-8-sig') as handle:
+                    owners[root] = json.load(handle)['reference']
+            elif name.endswith('.asmdef'):
                 with open(os.path.join(root, name), encoding='utf-8-sig') as handle:
                     owners[root] = json.load(handle)['name']
     newest = {}
@@ -42,7 +45,7 @@ def main(project, package, live=False):
             continue
         assembly = owners[owner]
         for name in files:
-            if name.endswith('.cs') or name == 'Unity.RenderPipelines.Infinity.Cli.Editor.asmdef':
+            if name.endswith(('.cs', '.asmref')) or name == 'Unity.RenderPipelines.Infinity.Cli.Editor.asmdef':
                 newest[assembly] = max(newest.get(assembly, 0.0), os.path.getmtime(os.path.join(root, name)))
     stale = []
     for assembly, source_time in sorted(newest.items()):

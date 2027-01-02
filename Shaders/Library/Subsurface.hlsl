@@ -58,7 +58,8 @@ SubsurfaceTap LoadSubsurfaceTap(uint2 pixel)
 // The diffuse a subsurface pixel holds: Scene Color scaled by its diffuse share.
 float3 ExtractSubsurfaceIrradiance(uint2 pixel)
 {
-    return SRV_LightingTexture[pixel].rgb * UnpackSideband(SRV_Sideband[pixel]).DiffuseRatio;
+    SidebandData neighbor = UnpackSideband(SRV_Sideband[pixel]);
+    return SRV_LightingTexture[pixel].rgb * (neighbor.Profile != 0 ? neighbor.DiffuseRatio : 0);
 }
 
 // Source color and alpha for Blend One SrcAlpha over Scene Color. (0, 1) keeps the pixel: a profile outside the asset's list,

@@ -115,6 +115,11 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
         UploadCameraPreamble,
         UploadFramePreamble,
+        RasterTranslucentHalfDepth,
+        RasterTranslucentHalfT0,
+        RasterTranslucentHalfT2,
+        RasterTranslucentResolveT0,
+        RasterTranslucentResolveT2,
         Max,
     }
 
@@ -125,7 +130,6 @@ namespace InfinityTech.Rendering.Pipeline
         AmbientOcclusion,
         DirectDecals,
         DecalAtlas,
-        LocalShadows,
         SubsurfaceScattering,
         TemporalReconstruction,
         PostProcessing,
@@ -277,6 +281,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal const int OpaqueQueueMax = 2999;
         internal const int TranslucentQueueMin = 3000;
         internal const int TranslucentQueueMax = 5000;
+        internal const int HalfQueue = MaterialPipeline.MaterialRouteUtility.HalfResolutionQueue;
 
         internal static readonly MeshPassDesc[] all =
         {
@@ -286,18 +291,24 @@ namespace InfinityTech.Rendering.Pipeline
             new MeshPassDesc("MotionVectors", "Motion", 0, OpaqueQueueMax, EMeshEntityFlags.ObjectMotion, requirePreviousTransforms: true),
             new MeshPassDesc("RasterShadowPass", "Shadow", 0, OpaqueQueueMax, EMeshEntityFlags.CastShadow),
             new MeshPassDesc("RasterTranslucentDepthPass", "TranslucentDepth", TranslucentQueueMin, TranslucentQueueMax),
-            new MeshPassDesc("RasterTranslucentT0Pass", "TranslucentT0", TranslucentQueueMin, TranslucentQueueMax,
+            new MeshPassDesc("RasterTranslucentT0Pass", "TranslucentT0", TranslucentQueueMin, HalfQueue - 1,
                 requirePreviousTransforms: true, sortKey: EMeshSortKey.TranslucentColor),
             new MeshPassDesc("RasterTranslucentT1Pass", "TranslucentT1", TranslucentQueueMin, TranslucentQueueMax,
                 requirePreviousTransforms: true, sortKey: EMeshSortKey.TranslucentColor),
-            new MeshPassDesc("RasterTranslucentT2Pass", "TranslucentT2", TranslucentQueueMin, TranslucentQueueMax,
+            new MeshPassDesc("RasterTranslucentT2Pass", "TranslucentT2", TranslucentQueueMin, HalfQueue - 1,
                 requirePreviousTransforms: true, sortKey: EMeshSortKey.TranslucentColor),
             new MeshPassDesc("RasterEmissivePass", "Emissive", 0, OpaqueQueueMax),
             // Global illumination's occluders of light visibility (the ShadowMap producer): the shadow pass of the entities
             // that affect indirect lighting and cast shadows, the same set the ray tracing scene masks as occluders.
             new MeshPassDesc("RasterShadowPass", "GlobalIlluminationOccluder", 0, OpaqueQueueMax, EMeshEntityFlags.CastShadow | EMeshEntityFlags.AffectIndirect),
+            new MeshPassDesc("RasterTranslucentT0Pass", "TranslucentHalfT0", HalfQueue, HalfQueue,
+                requirePreviousTransforms: true, sortKey: EMeshSortKey.TranslucentColor),
+            new MeshPassDesc("RasterTranslucentT2Pass", "TranslucentHalfT2", HalfQueue, HalfQueue,
+                requirePreviousTransforms: true, sortKey: EMeshSortKey.TranslucentColor),
         };
 
+        internal static readonly MeshPassId TranslucentHalfT0 = new MeshPassId(11);
+        internal static readonly MeshPassId TranslucentHalfT2 = new MeshPassId(12);
         internal static readonly MeshPassId Depth = new MeshPassId(0);
         internal static readonly MeshPassId GBuffer = new MeshPassId(1);
         internal static readonly MeshPassId Emissive = new MeshPassId(9);

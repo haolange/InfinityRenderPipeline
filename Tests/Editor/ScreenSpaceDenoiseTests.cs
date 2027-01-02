@@ -52,7 +52,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         public void IndirectComposition_ShadesDiffuseAndSpecularOnce()
         {
             string source = ReadPackageFile("Shaders/Library/Lighting/ScreenSpaceLighting.hlsl");
-            AssertOccludedOnceBefore(source, "diffuseColor * irradiance * materialOcclusion * screenSpace.occlusion;",
+            AssertOccludedOnceBefore(source, "diffuseColor * irradiance * materialOcclusion * DiffuseVisibility(screenSpace, hasBakedLighting);",
                 "indirect * (1 - saturate(screenSpace.indirectDiffuse.a))");
             string compose = source.Substring(source.IndexOf("float3 ComposeEnvironmentSpecular", StringComparison.Ordinal));
             Assert.AreEqual(1, Regex.Matches(compose, @"screenSpace\.specularVisibility").Count);
@@ -61,7 +61,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             // Deferred shading keeps the geometry draw's indirect diffuse through the blend factor: the same occlusion and
             // SSGI confidence, applied once.
             string deferred = ReadPackageFile("Shaders/Pass/Lighting/DeferredShading.shader");
-            StringAssert.Contains("float alpha = screenSpace.occlusion * (1.0 - saturate(screenSpace.indirectDiffuse.a));", deferred);
+            StringAssert.Contains("float alpha = DiffuseVisibility(screenSpace, hasBakedLighting) * (1.0 - saturate(screenSpace.indirectDiffuse.a));", deferred);
             StringAssert.Contains("EvaluateEnvironmentSpecular(shading,", deferred);
             string forward = ReadPackageFile("Shaders/Library/Pass/ForwardShading.hlsl");
             StringAssert.Contains("EvaluateEnvironmentDiffuse(shading, baked, screenSpace)", forward);

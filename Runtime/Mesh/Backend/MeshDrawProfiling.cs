@@ -33,19 +33,6 @@ namespace InfinityTech.Rendering.MeshPipeline
         private static readonly ProfilingSampler s_RenderLoopDrawDirect = new ProfilingSampler("RenderLoop.DrawMeshDirect");
         private static readonly ProfilingSampler s_RenderLoopDrawIndirect = new ProfilingSampler("RenderLoop.DrawMeshIndirect");
 
-        private static readonly List<ProfilingSampler> s_Slices = new List<ProfilingSampler>(8);
-
-        internal static ProfilingSampler SliceSampler(int index)
-        {
-            if (index < 0)
-                throw new System.ArgumentOutOfRangeException(nameof(index), index, "Slice marker index is out of range.");
-            while (s_Slices.Count <= index)
-            {
-                s_Slices.Add(null);
-            }
-            return s_Slices[index] ?? (s_Slices[index] = new ProfilingSampler("Slice" + index));
-        }
-
         // A pass cache resolves its sampler and CPU markers once, named by its pass token.
         internal static ProfilingSampler PassSampler(in MeshPassDesc desc) => new ProfilingSampler(desc.token);
         internal static ProfilerMarker CpuMarker(string stage, in MeshPassDesc desc) => new ProfilerMarker("MeshCPU." + stage + "." + desc.token);

@@ -18,6 +18,7 @@
 // T1 samples the refracted scene from the color pyramid (_REFRACTION_PYRAMID). T0 and T2 have no pyramid: the scene
 // behind shows through the blend untinted, a = coverage * (1 - T * interface). T0 also applies volumetric fog and aerial
 // perspective in front of the surface (ApplyT0Fog).
+#include "../TranslucentCoordinates.hlsl"
 struct TranslucentFragmentOutput
 {
     float4 color : SV_Target0;
@@ -30,6 +31,8 @@ struct TranslucentFragmentOutput
 // currentPositionCS and previousPositionCS are the unjittered clip positions of the motion target.
 TranslucentFragmentOutput ShadeTranslucent(SurfaceGeometry geometry, SurfaceData surface, float4 currentPositionCS, float4 previousPositionCS)
 {
+    geometry.positionCS.xy = TranslucentScreenPosition(geometry.positionCS.xy);
+    geometry.positionSS = min((uint2)geometry.positionCS.xy, (uint2)_ScreenParams.xy - 1);
     ShadingData shading = PrepareShading(surface, geometry.viewWS);
 
     BakedLighting baked = FetchBakedLighting(geometry.lightmapUV, geometry.positionWS, surface.normalWS, geometry.viewWS, geometry.positionCS.xy, geometry.renderingLayer);

@@ -189,6 +189,8 @@ namespace InfinityTech.Rendering.GPUResource
             }
         }
 
+        internal TextureHandle GetCommittedTexture(int id) => m_Textures[id].committedHandle;
+
         public void CommitFrame()
         {
             foreach (TextureSlot slot in m_Textures.Values)

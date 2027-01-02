@@ -19,6 +19,7 @@ namespace InfinityTech.Rendering.Pipeline
         ReflectionProbes,
         LightCookies,
         AnalyticShadow,
+        HalfResolutionTransparency,
     }
 
     public enum EFrameSettingSource
@@ -46,6 +47,7 @@ namespace InfinityTech.Rendering.Pipeline
                 FrameSettings settings = default;
                 settings.SetEnabled(EFrameSetting.AmbientOcclusion, false);
                 settings.SetEnabled(EFrameSetting.RayTracedAmbientOcclusion, false);
+                settings.SetEnabled(EFrameSetting.HalfResolutionTransparency, false);
                 settings.SetEnabled(EFrameSetting.ContactShadows, false);
                 settings.SetEnabled(EFrameSetting.ScreenSpaceReflection, false);
                 settings.SetEnabled(EFrameSetting.ScreenSpaceGlobalIllumination, false);
@@ -61,6 +63,7 @@ namespace InfinityTech.Rendering.Pipeline
                 settings.SetEnabled(EFrameSetting.Decals, false);
                 settings.SetEnabled(EFrameSetting.AmbientOcclusion, false);
                 settings.SetEnabled(EFrameSetting.RayTracedAmbientOcclusion, false);
+                settings.SetEnabled(EFrameSetting.HalfResolutionTransparency, false);
                 settings.SetEnabled(EFrameSetting.ContactShadows, false);
                 settings.SetEnabled(EFrameSetting.ScreenSpaceReflection, false);
                 settings.SetEnabled(EFrameSetting.ScreenSpaceGlobalIllumination, false);

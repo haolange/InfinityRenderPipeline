@@ -132,7 +132,7 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 Material late = fixture.Material(0, 0);
                 ulong meshId = MeshTestUtility.Id(mesh);
                 ulong lateId = MeshTestUtility.Id(late);
-                var entities = new MeshEntityId[6];
+                var entities = new MeshEntityId[8];
                 using (MeshWorldUpdate update = world.BeginUpdate())
                 {
                     entities[0] = MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.Visible);
@@ -148,6 +148,13 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     // View masks and the Visible flag belong to visibility, not to pass membership.
                     entities[5] = MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.None, layerMask: 0, renderingLayerMask: 0, sceneCullingMask: 0);
                     MeshTestUtility.SetSingleElement(update, entities[5], meshId, 0, MeshTestUtility.Id(deferred), MeshTestUtility.StateOf(deferred));
+                    for (int index = 6; index <= 7; ++index)
+                    {
+                        Material half = fixture.Material(1, index == 6 ? 1 : 3);
+                        entities[index] = MeshTestUtility.CreateEntity(update, float3.zero, EMeshEntityFlags.Visible);
+                        MeshTestUtility.SetSingleElement(update, entities[index], meshId, 0, MeshTestUtility.Id(half),
+                            MeshTestUtility.StateOf(half, InfinityMeshPasses.HalfQueue));
+                    }
                     update.Commit();
                 }
 
@@ -158,7 +165,9 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                     (InfinityMeshPasses.Forward, new[] { 1 }),
                     (InfinityMeshPasses.Motion, new[] { 1 }),
                     (InfinityMeshPasses.Shadow, new[] { 1 }),
-                    (InfinityMeshPasses.TranslucentDepth, new[] { 2 }),
+                    (InfinityMeshPasses.TranslucentDepth, new[] { 2, 6, 7 }),
+                    (InfinityMeshPasses.TranslucentHalfT0, new[] { 6 }),
+                    (InfinityMeshPasses.TranslucentHalfT2, new[] { 7 }),
                     (InfinityMeshPasses.TranslucentT0, new int[0]),
                     (InfinityMeshPasses.TranslucentT1, new[] { 2 }),
                     (InfinityMeshPasses.TranslucentT2, new int[0]),
@@ -456,7 +465,9 @@ namespace InfinityTech.Rendering.MeshPipeline.Tests
                 (InfinityMeshPasses.TranslucentT0, "RasterTranslucentT0Pass"), (InfinityMeshPasses.TranslucentT1, "RasterTranslucentT1Pass"),
                 (InfinityMeshPasses.TranslucentT2, "RasterTranslucentT2Pass"),
                 (InfinityMeshPasses.Emissive, "RasterEmissivePass"),
-                (InfinityMeshPasses.GlobalIlluminationOccluder, "RasterShadowPass")
+                (InfinityMeshPasses.GlobalIlluminationOccluder, "RasterShadowPass"),
+                (InfinityMeshPasses.TranslucentHalfT0, "RasterTranslucentT0Pass"),
+                (InfinityMeshPasses.TranslucentHalfT2, "RasterTranslucentT2Pass")
             };
             Assert.AreEqual(expected.Length, InfinityMeshPasses.all.Length);
             foreach ((MeshPassId pass, string lightMode) in expected)

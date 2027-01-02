@@ -345,9 +345,9 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
             string color;
             switch (target.blendMode)
             {
-                case InfinityBlendMode.Additive: color = premultipliedOutput ? "Blend 0 One One" : "Blend 0 SrcAlpha One"; break;
+                case InfinityBlendMode.Additive: color = premultipliedOutput ? "Blend 0 One One, Zero One" : "Blend 0 SrcAlpha One, Zero One"; break;
                 case InfinityBlendMode.Premultiply: color = "Blend 0 One OneMinusSrcAlpha"; break;
-                default: color = premultipliedOutput ? "Blend 0 One OneMinusSrcAlpha" : "Blend 0 SrcAlpha OneMinusSrcAlpha"; break;
+                default: color = premultipliedOutput ? "Blend 0 One OneMinusSrcAlpha" : "Blend 0 SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha"; break;
             }
             return new RenderStateCollection
             {

@@ -46,6 +46,10 @@ transmission, two-sided) and Glass.
 deferred shading touch the pixel. Anisotropy, Coating, Sheen, Subsurface, Transmission, Second Specular Lobe and
 Iridescence shade in the forward pass: enabling one switches the material to Forward.
 
+**Half Resolution** 适用于 T0、T2 和使用 T2 的 Unlit。默认 Full。烟雾可放 T0，让 T1 玻璃折射它。靠近镜头的特效可放 T2。每阶段先合成 Full，再合成 Half。需要互相穿插、精确运动或保持 UI 边缘时使用 Full。两种分辨率、原生 RendererList 和 Mesh 各自排序。相机禁用 Half 后，同组改以全分辨率绘制一次，材质选择保持不变。
+
+外部材质不能只靠队列接入 Half。专属 `RasterTranslucentT0Pass`、`RasterTranslucentT2Pass` 用队列 5000 表达选择，颜色混合必须累积覆盖率，加法保持目标 Alpha。脚本改变队列后同步通知路由。
+
 **Translucent Stage** Opaque draws the material opaque. T0, T1 and T2 draw it lit and premultiplied in that translucent
 stage: T1 refracts the scene behind it. Base color alpha is coverage, how much of the pixel the surface covers.
 **Transmittance** (in the Translucency group) is how much of the covered diffuse is replaced by the scene seen through the

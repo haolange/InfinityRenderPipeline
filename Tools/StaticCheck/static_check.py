@@ -1768,8 +1768,9 @@ PASS_CALL = re.compile(r'\.(?:Add|Declare)(Raster|Compute|RayTracing|Transfer)Pa
 
 
 def pass_choices(expression):
-    choices = expression.split('?', 1)[-1].split(':')
-    return [value.strip().split('.', 1)[1] if value.strip().startswith('CustomSamplerId.') else '?' for value in choices]
+    # Validate every leaf, including nested conditional selections.
+    choices = [part.rsplit('?', 1)[-1].strip(' ()\t\r\n') for part in expression.split(':')]
+    return [value.split('.', 1)[1] if re.fullmatch(r'CustomSamplerId\.\w+', value) else '?' for value in choices]
 
 
 def pass_names(text, position, argument, mesh):

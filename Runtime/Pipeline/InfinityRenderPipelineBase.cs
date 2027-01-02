@@ -936,7 +936,8 @@ namespace InfinityTech.Rendering.Pipeline
 
             FeatureSupportContext featureSupport = ResolveFeatureSupport(policy, frameSettings, volumes);
             bool requiresMotion = policy.temporal;
-            bool requiresHiZ = policy.temporal;
+            state.vfxBuffers = VFXManager.IsCameraBufferNeeded(camera);
+            bool requiresHiZ = policy.temporal || (state.vfxBuffers & VFXCameraBufferTypes.Depth) != 0;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             EDebugView debugView = InfinityDebugDisplaySettings.current.ResolveDebugView(camera);
             if (debugView == EDebugView.MotionMagnitude)

@@ -448,7 +448,7 @@ still fails. Retain the original failed check; these missing historical images a
 
 ## S15a — Shader Graph target
 
-1. Compile. The Shader Graph package compiles the `Editor/ShaderGraph` asmref into `Unity.ShaderGraph.Editor`; record
+1. Compile. The `Editor/ShaderGraph` asmref targets `Unity.VisualEffectGraph.Editor`; record
    any Console error from that assembly first.
 2. Create → Shader Graph → (any) graph, Graph Settings → Active Targets → Infinity. Material: Lit, Unlit, Decal appear.
    Lit blocks: Base Color, Normal (Tangent Space), Metallic, Roughness, Specular Level, Emission (+ Alpha with clipping or
@@ -482,6 +482,13 @@ still fails. Retain the original failed check; these missing historical images a
    surfaces, its normal follows the projector.
 7. A Scene Color node in a T1 graph samples the opaque scene; Scene Depth outside decal graphs returns Shader Graph's constant 1
    (known gap).
+
+### 透明分辨率与 VFX Graph 联合验收
+
+1. 在 Play 中使用两台 Game 相机和同一组可见对象。给原生 Renderer 和 MeshComponent 各放置 T0、T2 Half 材质，中间放 T1 折射玻璃，前方用窄栏杆遮挡。加入 Tests/Editor/VFX 中的两张图。相机分别启用和禁用 Half，运行 ParticleOutputTests 并检查真实绘制、软粒子和投影。
+2. 用 infinity_frame_tree_start 逐事件重放。Full 相机只向场景颜色绘制。Half 相机的 T0 先重建再生成折射金字塔，T1 保持 Full，T2 在 Full 组后复用 T0 颜色与深度。核对 Mesh、粒子、原生绘制各一次。选中 Draw 和 Dispatch 后折叠父节点并重绘，事件哈希和选择应稳定。分开检查缓存命中及强制失效时的拷贝方向。
+3. 比较空组、单层和 17 层重叠的 Full/Half，以相同机位和曝光预热 60 帧后测 100 帧，先逐帧相加透明相关 GPU Pass 再取中位数。比较混合支持、通道和低覆盖率累积误差。用 infinity_cpu_markers_start 测单视图和双视图的静止、移动各 300 帧，核对每个视图的三个窗口，遇到分配要提前开启调用栈并检查完整采样区间。
+4. 用 RasterDeferred_ GPU 用例分别验证天空、已解算间接光、SSGI 置信度和 SO。在实际光照场景中单独切换各烘焙来源和 AO 后端，分别确认直射、间接漫反射、镜面反射和透射。
 
 ## S15b — Render Pipeline Wizard
 

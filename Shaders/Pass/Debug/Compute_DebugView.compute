@@ -217,7 +217,7 @@ void DebugViewOptional(uint3 id : SV_DispatchThreadID)
     }
     else if (DV_Mode == DEBUGVIEW_DIFFUSERATIO)
     {
-        color = UnpackSideband(value).DiffuseRatio.xxx;
+        color = UnpackSideband(value).Profile != 0 ? value.rrr : 0;
     }
     else if (DV_Mode == DEBUGVIEW_MIXEDLIGHTVISIBILITY)
     {

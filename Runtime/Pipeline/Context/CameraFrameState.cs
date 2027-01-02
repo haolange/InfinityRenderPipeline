@@ -34,6 +34,7 @@ namespace InfinityTech.Rendering.Pipeline
     {
         public int cameraId;
         public Camera camera;
+        internal UnityEngine.VFX.VFXCameraBufferTypes vfxBuffers;
         public bool preparedThisRender;
         public CameraUniform cameraUniform;
         internal readonly UniformBuffer<ViewUniform> viewUniform = new UniformBuffer<ViewUniform>();
@@ -218,6 +219,13 @@ namespace InfinityTech.Rendering.Pipeline
             }
         }
 
+        private void PublishCameraBuffer(UnityEngine.VFX.VFXCameraBufferTypes type, int id)
+        {
+            TextureHandle textureHandle = historyCache.GetCommittedTexture(id);
+            UnityEngine.VFX.VFXManager.SetCameraBuffer(camera, type, textureHandle.texture.rt, 0, 0,
+                textureHandle.descriptor.width, textureHandle.descriptor.height);
+        }
+
         internal void CommitFrame()
         {
             if (!executeSucceeded)
@@ -228,6 +236,10 @@ namespace InfinityTech.Rendering.Pipeline
             internalCapacity.Commit();
             displayCapacity.Commit();
             historyCache?.CommitFrame();
+            if ((vfxBuffers & UnityEngine.VFX.VFXCameraBufferTypes.Depth) != 0)
+                PublishCameraBuffer(UnityEngine.VFX.VFXCameraBufferTypes.Depth, InfinityShaderIDs.HistoryDepthBuffer);
+            if ((vfxBuffers & UnityEngine.VFX.VFXCameraBufferTypes.Normal) != 0)
+                PublishCameraBuffer(UnityEngine.VFX.VFXCameraBufferTypes.Normal, InfinityShaderIDs.HistoryGBufferB);
             int frameIndex = cameraUniform.rawFrameIndex;
             for (int i = 0; i < m_ExtensionHighWater; ++i)
             {

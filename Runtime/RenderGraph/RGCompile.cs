@@ -353,15 +353,18 @@ namespace InfinityTech.Rendering.RenderGraph
 
         private void RebuildResourceUsers()
         {
+            // Scheduling permutes the same passes, so the counts remain valid for both orderings.
+            int total = 0;
             for (int type = 0; type < (int)ERGResourceType.Max; ++type)
             {
                 DynamicArray<RGResourceCompileInfo> infos = m_ResourcesCompileInfos[type];
                 for (int i = 0; i < infos.size; ++i)
                 {
-                    infos[i].producers.Clear();
-                    infos[i].consumers.Clear();
+                    infos[i].producers.Reserve(ref total);
+                    infos[i].consumers.Reserve(ref total);
                 }
             }
+            Ensure(ref m_ResourceUsers, total);
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
                 IRGPass pass = m_PassCompileInfos[passIndex].pass;
@@ -370,16 +373,16 @@ namespace InfinityTech.Rendering.RenderGraph
                     DynamicArray<RGResourceCompileInfo> infos = m_ResourcesCompileInfos[type];
                     foreach (RGResourceHandle handle in pass.resourceReadLists[type])
                     {
-                        infos[handle.index].consumers.Add(passIndex);
+                        infos[handle.index].consumers.Append(m_ResourceUsers, passIndex);
                     }
                     foreach (RGResourceHandle handle in pass.resourceWriteLists[type])
                     {
-                        infos[handle.index].producers.Add(passIndex);
+                        infos[handle.index].producers.Append(m_ResourceUsers, passIndex);
                     }
                     foreach (RGResourceHandle handle in pass.temporalResourceList[type])
                     {
-                        infos[handle.index].consumers.Add(passIndex);
-                        infos[handle.index].producers.Add(passIndex);
+                        infos[handle.index].consumers.Append(m_ResourceUsers, passIndex);
+                        infos[handle.index].producers.Append(m_ResourceUsers, passIndex);
                     }
                 }
             }
@@ -442,6 +445,7 @@ namespace InfinityTech.Rendering.RenderGraph
         {
             InitializeCompileData();
             CountPassReference();
+            RebuildResourceUsers();
             CullingUnusedPass();
         }
 
@@ -477,14 +481,14 @@ namespace InfinityTech.Rendering.RenderGraph
                     foreach (var resource in passInfo.pass.resourceReadLists[type])
                     {
                         ref RGResourceCompileInfo info = ref m_ResourcesCompileInfos[type][resource.index];
-                        info.consumers.Add(passIndex);
+                        info.consumers.count++;
                         info.refCount++;
                     }
 
                     foreach (var resource in passInfo.pass.resourceWriteLists[type])
                     {
                         ref RGResourceCompileInfo info = ref m_ResourcesCompileInfos[type][resource.index];
-                        info.producers.Add(passIndex);
+                        info.producers.count++;
                         passInfo.refCount++;
                         if (passInfo.pass.importedWritesAreSideEffects && m_Resources.IsResourceImported(resource))
                             passInfo.hasSideEffect = true;
@@ -494,8 +498,8 @@ namespace InfinityTech.Rendering.RenderGraph
                     {
                         ref RGResourceCompileInfo info = ref m_ResourcesCompileInfos[type][temporalHandle.index];
                         info.refCount++;
-                        info.consumers.Add(passIndex);
-                        info.producers.Add(passIndex);
+                        info.consumers.count++;
+                        info.producers.count++;
                     }
                 }
             }
@@ -523,7 +527,7 @@ namespace InfinityTech.Rendering.RenderGraph
                     continue;
                 }
                 unused.cullClosed = true;
-                foreach (int producerIndex in unused.producers)
+                foreach (int producerIndex in unused.producers.Read(m_ResourceUsers))
                 {
                     ref RGPassCompileInfo producer = ref m_PassCompileInfos[producerIndex];
                     producer.refCount--;
@@ -573,7 +577,7 @@ namespace InfinityTech.Rendering.RenderGraph
         private int FindCrossQueueDependency(int currentPassIndex, bool currentAsync, in RGResourceCompileInfo resourceInfo, bool writesResource)
         {
             int dependency = -1;
-            foreach (int writer in resourceInfo.producers)
+            foreach (int writer in resourceInfo.producers.Read(m_ResourceUsers))
             {
                 if (writer >= currentPassIndex)
                 {
@@ -584,7 +588,7 @@ namespace InfinityTech.Rendering.RenderGraph
             }
             if (writesResource)
             {
-                foreach (int reader in resourceInfo.consumers)
+                foreach (int reader in resourceInfo.consumers.Read(m_ResourceUsers))
                 {
                     if (reader >= currentPassIndex)
                     {
@@ -599,30 +603,33 @@ namespace InfinityTech.Rendering.RenderGraph
 
         private int GetLatestValidReadIndex(in RGResourceCompileInfo resourceInfo)
         {
-            for (int i = resourceInfo.consumers.Count - 1; i >= 0; --i)
+            ReadOnlySpan<int> indices = resourceInfo.consumers.Read(m_ResourceUsers);
+            for (int i = indices.Length - 1; i >= 0; --i)
             {
-                if (!m_PassCompileInfos[resourceInfo.consumers[i]].culled)
-                    return resourceInfo.consumers[i];
+                if (!m_PassCompileInfos[indices[i]].culled)
+                    return indices[i];
             }
             return -1;
         }
 
         private int GetFirstValidWriteIndex(in RGResourceCompileInfo resourceInfo)
         {
-            for (int i = 0; i < resourceInfo.producers.Count; ++i)
+            ReadOnlySpan<int> indices = resourceInfo.producers.Read(m_ResourceUsers);
+            for (int i = 0; i < indices.Length; ++i)
             {
-                if (!m_PassCompileInfos[resourceInfo.producers[i]].culled)
-                    return resourceInfo.producers[i];
+                if (!m_PassCompileInfos[indices[i]].culled)
+                    return indices[i];
             }
             return -1;
         }
 
         private int GetLatestValidWriteIndex(in RGResourceCompileInfo resourceInfo)
         {
-            for (int i = resourceInfo.producers.Count - 1; i >= 0; --i)
+            ReadOnlySpan<int> indices = resourceInfo.producers.Read(m_ResourceUsers);
+            for (int i = indices.Length - 1; i >= 0; --i)
             {
-                if (!m_PassCompileInfos[resourceInfo.producers[i]].culled)
-                    return resourceInfo.producers[i];
+                if (!m_PassCompileInfos[indices[i]].culled)
+                    return indices[i];
             }
             return -1;
         }
@@ -702,11 +709,11 @@ namespace InfinityTech.Rendering.RenderGraph
                     if ((hasAsync || m_AsyncComputeSupported && m_Resources.IsPoolTracked(handle))
                         && (!m_Resources.IsResourceImported(handle) || m_Resources.IsPoolTracked(handle)))
                     {
-                        foreach (int passIndex in resourceInfo.consumers)
+                        foreach (int passIndex in resourceInfo.consumers.Read(m_ResourceUsers))
                         {
                             RecordLastQueueUse(ref resourceInfo, passIndex);
                         }
-                        foreach (int passIndex in resourceInfo.producers)
+                        foreach (int passIndex in resourceInfo.producers.Read(m_ResourceUsers))
                         {
                             RecordLastQueueUse(ref resourceInfo, passIndex);
                         }
@@ -1721,8 +1728,8 @@ namespace InfinityTech.Rendering.RenderGraph
                 int group = -1;
                 bool attachmentOnly = true;
                 bool hasLiveUse = false;
-                if (!CheckMemorylessUsers(resourceInfo.producers, textureHandle, index, ref group, ref attachmentOnly, ref hasLiveUse)
-                    || !CheckMemorylessUsers(resourceInfo.consumers, textureHandle, index, ref group, ref attachmentOnly, ref hasLiveUse))
+                if (!CheckMemorylessUsers(resourceInfo.producers.Read(m_ResourceUsers), textureHandle, index, ref group, ref attachmentOnly, ref hasLiveUse)
+                    || !CheckMemorylessUsers(resourceInfo.consumers.Read(m_ResourceUsers), textureHandle, index, ref group, ref attachmentOnly, ref hasLiveUse))
                 {
                     continue;
                 }
@@ -1755,9 +1762,9 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        private bool CheckMemorylessUsers(List<int> passIndices, in RGTextureHandle textureHandle, int textureIndex, ref int group, ref bool attachmentOnly, ref bool hasLiveUse)
+        private bool CheckMemorylessUsers(ReadOnlySpan<int> passIndices, in RGTextureHandle textureHandle, int textureIndex, ref int group, ref bool attachmentOnly, ref bool hasLiveUse)
         {
-            for (int i = 0; i < passIndices.Count; ++i)
+            for (int i = 0; i < passIndices.Length; ++i)
             {
                 int passIndex = passIndices[i];
                 ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];

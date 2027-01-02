@@ -34,6 +34,22 @@ namespace InfinityTech.Rendering.Pipeline
         private readonly MeshPassId m_ShadowMeshPass;
         private MeshViewDesc[] m_LocalViewDescs = new MeshViewDesc[16];
         private RGMeshViewHandle[] m_LocalViewsHandle = new RGMeshViewHandle[16];
+        private readonly ProfilingSampler[] m_ShadowMarkers;
+        private static readonly ProfilingSampler s_SaveTiles = new ProfilingSampler("SaveTiles");
+        private static readonly ProfilingSampler s_LoadTiles = new ProfilingSampler("LoadTiles");
+
+        internal static ProfilingSampler[] CreateShadowMarkers(int lightCount)
+        {
+            var markers = new ProfilingSampler[lightCount * 7];
+            for (int light = 0; light < lightCount; ++light)
+            {
+                markers[light * 7] = new ProfilingSampler("Spot" + light);
+                for (int face = 0; face < 6; ++face)
+                    markers[light * 7 + 1 + face] = new ProfilingSampler("Point" + light + "." + (CubemapFace)face);
+            }
+            return markers;
+        }
+
         private int[] m_ViewToSlice = new int[16];
 
         private void EnsureLocalViewCapacity(int sliceCount)
@@ -56,11 +72,13 @@ namespace InfinityTech.Rendering.Pipeline
             m_Settings = settings;
             m_LocalShadowCache = localShadowCache;
             m_ShadowMeshPass = shadowMeshPass;
+            m_ShadowMarkers = CreateShadowMarkers(Math.Max(1, settings.maxShadowedLocalLights));
         }
 
         private struct LocalShadowPassData
         {
             public int sliceCount;
+            public ProfilingSampler[] markers;
             public Matrix4x4[] shadowMatrices;
             public Vector4[] tileRects;
             public Vector4[] casterBias, casterLight;
@@ -72,6 +90,7 @@ namespace InfinityTech.Rendering.Pipeline
         {
             public int shaderPass;
             public int count;
+            public ProfilingSampler copyMarker;
             public Vector4[] sourceRects, destinationRects;
             public RGTextureHandle sourceHandle;
         }
@@ -187,6 +206,10 @@ namespace InfinityTech.Rendering.Pipeline
                 cacheSlots[i] = -1;
             }
 
+            var markers = m_RGBuilder.GetRecordingArray<ProfilingSampler>(matrixCount);
+            int spotCount = 0;
+            int pointCount = 0;
+            int markerBase = 0;
             int lastRecord = -1;
             int frame = context.frame;
             long production = 0;
@@ -202,6 +225,7 @@ namespace InfinityTech.Rendering.Pipeline
                 casterBias[slice] = local.casterBias;
                 if (local.recordIndex != lastRecord)
                 {
+                    markerBase = local.isSpot ? 7 * spotCount++ : 7 * pointCount++ + 1;
                     lastRecord = local.recordIndex;
                     production = m_LocalShadowCache.NextProduction();
                     InfinityAdditionalLightData groupData = context.lights.AdditionalData(local.visibleLightIndex);
@@ -264,6 +288,7 @@ namespace InfinityTech.Rendering.Pipeline
                 Vector3 lightPosition = visibleLight.localToWorldMatrix.GetColumn(3);
                 casterLight[slice] = new Vector4(lightPosition.x, lightPosition.y, lightPosition.z, 1);
 
+                markers[slice] = m_ShadowMarkers[markerBase + local.face];
                 if (cacheGroupActive && cacheSlots[slice] >= 0 && !cacheRender[slice])
                 {
                     // The cached tile is current: no casters are drawn for it this frame.
@@ -286,7 +311,6 @@ namespace InfinityTech.Rendering.Pipeline
                 sliceRendererListsHandle[slice] = m_RGBuilder.CreateShadowRendererList(shadowDrawingSettings);
             }
 
-            using var featureScope = m_RGBuilder.Profile(ProfilingSampler.Get(EFeatureProfileId.LocalShadows));
             if (activeViewCount > 0)
             {
                 m_RGBuilder.CullMeshViews(m_LocalViewDescs.AsSpan(0, activeViewCount), m_LocalViewsHandle.AsSpan(0, activeViewCount));
@@ -306,6 +330,7 @@ namespace InfinityTech.Rendering.Pipeline
                     passData.sliceCount = sliceCount;
                     passData.shadowMatrices = shadowMatrices;
                     passData.tileRects = tileRects;
+                    passData.markers = markers;
                     passData.casterBias = casterBias;
                     passData.casterLight = casterLight;
                     passData.meshDrawListsHandle = m_RGBuilder.GetRecordingArray<RGMeshDrawListHandle>(matrixCount);
@@ -332,7 +357,7 @@ namespace InfinityTech.Rendering.Pipeline
                         {
                             continue;
                         }
-                        ProfilingSampler faceMarker = MeshDrawProfiling.SliceSampler(slice);
+                        ProfilingSampler faceMarker = passData.markers[slice];
                         using (cmdEncoder.Group(faceMarker))
                         {
                             Vector4 rect = passData.tileRects[slice];
@@ -449,6 +474,7 @@ namespace InfinityTech.Rendering.Pipeline
                 RGRasterPassHandle<CopyCachedLocalShadowPassData> passHandle = m_RGBuilder.AddRasterPass<CopyCachedLocalShadowPassData>(PipelineProfiles.Get(CustomSamplerId.RasterShadowDepthTileCopy));
                 passHandle.SetDepthStencilAttachment(destinationHandle, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, EDepthAccess.Write);
                 ref CopyCachedLocalShadowPassData passData = ref passHandle.GetPassData();
+                passData.copyMarker = observer != null ? s_SaveTiles : s_LoadTiles;
                 passData.sourceHandle = passHandle.ReadTexture(sourceHandle);
                 passData.shaderPass = shaderPass;
                 passData.count = count;
@@ -462,6 +488,7 @@ namespace InfinityTech.Rendering.Pipeline
                 }
                 passHandle.SetExecuteFunc((in CopyCachedLocalShadowPassData passData, in RGRasterEncoder commands) =>
                 {
+                    using var copyScope = commands.Group(passData.copyMarker);
                     commands.SetGlobalTexture(PassShaderIDs.InfinitySourceDepth, passData.sourceHandle);
                     for (int i = 0; i < passData.count; ++i)
                     {

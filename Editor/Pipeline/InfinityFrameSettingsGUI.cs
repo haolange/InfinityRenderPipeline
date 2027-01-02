@@ -20,6 +20,8 @@ namespace InfinityTech.Rendering.Editor
             new GUIContent("Volumetric Clouds"),
             new GUIContent("Reflection Probes", "Off: only the sky reflects."),
             new GUIContent("Light Cookies", "Cookies and IES profiles."),
+            new GUIContent("Analytic Shadow"),
+            new GUIContent("Half Resolution Transparency", "Allow T0 and T2 materials to render at half resolution."),
         };
 
         private static GUIContent Label(EFrameSetting setting) => (int)setting < s_Labels.Length ? s_Labels[(int)setting] : new GUIContent(setting.ToString());

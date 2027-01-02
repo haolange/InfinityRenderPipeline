@@ -69,7 +69,19 @@ namespace InfinityTech.Rendering.Tests
             Assert.AreEqual("GBuffer", MeshDrawProfiling.PassSampler(InfinityMeshPasses.all[InfinityMeshPasses.GBuffer.index]).name);
             Assert.AreEqual("Shadow", MeshDrawProfiling.PassSampler(InfinityMeshPasses.all[InfinityMeshPasses.Shadow.index]).name);
             Assert.AreEqual("TranslucentT1", MeshDrawProfiling.PassSampler(InfinityMeshPasses.all[InfinityMeshPasses.TranslucentT1.index]).name);
-            Assert.AreEqual("Slice2", MeshDrawProfiling.SliceSampler(2).name);
+#if ENABLE_PROFILER
+            var ids = Enum.GetValues(typeof(CustomSamplerId)).Cast<CustomSamplerId>().ToArray();
+            Assert.AreEqual(ids.Length, ids.Distinct().Count(), "No two recorded passes may share a sampler slot.");
+            Assert.AreEqual("RasterTranslucentResolveT2", PipelineProfiles.Get(CustomSamplerId.RasterTranslucentResolveT2).name);
+            Assert.AreEqual("RasterLocalShadow", PipelineProfiles.Get(CustomSamplerId.RasterLocalShadow).name);
+            Assert.AreEqual("RasterShadowDepthTileCopy", PipelineProfiles.Get(CustomSamplerId.RasterShadowDepthTileCopy).name);
+#endif
+            Assert.AreEqual("Cascade2", CascadeShadowPassUtilityData.CascadeMarkers[2].name);
+            var markers = LocalShadowPass.CreateShadowMarkers(2);
+            Assert.AreEqual("Spot0", markers[0].name);
+            Assert.AreEqual("Point0.PositiveX", markers[1].name);
+            Assert.AreEqual("Point1.NegativeZ", markers[13].name);
+            Assert.AreEqual(markers.Length, markers.Select(marker => marker.name).Distinct().Count());
         }
 
         [Test]

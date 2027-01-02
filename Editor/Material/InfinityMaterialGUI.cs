@@ -46,13 +46,44 @@ namespace InfinityTech.Rendering.Editor
                 materialEditor.LightmapEmissionFlagsProperty(0, true, true);
             }
             EditorGUILayout.Space();
-            materialEditor.RenderQueueField();
+            if (!DrawTranslucentResolution(materialEditor))
+                materialEditor.RenderQueueField();
             materialEditor.EnableInstancingField();
             materialEditor.DoubleSidedGIField();
             if (EditorGUI.EndChangeCheck())
             {
                 ApplyMaterialState(materialEditor, schema.routesDeferred || schema.routesForward);
             }
+        }
+
+        internal static bool DrawTranslucentResolution(MaterialEditor editor)
+        {
+            var material = (Material)editor.target;
+            foreach (Material selected in editor.targets)
+            {
+                if (selected.HasProperty("_TranslucentStage"))
+                {
+                    float stage = selected.GetFloat("_TranslucentStage");
+                    if (stage != 1 && stage != 3)
+                        return false;
+                }
+                else if (selected.FindPass("RasterTranslucentT2Pass") < 0)
+                    return false;
+            }
+            bool half = material.renderQueue == MaterialRouteUtility.HalfResolutionQueue;
+            bool mixed = EditorGUI.showMixedValue;
+            foreach (Material selected in editor.targets)
+                EditorGUI.showMixedValue |= (selected.renderQueue == MaterialRouteUtility.HalfResolutionQueue) != half;
+            EditorGUI.BeginChangeCheck();
+            half = EditorGUILayout.Toggle(new GUIContent("Half Resolution", "Render after full-resolution surfaces in the same stage. Use Full for intersecting layers."), half);
+            EditorGUI.showMixedValue = mixed;
+            if (EditorGUI.EndChangeCheck())
+            {
+                editor.RegisterPropertyChangeUndo("Translucent Resolution");
+                foreach (Material target in editor.targets)
+                    target.renderQueue = half ? MaterialRouteUtility.HalfResolutionQueue : (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+            return true;
         }
 
         public override void AssignNewShaderToMaterial(Material material, Shader oldShader, Shader newShader)

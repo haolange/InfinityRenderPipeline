@@ -1,0 +1,9 @@
+${VFXBegin:VFXPassDepth}"RasterDepthPass"${VFXEnd}
+${VFXBegin:VFXPassDepthDefine}#define SHADERPASS 1${VFXEnd}
+${VFXBegin:VFXPassForwardDefine}#define SHADERPASS 2
+${InfinityParticleDefines}
+${VFXEnd}
+${VFXBegin:VFXPassShadow}"ShadowCaster"${VFXEnd}
+${VFXBegin:VFXPassShadowDefine}#define SHADERPASS 3${VFXEnd}
+${VFXBegin:VFXPassVelocity}"MotionVectors"${VFXEnd}
+${VFXBegin:VFXPassVelocityDefine}#define SHADERPASS 4${VFXEnd}

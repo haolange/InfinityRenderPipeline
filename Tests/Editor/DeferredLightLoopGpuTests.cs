@@ -180,9 +180,9 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
         // Scene Color is the indirect term. Occlusion is the blend factor. The sideband is not rewritten.
         [UnityTest]
-        public IEnumerator RasterDeferred_ScalesIndirectByOcclusion([ValueSource(nameof(s_Occlusions))] float occlusion)
+        public IEnumerator RasterDeferred_ScalesSkyByOcclusion([ValueSource(nameof(s_Occlusions))] float occlusion)
         {
-            const float geometryShare = 128.0f / 255.0f;
+            const float geometryShare = 0.0f;
             var fixture = new Fixture { sceneColor = Color.white, sidebandRatio = geometryShare, occlusion = occlusion };
             Result result = default;
             yield return Dispatch(fixture, value => result = value);
@@ -191,13 +191,13 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [UnityTest]
-        public IEnumerator RasterDeferred_ScalesPackedIndirectByOcclusion()
+        public IEnumerator RasterDeferred_PreservesBakedIndirectUnderSkyOcclusion()
         {
             var fixture = new Fixture { sceneColor = Color.white, sidebandRatio = 1.0f, occlusion = 0.25f,
                 sceneColorFormat = EffectivePipelineConfiguration.SceneColorFormat };
             Result result = default;
             yield return Dispatch(fixture, value => result = value);
-            AssertUniform(result.color[0], 0.25f, 1e-6f, "Packed indirect scaled by occlusion");
+            AssertUniform(result.color[0], 1.0f, 1e-6f, "Baked lighting retains its own visibility");
             AssertUniformRatio(result.sideband, 1.0f, "sideband is unchanged");
         }
 
@@ -205,7 +205,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [UnityTest]
         public IEnumerator RasterDeferred_SSGIReplacesTheOccludedIndirectByConfidence()
         {
-            const float geometryShare = 128.0f / 255.0f;
+            const float geometryShare = 0.0f;
             var fixture = new Fixture { sceneColor = Color.white, sidebandRatio = geometryShare, occlusion = 0.25f, ssgi = new Color(0.2f, 0.2f, 0.2f, 0.5f) };
             Result result = default;
             yield return Dispatch(fixture, value => result = value);

@@ -39,7 +39,7 @@ The realtime clock advances in Edit mode and ignores time scale. The frame numbe
 - Hot paths are structs and Burst jobs with an explicit `Allocator` (`Persistent`, `TempJob` or `Temp`), chosen by the last reader as AGENTS R17 orders the classes. `unsafe` is limited to native containers and culling jobs. Burst jobs do not capture managed delegates.
 - `MeshDrawCommandKey`, `BufferDescriptor` and `TextureDescriptor` use field-level `Equals`; `GetHashCode` only accelerates lookup.
 - Filter, grouping and sort are three operations, not one hash. Sort keys saturate each segment to its bit width before packing; silent truncation is not saturation.
-- `Render` 稳态零托管分配。预热后固定对象数量与功能集，覆盖静止、运动对象和同帧全部相机。扩容、注册、功能切换和按需诊断另计。按相机类型逐次测 GC.Alloc，Editor 内部分配须附调用栈（§16）。
+- `Render` 稳态零托管分配。预热后固定对象数量与功能集，覆盖静止、运动对象和同帧全部相机。RG 按总引用峰值复用读写索引，资源换位不扩容。扩容、注册、功能切换和按需诊断另计。按相机类型逐次测 GC.Alloc，Editor 内部分配须附调用栈（§16）。
 - A resource the compiled shader variant does not sample is not bound. Reuse does not shorten recording, submission, cancellation or completion ownership.
 
 ## 2. Layout
@@ -53,7 +53,7 @@ The realtime clock advances in Edit mode and ignores time scale. The frame numbe
 | `Runtime/GlobalIllumination/Core/` | `Unity.RenderPipelines.Infinity.GlobalIllumination.Core` | Engine-free global illumination core (`noEngineReferences`): records and encodings shared with HLSL, addressing, residency, schedules, the cooked payload layout |
 | `Editor/GlobalIllumination/Core/` | `Unity.RenderPipelines.Infinity.GlobalIllumination.Bake` | Engine-free baker and the CPU reference solver (Editor only, `noEngineReferences`) |
 | `Runtime/Validation/` | `Unity.RenderPipelines.Infinity.Validation` | Validation scenarios; the assembly constraint is UNITY_EDITOR or UNITY_ENABLE_CHECKS |
-| `Editor/ShaderGraph/` | Compiled into `Unity.ShaderGraph.Editor` by one asmref | Shader Graph target only. It refers to Infinity by strings |
+| `Editor/ShaderGraph/` | asmref → `Unity.VisualEffectGraph.Editor` | Shader Graph Target、VFX Binder 与 SubOutput |
 | `Shaders/` | `Unity.RenderPipelines.Infinity.Shaders` | HLSL library, compositions (`.infinityshader`, `.infinityshaderlib`), compute shaders |
 | `Tests/Editor/` | `Unity.RenderPipelines.Infinity.Tests` | EditMode tests and `TestRenderPipeline` |
 | `Tools/` | None | Offline checks, texture-view generation, refresh and capture scripts; `Tools/*~` folders hold offline and one-time tools Unity does not import (the composition and global illumination harnesses, the semantic check that compiles the package's C# without Unity, the asset upgrade) |
@@ -496,7 +496,7 @@ What a later pass can compute again from the GBuffer, depth, lights and probes i
 | GBuffer A | `R8G8B8A8_SRGB` | `RasterGBuffer`, direct decals (§9) | albedo, roughness |
 | GBuffer B | `R8G8B8A8_UNorm` | `RasterGBuffer`, direct decals (§9) | octahedral normal 8+8, metallic, specular level |
 | Scene Color (`LightingBuffer`) | `B10G11R11_UFloatPack32` | the passes below, in order | lit color |
-| Sideband | `R8G8B8A8_UNorm`, allocated only for a reader | `RasterGBuffer`; R by `RasterForward` | R diffuse share of a forward pixel, 0 on a deferred one; G and B baked visibility of the two mixed directional lights; A light channels (high nibble) and subsurface profile 1..15 (low nibble, 0 = none) |
+| Sideband | R8 或 RGBA8 UNorm | GBuffer，Forward 仅写 R | R 来源或漫反射比例，GB 两盏混合方向灯可见性，A 高四位灯光通道、低四位 SSS Profile |
 | Depth-stencil | `D24S8` or `D32FS8` | depth prepass, terrain included; stencil below | depth, pass admission |
 | Motion | `R16G16_SFloat` | `RasterMotion` | velocity; no previous depth |
 
@@ -524,7 +524,7 @@ Scene Color is built in this order:
 - Material occlusion scales indirect diffuse only, in both routes. It is not stored, so specular occlusion comes from the screen signal.
 - The `DeferredLighting` capture sits between deferred shading and emission, so its image has no deferred emission.
 - `SurfaceLightingInputs` declares and binds the lighting inputs of the deferred, forward and translucent passes. `GBufferPass` binds its own: what `RasterGBuffer` needs for the baked and sky irradiance. A translucent surface reads no signal of the opaque depth: ambient occlusion, SSGI, SSR, contact shadows or raster reflection.
-- `ViewContext.sideband` alone decides whether the sideband exists: with rendering layers, a recorded mixed light, or recorded subsurface scattering. Without it readers take the defaults of `Sideband.hlsl`: full visibility, all channels, no profile, no diffuse share.
+- GBuffer 的 R 标记已取得烘焙或探针光照。仅 AO 需要来源时用 R8，分层、混合灯或 SSS 需要 RGBA8。Forward 覆盖 R 为漫反射比例，仅非零 Profile 参与 SSS。
 
 Not stored by design: a separate baked diffuse or 4-channel shadowmask target, surface route or flag bits, per-pixel subsurface thickness, material occlusion, indirect diffuse or specular targets, an SSR/SSGI composite target.
 
@@ -746,7 +746,7 @@ reflection = fallback · (1 − max(ssr.confidence, ssr.directionalOcclusion)) +
 specular = reflection · SO
 ```
 
-- AO 只乘未被 SSGI 替换的漫反射。每个镜面瓣在 ComposeEnvironmentSpecular 合成后统一乘一次 SO，包含预乘的 SSR。两种可见性各自已计入解析遮蔽。
+- GTAO/RTAO 的 R 只调节 Sky 回退。SSGI 按置信度替换剩余漫反射。解析遮蔽单独处理。每个镜面瓣合成 SSR 后统一乘一次 SO。
 - SSR 方向遮蔽计全部命中，置信度只计着色命中。背面或无历史颜色仍挡住环境。
 - 两种权重在 `Max Roughness` 处平滑归零。
 
@@ -821,17 +821,17 @@ After opaque lighting and sky, the frame records translucent depth, clouds, fog,
 | T1 | refracted, from that pyramid | nothing | |
 | T2 | through the blend, untinted | nothing | unlit materials and canvases outside the screen-space overlay |
 
-Lit stages shade with the forward opaque model from the renderer's own baked data. They read no screen-space signal, because those exist only for opaque depth. Output is premultiplied under `Blend One OneMinusSrcAlpha` (`TranslucentShading.hlsl`):
+透明沿用 Forward 光照和自身烘焙数据，不采样不透明表面 AO。预乘输出用 `Blend One OneMinusSrcAlpha`。
 
 - `rgb = coverage · (specular + emission + (1 − T) · diffuse + T · interface · refracted · baseColor)`
 - `a = coverage` in T1, and `a = coverage · (1 − T · interface)` in T0 and T2, which have no refracted term.
 
-Coverage is how much of the pixel the surface covers. The transmittance `T` is how much of its diffuse the scene seen through it replaces. `interface` is the share of light the base lobe lets through. An additive Shader Graph material blends `One One` instead and adds no fog in-scatter, because the scene behind it already carries it.
+覆盖率控制可见比例，T 控制透射份额。加法不消耗背景透射率。T0、T2 各自先 Full 再 Half，T1 只用 Full。队列 5000 仅分流专属 T0/T2 色彩 Pass。相机禁用 Half 时原组按 Full 绘制。按需共用交错最近/最远 D16 深度，RGBA16F 存预乘贡献和覆盖率。四邻域深度差小于 10% 时双线性重建，否则取最近深度，直接混入场景和 Reactive Mask。
 
 ### Contracts
 
 - The atmosphere compute shader uses one unit system, meters with scattering converted at bind; not both. Atmosphere tables are not produced with `Blit`, `SetRenderTarget` or `BuiltinRenderTextureType`.
-- The per-camera view cache (sky-view table, aerial-perspective volume, sun buffer) keys on the atmosphere parameters, the sun direction and illuminance, the camera position quantized to 1 m and the exact unjittered view direction and projection. The aerial-perspective volume is aligned to the frustum, so turning in place regenerates it.
+- 相机缓存天空视图、空中透视和太阳。键含大气参数、太阳方向及照度、米级相机位置、精确的无抖动视向和投影。原地旋转也更新视锥体积。
 - Atlases that live across cameras and frames follow `AtmosphereSharedCache`: pending reservations, production marked by the queue observer of the recording pass (`MarkRecordedProduced` for the probe, cookie and decal atlases), unproduced reservations returned by `GraphFailed` (the local shadow atlas instead invalidates its unproduced tiles at commit), commit with the submitted frame, physical retirement after submit.
 - Cross-frame keys are instance IDs, not per-frame record indices.
 
@@ -939,19 +939,19 @@ The frame loop reaches the rest only through `PipelineDiagnostics`. Its `BeginFr
 
 The ownership audit is [Docs~/Project/Audit/UnityIntegrationAudit.md](Docs~/Project/Audit/UnityIntegrationAudit.md). The rules that follow are the architectural boundary.
 
-Native renderer content uses Unity culling and renderer lists. Custom mesh content uses `MeshWorld`. Ray tracing adapts native geometry through the public explicit-instance API of Unified Ray Tracing. Native renderer identity and custom draw generation are different. A mesh asset is not an instance identity. Native scene changes do not wait for a mesh-world revision.
+原生渲染器走 Unity 剔除与 RendererList，MeshWorld 管理自定义实例。光追通过 Unified Ray Tracing 显式实例 API 接入。
 
-Adaptive Probe Volumes are bound with Core RP's `ProbeReferenceVolume` APIs on the pipeline command buffer before the graph records. One integration owns initialization and cleanup. A material samples probes in world space. The pipeline does not upload a per-instance probe record for mesh content.
+APV 统一初始化、释放，录图前绑定 Core RP 的 `ProbeReferenceVolume`，按世界坐标采样。
 
-The asset's light probe system (`ELightProbeSystem`) is exclusive: Light Probe Groups, Adaptive Probe Volumes, or the pipeline's own Global Illumination (§17).
+`ELightProbeSystem` 三选一，Light Probe Groups、APV、Global Illumination (§17)。
 
-Shader Graph access is confined to `Editor/ShaderGraph/`. Runtime code does not reference Shader Graph internals. No other assembly uses an asmref, reflection into Unity internals, or a spoofed friend name for this purpose.
+Shader Graph 内部接口限定在 `Editor/ShaderGraph/`。
 
-Custom VFX Graph outputs are unsupported. Transparent particle systems use the translucent renderer list.
+VFX Graph 17.7 的 Target 和 Binder 须在同一程序集。原生 Output 通过 SubOutput 选光照、Stage 和队列，Shader Graph 经 `VFXSubTarget` 生成。相机提交成功后才按请求发布历史原始深度和 GBufferB（RG 八面体世界法线），重放不发布。
 
 ### Contracts
 
-- Shader Graph 17.6 keeps `Target` and `SubTarget` internal. The Infinity target compiles into `Unity.ShaderGraph.Editor` through the single asmref at `Editor/ShaderGraph/` and references Infinity by strings, which `static_check.py` checks. Runtime does not depend on it.
+- 保持 InfinityTarget 全名与资源 GUID。Runtime 不依赖编辑器生成器。
 - Adaptive Probe Volumes are bound with `ProbeReferenceVolume.BindAPVRuntimeResources` and `UpdateShaderVariablesProbeVolumes` before the graph records; no graph encoder exposes a `CommandBuffer` for that bind. Enable and disable of an entity each pair with one unregister, including disable followed by destroy.
 - Native renderer content keeps lightmaps, legacy probes, light-probe proxy volumes, shadowmask and motion on Unity renderer lists. `MeshComponent` never discovers or changes a renderer and stores no lightmap or CPU per-instance probe data.
 - `ObjectFactory.componentWasAdded` adds additional data with Undo when a native camera, light or wind zone is created, and the camera inspector prepares its data.
@@ -965,7 +965,7 @@ Custom VFX Graph outputs are unsupported. Transparent particle systems use the t
 - Importing a model, SpeedTree or Mesh main asset updates its Mesh objects in place, invisible to reference tracking and to the backend's BLAS cache keyed by EntityId, so `MeshImportNotifier` advances an import epoch and the next sync calls `ClearInstances()` once and registers every instance again.
 - `InfinityRenderPipelineRayTracingShaders` holds serialized shader references, and `RayTracingResourcesStripper` strips them in Player builds when ray tracing is disabled across active pipeline assets.
 - Valid hardware ray-tracing assets that are not yet integrated are kept.
-- `SupportedRenderingFeatures.active.rendersUIOverlay` is true. Custom VFX Graph outputs stay unsupported: no friend-assembly shim and no Package Cache patch.
+- `SupportedRenderingFeatures.active.rendersUIOverlay` 为 true。
 
 ## 16. Limits present in the source
 
@@ -1040,7 +1040,7 @@ Visibility is evaluated once per view batch by CPU `MeshCellCullingJob`. Under G
 
 ### Frame and graph
 
-- Several recorded passes can contain no draws (`RasterDBuffer` without a DBuffer shader, `LocalShadows/RasterShadowMap` without local casters). Frame Debugger may omit them. Cascade shadows still bind their target when the draw count is zero.
+- Several recorded passes can contain no draws (`RasterDBuffer` without a DBuffer shader, `RasterLocalShadow` without local casters). Frame Debugger may omit them. Cascade shadows still bind their target when the draw count is zero.
 - Hi-Z, half-resolution geometry, lookup tables, light masks and the screen-space producers are async-eligible where the device allows; standalone GPU overlap remains unmeasured.
 - 异步前移受 `EffectiveAsyncComputeSupported` 约束。连续相机段会限制跨 Scope 的重叠机会。DX12 Editor 的 `FrameTimingManager.gpuFrameTime` 实测只覆盖约 0.029 ms 的窗口输出，执行序与队列归属不证明 GPU 重叠时间，须用 Player 或 GPU 时间线验证。
 - Custom depth is not allocated. A user pass that only marks pixels uses stencil bits 3–7. A depth target for marked renderers is not created.

@@ -7,8 +7,7 @@
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
 // R8G8B8A8_UNorm, allocated only when one of its readers records.
-// R: the diffuse share of a forward pixel's Scene Color luminance, for skin scattering. A pixel that was not forward-shaded
-//    stays 0. Specular and emission are never counted.
+// R: baked source (1) vs sky (0) until deferred composition. Forward replaces it with the diffuse share of a forward pixel's Scene Color luminance, for skin scattering. Only profiled pixels carry a scattering ratio.
 // G, B: baked visibility of the first and second mixed directional light.
 // A: four light channels in the high nibble, subsurface profile 1..15 in the low nibble (0 marks a pixel that is not subsurface).
 #define SIDEBAND_LIGHT_CHANNELS_ALL 0xFu

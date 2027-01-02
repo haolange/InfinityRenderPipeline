@@ -2,17 +2,7 @@
 
 历史记录 [2026-12-23](../../Record/History/FeatureStatus-log-2026-12-23.md), [GI](../../Record/History/FeatureStatus-log-global-illumination-2026-12-22.md).
 
-## How to read and update it
-
-| Level | Meaning |
-|---|---|
-| `Static` | Static gate passes; no Editor compile. |
-| `Compiles` | Editor compiled C# and shaders on that API. |
-| `Tests` | EditMode tests pass in last full run (below). |
-| `Image` | Captured frame inspected and accepted on that API. |
-
-- 单元格记最高等级、日期和可选提交，更新时移除已关闭项。
-- 只记实测，— 代表无记录。详情入提交，按引用查历史。
+按 API 记实测等级。Static 为静态检查，Compiles 为编译，Tests 为 EditMode，Image 为已验画面。— 表示尚未记录。仅列已测 API，保留未关闭项。
 
 ## Last full EditMode run
 
@@ -25,8 +15,6 @@
 - Metal: 3 `ValidationFixtureSaveTests` fail only from an unrelated dirty Addressables asset (pass once cleared). 2 skips lack URT hardware backend or async compute.
 - D3D12 numeric failures (every run): `ColorOutputGpuTests.NativeLinearRec2020_ConvertsPrimariesAndPreservesPaperWhite` (1.791156 vs 1.79119±3e-5) and `LightAngularGpuTests.PackedCone_UsesSmoothAngularWindowOnGpu` ×2 (0.56934 vs 0.5625).
 - Readback GPU tests may time out when Windows Editor is backgrounded; pass when repainted.
-
-No Vulkan runs recorded yet (no Vulkan column).
 
 ## Features
 
@@ -42,13 +30,14 @@ No Vulkan runs recorded yet (no Vulkan column).
 | Material library: Surface presets, LayeredSurface, Hair, Skin, Unlit | Tests | Image 2026-12-06, without Unlit | |
 | Shader Graph Lit, Unlit and Decal | Image 2026-10-23 | Image 2026-12-06 | |
 | Shading lookup tables | Tests | Tests | |
-| Translucent T0, T1 and T2 | Image 2026-10-23 | Image 2026-12-06 | |
+| Translucent T0, T1 and T2 | Image 2026-10-23 | Image 2027-01-02 Spazon T0/T2 Half 与 Full、T1 Full | Metal Half |
+| VFX Graph | — | Image 2027-01-02 原生 Lit 与 Shader Graph 两组 Quad、级联投影 | 碰撞、逐像素运动 |
 
 ### Lighting
 
 | Feature | Metal | Direct3D 12 | Open |
 |---|---|---|---|
-| GBuffer, raster deferred and forward shading | Image 2026-11-27 `760e55a7` | Image 2026-12-06 | |
+| GBuffer, raster deferred and forward shading | Image 2026-11-27 `760e55a7` | Image 2026-12-06 · 2027-01-02 Deferred GPU 20/20，含 Sky AO、烘焙间接与 SSGI | |
 | Decals: DBuffer, GBuffer and clustered | Image 2026-12-09 `a27ddee4` | Image 2026-12-06 | |
 | Light shapes, units and Inspector | Image 2026-11-25 | Tests, two failures | HDRP window comparison. Prefab partial Apply and Revert, reentrant Undo rollback, Undo of the first Scene handle edit. Half-ULP decoding of `RG16F` normals |
 | `InfinityAdditionalLightData` as the only light | Static | Static | Per-light images; `Tools/AssetUpgrade~` idempotent Apply; `Tests/Editor/Fixtures/LightInspector.prefab` holds old fields |
@@ -56,7 +45,7 @@ No Vulkan runs recorded yet (no Vulkan column).
 | Lightmapper delegate | Image 2026-10-23 | — | |
 | Light cookies and IES | Image 2026-11-15 `10d2360` | Tests | |
 | Clustered light list | Image 2026-11-17 | Tests | |
-| Cascade and local shadows | Image 2026-12-09 `49d1943a` | Tests | Shadow shapes in both halves of a rectangular atlas |
+| Cascade and local shadows | Image 2026-12-09 `49d1943a` | 2027-01-02 四级联、点光六面、Spot、缓存读写 | Shadow shapes in both halves of a rectangular atlas |
 | Contact shadows | Image 2026-11-17 | Tests | |
 | Analytic shadows and occlusion | Tests | Tests | An image with an occluder in view |
 | Reflection probes | Image 2026-11-15 `10d2360` | Image 2027-01-02 GI/Unity 归一化 A/B | Metal 归一化，历史紫黑未复现 |

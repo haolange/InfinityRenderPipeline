@@ -28,8 +28,6 @@ namespace InfinityTech.Rendering.Pipeline
                 CustomSamplerId.RasterDirectDecals => "RasterDecals",
                 CustomSamplerId.RasterDirectDecalReplaceA => "RasterReplaceGBufferA",
                 CustomSamplerId.RasterDirectDecalReplaceB => "RasterReplaceGBufferB",
-                CustomSamplerId.RasterLocalShadow => "RasterShadowMap",
-                CustomSamplerId.RasterShadowDepthTileCopy => "RasterDepthTileCopy",
                 CustomSamplerId.UploadRayTracingInstances => "UploadInstances",
                 CustomSamplerId.ComputeRayTracingGeometryCopy => "ComputeGeometryCopy",
                 CustomSamplerId.RayTracingSceneBuild => "RayTracingBuild",

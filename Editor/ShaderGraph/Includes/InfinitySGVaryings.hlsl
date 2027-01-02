@@ -41,9 +41,30 @@ Varyings BuildVaryings(Attributes input)
     Varyings output = (Varyings)0;
     UNITY_SETUP_INSTANCE_ID(input);
     UNITY_TRANSFER_INSTANCE_ID(input, output);
+#ifdef HAVE_VFX_MODIFICATION
+    AttributesElement element = (AttributesElement)0;
+    if (!GetMeshAndElementIndex(input, element))
+    {
+        output.positionCS.x = VFX_NAN;
+        return output;
+    }
+    if (!GetInterpolatorAndElementData(input, output, element))
+    {
+        output.positionCS.x = VFX_NAN;
+        return output;
+    }
+    UNITY_TRANSFER_INSTANCE_ID(input, output);
+    SetupVFXMatrices(element, output);
+#endif
 
 #if defined(FEATURES_GRAPH_VERTEX)
+#ifdef HAVE_VFX_MODIFICATION
+    GraphProperties properties = (GraphProperties)0;
+    GetElementVertexProperties(element, properties);
+    VertexDescription vertexDescription = VertexDescriptionFunction(BuildVertexDescriptionInputs(input), properties);
+#else
     VertexDescription vertexDescription = VertexDescriptionFunction(BuildVertexDescriptionInputs(input));
+#endif
     #if defined(CUSTOMINTERPOLATOR_VARYPASSTHROUGH_FUNC)
         CustomInterpolatorPassThroughFunc(output, vertexDescription);
     #endif
@@ -193,7 +214,14 @@ InfinitySurface GetInfinitySurface(SurfaceDescription description)
 
 InfinitySurface EvaluateInfinitySurface(Varyings input)
 {
+#ifdef HAVE_VFX_MODIFICATION
+    SurfaceDescriptionInputs inputs = ParticleSurfaceInputs(input);
+    GraphProperties properties = (GraphProperties)0;
+    GetElementPixelProperties(inputs, properties);
+    return GetInfinitySurface(SurfaceDescriptionFunction(inputs, properties));
+#else
     return GetInfinitySurface(SurfaceDescriptionFunction(BuildSurfaceDescriptionInputs(input)));
+#endif
 }
 
 // The fragment geometry the shared pass shading reads (Geometry/SurfaceGeometry.hlsl), from the graph's interpolators.

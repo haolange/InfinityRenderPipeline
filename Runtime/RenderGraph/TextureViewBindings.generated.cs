@@ -272,6 +272,8 @@ namespace InfinityTech.Rendering.RenderGraph
             { Shader.PropertyToID("_TerrainHolesTexture"), Shader.PropertyToID("_TerrainHolesTexture_InfinityView") },
             { Shader.PropertyToID("_TerrainNormalmapTexture"), Shader.PropertyToID("_TerrainNormalmapTexture_InfinityView") },
             { Shader.PropertyToID("_TranslucentDepthTexture"), Shader.PropertyToID("_TranslucentDepthTexture_InfinityView") },
+            { Shader.PropertyToID("_TranslucentHalfColor"), Shader.PropertyToID("_TranslucentHalfColor_InfinityView") },
+            { Shader.PropertyToID("_TranslucentHalfDepth"), Shader.PropertyToID("_TranslucentHalfDepth_InfinityView") },
             { Shader.PropertyToID("_VolumetricFogTexture"), Shader.PropertyToID("_VolumetricFogTexture_InfinityView") },
             { Shader.PropertyToID("_VolumetricFogTransmittance"), Shader.PropertyToID("_VolumetricFogTransmittance_InfinityView") },
             { Shader.PropertyToID("rw_new_locks"), Shader.PropertyToID("rw_new_locks_InfinityView") },
