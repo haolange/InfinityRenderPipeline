@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     {
         private const string ScenePath = "Assets/Scenes/Validation/Validation_UI.unity";
 
-        [MenuItem("Window/Infinity/Create UI Fixture", false, 60)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/UI", false, 60)]
         public static void Create()
         {
             DirectoryEnsure();

@@ -38,7 +38,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         private List<AsyncGPUReadbackRequest> m_Readbacks;
         private Exception m_CallbackFailure;
         private int m_DepthWidth, m_DepthHeight, m_DepthStride;
-        private RGGraphSnapshot m_Snapshot;
+        private double m_PreviousInterval;
 
         [UnityTest]
         public IEnumerator NativeOccluderMove_RecoversMeshAndActuallyWritesDepth()
@@ -85,6 +85,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 update.Commit(); m_Registered = true;
             }
             SceneManager.SetActiveScene(m_PreviousScene);
+            m_PreviousInterval = RGDebugSession.interval;
+            RGDebugSession.interval = 0;
             RGDebugSession.captureEnabled = true; RGDebugSession.paused = false;
             m_GameView = Resources.FindObjectsOfTypeAll<EditorWindow>().FirstOrDefault(w => w.GetType().FullName == "UnityEditor.GameView");
             m_End = (context, cameras) =>
@@ -106,7 +108,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                     m_DepthWidth = logical.x;
                     m_DepthHeight = logical.y;
                     m_Readbacks.Add(AsyncGPUReadback.Request(depth.rt, 0));
-                    m_Snapshot = RGDebugSession.latest[m_Camera.name];
+                    AssertRecoveryOrder(RGDebugSession.FindTarget(m_Camera.GetEntityId()), m_Camera.GetEntityId());
                 }
                 catch (Exception error) { m_CallbackFailure = error; }
             };
@@ -123,14 +125,20 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             // The history pyramid hid the object, the moved occluder no longer does: only the remainder list can have drawn it.
             var clip = GL.GetGPUProjectionMatrix(m_Camera.projectionMatrix, false) * m_Camera.worldToCameraMatrix * new Vector4(1000,1000,1002.75f,1);
             Assert.That(centerDepth, Is.EqualTo(clip.z / clip.w).Within(5e-4f), "The remainder depth list must issue a real depth draw.");
-            var live = m_Snapshot.passes.Where(p => !p.culled).ToList();
+            TestContext.WriteLine("Recovered mesh depth=" + centerDepth);
+        }
+
+        private static void AssertRecoveryOrder(RGGraphSnapshot snapshot, EntityId target)
+        {
+            Assert.IsNotNull(snapshot);
+            int scope = snapshot.FindScope(target);
+            var live = snapshot.passes.Where(p => p.scopeId == scope && !p.culled).ToList();
             int early = live.FindIndex(p => p.name == "ComputeEarlyFurthestHiZ"), recovery = live.FindIndex(p => p.name == "RasterDepthRecovery");
             Assert.GreaterOrEqual(early, 0); Assert.Greater(recovery, early);
             Assert.Less(recovery, live.FindIndex(p => p.name == "RasterGBuffer"));
             Assert.AreEqual(1, live.Skip(early).Take(recovery - early).Count(p => p.name == "ComputeMeshView"),
                 "After the early pyramid only the main view is culled; the recovery view derives from it and the depth view.");
             Assert.IsFalse(live[early].asyncCompute, "Immediate depth recovery must not cross to async compute.");
-            TestContext.WriteLine("Recovered mesh depth=" + centerDepth);
         }
         private IEnumerator Wait(Func<bool> condition, string message)
         {
@@ -182,6 +190,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             if (m_NativeMaterial != null) UnityEngine.Object.DestroyImmediate(m_NativeMaterial);
             if (m_MeshMaterial != null) UnityEngine.Object.DestroyImmediate(m_MeshMaterial);
             if (m_World != null) InfinityDebugDisplaySettings.current.mesh.backendOverride = m_PreviousBackend;
+            RGDebugSession.interval = m_PreviousInterval;
             RGDebugSession.captureEnabled = m_PreviousCapture; RGDebugSession.paused = m_PreviousPause;
             if (!m_PreviousCapture) RGDebugSession.Clear();
             if (m_PreviousScene.IsValid() && m_PreviousScene.isLoaded) SceneManager.SetActiveScene(m_PreviousScene);

@@ -35,7 +35,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             return skybox != null && skybox.shader != null && skybox.shader.name == ShaderName;
         }
 
-        [MenuItem("Window/Infinity/Lighting/Use Atmosphere As Baking Sky")]
+        [MenuItem("Window/Infinity/Lighting & Baking/Use Atmosphere As Baking Sky")]
         internal static void UseAtmosphereAsBakingSky()
         {
             Scene scene = SceneManager.GetActiveScene();
@@ -77,7 +77,7 @@ namespace InfinityTech.Rendering.Pipeline.Editor
             Debug.Log($"InfinityRP: {scene.name} bakes its environment from {materialPath}.");
         }
 
-        [MenuItem("Window/Infinity/Lighting/Use Atmosphere As Baking Sky", true)]
+        [MenuItem("Window/Infinity/Lighting & Baking/Use Atmosphere As Baking Sky", true)]
         private static bool UseAtmosphereAsBakingSkyValidate() => GraphicsSettings.currentRenderPipeline is InfinityRenderPipelineAsset;
 
         // Keeps a scene that already uses an Infinity baking sky in sync with the current atmosphere.

@@ -51,6 +51,7 @@ namespace InfinityTech.Rendering.Pipeline
             internal static readonly int SRV_HistorySampleCount = Shader.PropertyToID("SRV_HistorySampleCount");
             internal static readonly int UAV_HistorySampleCount = Shader.PropertyToID("UAV_HistorySampleCount");
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            internal static readonly int UAV_TAAWeight = Shader.PropertyToID("UAV_TAAWeight");
             internal static readonly int UAV_TAADiagnostics = Shader.PropertyToID("UAV_TAADiagnostics");
             internal static readonly int UAV_TAAReprojection = Shader.PropertyToID("UAV_TAAReprojection");
 #endif
@@ -79,6 +80,7 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle outputHandle;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             public bool writeDiagnostics;
+            public bool writeWeight;
             public RGTextureHandle diagnosticsHandle;
             public RGTextureHandle reprojectionHandle;
             public RenderCapturePass.CaptureStageSnapshot inputSnapshot;
@@ -98,9 +100,10 @@ namespace InfinityTech.Rendering.Pipeline
             bool captureActive = session != null && session.CaptureThisFrame;
             bool writeDiagnostics = captureActive
                 && (session.Captures(ECaptureBuffer.TAAReprojection) || session.request.includeConfidence);
+            bool writeWeight = !writeDiagnostics && executionContext.view.debugView == EDebugView.TAAConfidence;
             ComputeKernel kernel = writeDiagnostics
                 ? resources.kernels.temporalAntiAliasingDebug
-                : resources.kernels.temporalAntiAliasing;
+                : writeWeight ? resources.kernels.temporalAntiAliasingWeight : resources.kernels.temporalAntiAliasing;
 #else
             ComputeKernel kernel = resources.kernels.temporalAntiAliasing;
 #endif
@@ -153,11 +156,18 @@ namespace InfinityTech.Rendering.Pipeline
 
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                 passData.writeDiagnostics = writeDiagnostics;
+                passData.writeWeight = writeWeight;
                 if (captureActive && session.Captures(ECaptureBuffer.TemporalAccumulation))
                 {
                     graph.scoper.RegisterTexture(InfinityShaderIDs.TemporalAccumulationBuffer, executionContext.historyColorWriteHandle);
                 }
-                if (writeDiagnostics)
+                if (writeWeight)
+                {
+                    TextureDescriptor weightDesc = TemporalReconstructionUtility.CreateScratchDescriptor(
+                        displaySize.x, displaySize.y, "TAAWeight", GraphicsFormat.R8_UNorm, FilterMode.Point, ETextureSizingDomain.Display);
+                    passData.diagnosticsHandle = passHandle.WriteTexture(graph.scoper.CreateAndRegisterTexture(InfinityShaderIDs.TAAConfidenceBuffer, weightDesc));
+                }
+                else if (writeDiagnostics)
                 {
                     TextureDescriptor confidenceDesc = TemporalReconstructionUtility.CreateScratchDescriptor(
                         displaySize.x, displaySize.y, "TAAConfidence", GraphicsFormat.R32G32B32A32_SFloat, FilterMode.Point, ETextureSizingDomain.Display);
@@ -201,7 +211,9 @@ namespace InfinityTech.Rendering.Pipeline
                         cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, NativeShaderIDs.UAV_SharpenedColorTexture, data.outputHandle);
                     }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                    if (data.writeDiagnostics)
+                    if (data.writeWeight)
+                        cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, NativeShaderIDs.UAV_TAAWeight, data.diagnosticsHandle);
+                    else if (data.writeDiagnostics)
                     {
                         cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, NativeShaderIDs.UAV_TAADiagnostics, data.diagnosticsHandle);
                         cmdEncoder.SetComputeTextureParam(data.shader, data.kernelIndex, NativeShaderIDs.UAV_TAAReprojection, data.reprojectionHandle);

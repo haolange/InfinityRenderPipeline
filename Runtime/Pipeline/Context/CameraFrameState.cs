@@ -52,6 +52,9 @@ namespace InfinityTech.Rendering.Pipeline
         public bool requiresHistoryReset;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         public bool loggedOutputDecision;
+        internal CameraDebugState debug;
+        internal bool stableProjection;
+        private bool m_CommittedStableProjection;
 #endif
         public bool hasResolvedBackbufferFormat;
         public GraphicsFormat lastResolvedBackbufferFormat;
@@ -141,6 +144,10 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 return EHistoryReset.Dimensions;
             }
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            if (stableProjection != m_CommittedStableProjection)
+                return EHistoryReset.CameraCut;
+#endif
             if (temporalBackendChanged)
             {
                 return EHistoryReset.BackendChanged;
@@ -232,6 +239,9 @@ namespace InfinityTech.Rendering.Pipeline
             {
                 return;
             }
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            m_CommittedStableProjection = stableProjection;
+#endif
             cameraUniform.Commit();
             internalCapacity.Commit();
             displayCapacity.Commit();
@@ -255,6 +265,10 @@ namespace InfinityTech.Rendering.Pipeline
         // fence covers the last frame's GPU use when a state is recycled right after its submission.
         internal void Dispose(ResourceReuseFence fence)
         {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            debug?.InvalidateFrame();
+            debug = null;
+#endif
             viewUniform.Dispose();
             for (int i = 0; i < m_ExtensionHighWater; ++i)
             {

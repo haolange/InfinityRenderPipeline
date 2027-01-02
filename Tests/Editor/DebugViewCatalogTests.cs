@@ -55,21 +55,43 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         }
 
         [Test]
-        public void SceneViewModes_RoundTrip()
+        public void ViewLabels_KeepAcronyms()
         {
             Assert.AreEqual("SSR Tile Class", DebugViewCatalog.DisplayName(EDebugView.SSRTileClass));
             Assert.AreEqual("Pre Tonemap Luma", DebugViewCatalog.DisplayName(EDebugView.PreTonemapLuma));
             Assert.AreEqual("AO", DebugViewCatalog.DisplayName(EDebugView.AO));
             Assert.AreEqual("TAA Confidence", DebugViewCatalog.DisplayName(EDebugView.TAAConfidence));
 
-            foreach (EDebugView view in Enum.GetValues(typeof(EDebugView)))
+        }
+
+        [Test]
+        public void SelectionAndStableProjection_AreCameraLocal()
+        {
+            var first = new GameObject("Same name").AddComponent<Camera>();
+            var second = new GameObject("Same name").AddComponent<Camera>();
+            var settings = new InfinityDebugDisplaySettings();
+            try
             {
-                if (view == EDebugView.None) continue;
-                string section = DebugViewCatalog.SceneViewSection(DebugViewCatalog.PanelOf(view));
-                Assert.IsTrue(DebugViewCatalog.TryParseSceneViewMode(section, DebugViewCatalog.DisplayName(view), out EDebugView parsed), view.ToString());
-                Assert.AreEqual(view, parsed);
+                settings.SetCameraDebugView(first, EDebugView.Albedo);
+                Assert.AreEqual(EDebugView.Albedo, settings.ResolveDebugView(first));
+                Assert.AreEqual(EDebugView.None, settings.ResolveDebugView(second));
+                Assert.IsTrue(settings.ForCamera(first).StabilizeProjection());
+                CameraDebugState state = settings.ForCamera(first);
+                state.RequestAvailability();
+                state.InvalidateFrame();
+                Assert.AreEqual(EDebugView.Albedo, settings.ResolveDebugView(first));
+                Assert.IsNotNull(state.UnavailableReason(EDebugView.Albedo));
+                Assert.IsTrue(state.availabilityRequested);
+                settings.SetCameraDebugView(first, EDebugView.SSRRayHit);
+                Assert.IsFalse(settings.ForCamera(first).StabilizeProjection());
+                settings.SetCameraDebugView(first, EDebugView.None);
+                Assert.IsNull(settings.ForCamera(first).UnavailableReason(EDebugView.None));
             }
-            Assert.IsFalse(DebugViewCatalog.TryParseSceneViewMode("Infinity Material", "SSR", out _), "A view is found only in its own section.");
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(first.gameObject);
+                UnityEngine.Object.DestroyImmediate(second.gameObject);
+            }
         }
 
         [Test]

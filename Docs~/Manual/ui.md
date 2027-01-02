@@ -9,4 +9,4 @@ Screen-space overlay canvases are drawn with `CreateUIOverlayRendererList` for a
 
 Screen-space camera and world-space canvases use the T2 translucent renderer list (`SRPDefaultUnlit` and untagged passes). They do not use the overlay pass.
 
-Create the UI fixture from Window > Infinity > Create UI Fixture in the Example project.
+Create the UI fixture from Window > Infinity > Developer Tools > Fixtures > Create > UI in the Example project.

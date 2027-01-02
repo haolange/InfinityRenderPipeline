@@ -81,7 +81,7 @@ Conventions are uniform choices, not principles; static checks enforce some, rev
 
 ## 4. Work method
 
-从用户目标和现状差距出发。任务须追溯到需求、契约或实证缺陷，关键决策须有代码、文档、日志、测试或明确指令支撑。根因明确的结构调整在范围内，禁止无关重构。每个分支、状态、选项、重试与降级都要有读者（P7）。
+任务须有需求、契约或实证依据。根因明确的结构调整在范围内，禁止无关重构。分支、状态、选项、重试与降级都要有读者（P7）。
 
 前置条件、失败责任与处理者按 R8 划分，本层不能处理就交给契约指定的所有者。临时绕行须标记 `// TODO: <root cause>` 并最终消除。迁移 API 前先确定所有权、顺序和寿命。
 
@@ -92,6 +92,8 @@ Conventions are uniform choices, not principles; static checks enforce some, rev
 用代表用例验证机制。实现者自测，独立复核者按批验收，未通过则退回并阻塞依赖批次。无 Editor 时以 `Tools/StaticCheck/` 加独立复核为静态门槛。全仓核查消费方，含 `Editor/Cli`、文档和测试，运行及画面保留 `TODO(UNVERIFIED)`。
 
 格式支持按统一 usage mask 判断，不按平台分支。跨平台逐项实测。透明 Stage、分辨率和合成职责分离。验证空组、切换与奇数尺寸。移动采样覆盖可见性改变导致的资源槽位变化。VFX 验证实际生成的 Pass 和绘制。
+
+视口调试、设置与图查看器用 UI Toolkit，复用选择器和序列化所有者。按相机验证同名目标、输入缺失、暂停重放和真实窗口。图中同描述符不等于共享。
 
 Living documents: update `AGENTS.md` and `ARCHITECTURE.md` after changes (truth in, obsolete out, no log, one source per fact; no `DESIGN.md`).
 

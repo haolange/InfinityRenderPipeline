@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     internal static class RenderFaultValidationMenus
     {
         private static bool s_Locked;
-        [MenuItem("Window/Infinity/Faults/Run Dual Camera Suite")]
+        [MenuItem("Window/Infinity/Developer Tools/Faults/Run Dual Camera Suite")]
         private static void Start()
         {
             if (!EditorApplication.isPlaying || EditorApplication.isCompiling)
@@ -34,7 +34,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             EditorApplication.update += Pump;
             Debug.Log("[InfinityRP] Fault suite started: " + path);
         }
-        [MenuItem("Window/Infinity/Faults/Cancel And Drain")]
+        [MenuItem("Window/Infinity/Developer Tools/Faults/Cancel And Drain")]
         private static void Cancel() => RenderFaultValidation.current?.Cancel();
         private static void Pump()
         {

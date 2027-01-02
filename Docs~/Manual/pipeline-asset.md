@@ -2,6 +2,10 @@
 
 The pipeline asset owns quality and scene-wide rendering settings. Runtime shaders stay on Global Settings. See [Global Settings](global-settings.md).
 
+## 项目设置
+
+Project Settings > Graphics > InfinityRP 展示 Graphics 默认管线、全局设置和资源。Quality > InfinityRP 展示每个质量级引用的资产及默认回退。这里编辑的是引用的同一个资产，多个等级共用时会一起变化。要更换引用，请进入 Unity 原生 Graphics 或 Quality 页。Inspector 与质量页共享相同的字段和依赖条件。
+
 ## Settings
 
 The pipeline reads these values once when it is created. Edit them in the Inspector, which recreates the pipeline; a value written from script at run time has no effect.

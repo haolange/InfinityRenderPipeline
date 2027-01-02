@@ -324,40 +324,55 @@ namespace InfinityTech.Rendering.RenderGraph
             return texture.hasPhysicalIdentity;
         }
 
-        // RenderGraph Viewer: name, import state and a one-line size / format of a resource.
-        internal void DescribeResource(int type, int index, out string name, out bool imported, out string description)
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        internal RGResourceSnapshot DescribeResource(int type, int index)
         {
             IRGResource resource = m_Resources[type][index];
-            name = resource.GetName();
-            imported = resource.imported;
-            description = string.Empty;
+            var entry = new RGResourceSnapshot
+            {
+                type = (ERGResourceType)type,
+                index = index,
+                name = resource.GetName(),
+                imported = resource.imported,
+                firstUse = -1,
+                lastUse = -1,
+                createPass = -1,
+                releasePass = -1,
+                physicalTextureIndex = -1
+            };
             if (resource is RGTexture texture)
             {
                 TextureDescriptor descriptor = texture.descriptor;
-                RenderTexture importedTexture = texture.resource != null ? texture.resource.rt : null;
-                if (string.IsNullOrEmpty(name) && texture.resource != null)
+                if (texture.hasPhysicalIdentity)
                 {
-                    name = texture.resource.name;
+                    entry.physicalTextureIndex = texture.physicalTextureIndex;
                 }
-                if (descriptor.width > 0)
+                if (string.IsNullOrEmpty(entry.name) && texture.resource != null)
                 {
-                    string format = descriptor.colorFormat != GraphicsFormat.None ? descriptor.colorFormat.ToString() : descriptor.depthStencilFormat.ToString();
-                    description = descriptor.width + "x" + descriptor.height + " capacity " + descriptor.physicalWidth + "x" + descriptor.physicalHeight + (descriptor.slices > 1 ? "x" + descriptor.slices : "") + " " + format;
+                    entry.name = texture.resource.name;
                 }
-                else if (importedTexture != null)
-                {
-                    description = importedTexture.width + "x" + importedTexture.height + (importedTexture.volumeDepth > 1 ? "x" + importedTexture.volumeDepth : "") + " " + importedTexture.graphicsFormat;
-                }
+                entry.width = descriptor.width;
+                entry.height = descriptor.height;
+                entry.slices = descriptor.slices;
+                entry.capacityWidth = descriptor.physicalWidth;
+                entry.capacityHeight = descriptor.physicalHeight;
+                entry.format = descriptor.colorFormat != GraphicsFormat.None ? descriptor.colorFormat : descriptor.depthStencilFormat;
+                entry.memoryless = descriptor.memoryless != RenderTextureMemoryless.None;
+                entry.estimatedBytes = texture.imported ? 0 : descriptor.EstimateBytes();
             }
             else if (resource is RGBuffer buffer)
             {
-                description = buffer.descriptor.count + " x " + buffer.descriptor.stride + " B";
+                entry.width = buffer.descriptor.count;
+                entry.height = buffer.descriptor.stride;
+                entry.estimatedBytes = buffer.imported ? 0 : buffer.descriptor.EstimateBytes();
             }
-            if (string.IsNullOrEmpty(name))
+            if (string.IsNullOrEmpty(entry.name))
             {
-                name = ((ERGResourceType)type) + " " + index;
+                entry.name = resource is RGBuffer ? "(unnamed buffer)" : "(unnamed texture)";
             }
+            return entry;
         }
+#endif
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool IsResourceImported(in RGResourceHandle handle)

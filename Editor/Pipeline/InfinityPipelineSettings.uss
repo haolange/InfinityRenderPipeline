@@ -1,0 +1,119 @@
+.irp-asset {
+    flex-grow: 1;
+    min-width: 0;
+}
+.irp-asset .unity-toolbar {
+    flex-shrink: 0;
+    margin-top: 3px;
+    margin-bottom: 4px;
+}
+.irp-asset .irp-section {
+    margin-left: 0;
+    margin-right: 0;
+    margin-bottom: 2px;
+    padding-bottom: 2px;
+}
+.irp-asset .irp-section > .unity-foldout__toggle {
+    background-color: rgba(0, 0, 0, 0.14);
+    border-top-width: 1px;
+    border-top-color: rgba(0, 0, 0, 0.26);
+    padding-left: 5px;
+    padding-right: 8px;
+    height: 24px;
+    margin-left: 0;
+    margin-right: 0;
+    -unity-font-style: bold;
+}
+.irp-asset .irp-subsection > .unity-foldout__toggle {
+    margin-top: 2px;
+    height: 22px;
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(128, 128, 128, 0.25);
+    -unity-font-style: bold;
+    padding-right: 8px;
+}
+.irp-summary {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -unity-font-style: normal;
+    -unity-text-align: middle-right;
+    opacity: 0.72;
+    font-size: 11px;
+    margin-left: 6px;
+}
+.irp-readout {
+    white-space: normal;
+    padding-left: 4px;
+    margin-top: 3px;
+    margin-bottom: 4px;
+    -unity-font-style: normal;
+    font-size: 11px;
+    opacity: 0.84;
+}
+.irp-asset .unity-base-field {
+    margin-top: 1px;
+    margin-bottom: 1px;
+}
+.irp-asset .unity-base-field__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 1;
+}
+.irp-split-zone {
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    margin: 0;
+    padding: 0;
+    color: white;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    font-size: 11px;
+}
+.irp-split-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 14px;
+    margin-left: -7px;
+    cursor: resize-horizontal;
+    justify-content: space-between;
+    align-items: center;
+    color: rgb(185, 202, 220);
+    font-size: 11px;
+}
+.irp-split-handle:hover, .irp-split-handle:focus {
+    background-color: rgba(105, 185, 244, 0.4);
+    color: white;
+}
+.irp-split-handle .unity-label {
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-center;
+}
+.irp-settings-title {
+    font-size: 17px;
+    -unity-font-style: bold;
+    margin-top: 8px;
+    margin-bottom: 10px;
+}
+.irp-settings-group {
+    margin-top: 12px;
+    margin-bottom: 6px;
+    -unity-font-style: bold;
+}
+.irp-quality {
+    height: 26px;
+    padding-left: 8px;
+    margin: 0;
+    border-radius: 0;
+    border-width: 0;
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(0, 0, 0, 0.19);
+    -unity-text-align: middle-left;
+}
+.irp-quality.irp-quality-selected {
+    background-color: rgba(68, 125, 179, 0.42);
+}

@@ -6,26 +6,22 @@ using UnityEngine;
 
 namespace InfinityTech.Rendering.Pipeline
 {
-    // Rendering Debugger panel (and Scene view Draw Mode section) of a debug view.
+    // Display category of a debug view.
     public enum EDebugViewPanel
     {
         None = 0,
         Material,
         Lighting,
         ScreenSpace,
-        Rendering
+        Rendering,
+        Shadows,
+        GlobalIllumination
     }
 
-    /// <summary>
-    /// Groups EDebugView by panel. Every panel field and every Scene view Draw Mode drives the one debug view of
-    /// InfinityDebugDisplaySettings (or a Scene view camera override), so choosing a view in one panel clears the
-    /// others. DebugViewCatalogTests keeps every view in exactly one panel.
-    /// </summary>
+    // The picker and camera debugger use the same view identifiers and labels.
     public static class DebugViewCatalog
     {
-        public const string SceneViewSectionPrefix = "Infinity ";
-
-        private static readonly EDebugViewPanel[] s_Panels = { EDebugViewPanel.Material, EDebugViewPanel.Lighting, EDebugViewPanel.ScreenSpace, EDebugViewPanel.Rendering };
+        private static readonly EDebugViewPanel[] s_Panels = { EDebugViewPanel.Material, EDebugViewPanel.Lighting, EDebugViewPanel.Shadows, EDebugViewPanel.GlobalIllumination, EDebugViewPanel.ScreenSpace, EDebugViewPanel.Rendering };
         private static Dictionary<EDebugViewPanel, EDebugView[]> s_Views;
 
         public static IReadOnlyList<EDebugViewPanel> Panels => s_Panels;
@@ -49,17 +45,19 @@ namespace InfinityTech.Rendering.Pipeline
                 case EDebugView.ReflectionProbeComplexity:
                 case EDebugView.DiffuseRatio:
                 case EDebugView.MixedLightVisibility:
+                case EDebugView.LightCookieAtlas:
+                case EDebugView.ReflectionProbeAtlas:
+                    return EDebugViewPanel.Lighting;
                 case EDebugView.CascadeShadowAtlas:
                 case EDebugView.LocalShadowAtlas:
                 case EDebugView.CachedShadowAtlas:
                 case EDebugView.ShadowMoments:
-                case EDebugView.LightCookieAtlas:
-                case EDebugView.ReflectionProbeAtlas:
                 case EDebugView.ContactShadows:
+                    return EDebugViewPanel.Shadows;
                 case EDebugView.GlobalIlluminationIrradiance:
                 case EDebugView.GlobalIlluminationCells:
                 case EDebugView.GlobalIlluminationResidency:
-                    return EDebugViewPanel.Lighting;
+                    return EDebugViewPanel.GlobalIllumination;
                 case EDebugView.AO:
                 case EDebugView.SpecularVisibility:
                 case EDebugView.SSR:
@@ -102,7 +100,13 @@ namespace InfinityTech.Rendering.Pipeline
 
         public static string PanelName(EDebugViewPanel panel)
         {
-            return panel == EDebugViewPanel.ScreenSpace ? "Screen Space" : panel.ToString();
+            return panel switch
+            {
+                EDebugViewPanel.ScreenSpace => "Screen Space",
+                EDebugViewPanel.GlobalIllumination => "Global Illumination",
+                EDebugViewPanel.Rendering => "Temporal & Output",
+                _ => panel.ToString()
+            };
         }
 
         // "SSRTileClass" -> "SSR Tile Class", "PreTonemapLuma" -> "Pre Tonemap Luma", "AO" -> "AO".
@@ -125,30 +129,6 @@ namespace InfinityTech.Rendering.Pipeline
                 builder.Append(c);
             }
             return builder.ToString();
-        }
-
-        public static string SceneViewSection(EDebugViewPanel panel) => SceneViewSectionPrefix + PanelName(panel);
-
-        // Scene view Draw Mode back to a debug view: the section names the panel, the mode name the view.
-        public static bool TryParseSceneViewMode(string section, string name, out EDebugView view)
-        {
-            view = EDebugView.None;
-            foreach (EDebugViewPanel panel in s_Panels)
-            {
-                if (section != SceneViewSection(panel))
-                {
-                    continue;
-                }
-                foreach (EDebugView candidate in ViewsOf(panel))
-                {
-                    if (candidate != EDebugView.None && DisplayName(candidate) == name)
-                    {
-                        view = candidate;
-                        return true;
-                    }
-                }
-            }
-            return false;
         }
 
         // Debug views replace the image of Game and Scene view cameras only: probe captures and previews keep shading.

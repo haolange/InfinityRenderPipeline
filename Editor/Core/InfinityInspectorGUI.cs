@@ -8,7 +8,7 @@ namespace InfinityTech.Rendering.Editor
     {
         private const float MinCascadeSplitGap = 0.01f;
 
-        private static readonly Color[] s_CascadeColors =
+        internal static readonly Color[] s_CascadeColors =
         {
             new Color(0.24f, 0.56f, 0.90f, 0.85f),
             new Color(0.26f, 0.72f, 0.52f, 0.85f),
@@ -284,27 +284,20 @@ namespace InfinityTech.Rendering.Editor
             return ratios.x > 0.0f && ratios.y > ratios.x && ratios.z > ratios.y && ratios.z < 1.0f;
         }
 
-        private static void SetCascadeSplitRatio(ref Vector3 ratios, int index, int cascadeCount, float rawValue)
+        internal static void SetCascadeSplitRatio(ref Vector3 ratios, int index, int cascadeCount, float rawValue)
         {
-            float min = index == 0 ? MinCascadeSplitGap : ratios[index - 1] + MinCascadeSplitGap;
-            float max = 1.0f - (3 - index) * MinCascadeSplitGap;
-            if (index + 1 < cascadeCount - 1)
-            {
-                max = Mathf.Min(max, ratios[index + 1] - MinCascadeSplitGap);
-            }
-            ratios[index] = Mathf.Clamp(rawValue, min, max);
-
-            // Preserve unused trailing components in strictly increasing order inside (0, 1)
-            // so changing Cascade Count or runtime ValidateCascadeRatios never sees invalid ratios.
-            for (int j = index + 1; j < 3; ++j)
-            {
-                float floor = ratios[j - 1] + MinCascadeSplitGap;
-                float ceiling = 1.0f - (3 - j) * MinCascadeSplitGap;
-                if (ratios[j] < floor || ratios[j] > ceiling)
-                {
-                    ratios[j] = Mathf.Clamp(floor, floor, ceiling);
-                }
-            }
+            if (!float.IsFinite(rawValue)) return;
+            float start = index == 0 ? 0f : ratios[index - 1];
+            int remaining = index + 1 < cascadeCount - 1 ? 1 : 3 - index;
+            float end = index + 1 < cascadeCount - 1 ? ratios[index + 1] : 1f;
+            float gap = Mathf.Min(MinCascadeSplitGap, (end - start) / (remaining + 1));
+            Vector3 edited = ratios;
+            edited[index] = Mathf.Clamp(rawValue, start + gap, end - remaining * gap);
+            // Runtime validates all three values even when the last splits are hidden.
+            for (int j = cascadeCount - 1; j < 3; ++j)
+                if (edited[j] <= edited[j - 1])
+                    edited[j] = edited[j - 1] + (1f - edited[j - 1]) / (4 - j);
+            if (AreCascadeSplitsValid(edited)) ratios = edited;
         }
     }
 }

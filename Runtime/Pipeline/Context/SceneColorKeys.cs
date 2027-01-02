@@ -10,23 +10,23 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly RGResourceKey opaque;
         internal readonly RGResourceKey fogged;
         internal readonly RGResourceKey resolved;
-        internal readonly RGResourceKey display;
 
-        internal SceneColorKeys(FrameFeatureSet features, bool temporalActive
-#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-            , bool debugView
-#endif
-            )
+        internal SceneColorKeys(FrameFeatureSet features, bool temporalActive)
         {
             opaque = InfinityShaderIDs.LightingBuffer;
             fogged = features.ShouldRecord(EFrameFeature.VolumetricFog) || features.ShouldRecord(EFrameFeature.VolumetricCloud)
                 ? InfinityShaderIDs.FoggedSceneColorBuffer : opaque;
             resolved = temporalActive ? InfinityShaderIDs.TemporalOutputBuffer : fogged;
+        }
+
+        // Debug eligibility is known only after the optional producers have recorded.
+        internal static RGResourceKey Display(bool useDiagnostics)
+        {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-            display = debugView ? InfinityShaderIDs.DebugViewBuffer : InfinityShaderIDs.PostProcessBuffer;
-#else
-            display = InfinityShaderIDs.PostProcessBuffer;
+            if (useDiagnostics)
+                return InfinityShaderIDs.DebugViewBuffer;
 #endif
+            return InfinityShaderIDs.PostProcessBuffer;
         }
     }
 }

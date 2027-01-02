@@ -35,6 +35,9 @@ namespace InfinityTech.Rendering.RenderGraph
 
     internal struct RGScopeRecord
     {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        public UnityEngine.EntityId debugTarget;
+#endif
         public RGScopeId id;
         public RGScopeId parentScopeId;
         public ProfilingSampler sampler;

@@ -12,6 +12,6 @@ Screen-space effects are Volume components with an enable flag and a Quality lev
 
 Reflection parameters are in [Volumes](volumes.md). Samples is the number of rays traced per pixel. Each stored ray is 16 bytes: packed radiance, octahedral direction, hit distance, source pdf, confidence and a flag. Resolve rebuilds the hit from that sample's own origin and direction, then reweights every ray of every reused source. Resolve Samples is that source count and is separate from Samples. Spatial Passes controls 0 to 3 variance-guided roughness-aware a-trous passes after temporal accumulation. Adaptive Samples is off unless the Volume enables the frame budget. Indirect diffuse parameters are Denoise Mode (`SVGF` or `TwoPhase`, independent of Quality), Trace Behind, Toward Ray, Intensity Scale, Num Steps, Samples, Temporal Weight and Temporal Scale. A hit is the ray segment crossing the Hi-Z depth interval, or passing either local colinear planar acceptance or relative eye-depth thickness (`0.025` for SSR, `0.06` for SSGI). There is no Volume thickness. The indirect-diffuse work grid is half resolution at every quality level. Intensity Scale reaches 10.
 
-Debug views are under Rendering Debugger > Infinity Screen Space. The fixture is Window > Infinity > Create Screen Space Fixture.
+Debug views are under Infinity Rendering Debugger > Screen Space. The fixture is Window > Infinity > Developer Tools > Fixtures > Create > Screen Space.
 
 Verification state is in [Feature status](../Project/Status/FeatureStatus.md).

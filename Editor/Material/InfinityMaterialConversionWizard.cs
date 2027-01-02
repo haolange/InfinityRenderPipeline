@@ -7,7 +7,7 @@ using UnityEngine;
 namespace InfinityTech.Rendering.Editor
 {
     /// <summary>
-    /// Window/Infinity/Material Conversion Wizard: lists the project's Built-in, URP and HDRP materials that an
+    /// Window/Infinity/Setup & Conversion/Material Conversion Wizard: lists the project's Built-in, URP and HDRP materials that an
     /// InfinityMaterialUpgraders upgrader converts, with the inputs InfinityPipeline/Surface cannot keep, and converts the checked
     /// ones in place (Undo-able; the asset keeps its GUID, so scenes and prefabs keep their references).
     /// </summary>
@@ -27,7 +27,7 @@ namespace InfinityTech.Rendering.Editor
         private bool m_Scanned;
         private string m_Status;
 
-        [MenuItem("Window/Infinity/Material Conversion Wizard", false, 31)]
+        [MenuItem("Window/Infinity/Setup & Conversion/Material Conversion Wizard", false, 31)]
         public static void Open()
         {
             var window = GetWindow<InfinityMaterialConversionWizard>();

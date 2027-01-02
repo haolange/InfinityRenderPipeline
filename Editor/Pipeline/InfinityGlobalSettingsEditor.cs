@@ -22,9 +22,10 @@ namespace InfinityTech.Rendering.Editor
             profileField.RegisterValueChangeCallback(_ => NotifySelectionChanged());
             root.Add(profileField);
             root.Add(new HelpBox("The default profile supplies pipeline-wide values. Assignment and inspection never reset or complete existing assets.", HelpBoxMessageType.Info));
-            var actions = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+            root.Add(new Button(() => CreateProfile(slot, false)) { text = "Create Profile" });
+            var actions = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
             root.Add(actions);
-            actions.Add(new Button(() => CreateProfile(slot, false)) { text = "New" });
+            actions.Add(new Button(() => EditorUtility.OpenPropertyEditor(slot.objectReferenceValue)) { text = "Edit Profile ↗" });
             actions.Add(new Button(() => CreateProfile(slot, true)) { text = "Clone" });
             actions.Add(new Button(() =>
             {
@@ -48,32 +49,8 @@ namespace InfinityTech.Rendering.Editor
                     InfinityVolumeProfileAuthoring.Reset(profile);
             }) { text = "Reset to Packaged Defaults" });
 
-            UnityEditor.Editor profileEditor = null;
-            VolumeProfile edited = null;
-            var inspector = new IMGUIContainer(() =>
-            {
-                var profile = slot.objectReferenceValue as VolumeProfile;
-                if (edited != profile)
-                {
-                    if (profileEditor != null)
-                    {
-                        UnityEngine.Object.DestroyImmediate(profileEditor);
-                    }
-                    profileEditor = profile == null ? null : UnityEditor.Editor.CreateEditor(profile, typeof(InfinityVolumeProfileEditor));
-                    edited = profile;
-                }
-                profileEditor?.OnInspectorGUI();
-            });
-            inspector.RegisterCallback<DetachFromPanelEvent>(_ =>
-            {
-                if (profileEditor != null)
-                {
-                    UnityEngine.Object.DestroyImmediate(profileEditor);
-                }
-                profileEditor = null;
-                edited = null;
-            });
-            root.Add(inspector);
+            actions.SetEnabled(slot.objectReferenceValue != null);
+            root.TrackPropertyValue(slot, current => actions.SetEnabled(current.objectReferenceValue != null));
             return root;
         }
 

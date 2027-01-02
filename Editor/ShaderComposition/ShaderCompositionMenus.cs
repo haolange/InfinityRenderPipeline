@@ -35,7 +35,7 @@ namespace InfinityTech.Rendering.ShaderComposition.Editor
             EditorUtility.OpenWithDefaultApp(Path.GetFullPath(file));
         }
 
-        [MenuItem("Infinity/Shaders/Write Composition Snapshots")]
+        [MenuItem("Window/Infinity/Developer Tools/Shaders/Write Composition Snapshots")]
         private static void WriteSnapshotsMenu()
         {
             string summary = WriteSnapshots();

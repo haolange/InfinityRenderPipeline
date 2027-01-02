@@ -98,8 +98,8 @@ namespace InfinityTech.Rendering.Pipeline
             if (!context.features.ShouldRecord(EFrameFeature.RTAO))
             {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                InfinityDebugDisplaySettings.current.lighting.rayTracingBackend = m_RayTracing != null ? m_RayTracing.BackendKind : ERayTracingBackend.Unavailable;
-                InfinityDebugDisplaySettings.current.lighting.rtaoBlockReason = m_RayTracing != null ? m_RayTracing.BlockReason : string.Empty;
+                context.state.debug.lighting.rayTracingBackend = m_RayTracing != null ? m_RayTracing.BackendKind : ERayTracingBackend.Unavailable;
+                context.state.debug.lighting.rtaoBlockReason = m_RayTracing != null ? m_RayTracing.BlockReason : string.Empty;
 #endif
                 return;
             }
@@ -112,8 +112,8 @@ namespace InfinityTech.Rendering.Pipeline
 
             InfinityRayTracingEnvironment env = m_RayTracing;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-            InfinityDebugDisplaySettings.current.lighting.rayTracingBackend = env != null ? env.BackendKind : ERayTracingBackend.Unavailable;
-            InfinityDebugDisplaySettings.current.lighting.rtaoBlockReason = env != null ? env.BlockReason : string.Empty;
+            context.state.debug.lighting.rayTracingBackend = env != null ? env.BackendKind : ERayTracingBackend.Unavailable;
+            context.state.debug.lighting.rtaoBlockReason = env != null ? env.BlockReason : string.Empty;
 #endif
             if (env == null || !env.IsReady || env.InstanceCount == 0 || env.Shader == null || env.Accel == null)
             {

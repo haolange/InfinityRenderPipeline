@@ -112,7 +112,7 @@ namespace InfinityTech.Rendering.Tests
             return directory;
         }
 
-        [MenuItem("Window/Infinity/Tests/Run EditMode With XML")]
+        [MenuItem("Window/Infinity/Developer Tools/Tests/Run EditMode With XML")]
         private static void Run() => RunValidation(null, null);
 
         public static string RunValidation(string outputDirectory, string testFilter, string category = null, bool allAssemblies = false)
@@ -166,7 +166,7 @@ namespace InfinityTech.Rendering.Tests
             return runner.m_Directory;
         }
 
-        [MenuItem("Window/Infinity/Tests/Cancel Active Run")]
+        [MenuItem("Window/Infinity/Developer Tools/Tests/Cancel Active Run")]
         public static void Cancel()
         {
             if (s_Current == null) return;

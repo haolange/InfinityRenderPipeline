@@ -9,9 +9,9 @@ namespace InfinityTech.Rendering.Editor
     internal static class PostEffectValidationMenus
     {
         private static bool s_ReloadLocked;
-        [MenuItem("Window/Infinity/Post Effects/Start Controlled Suite")]
+        [MenuItem("Window/Infinity/Developer Tools/Post Effects/Start Controlled Suite")]
         private static void Start() => Start(true);
-        [MenuItem("Window/Infinity/Post Effects/Run Automatic Capture Suite")]
+        [MenuItem("Window/Infinity/Developer Tools/Post Effects/Run Automatic Capture Suite")]
         private static void StartAutomatic() => Start(false);
         private static void Start(bool pauseForVisual)
         {
@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.Editor
             EditorApplication.update += Pump;
             Debug.Log("[InfinityRP] Post-effect suite: " + output);
         }
-        [MenuItem("Window/Infinity/Post Effects/Advance To Next Phase")]
+        [MenuItem("Window/Infinity/Developer Tools/Post Effects/Advance To Next Phase")]
         private static void Advance()
         {
             if (PostEffectValidation.current == null)
@@ -37,7 +37,7 @@ namespace InfinityTech.Rendering.Editor
             }
             PostEffectValidation.current.Advance();
         }
-        [MenuItem("Window/Infinity/Post Effects/Cancel And Restore")]
+        [MenuItem("Window/Infinity/Developer Tools/Post Effects/Cancel And Restore")]
         private static void Cancel() => PostEffectValidation.current?.Cancel();
         private static void Pump()
         {

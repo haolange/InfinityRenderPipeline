@@ -9,7 +9,7 @@ namespace InfinityTech.Component.Editor
     // Explicit command that keeps only the four light channels of every mask in the open scenes, with Undo and without saving.
     internal static class LightChannelClampCommand
     {
-        [MenuItem("Window/Infinity/Lighting/Clamp Light Channels In Open Scenes")]
+        [MenuItem("Window/Infinity/Lighting & Baking/Clamp Light Channels In Open Scenes")]
         private static void ClampOpenScenes()
         {
             Undo.IncrementCurrentGroup();

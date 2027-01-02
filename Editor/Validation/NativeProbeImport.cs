@@ -6,7 +6,7 @@ namespace InfinityTech.Rendering.Editor
 {
     internal static class NativeProbeImport
     {
-        [MenuItem("Window/Infinity/Capture/Import Metal Probe")]
+        [MenuItem("Window/Infinity/Developer Tools/Capture/Import Metal Probe")]
         private static void Import()
         {
             const string path = "Packages/com.infinity.render-pipeline/Runtime/Plugins/macOS/InfinityCaptureMetal.bundle";

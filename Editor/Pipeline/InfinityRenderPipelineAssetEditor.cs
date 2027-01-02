@@ -1,10 +1,12 @@
-using UnityEngine;
-using UnityEngine.Rendering;
-using UnityEditor;
-using InfinityTech.Rendering;
+using System;
+using System.Collections.Generic;
 using InfinityTech.Rendering.Editor;
 using InfinityTech.Rendering.LightPipeline;
-using InfinityTech.Rendering.Temporal;
+using UnityEditor;
+using UnityEditor.UIElements;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.UIElements;
 
 namespace InfinityTech.Rendering.Pipeline.Editor
 {
@@ -12,510 +14,398 @@ namespace InfinityTech.Rendering.Pipeline.Editor
     [CustomEditor(typeof(InfinityRenderPipelineAsset))]
     public class InfinityRenderPipelineAssetEditor : UnityEditor.Editor
     {
-        private const string FoldoutPrefix = "InfinityRP.Asset.Foldout.";
+        internal const string GraphicsPage = "Project/Graphics/InfinityRP";
+        internal const string QualityPage = "Project/Quality/InfinityRP";
 
         internal static double EstimateShadowAtlasMiB(int cascadeTileResolution, int localWidth, int localHeight, int cachedWidth)
         {
-            // CascadeShadowPass allocates four tiles: the physical atlas has twice the configured resolution on each axis.
             double cascadeAtlas = 2.0 * Mathf.Max(0, cascadeTileResolution);
             ShadowAllocator.ResolveLocalAtlasSize(localWidth, localHeight, out int width, out int height);
             return (cascadeAtlas * cascadeAtlas + (double)width * height + (double)Mathf.Max(0, cachedWidth) * height)
                 * 4.0 / (1024.0 * 1024.0);
         }
 
-        private static readonly int[] s_ShadowResolutionValues = { 512, 1024, 2048, 4096 };
-        private static readonly GUIContent[] s_ShadowResolutionLabels =
-        {
-            new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px")
-        };
+        public override VisualElement CreateInspectorGUI() => CreateSettings(serializedObject, false);
 
-        private static readonly int[] s_LocalShadowAtlasValues = { 512, 1024, 2048, 4096, 8192 };
-        private static readonly GUIContent[] s_LocalShadowAtlasLabels =
+        internal static void ApplyStyle(VisualElement root)
         {
-            new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px"), new GUIContent("8192 px")
-        };
-        private static readonly int[] s_LocalShadowHeightValues = { 0, 512, 1024, 2048, 4096, 8192 };
-        private static readonly GUIContent[] s_LocalShadowHeightLabels =
-        {
-            new GUIContent("Same As Width"), new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px"), new GUIContent("8192 px")
-        };
-        private static readonly int[] s_CachedShadowWidthValues = { 0, 1024, 2048, 4096, 8192 };
-        private static readonly GUIContent[] s_CachedShadowWidthLabels =
-        {
-            new GUIContent("Disabled"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px"), new GUIContent("8192 px")
-        };
-
-        private static readonly int[] s_CookieAtlasValues = { 0, 256, 512, 1024, 2048, 4096 };
-        private static readonly GUIContent[] s_CookieAtlasLabels =
-        {
-            new GUIContent("Disabled"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px"), new GUIContent("4096 px")
-        };
-
-        private static readonly int[] s_CookieMaxSizeValues = { 64, 128, 256, 512, 1024 };
-        private static readonly GUIContent[] s_CookieMaxSizeLabels =
-        {
-            new GUIContent("64 px"), new GUIContent("128 px"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px")
-        };
-
-        private static readonly int[] s_DecalTextureResolutionValues = { 0, 128, 256, 512, 1024, 2048 };
-        private static readonly GUIContent[] s_DecalTextureResolutionLabels =
-        {
-            new GUIContent("Disabled"), new GUIContent("128 px"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px"), new GUIContent("2048 px")
-        };
-        private static readonly int[] s_ReflectionProbeResolutionValues = { 0, 32, 64, 128, 256, 512, 1024 };
-        private static readonly GUIContent[] s_ReflectionProbeResolutionLabels =
-        {
-            new GUIContent("Disabled"), new GUIContent("32 px"), new GUIContent("64 px"), new GUIContent("128 px"), new GUIContent("256 px"), new GUIContent("512 px"), new GUIContent("1024 px")
-        };
-
-        private SerializedProperty m_RayTrace;
-        private SerializedProperty m_SRPBatch;
-        private SerializedProperty m_GPUInstance;
-        private SerializedProperty m_MeshBackendPolicy;
-        private SerializedProperty m_QualityVolumeProfile;
-        private SerializedProperty m_AtmosphericalProfile;
-        private SerializedProperty m_DiffusionProfiles;
-        private SerializedProperty m_OutputMode;
-        private SerializedProperty m_HDREncoding;
-        private SerializedProperty m_CascadeShadowMapResolution;
-        private SerializedProperty m_LocalShadowMapResolution;
-        private SerializedProperty m_LocalShadowMapHeight;
-        private SerializedProperty m_ShadowDistance;
-        private SerializedProperty m_CascadeSplitRatios;
-        private SerializedProperty m_MaxShadowedLocalLights;
-        private SerializedProperty m_CascadeCount;
-        private SerializedProperty m_CachedShadowAtlasWidth;
-        private SerializedProperty m_CookieAtlasResolution;
-        private SerializedProperty m_LightProbeSystem;
-        private SerializedProperty m_GlobalIllumination;
-        private SerializedProperty m_ReflectionProbeResolution;
-        private SerializedProperty m_MaxReflectionProbes;
-        private SerializedProperty m_DecalTextureResolution;
-        private SerializedProperty m_DecalTextureSlots;
-        private SerializedProperty m_ProbeVolumeMemoryBudget;
-        private SerializedProperty m_ProbeVolumeBlendingMemoryBudget;
-        private SerializedProperty m_ProbeVolumeSHBands;
-        private SerializedProperty m_ProbeVolumeGPUStreaming;
-        private SerializedProperty m_ProbeVolumeDiskStreaming;
-        private SerializedProperty m_ProbeVolumeScenarios;
-        private SerializedProperty m_ProbeVolumeScenarioBlending;
-        private SerializedProperty m_CookieMaxSize;
-        private SerializedProperty m_CascadeBlendWidth;
-        private SerializedProperty m_ShadowFilterQuality;
-        private SerializedProperty m_CustomShadowFilter;
-        private SerializedProperty m_DefaultShader;
-        private SerializedProperty m_DefaultMaterial;
-        private SerializedProperty m_DefaultParticleMaterial;
-        private SerializedProperty m_DefaultLineMaterial;
-        private SerializedProperty m_DefaultTerrainMaterial;
-        private SerializedProperty m_Default2DMaterial;
-        private SerializedProperty m_DepthStencilFormat;
-        private SerializedProperty m_EnableRenderingLayers;
-        private SerializedProperty m_EnableAnalyticShadow;
-        private SerializedProperty m_EnableAnalyticIndirectOcclusion;
-        private SerializedProperty m_EnableAnalyticDirectShadow;
-        private SerializedProperty m_TemporalBackend;
-        private SerializedProperty m_TemporalMode;
-        private SerializedProperty m_TemporalQuality;
-        private SerializedProperty m_TemporalSharpness;
-        private bool m_ShowEffectiveConfiguration;
-
-        private void OnEnable()
-        {
-            m_RayTrace = serializedObject.FindProperty("enableRayTrace");
-            m_SRPBatch = serializedObject.FindProperty("enableSRPBatch");
-            m_GPUInstance = serializedObject.FindProperty("enableInstanceBatch");
-            m_MeshBackendPolicy = serializedObject.FindProperty("meshBackendPolicy");
-            m_QualityVolumeProfile = serializedObject.FindProperty("m_QualityVolumeProfile");
-            m_AtmosphericalProfile = serializedObject.FindProperty("atmosphericalProfile");
-            m_DiffusionProfiles = serializedObject.FindProperty("diffusionProfiles");
-            m_OutputMode = serializedObject.FindProperty("outputMode");
-            m_HDREncoding = serializedObject.FindProperty("hdrEncoding");
-            m_CascadeShadowMapResolution = serializedObject.FindProperty("cascadeShadowMapResolution");
-            m_LocalShadowMapResolution = serializedObject.FindProperty("localShadowMapResolution");
-            m_LocalShadowMapHeight = serializedObject.FindProperty("localShadowMapHeight");
-            m_ShadowDistance = serializedObject.FindProperty("shadowDistance");
-            m_CascadeSplitRatios = serializedObject.FindProperty("cascadeSplitRatios");
-            m_MaxShadowedLocalLights = serializedObject.FindProperty("maxShadowedLocalLights");
-            m_CascadeCount = serializedObject.FindProperty("cascadeCount");
-            m_CachedShadowAtlasWidth = serializedObject.FindProperty("cachedShadowAtlasWidth");
-            m_CookieAtlasResolution = serializedObject.FindProperty("cookieAtlasResolution");
-            m_LightProbeSystem = serializedObject.FindProperty("lightProbeSystem");
-            m_GlobalIllumination = serializedObject.FindProperty("m_GlobalIllumination");
-            m_ReflectionProbeResolution = serializedObject.FindProperty("reflectionProbeResolution");
-            m_MaxReflectionProbes = serializedObject.FindProperty("maxReflectionProbes");
-            m_DecalTextureResolution = serializedObject.FindProperty("decalTextureResolution");
-            m_DecalTextureSlots = serializedObject.FindProperty("decalTextureSlots");
-            m_ProbeVolumeMemoryBudget = serializedObject.FindProperty("probeVolumeMemoryBudget");
-            m_ProbeVolumeBlendingMemoryBudget = serializedObject.FindProperty("probeVolumeBlendingMemoryBudget");
-            m_ProbeVolumeSHBands = serializedObject.FindProperty("probeVolumeSHBands");
-            m_ProbeVolumeGPUStreaming = serializedObject.FindProperty("supportProbeVolumeGPUStreaming");
-            m_ProbeVolumeDiskStreaming = serializedObject.FindProperty("supportProbeVolumeDiskStreaming");
-            m_ProbeVolumeScenarios = serializedObject.FindProperty("supportProbeVolumeScenarios");
-            m_ProbeVolumeScenarioBlending = serializedObject.FindProperty("supportProbeVolumeScenarioBlending");
-            m_CookieMaxSize = serializedObject.FindProperty("cookieMaxSize");
-            m_CascadeBlendWidth = serializedObject.FindProperty("cascadeBlendWidth");
-            m_ShadowFilterQuality = serializedObject.FindProperty("shadowFilterQuality");
-            m_CustomShadowFilter = serializedObject.FindProperty("customShadowFilter");
-            m_DefaultShader = serializedObject.FindProperty("m_DefaultShader");
-            m_DefaultMaterial = serializedObject.FindProperty("m_DefaultMaterial");
-            m_DefaultParticleMaterial = serializedObject.FindProperty("m_DefaultParticleMaterial");
-            m_DefaultLineMaterial = serializedObject.FindProperty("m_DefaultLineMaterial");
-            m_DefaultTerrainMaterial = serializedObject.FindProperty("m_DefaultTerrainMaterial");
-            m_Default2DMaterial = serializedObject.FindProperty("m_Default2DMaterial");
-            m_DepthStencilFormat = serializedObject.FindProperty("m_DepthStencilFormat");
-            m_EnableRenderingLayers = serializedObject.FindProperty("m_EnableRenderingLayers");
-            m_EnableAnalyticShadow = serializedObject.FindProperty("m_EnableAnalyticShadow");
-            m_EnableAnalyticIndirectOcclusion = serializedObject.FindProperty("m_EnableAnalyticIndirectOcclusion");
-            m_EnableAnalyticDirectShadow = serializedObject.FindProperty("m_EnableAnalyticDirectShadow");
-            m_TemporalBackend = serializedObject.FindProperty("m_TemporalBackend");
-            m_TemporalMode = serializedObject.FindProperty("m_TemporalMode");
-            m_TemporalQuality = serializedObject.FindProperty("m_TemporalQuality");
-            m_TemporalSharpness = serializedObject.FindProperty("m_TemporalSharpness");
+            root.AddToClassList("irp-asset");
+            root.styleSheets.Add(AssetDatabase.LoadAssetAtPath<StyleSheet>(
+                InfinityRenderPipelineGlobalSettings.PackagePath + "/Editor/Pipeline/InfinityPipelineSettings.uss"));
         }
 
-        private static void DrawResolvedField(SerializedProperty property, GUIContent label, in ConfigFieldState state,
-            bool allowEditWhenUnsupported = true, System.Enum lockedValue = null)
+        internal static VisualElement CreateSettings(SerializedObject owner, bool project)
         {
-            string tooltip = string.IsNullOrEmpty(state.reason) ? label.tooltip : $"{label.tooltip}\n[{state.status}] {state.reason}";
-            var resolvedLabel = new GUIContent(label.text, tooltip);
-            bool disabled = state.status == EConfigStatus.Inactive
-                || state.status == EConfigStatus.Required
-                || (!allowEditWhenUnsupported && state.status == EConfigStatus.Unsupported);
+            var root = new VisualElement { name = "infinity-pipeline-settings" };
+            ApplyStyle(root);
+            var toolbar = new Toolbar();
+            var search = new ToolbarSearchField { style = { flexGrow = 1, minWidth = 45, flexShrink = 1 }, tooltip = "Find a setting or group" };
+            toolbar.Add(search);
+            root.Add(toolbar);
 
-            using (new EditorGUI.DisabledScope(disabled))
-            {
-                if (lockedValue != null && state.status == EConfigStatus.Required)
-                    EditorGUILayout.EnumPopup(resolvedLabel, lockedValue);
-                else
-                    EditorGUILayout.PropertyField(property, resolvedLabel);
-            }
+            var groups = new List<Foldout>();
+            var summaries = new Dictionary<Foldout, Label>();
+            var expanded = new Dictionary<Foldout, bool>();
+            var statuses = new List<(VisualElement field, HelpBox hint, Func<EffectivePipelineConfiguration, ConfigFieldState> resolve)>();
+            var empty = new Label("No matching settings.");
+            var effective = new HelpBox("", HelpBoxMessageType.Info);
+            root.Add(effective);
+            root.Add(empty);
 
-            switch (state.status)
+            Foldout Section(string title, bool open = false, Foldout parent = null)
             {
-                case EConfigStatus.Conflict:
-                    EditorGUILayout.HelpBox(state.reason, MessageType.Error);
-                    break;
-                case EConfigStatus.Unsupported:
-                case EConfigStatus.Required:
-                case EConfigStatus.PlatformOverride:
-                    EditorGUILayout.HelpBox(state.reason, MessageType.Warning);
-                    break;
-                case EConfigStatus.Inactive:
-                    EditorGUILayout.HelpBox(state.reason, MessageType.Info);
-                    break;
-            }
-        }
-
-        private static void DrawStatusLine(string label, in ConfigFieldState state)
-        {
-            MessageType type = state.status == EConfigStatus.Conflict ? MessageType.Error
-                : (state.status == EConfigStatus.Unsupported || state.status == EConfigStatus.Required || state.status == EConfigStatus.PlatformOverride)
-                    ? MessageType.Warning
-                    : MessageType.Info;
-            string msg = string.IsNullOrEmpty(state.reason) ? $"{label}: {state.status}" : $"{label} [{state.status}]: {state.reason}";
-            EditorGUILayout.HelpBox(msg, type);
-        }
-
-        // Filter quality follows the Quality preset pattern: Low..Ultra show the hardcoded preset read-only, Custom edits
-        // the asset's own copy.
-        private void DrawShadowFilter()
-        {
-            EditorGUILayout.PropertyField(m_ShadowFilterQuality, new GUIContent("Shadow Filter Quality", "Low..Ultra select QualityPresets.ShadowFilter; Custom uses the values below."));
-            EQualityLevel level = (EQualityLevel)m_ShadowFilterQuality.enumValueIndex;
-            ++EditorGUI.indentLevel;
-            if (level == EQualityLevel.Custom || m_ShadowFilterQuality.hasMultipleDifferentValues)
-            {
-                foreach (SerializedProperty child in ChildProperties(m_CustomShadowFilter))
-                    EditorGUILayout.PropertyField(child);
-            }
-            else
-            {
-                ShadowFilterSettings preset = QualityPresets.Select(QualityPresets.ShadowFilter, level);
-                using (new EditorGUI.DisabledScope(true))
+                string key = "InfinityRP.Asset.Foldout." + title;
+                var group = new Foldout { text = title, name = title };
+                group.AddToClassList(parent == null ? "irp-section" : "irp-subsection");
+                var summary = new Label { pickingMode = PickingMode.Ignore };
+                summary.AddToClassList("irp-summary");
+                group.Q<Toggle>().Add(summary);
+                summaries.Add(group, summary);
+                groups.Add(group);
+                expanded[group] = SessionState.GetBool(key, open);
+                group.SetValueWithoutNotify(expanded[group]);
+                group.RegisterValueChangedCallback(change =>
                 {
-                    EditorGUILayout.IntField("Pcf Radius", preset.pcfRadius);
-                    EditorGUILayout.IntField("Pcss Blocker Samples", preset.pcssBlockerSamples);
-                    EditorGUILayout.IntField("Pcss Filter Samples", preset.pcssFilterSamples);
-                    EditorGUILayout.FloatField("Pcss Max Penumbra", preset.pcssMaxPenumbra);
-                    EditorGUILayout.FloatField("Evsm Exponent", preset.evsmExponent);
-                    EditorGUILayout.FloatField("Light Bleeding Reduction", preset.lightBleedingReduction);
-                    EditorGUILayout.IntField("Moment Blur Radius", preset.momentBlurRadius);
-                }
-                if (GUILayout.Button("Copy Preset To Custom"))
-                {
-                    m_CustomShadowFilter.boxedValue = preset;
-                    m_ShadowFilterQuality.intValue = (int)EQualityLevel.Custom;
-                    serializedObject.ApplyModifiedProperties();
-                }
+                    if (change.target != group || !string.IsNullOrEmpty(search.value)) return;
+                    expanded[group] = change.newValue;
+                    SessionState.SetBool(key, change.newValue);
+                });
+                (parent as VisualElement ?? root).Add(group);
+                return group;
             }
-            --EditorGUI.indentLevel;
+
+            SerializedProperty Value(string path) => owner.FindProperty(path);
+            PropertyField Field(VisualElement parent, string path, string label, string hint = "")
+            {
+                var field = new PropertyField(Value(path), label) { tooltip = hint, name = path };
+                parent.Add(field);
+                return field;
+            }
+
+            void Explain(VisualElement parent, VisualElement field, Func<EffectivePipelineConfiguration, ConfigFieldState> resolve)
+            {
+                var hint = new HelpBox("", HelpBoxMessageType.Info);
+                parent.Add(hint);
+                statuses.Add((field, hint, resolve));
+            }
+
+            void Resolution(VisualElement parent, string path, string label, int min, int max, string zero = null, string hint = "")
+            {
+                SerializedProperty property = Value(path);
+                string Format(int pixels) => pixels == 0 && zero != null ? zero : pixels + " px";
+                var sizes = new List<int>();
+                if (zero != null) sizes.Add(0);
+                for (int size = min; size <= max; size *= 2) sizes.Add(size);
+                var popup = new PopupField<int>(label, sizes, 0, Format, Format) { name = path, tooltip = hint };
+                popup.AddToClassList(BaseField<int>.alignedFieldUssClassName);
+                void UpdateResolution(SerializedProperty current)
+                {
+                    popup.SetValueWithoutNotify(current.intValue);
+                    popup.showMixedValue = current.hasMultipleDifferentValues;
+                }
+                popup.RegisterValueChangedCallback(change =>
+                {
+                    property.intValue = change.newValue;
+                    owner.ApplyModifiedProperties();
+                });
+                popup.TrackPropertyValue(property, UpdateResolution);
+                UpdateResolution(property);
+                parent.Add(popup);
+            }
+
+            var rendering = Section("Rendering", true);
+            Field(rendering, "enableSRPBatch", "SRP Batcher");
+            Field(rendering, "enableInstanceBatch", "GPU Instancing");
+            Field(rendering, "meshBackendPolicy", "Mesh Backend");
+            Field(rendering, "enableRayTrace", "Unified Ray Tracing");
+            Field(rendering, "m_QualityVolumeProfile", "Quality Volume Profile");
+            Field(rendering, "outputMode", "Output Mode");
+            var hdr = Field(rendering, "hdrEncoding", "HDR Encoding");
+
+            var lighting = Section("Lighting", true);
+            var direction = Section("Directional Shadows", true, lighting);
+            Resolution(direction, "cascadeShadowMapResolution", "Cascade Tile Resolution", 512, 4096,
+                hint: "The directional shadow atlas always uses a 2 × 2 tile layout.");
+            var atlas = Readout(direction);
+            direction.Add(new InfinityCascadeSplits(owner));
+
+            var local = Section("Local Shadows", false, lighting);
+            Resolution(local, "localShadowMapResolution", "Atlas Width", 512, 8192);
+            Resolution(local, "localShadowMapHeight", "Atlas Height", 512, 8192, "Same as Width");
+            Field(local, "maxShadowedLocalLights", "Max Shadowed Lights");
+            Resolution(local, "cachedShadowAtlasWidth", "Cache Width", 1024, 8192, "Disabled", "Uses the local atlas height.");
+            var shadowMemory = Readout(local);
+
+            var filtering = Section("Shadow Filtering", false, lighting);
+            Field(filtering, "shadowFilterQuality", "Quality");
+            CreateShadowFilter(filtering, Value("shadowFilterQuality"), Value("customShadowFilter"));
+
+            var cookies = Section("Cookies & IES", false, lighting);
+            Resolution(cookies, "cookieAtlasResolution", "Atlas Resolution", 256, 4096, "Disabled");
+            Resolution(cookies, "cookieMaxSize", "Max Cookie Size", 64, 1024);
+            var cookieMemory = Readout(cookies);
+
+            var probes = Section("Light Probes", false, lighting);
+            Field(probes, "lightProbeSystem", "Light Probe System");
+            var illumination = Field(probes, "m_GlobalIllumination", "Global Illumination");
+            var adaptive = new VisualElement();
+            probes.Add(adaptive);
+            Field(adaptive, "probeVolumeSHBands", "SH Bands");
+            Field(adaptive, "probeVolumeMemoryBudget", "Memory Budget");
+            Field(adaptive, "supportProbeVolumeGPUStreaming", "GPU Streaming");
+            Field(adaptive, "supportProbeVolumeDiskStreaming", "Disk Streaming");
+            Field(adaptive, "supportProbeVolumeScenarios", "Lighting Scenarios");
+            var blending = Field(adaptive, "supportProbeVolumeScenarioBlending", "Scenario Blending");
+            var blendBudget = Field(adaptive, "probeVolumeBlendingMemoryBudget", "Blending Memory Budget");
+
+            var reflection = Section("Reflection Probes", false, lighting);
+            Resolution(reflection, "reflectionProbeResolution", "Face Resolution", 32, 1024, "Disabled");
+            var slots = Field(reflection, "maxReflectionProbes", "Max Reflection Probes", "Each probe occupies six atlas slices.");
+            var reflectionMemory = Readout(reflection);
+            Explain(reflection, null, config => config.reflectionState);
+
+            var analytic = Section("Analytic Shadows", false, lighting);
+            Field(analytic, "m_EnableAnalyticShadow", "Analytic Shadows");
+            Explain(analytic, Field(analytic, "m_EnableAnalyticIndirectOcclusion", "Indirect Occlusion"), config => config.analyticIndirectState);
+            Explain(analytic, Field(analytic, "m_EnableAnalyticDirectShadow", "Direct Soft Shadow"), config => config.analyticDirectState);
+
+            var surface = Section("Surface & Attachments");
+            Explain(surface, null, config => config.colorPathState);
+            Explain(surface, Field(surface, "m_DepthStencilFormat", "Depth Stencil Format"), config => config.depthStencilState);
+            Field(surface, "m_EnableRenderingLayers", "Rendering Layers", "Four light channels per object in the sideband.");
+            var formats = Readout(surface);
+            var material = Section("Materials & Atmosphere");
+            Field(material, "atmosphericalProfile", "Atmospherical Profile");
+            Field(material, "diffusionProfiles", "Diffusion Profiles", "Skin materials address profiles by index from 0 to 14.");
+            Explain(material, null, config => config.subsurfaceState);
+            var profileWarning = new HelpBox("", HelpBoxMessageType.Warning);
+            material.Add(profileWarning);
+
+            var decals = Section("Clustered Decals", false, material);
+            Resolution(decals, "decalTextureResolution", "Map Resolution", 128, 2048, "Disabled");
+            var decalSlots = Field(decals, "decalTextureSlots", "Map Slots");
+            var decalMemory = Readout(decals);
+            var defaults = Section("Default Materials", false, material);
+            Field(defaults, "m_DefaultShader", "Shader");
+            Field(defaults, "m_DefaultMaterial", "Material");
+            Field(defaults, "m_DefaultParticleMaterial", "Particles");
+            Field(defaults, "m_DefaultLineMaterial", "Lines");
+            Field(defaults, "m_DefaultTerrainMaterial", "Terrain");
+            Field(defaults, "m_Default2DMaterial", "2D");
+
+            var temporal = Section("Temporal Reconstruction");
+            Explain(temporal, Field(temporal, "m_TemporalBackend", "Backend"), config => config.temporalBackendState);
+            Explain(temporal, Field(temporal, "m_TemporalMode", "Mode"), config => config.temporalModeState);
+            Explain(temporal, Field(temporal, "m_TemporalQuality", "Upscale Quality"), config => config.temporalQualityState);
+            Explain(temporal, Field(temporal, "m_TemporalSharpness", "Output Sharpness"), config => config.temporalSharpnessState);
+            var temporalSummary = Readout(temporal);
+            var frames = Section("Default Frame Settings");
+            var cameras = Section("Cameras", true, frames);
+            cameras.Add(InfinityFrameSettingsGUI.CreateSettings(Value("defaultFrameSettings")));
+            var reflections = Section("Reflection Captures", false, frames);
+            reflections.Add(InfinityFrameSettingsGUI.CreateSettings(Value("reflectionFrameSettings")));
+            var shaderInfo = new HelpBox("", HelpBoxMessageType.Warning);
+            root.Add(shaderInfo);
+
+            void Filter(string text)
+            {
+                string query = text.Trim();
+                bool all = query.Length == 0;
+                bool any = false;
+                foreach (Foldout group in groups)
+                {
+                    bool match = all || group.text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!match)
+                    {
+                        string keywords = group == direction ? "cascade splits count distance meters blend width" : "";
+                        match = keywords.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (!match)
+                        {
+                            group.Query<PropertyField>().ForEach(field =>
+                                match |= field.label?.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+                            group.Query<TextElement>().ForEach(label =>
+                                match |= label.text?.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+                        }
+                    }
+                    group.style.display = match ? DisplayStyle.Flex : DisplayStyle.None;
+                    group.SetValueWithoutNotify(all ? expanded[group] : match);
+                    if (match && !all)
+                    {
+                        for (var parent = group.GetFirstAncestorOfType<Foldout>(); parent != null; parent = parent.GetFirstAncestorOfType<Foldout>())
+                        {
+                            parent.style.display = DisplayStyle.Flex;
+                            parent.SetValueWithoutNotify(true);
+                        }
+                    }
+                    any |= match;
+                }
+                empty.style.display = any ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+            Filter("");
+            search.RegisterValueChangedCallback(change => Filter(change.newValue));
+            void Collapse(bool shadows)
+            {
+                search.value = "";
+                foreach (Foldout group in groups)
+                    group.value = shadows && (group == lighting || group == direction);
+            }
+            toolbar.Add(new ToolbarButton(() => Collapse(true)) { text = "Shadows" });
+            toolbar.Add(new ToolbarButton(() => Collapse(false)) { text = "Collapse all" });
+            toolbar.Add(new ToolbarButton(() =>
+            {
+                if (project) EditorUtility.OpenPropertyEditor(owner.targetObject);
+                else SettingsService.OpenProjectSettings(QualityPage);
+            }) { text = project ? "Inspector ↗" : "Quality ↗" });
+
+            bool Is(string property, int expected)
+            {
+                var field = Value(property);
+                return field.hasMultipleDifferentValues || field.intValue == expected;
+            }
+            bool Enabled(string property)
+            {
+                var field = Value(property);
+                return field.hasMultipleDifferentValues || field.boolValue;
+            }
+            bool Allocated(string property)
+            {
+                var field = Value(property);
+                return field.hasMultipleDifferentValues || field.intValue > 0;
+            }
+            void Refresh(SerializedObject source)
+            {
+                hdr.SetEnabled(Is("outputMode", (int)EOutputMode.HDR));
+                illumination.style.display = Is("lightProbeSystem", (int)ELightProbeSystem.GlobalIllumination) ? DisplayStyle.Flex : DisplayStyle.None;
+                adaptive.style.display = Is("lightProbeSystem", (int)ELightProbeSystem.ProbeVolumes) ? DisplayStyle.Flex : DisplayStyle.None;
+                blending.SetEnabled(Enabled("supportProbeVolumeScenarios"));
+                blendBudget.SetEnabled(blending.enabledSelf && Enabled("supportProbeVolumeScenarioBlending"));
+                slots.SetEnabled(Allocated("reflectionProbeResolution"));
+                decalSlots.SetEnabled(Allocated("decalTextureResolution"));
+                cookies.Q("cookieMaxSize").SetEnabled(Allocated("cookieAtlasResolution"));
+                bool mixed = source.isEditingMultipleObjects;
+                bool valid = InfinityInspectorGUI.AreCascadeSplitsValid(Value("cascadeSplitRatios").vector3Value);
+                bool resolved = !mixed && valid;
+                effective.style.display = resolved ? DisplayStyle.None : DisplayStyle.Flex;
+                effective.text = mixed ? "Editing multiple assets. Effective settings and memory estimates are per asset."
+                    : "Invalid cascade boundaries. Open Directional Shadows to reset the splits.";
+                effective.messageType = mixed ? HelpBoxMessageType.Info : HelpBoxMessageType.Error;
+                foreach (var item in statuses)
+                {
+                    item.hint.style.display = DisplayStyle.None;
+                    item.field?.SetEnabled(true);
+                }
+                if (!resolved)
+                {
+                    foreach (Label summary in summaries.Values) summary.text = "";
+                    atlas.text = shadowMemory.text = cookieMemory.text = reflectionMemory.text = decalMemory.text = formats.text = temporalSummary.text = "";
+                    profileWarning.style.display = shaderInfo.style.display = DisplayStyle.None;
+                    return;
+                }
+                var asset = (InfinityRenderPipelineAsset)source.targetObject;
+                var config = asset.ResolveSettings(InfinityRenderPipelineResources.ResolveEditorTemporalPlanner()).config;
+                foreach (var item in statuses)
+                {
+                    ConfigFieldState state = item.resolve(config);
+                    if (state.status == EConfigStatus.Supported) continue;
+                    item.field?.SetEnabled(state.status != EConfigStatus.Required && state.status != EConfigStatus.Inactive);
+                    item.hint.text = state.reason;
+                    item.hint.messageType = state.status == EConfigStatus.Conflict ? HelpBoxMessageType.Error :
+                        state.status == EConfigStatus.Inactive ? HelpBoxMessageType.Info : HelpBoxMessageType.Warning;
+                    item.hint.style.display = DisplayStyle.Flex;
+                }
+                int Number(string path) => Value(path).intValue;
+                string Option(string path)
+                {
+                    SerializedProperty value = Value(path);
+                    return value.enumDisplayNames[value.enumValueIndex];
+                }
+                summaries[rendering].text = Option("outputMode") + "  ·  " + Option("meshBackendPolicy");
+                summaries[direction].text = $"{Number("cascadeCount")} cascades  ·  {Value("shadowDistance").floatValue:0.#} m";
+                summaries[filtering].text = Option("shadowFilterQuality");
+                summaries[probes].text = Option("lightProbeSystem");
+                summaries[temporal].text = $"{config.effectiveTemporalBackend}  ·  {config.effectiveTemporalMode}";
+                summaries[frames].text = "Camera & reflection";
+                summaries[surface].text = $"{config.geometryColorBitsPerPixel} bit";
+                int tile = Number("cascadeShadowMapResolution");
+                atlas.text = $"Directional atlas    {tile * 2} × {tile * 2}   ·   2 × 2 tiles";
+                int localWidth = Number("localShadowMapResolution");
+                int localHeight = Number("localShadowMapHeight");
+                int cache = Number("cachedShadowAtlasWidth");
+                ShadowAllocator.ResolveLocalAtlasSize(localWidth, localHeight, out int width, out int height);
+                summaries[local].text = $"{width} × {height}";
+                shadowMemory.text = $"All shadow atlases    {EstimateShadowAtlasMiB(tile, localWidth, localHeight, cache):0.##} MiB   ·   D32F";
+                cookieMemory.text = Estimate("Cookie atlas", Number("cookieAtlasResolution"), 4);
+                reflectionMemory.text = Estimate("Reflection atlas", Number("reflectionProbeResolution"), 8 * 6 * Number("maxReflectionProbes"));
+                decalMemory.text = Estimate("Decal maps", Number("decalTextureResolution"), 10 * Number("decalTextureSlots"));
+                formats.text = $"GBuffer A / B    {EffectivePipelineConfiguration.GBufferAFormat} / {EffectivePipelineConfiguration.GBufferBFormat}\n" +
+                    $"Scene color    {EffectivePipelineConfiguration.SceneColorFormat}\nSideband    {EffectivePipelineConfiguration.SidebandFormat} (on demand)\n" +
+                    $"Motion    {EffectivePipelineConfiguration.MotionFormat}\nDepth stencil    {config.depthStencilFormat}";
+                temporalSummary.text = $"Effective    {config.effectiveTemporalBackend}   ·   {config.effectiveTemporalMode}\n" +
+                    $"Render scale    {config.effectiveRenderScale:0.#%}   ·   Texture mip bias    {config.effectiveTemporalMipBias:0.00}";
+                SerializedProperty profiles = Value("diffusionProfiles");
+                var missing = new List<int>();
+                for (int index = 0; index < profiles.arraySize; ++index)
+                    if (!profiles.GetArrayElementAtIndex(index).objectReferenceValue) missing.Add(index);
+                profileWarning.style.display = missing.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                profileWarning.text = "Empty diffusion profile slots   " + string.Join(", ", missing);
+                bool present = GraphicsSettings.TryGetRenderPipelineSettings(out InfinityRenderPipelineRuntimeShaders shaders)
+                    && shaders != null && shaders.taaShader && shaders.temporalStpShader && shaders.temporalFsrShader && shaders.temporalSgsrShader;
+                shaderInfo.text = "Runtime or temporal shaders are missing. Check Project Settings → Graphics → InfinityRP.";
+                shaderInfo.style.display = present ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+            root.TrackSerializedObjectValue(owner, Refresh);
+            Refresh(owner);
+            return root;
         }
 
-        private static System.Collections.Generic.IEnumerable<SerializedProperty> ChildProperties(SerializedProperty parent)
+        private static Label Readout(VisualElement group)
         {
-            SerializedProperty iterator = parent.Copy();
-            SerializedProperty end = parent.GetEndProperty();
+            var label = new Label();
+            label.AddToClassList("irp-readout");
+            group.Add(label);
+            return label;
+        }
+
+        private static string Estimate(string label, int size, int bytesPerPixel)
+        {
+            double total = (double)size * size * bytesPerPixel * (4.0 / 3.0) / (1024.0 * 1024.0);
+            return total > 0 ? $"{label}    ≈ {total:0.##} MiB   ·   with mips" : label + "    Disabled";
+        }
+
+        private static void CreateShadowFilter(VisualElement group, SerializedProperty quality, SerializedProperty custom)
+        {
+            var preset = Readout(group);
+            var customFields = new VisualElement();
+            var copy = new Button(() =>
+            {
+                custom.boxedValue = QualityPresets.Select(QualityPresets.ShadowFilter, (EQualityLevel)quality.intValue);
+                quality.intValue = (int)EQualityLevel.Custom;
+                quality.serializedObject.ApplyModifiedProperties();
+            }) { text = "Copy Preset to Custom" };
+            group.Add(copy);
+            group.Add(customFields);
+            using var iterator = custom.Copy();
+            using var end = custom.GetEndProperty();
             bool enterChildren = true;
             while (iterator.NextVisible(enterChildren) && !SerializedProperty.EqualContents(iterator, end))
             {
                 enterChildren = false;
-                yield return iterator.Copy();
+                customFields.Add(new PropertyField(iterator.Copy()));
             }
-        }
-
-        public override void OnInspectorGUI()
-        {
-            serializedObject.Update();
-            var pipelineAsset = (InfinityRenderPipelineAsset)target;
-            TemporalReconstructionSystem temporalSystem = InfinityRenderPipelineResources.ResolveEditorTemporalPlanner();
-            EffectivePipelineConfiguration resolvedConfig = pipelineAsset.ResolveSettings(temporalSystem).config;
-
-            // 1. Rendering
-            if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "Rendering", "Rendering"))
+            void Refresh(SerializedProperty value)
             {
-                EditorGUILayout.PropertyField(m_SRPBatch, new GUIContent("SRP Batcher"));
-                EditorGUILayout.PropertyField(m_MeshBackendPolicy);
-                EditorGUILayout.PropertyField(m_GPUInstance, new GUIContent("GPU Instancing"));
-                EditorGUILayout.PropertyField(m_RayTrace, new GUIContent("Unified Ray Tracing"));
-                EditorGUILayout.PropertyField(m_QualityVolumeProfile, new GUIContent("Quality Volume Profile"));
-                EditorGUILayout.PropertyField(m_OutputMode, new GUIContent("Output Mode"));
-                EditorGUILayout.PropertyField(m_HDREncoding, new GUIContent("HDR Encoding"));
+                var selected = (EQualityLevel)value.intValue;
+                bool editable = selected == EQualityLevel.Custom || value.hasMultipleDifferentValues;
+                customFields.style.display = editable ? DisplayStyle.Flex : DisplayStyle.None;
+                copy.style.display = preset.style.display = editable ? DisplayStyle.None : DisplayStyle.Flex;
+                if (editable) return;
+                var filter = QualityPresets.Select(QualityPresets.ShadowFilter, selected);
+                preset.text = $"PCF radius    {filter.pcfRadius}   ·   PCSS blocker / filter samples    {filter.pcssBlockerSamples} / {filter.pcssFilterSamples}\n" +
+                    $"Max penumbra    {filter.pcssMaxPenumbra}   ·   EVSM exponent    {filter.evsmExponent}\n" +
+                    $"Light bleeding reduction    {filter.lightBleedingReduction}   ·   Blur radius    {filter.momentBlurRadius}";
             }
-            InfinityInspectorGUI.EndFoldout();
-
-            // 2. Surface & Attachments
-            if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "SurfaceAttachments", "Surface & Attachments"))
-            {
-                DrawStatusLine("Opaque Color Path", resolvedConfig.colorPathState);
-                DrawResolvedField(m_DepthStencilFormat, new GUIContent("Depth Stencil Format", "Main camera depth buffer. The stencil holds the object-motion, deferred and subsurface admission bits."), resolvedConfig.depthStencilState);
-                DrawResolvedField(m_EnableRenderingLayers, new GUIContent("Rendering Layers", "Writes the object's four light channels into the sideband so lights, clustered decals and analytic occluders filter per pixel."), ConfigFieldState.Supported);
-
-                ++EditorGUI.indentLevel;
-                m_ShowEffectiveConfiguration = EditorGUILayout.Foldout(m_ShowEffectiveConfiguration, "Effective Configuration", true);
-                if (m_ShowEffectiveConfiguration)
-                {
-                    ++EditorGUI.indentLevel;
-                    using (new EditorGUI.DisabledScope(true))
-                    {
-                        EditorGUILayout.TextField("GBuffer A / B", $"{EffectivePipelineConfiguration.GBufferAFormat} / {EffectivePipelineConfiguration.GBufferBFormat}");
-                        EditorGUILayout.TextField("Scene Color", EffectivePipelineConfiguration.SceneColorFormat.ToString());
-                        EditorGUILayout.TextField("Sideband", EffectivePipelineConfiguration.SidebandFormat + " (allocated on demand)");
-                        EditorGUILayout.TextField("Geometry Color", $"{resolvedConfig.geometryColorBitsPerPixel} bit");
-                        EditorGUILayout.TextField("Motion", EffectivePipelineConfiguration.MotionFormat.ToString());
-                        EditorGUILayout.TextField("Depth Stencil", resolvedConfig.depthStencilFormat.ToString());
-                    }
-                    string trcSummary = resolvedConfig.effectiveTemporalBackend == ETemporalBackend.None
-                        ? "Effective TRC  Off"
-                        : $"Effective TRC  {resolvedConfig.effectiveTemporalBackend} ({resolvedConfig.effectiveTemporalMode}, {resolvedConfig.effectiveRenderScale:0.00}x, MipBias {resolvedConfig.effectiveTemporalMipBias:0.00})";
-                    if (resolvedConfig.hasTemporalFallback)
-                    {
-                        trcSummary += $" [Fallback from {resolvedConfig.requestedTemporalBackend}]";
-                    }
-                    GUILayout.Label(trcSummary, EditorStyles.wordWrappedLabel);
-                    --EditorGUI.indentLevel;
-                }
-                --EditorGUI.indentLevel;
-            }
-            InfinityInspectorGUI.EndFoldout();
-
-            // 3. Lighting & Shadows
-            if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "Lighting", "Lighting & Shadows"))
-            {
-                InfinityInspectorGUI.DrawSectionSubheader("Atmosphere & Subsurface");
-                EditorGUILayout.PropertyField(m_AtmosphericalProfile, new GUIContent("Atmospherical Profile"));
-                EditorGUILayout.PropertyField(m_DiffusionProfiles, new GUIContent("Diffusion Profiles", "Skin materials pick a profile by index 0..14; at most 15 profiles fit the sideband."), true);
-                DrawStatusLine("Subsurface Scattering", resolvedConfig.subsurfaceState);
-                if (!m_DiffusionProfiles.hasMultipleDifferentValues)
-                {
-                    for (int i = 0; i < m_DiffusionProfiles.arraySize; ++i)
-                    {
-                        if (m_DiffusionProfiles.GetArrayElementAtIndex(i).objectReferenceValue == null)
-                            EditorGUILayout.HelpBox("Diffusion profile slot " + i + " is empty.", MessageType.Warning);
-                    }
-                }
-
-                InfinityInspectorGUI.DrawSectionSubheader("Directional Shadows");
-                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_CascadeShadowMapResolution,
-                    new GUIContent("Cascade Shadow Map Resolution", "Resolution of each directional cascade tile; the atlas is 2x2 (D32F)."),
-                    s_ShadowResolutionValues, s_ShadowResolutionLabels);
-                InfinityInspectorGUI.DrawFloatFieldWithUnit(m_ShadowDistance,
-                    new GUIContent("Shadow Distance", "Directional shadows end here, and local lights without their own Shadow Distance fade out by it (meters). 0 turns realtime shadows off."), "m", 0.0f);
-                EditorGUILayout.PropertyField(m_CascadeCount, new GUIContent("Cascade Count", "Directional shadow cascades (1-4)."));
-                EditorGUILayout.LabelField(new GUIContent("Cascade Splits", "Split positions as fractions of Shadow Distance; drag handles or edit ratios directly."));
-                InfinityInspectorGUI.DrawCascadeSplitBar(m_CascadeSplitRatios, m_CascadeCount.intValue, m_ShadowDistance.floatValue, ShadowAllocator.DefaultCascadeRatios);
-                InfinityInspectorGUI.DrawPercentSlider(m_CascadeBlendWidth,
-                    new GUIContent("Cascade Blend Width", "Fraction of each cascade's depth range blended into the next cascade."), 0.0f, 0.5f);
-
-                InfinityInspectorGUI.DrawSectionSubheader("Local Shadows & Caching");
-                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_LocalShadowMapResolution,
-                    new GUIContent("Local Shadow Atlas Width", "Width of the per-frame local shadow atlas (D32F)."),
-                    s_LocalShadowAtlasValues, s_LocalShadowAtlasLabels);
-                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_LocalShadowMapHeight,
-                    new GUIContent("Local Shadow Atlas Height", "Height of the per-frame local shadow atlas. Tile tiers follow the shorter side, so 8192 x 4096 holds twice the tiles of 4096 x 4096 at the same tiers, for half the memory of 8192 x 8192."),
-                    s_LocalShadowHeightValues, s_LocalShadowHeightLabels);
-                EditorGUILayout.PropertyField(m_MaxShadowedLocalLights, new GUIContent("Max Shadowed Local Lights"));
-                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_CachedShadowAtlasWidth,
-                    new GUIContent("Cached Shadow Atlas Width", "Atlas for local lights whose Shadow Update Mode is OnEnable or OnDemand; height equals Local Shadow Atlas Height."),
-                    s_CachedShadowWidthValues, s_CachedShadowWidthLabels);
-
-                if (!m_CascadeShadowMapResolution.hasMultipleDifferentValues && !m_LocalShadowMapResolution.hasMultipleDifferentValues
-                    && !m_LocalShadowMapHeight.hasMultipleDifferentValues && !m_CachedShadowAtlasWidth.hasMultipleDifferentValues)
-                {
-                    double shadowMiB = EstimateShadowAtlasMiB(m_CascadeShadowMapResolution.intValue,
-                        m_LocalShadowMapResolution.intValue, m_LocalShadowMapHeight.intValue, m_CachedShadowAtlasWidth.intValue);
-                    InfinityInspectorGUI.DrawMemoryReadout("Estimated Shadow Atlas VRAM", shadowMiB, "D32F");
-                }
-
-                InfinityInspectorGUI.DrawSectionSubheader("Shadow Filtering");
-                DrawShadowFilter();
-
-                InfinityInspectorGUI.DrawSectionSubheader("Cookies & IES");
-                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_CookieAtlasResolution,
-                    new GUIContent("Cookie Atlas Resolution", "Power-of-two atlas for light cookies and IES profiles (RGBA8 with mips). 0 disables cookies."),
-                    s_CookieAtlasValues, s_CookieAtlasLabels);
-                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_CookieMaxSize,
-                    new GUIContent("Cookie Max Size", "Largest atlas block of one cookie; larger textures are minified."),
-                    s_CookieMaxSizeValues, s_CookieMaxSizeLabels);
-                if (!m_CookieAtlasResolution.hasMultipleDifferentValues)
-                {
-                    double cookieRes = Mathf.Max(0, m_CookieAtlasResolution.intValue);
-                    double cookieMiB = cookieRes * cookieRes * 4.0 * (4.0 / 3.0) / (1024.0 * 1024.0);
-                    InfinityInspectorGUI.DrawMemoryReadout("Estimated Cookie Atlas VRAM", cookieMiB, cookieRes > 0 ? "RGBA8 + Mips" : "Disabled");
-                }
-
-                InfinityInspectorGUI.DrawSectionSubheader("Light Probes");
-                EditorGUILayout.PropertyField(m_LightProbeSystem, new GUIContent("Light Probe System", "Light Probe Groups (with Light Probe Proxy Volumes), Adaptive Probe Volumes, or the pipeline's runtime Global Illumination volumes. Changing it recreates the pipeline."));
-                if (m_LightProbeSystem.enumValueIndex == (int)ELightProbeSystem.GlobalIllumination || m_LightProbeSystem.hasMultipleDifferentValues)
-                {
-                    ++EditorGUI.indentLevel;
-                    EditorGUILayout.PropertyField(m_GlobalIllumination, new GUIContent("Global Illumination"), true);
-                    --EditorGUI.indentLevel;
-                }
-                if (m_LightProbeSystem.enumValueIndex == (int)ELightProbeSystem.ProbeVolumes || m_LightProbeSystem.hasMultipleDifferentValues)
-                {
-                    ++EditorGUI.indentLevel;
-                    EditorGUILayout.PropertyField(m_ProbeVolumeSHBands, new GUIContent("SH Bands"));
-                    EditorGUILayout.PropertyField(m_ProbeVolumeMemoryBudget, new GUIContent("Memory Budget"));
-                    EditorGUILayout.PropertyField(m_ProbeVolumeGPUStreaming, new GUIContent("GPU Streaming"));
-                    EditorGUILayout.PropertyField(m_ProbeVolumeDiskStreaming, new GUIContent("Disk Streaming"));
-                    EditorGUILayout.PropertyField(m_ProbeVolumeScenarios, new GUIContent("Lighting Scenarios"));
-                    using (new EditorGUI.DisabledScope(!m_ProbeVolumeScenarios.boolValue))
-                    {
-                        EditorGUILayout.PropertyField(m_ProbeVolumeScenarioBlending, new GUIContent("Scenario Blending"));
-                        EditorGUILayout.PropertyField(m_ProbeVolumeBlendingMemoryBudget, new GUIContent("Blending Memory Budget"));
-                    }
-                    --EditorGUI.indentLevel;
-                }
-            }
-            InfinityInspectorGUI.EndFoldout();
-
-            // 4. Reflection
-            if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "Reflection", "Reflection"))
-            {
-                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_ReflectionProbeResolution,
-                    new GUIContent("Reflection Probe Resolution", "Face size of each probe in the probe atlas (GGX-prefiltered mips). 0 disables probes."),
-                    s_ReflectionProbeResolutionValues, s_ReflectionProbeResolutionLabels);
-                EditorGUILayout.PropertyField(m_MaxReflectionProbes, new GUIContent("Max Reflection Probes", "Probe slots in the atlas (6 slices each, up to 340)."));
-                if (!m_ReflectionProbeResolution.hasMultipleDifferentValues && !m_MaxReflectionProbes.hasMultipleDifferentValues)
-                {
-                    double probeRes = Mathf.Max(0, m_ReflectionProbeResolution.intValue);
-                    int probeSlots = Mathf.Max(0, m_MaxReflectionProbes.intValue);
-                    double probeMiB = probeRes * probeRes * 8.0 * 6.0 * probeSlots * (4.0 / 3.0) / (1024.0 * 1024.0);
-                    InfinityInspectorGUI.DrawMemoryReadout("Estimated Probe Atlas VRAM", probeMiB,
-                        probeRes > 0 && probeSlots > 0 ? $"{probeSlots * 6} slices, RGBA16F + Mips" : "Disabled");
-                }
-                DrawStatusLine("Clustered Reflection Atlas", resolvedConfig.reflectionState);
-                EditorGUILayout.HelpBox("Dual execution active: Spatially Indexed Reflection Probes (Box / OrientedBox / Sphere) + Raster Reflection Volumes compose into specular IBL before Sky.", MessageType.None);
-            }
-            InfinityInspectorGUI.EndFoldout();
-
-            // 5. Decal
-            if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "Decal", "Decal"))
-            {
-                EditorGUILayout.HelpBox("Paths execute in order: DBuffer -> Direct GBuffer -> Clustered Decals (priority by drawOrder; clustered decals filter by light channel).", MessageType.None);
-                InfinityInspectorGUI.DrawSectionSubheader("Clustered Decal Maps");
-                InfinityInspectorGUI.DrawPowerOfTwoResolutionPopup(m_DecalTextureResolution,
-                    new GUIContent("Map Resolution", "Slice size of the clustered decal texture arrays (base color, normal, mask; full mips). 0 disables clustered decal maps: a clustered decal with a map then draws nothing."),
-                    s_DecalTextureResolutionValues, s_DecalTextureResolutionLabels);
-                EditorGUILayout.PropertyField(m_DecalTextureSlots, new GUIContent("Map Slots", "Slices of each texture array: the distinct maps the clustered decals of one frame can use (up to 256)."));
-                if (!m_DecalTextureResolution.hasMultipleDifferentValues && !m_DecalTextureSlots.hasMultipleDifferentValues)
-                {
-                    double decalRes = Mathf.Max(0, m_DecalTextureResolution.intValue);
-                    int decalSlots = Mathf.Max(0, m_DecalTextureSlots.intValue);
-                    // RGBA8 sRGB base color + RG8 normal + RGBA8 mask per slice.
-                    double decalMiB = decalRes * decalRes * 10.0 * decalSlots * (4.0 / 3.0) / (1024.0 * 1024.0);
-                    InfinityInspectorGUI.DrawMemoryReadout("Estimated Decal Map VRAM", decalMiB,
-                        decalRes > 0 && decalSlots > 0 ? $"3 x {decalSlots} slices + Mips, each array once a decal uses its map" : "Disabled");
-                }
-            }
-            InfinityInspectorGUI.EndFoldout();
-
-            // 6. Analytic Shadow
-            if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "AnalyticShadow", "Analytic Shadow"))
-            {
-                DrawResolvedField(m_EnableAnalyticShadow, new GUIContent("Analytic Shadow", "Enables InfinityAnalyticOccluder volumes for low-frequency indirect occlusion and direct soft shadows."), ConfigFieldState.Supported);
-                ++EditorGUI.indentLevel;
-                DrawResolvedField(m_EnableAnalyticIndirectOcclusion, new GUIContent("Indirect Occlusion", "Hemisphere visibility modulation on ambient indirect lighting."), resolvedConfig.analyticIndirectState);
-                DrawResolvedField(m_EnableAnalyticDirectShadow, new GUIContent("Direct Soft Shadow", "Per-light analytical cone visibility attenuation on directional and local lights."), resolvedConfig.analyticDirectState);
-                --EditorGUI.indentLevel;
-            }
-            InfinityInspectorGUI.EndFoldout();
-
-            // 7. Temporal Reconstruction (TRC)
-            if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "TemporalReconstruction", "Temporal Reconstruction"))
-            {
-                DrawResolvedField(m_TemporalBackend, new GUIContent("Temporal Backend", "Unified Temporal Reconstruction backend (Native, STP, FSR 3.1, SGSR v2, or platform-gated XeSS/DLSS)."), resolvedConfig.temporalBackendState, allowEditWhenUnsupported: true);
-                DrawResolvedField(m_TemporalMode, new GUIContent("Reconstruction Mode", "NativeAA (1.0x) or Upscaling driven by the quality tier table."),
-                    resolvedConfig.temporalModeState, lockedValue: resolvedConfig.effectiveTemporalMode);
-                DrawResolvedField(m_TemporalQuality, new GUIContent("Upscale Quality", "Fixed quality preset scale factor active in Upscaling mode."), resolvedConfig.temporalQualityState);
-                using (new EditorGUI.DisabledScope(true))
-                {
-                    EditorGUILayout.TextField(new GUIContent("Effective Scale", "Resolved internal resolution scale for the active backend, mode, and quality preset."),
-                        $"{resolvedConfig.effectiveRenderScale * 100.0f:0.#}% ({resolvedConfig.effectiveRenderScale:0.00}x)");
-                    EditorGUILayout.FloatField(new GUIContent("Texture Mip Bias", "O(1) per-camera surface mip bias applied in ViewUniform."), resolvedConfig.effectiveTemporalMipBias);
-                }
-                DrawResolvedField(m_TemporalSharpness, new GUIContent("Output Sharpness", "Display-only sharpening strength (never fed back into temporal history)."), resolvedConfig.temporalSharpnessState);
-            }
-            InfinityInspectorGUI.EndFoldout();
-
-            // 8. Advanced
-            if (InfinityInspectorGUI.BeginFoldout(FoldoutPrefix + "Advanced", "Advanced"))
-            {
-                EditorGUILayout.LabelField("Frame Settings · Cameras", EditorStyles.miniBoldLabel);
-                InfinityTech.Rendering.Editor.InfinityFrameSettingsGUI.DrawSettings(serializedObject.FindProperty("defaultFrameSettings"));
-                EditorGUILayout.Space();
-                EditorGUILayout.LabelField("Frame Settings · Reflection Probe Captures", EditorStyles.miniBoldLabel);
-                InfinityTech.Rendering.Editor.InfinityFrameSettingsGUI.DrawSettings(serializedObject.FindProperty("reflectionFrameSettings"));
-                EditorGUILayout.Space();
-                EditorGUILayout.LabelField("Default Materials", EditorStyles.miniBoldLabel);
-                EditorGUILayout.PropertyField(m_DefaultShader, new GUIContent("Default Shader"));
-                EditorGUILayout.PropertyField(m_DefaultMaterial, new GUIContent("Default Material"));
-                EditorGUILayout.PropertyField(m_DefaultParticleMaterial, new GUIContent("Default Particle Material"));
-                EditorGUILayout.PropertyField(m_DefaultLineMaterial, new GUIContent("Default Line Material"));
-                EditorGUILayout.PropertyField(m_DefaultTerrainMaterial, new GUIContent("Default Terrain Material"));
-                EditorGUILayout.PropertyField(m_Default2DMaterial, new GUIContent("Default 2D Material"));
-            }
-            InfinityInspectorGUI.EndFoldout();
-
-            EditorGUILayout.Space();
-            if (GraphicsSettings.TryGetRenderPipelineSettings(out InfinityRenderPipelineRuntimeShaders shaders) && shaders != null)
-            {
-                bool allTemporalPresent = shaders.taaShader != null
-                    && shaders.temporalStpShader != null
-                    && shaders.temporalFsrShader != null
-                    && shaders.temporalSgsrShader != null;
-                EditorGUILayout.HelpBox(allTemporalPresent
-                    ? "Runtime shaders resolved from Global Settings."
-                    : "Runtime shaders are registered, but one or more Temporal shaders (TAA, STP, FSR, SGSR) are missing. Open Project Settings > Graphics > Infinity RP.",
-                    allTemporalPresent ? MessageType.Info : MessageType.Warning);
-            }
-            else
-            {
-                EditorGUILayout.HelpBox("Infinity Global Settings / RuntimeShaders are not registered. Open Project Settings > Graphics.", MessageType.Error);
-            }
-
-            serializedObject.ApplyModifiedProperties();
+            group.TrackPropertyValue(quality, Refresh);
+            Refresh(quality);
         }
     }
 }

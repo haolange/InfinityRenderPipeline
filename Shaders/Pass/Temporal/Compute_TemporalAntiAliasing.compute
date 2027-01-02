@@ -1,4 +1,5 @@
 #pragma kernel Main
+#pragma kernel MainWeight TAA_WRITE_WEIGHT
 #pragma kernel MainDebug TAA_WRITE_DIAGNOSTICS
 #pragma multi_compile_local _ TAA_REACTIVE_MASK
 #pragma multi_compile_local _ TAA_UPSCALING
@@ -33,6 +34,8 @@ RWTexture2D<float4> UAV_SharpenedColorTexture;
 #if defined(TAA_WRITE_DIAGNOSTICS)
 RWTexture2D<float4> UAV_TAADiagnostics;
 RWTexture2D<float4> UAV_TAAReprojection;
+#elif defined(TAA_WRITE_WEIGHT)
+RWTexture2D<float> UAV_TAAWeight;
 #endif
 
 float3 TaaCompress(float3 rgb)
@@ -303,6 +306,8 @@ void TemporalAntiAlias(uint3 groupId, uint3 threadId, uint groupIndex)
 #if defined(TAA_WRITE_DIAGNOSTICS)
     UAV_TAADiagnostics[pixel] = diagnostics;
     UAV_TAAReprojection[pixel] = reprojection;
+#elif defined(TAA_WRITE_WEIGHT)
+    UAV_TAAWeight[pixel] = diagnostics.y;
 #endif
 }
 [numthreads(8, 8, 1)]
@@ -310,4 +315,7 @@ void Main(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID, uint in
 { TemporalAntiAlias(groupId, threadId, index); }
 [numthreads(8, 8, 1)]
 void MainDebug(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID, uint index : SV_GroupIndex)
+{ TemporalAntiAlias(groupId, threadId, index); }
+[numthreads(8, 8, 1)]
+void MainWeight(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID, uint index : SV_GroupIndex)
 { TemporalAntiAlias(groupId, threadId, index); }

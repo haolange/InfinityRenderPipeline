@@ -178,6 +178,15 @@ namespace InfinityTech.Rendering.RenderGraph
         internal int ScopeCount => m_ScopeRecords.Count;
         internal RGScopeRecord GetScopeRecord(int scopeId) => m_ScopeRecords[scopeId];
 
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        internal void SetScopeDebugTarget(EntityId target)
+        {
+            RGScopeRecord record = m_ScopeRecords[m_ActiveScopeId];
+            record.debugTarget = target;
+            m_ScopeRecords[m_ActiveScopeId] = record;
+        }
+#endif
+
         internal string GetScopeLabel(int scopeId)
         {
             if ((uint)scopeId >= (uint)m_ScopeRecords.Count)
@@ -675,9 +684,9 @@ namespace InfinityTech.Rendering.RenderGraph
             }
             // A persistent import can be read without being produced again in this graph (for example,
             // an OnDemand shadow cache hit). Keep that external provenance distinct from a frame pass.
-            m_Resources.DescribeResource(handle.iType, handle.index, out string name, out bool imported, out _);
-            if (imported)
+            if (m_Resources.IsResourceImported(handle))
             {
+                string name = m_Resources.GetResourceName(handle);
                 queue = "External";
                 return "Imported: " + name;
             }
@@ -756,68 +765,63 @@ namespace InfinityTech.Rendering.RenderGraph
 
         internal RenderBufferStoreAction CompiledGroupAttachmentStore(int groupIndex, int attachmentIndex) => StoreOfGroupAttachment(m_NativeGroups[groupIndex], attachmentIndex);
 
-        // The compiled graph for the RenderGraph Viewer; valid between CompilePass and ClearPass.
-        internal RGGraphSnapshot CaptureDebugSnapshot()
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        // Only called on demand after compile and before the graph is submitted.
+        internal RGGraphSnapshot CaptureDebugSnapshot(RGGraphSnapshot snapshot = null)
         {
-            var snapshot = new RGGraphSnapshot
-            {
-                label = string.IsNullOrEmpty(debugLabel) ? name : debugLabel,
-                frame = Time.frameCount,
-                compileMarkers = RGCpuMarkers.CompileStageNames
-            };
+            snapshot ??= new RGGraphSnapshot();
+            snapshot.Reset();
+            snapshot.label = string.IsNullOrEmpty(debugLabel) ? name : debugLabel;
+            snapshot.frame = Time.frameCount;
+            snapshot.compileMarkers = RGCpuMarkers.CompileStageNames;
             for (int scopeId = 0; scopeId < m_ScopeRecords.Count; ++scopeId)
             {
                 RGScopeRecord scope = m_ScopeRecords[scopeId];
                 snapshot.scopes.Add(new RGScopeSnapshot
                 {
                     id = scopeId,
+                    target = scope.debugTarget,
                     parentScopeId = scope.parentScopeId.value,
                     label = GetScopeLabel(scopeId),
                     boundary = scope.boundary,
                     discarded = scope.discarded
                 });
             }
-            int[] offsets = new int[(int)ERGResourceType.Max];
+            int[] offsets = snapshot.offsets;
             for (int type = 0; type < (int)ERGResourceType.Max; ++type)
             {
                 offsets[type] = snapshot.resources.Count;
                 int count = m_Resources.GetResourceCount(type);
                 for (int i = 0; i < count; ++i)
                 {
-                    m_Resources.DescribeResource(type, i, out string resourceName, out bool imported, out string description);
-                    RGResourceHandle handle = m_Resources.LiveHandle((ERGResourceType)type, i);
-                    TextureDescriptor texture = type == (int)ERGResourceType.Texture ? m_Resources.GetTextureDescriptor(handle) : default;
-                    snapshot.resources.Add(new RGResourceSnapshot
-                    {
-                        type = (ERGResourceType)type, index = i, name = resourceName, imported = imported, description = description,
-                        firstUse = -1, lastUse = -1, createPass = -1, releasePass = -1,
-                        estimatedBytes = imported ? 0 : type == (int)ERGResourceType.Texture ? texture.EstimateBytes() : m_Resources.GetBufferDescriptor(handle).EstimateBytes(),
-                        memoryless = type == (int)ERGResourceType.Texture && texture.memoryless != RenderTextureMemoryless.None
-                    });
+                    snapshot.resources.Add(m_Resources.DescribeResource(type, i));
                 }
             }
 
-            var scratch = new List<int>(16);
+            int referenceCount = 0;
+            for (int index = 0; index < m_PassCompileInfos.size; ++index)
+            {
+                ref RGPassCompileInfo info = ref m_PassCompileInfos[index];
+                IRGPass pass = info.pass;
+                referenceCount += pass.inputAttachmentMaxIndex + 1
+                    + CountReferences(pass.resourceReadLists) + CountReferences(pass.resourceWriteLists)
+                    + CountReferences(info.resourceCreateList) + CountReferences(info.resourceReleaseList);
+            }
+            snapshot.ReserveAccess(referenceCount);
             for (int passIndex = 0; passIndex < m_PassCompileInfos.size; ++passIndex)
             {
                 ref RGPassCompileInfo info = ref m_PassCompileInfos[passIndex];
                 IRGPass pass = info.pass;
-                int[] reads = FlattenHandles(pass.resourceReadLists, offsets, scratch);
-                int[] inputAttachments = Array.Empty<int>();
-                if (pass.inputAttachmentMaxIndex >= 0)
+                ArraySegment<int> reads = FlattenHandles(pass.resourceReadLists, snapshot);
+                ArraySegment<int> inputAttachments = snapshot.TakeAccess(pass.inputAttachmentMaxIndex + 1);
+                for (int slot = 0; slot < inputAttachments.Count; ++slot)
                 {
-                    int inputCount = pass.inputAttachmentMaxIndex + 1;
-                    inputAttachments = new int[inputCount];
-                    int textureOffset = offsets[(int)ERGResourceType.Texture];
-                    for (int slot = 0; slot < inputCount; ++slot)
-                    {
-                        RGTextureHandle inputHandle = pass.inputAttachmentsHandle[slot];
-                        inputAttachments[slot] = inputHandle.IsValid() ? textureOffset + inputHandle.handle.index : -1;
-                    }
+                    RGTextureHandle inputHandle = pass.inputAttachmentsHandle[slot];
+                    inputAttachments[slot] = inputHandle.IsValid() ? offsets[(int)ERGResourceType.Texture] + inputHandle.handle.index : -1;
                 }
-                int[] writes = FlattenHandles(pass.resourceWriteLists, offsets, scratch);
-                int[] creates = FlattenIndices(info.resourceCreateList, offsets, scratch);
-                int[] releases = FlattenIndices(info.resourceReleaseList, offsets, scratch);
+                ArraySegment<int> writes = FlattenHandles(pass.resourceWriteLists, snapshot);
+                ArraySegment<int> creates = FlattenIndices(info.resourceCreateList, snapshot);
+                ArraySegment<int> releases = FlattenIndices(info.resourceReleaseList, snapshot);
                 string scopeLabel = (uint)pass.scopeId < (uint)snapshot.scopes.Count ? snapshot.scopes[pass.scopeId].label : string.Empty;
                 snapshot.passes.Add(new RGPassSnapshot
                 {
@@ -858,11 +862,17 @@ namespace InfinityTech.Rendering.RenderGraph
                     }
                 }
             }
-            snapshot.recordOrder.Sort((a, b) =>
+            // Discarded scopes can leave holes in declaration indices.
+            for (int i = 1; i < snapshot.recordOrder.Count; ++i)
             {
-                int cmp = snapshot.passes[a].declarationIndex.CompareTo(snapshot.passes[b].declarationIndex);
-                return cmp != 0 ? cmp : a.CompareTo(b);
-            });
+                int position = i;
+                while (position > 0 && snapshot.passes[snapshot.recordOrder[position - 1]].declarationIndex > snapshot.passes[i].declarationIndex)
+                {
+                    snapshot.recordOrder[position] = snapshot.recordOrder[position - 1];
+                    --position;
+                }
+                snapshot.recordOrder[position] = i;
+            }
             for (int e = 0; e < m_DependencyGraph.EdgeCount; ++e)
             {
                 m_DependencyGraph.GetMappedEdge(e, out int fromPass, out int toPass, out ERGDependencyKind kind, out int resourceType, out int resourceIndex);
@@ -899,29 +909,35 @@ namespace InfinityTech.Rendering.RenderGraph
             return snapshot;
         }
 
-        private static int[] FlattenHandles(List<RGResourceHandle>[] lists, int[] offsets, List<int> scratch)
+        private static int CountReferences<T>(List<T>[] lists)
         {
-            scratch.Clear();
-            for (int type = 0; type < lists.Length && type < offsets.Length; ++type)
+            int count = 0;
+            for (int type = 0; type < (int)ERGResourceType.Max; ++type)
+                count += lists[type].Count;
+            return count;
+        }
+
+        private static ArraySegment<int> FlattenHandles(List<RGResourceHandle>[] lists, RGGraphSnapshot snapshot)
+        {
+            ArraySegment<int> range = snapshot.TakeAccess(CountReferences(lists));
+            int cursor = 0;
+            for (int type = 0; type < (int)ERGResourceType.Max; ++type)
                 foreach (RGResourceHandle handle in lists[type])
-                {
-                    scratch.Add(offsets[type] + handle.index);
-                }
-            return scratch.ToArray();
+                    range[cursor++] = snapshot.offsets[type] + handle.index;
+            return range;
         }
 
-        private static int[] FlattenIndices(List<int>[] lists, int[] offsets, List<int> scratch)
+        private static ArraySegment<int> FlattenIndices(List<int>[] lists, RGGraphSnapshot snapshot)
         {
-            scratch.Clear();
-            for (int type = 0; type < lists.Length && type < offsets.Length; ++type)
+            ArraySegment<int> range = snapshot.TakeAccess(CountReferences(lists));
+            int cursor = 0;
+            for (int type = 0; type < (int)ERGResourceType.Max; ++type)
                 foreach (int index in lists[type])
-                {
-                    scratch.Add(offsets[type] + index);
-                }
-            return scratch.ToArray();
+                    range[cursor++] = snapshot.offsets[type] + index;
+            return range;
         }
 
-        private static void MarkUse(RGGraphSnapshot snapshot, int[] resources, int passIndex)
+        private static void MarkUse(RGGraphSnapshot snapshot, ArraySegment<int> resources, int passIndex)
         {
             foreach (int resource in resources)
             {
@@ -934,6 +950,8 @@ namespace InfinityTech.Rendering.RenderGraph
                 snapshot.resources[resource] = entry;
             }
         }
+
+#endif
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public RGTransferPassHandle<T> AddTransferPass<T>(ProfilingSampler profilerSampler) where T : struct
@@ -1071,10 +1089,12 @@ namespace InfinityTech.Rendering.RenderGraph
                 }
                 using (RGCpuMarkers.s_ExecuteRendererLists.Auto())
                 {
-                    if (RGDebugSession.captureEnabled)
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                    if (RGDebugSession.captureEnabled && !RGDebugSession.paused)
                     {
-                        RGDebugSession.Publish(CaptureDebugSnapshot());
+                        RGDebugSession.Capture(this);
                     }
+#endif
                     if (m_RendererListRecords.LiveCount > 0)
                     {
                         m_RendererListRecords.CreateLive(new RGContextRendererListCreator(scriptableRenderContext));

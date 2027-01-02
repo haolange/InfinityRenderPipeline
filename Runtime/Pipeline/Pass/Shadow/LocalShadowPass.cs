@@ -157,7 +157,7 @@ namespace InfinityTech.Rendering.Pipeline
             if (sliceCount == 0)
             {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                InfinityDebugDisplaySettingsLighting lightingDebug = InfinityDebugDisplaySettings.current.lighting;
+                InfinityDebugDisplaySettingsLighting lightingDebug = context.state.debug.lighting;
                 lightingDebug.lastCachedShadowTiles = 0;
                 lightingDebug.lastCachedShadowRenders = 0;
                 lightingDebug.lastCachedShadowEvictions = m_LocalShadowCache.EvictedThisFrame;
@@ -415,7 +415,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             ShadowAllocator allocator = context.lights.ShadowAllocator;
-            InfinityDebugDisplaySettingsLighting lightingDebug = InfinityDebugDisplaySettings.current.lighting;
+            InfinityDebugDisplaySettingsLighting lightingDebug = context.state.debug.lighting;
             lightingDebug.lastCachedShadowTiles = saveCount + loadCount;
             lightingDebug.lastCachedShadowRenders = saveCount;
             lightingDebug.lastCachedShadowEvictions = m_LocalShadowCache.EvictedThisFrame;

@@ -7,7 +7,7 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class NativeRendererOwnershipReport
     {
-        [MenuItem("Window/Infinity/Mesh/List Native Renderer Ownership")]
+        [MenuItem("Window/Infinity/Developer Tools/Mesh/List Native Renderer Ownership")]
         private static void ListLoaded()
         {
             var report = new StringBuilder();

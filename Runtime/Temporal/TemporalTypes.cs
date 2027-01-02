@@ -231,6 +231,16 @@ namespace InfinityTech.Rendering.Temporal
             this.depthConvention = depthConvention;
         }
 
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+        internal TemporalFrameRequirements WithoutJitter()
+        {
+            return new TemporalFrameRequirements(requestedBackend, activeBackend, provider, mode, quality,
+                displaySize, renderSize, renderScale, mipBias, sharpness, jitterPhaseCount, 0f, false,
+                requiresMotionVectors, requiresReactiveMask, requiresTransparencyMask, requiresPreExposure,
+                requiresThreeFrameHistory, requiresHistoryReset, motionConvention, depthConvention);
+        }
+#endif
+
         internal static TemporalFrameRequirements Disabled(int2 displaySize, ETemporalBackend requestedBackend = ETemporalBackend.None)
         {
             int2 clamped = math.max(displaySize, new int2(1, 1));

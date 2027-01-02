@@ -18,7 +18,7 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     public static class InfinityValidationMenus
     {
-        private const string MenuRoot = "Window/Infinity/";
+        private const string MenuRoot = "Window/Infinity/Developer Tools/";
         private const string VolumeStackDumpName = "volume-stack-dump.txt";
 
         internal static string ProjectLogsDirectory
@@ -30,49 +30,49 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
         }
 
-        [MenuItem(MenuRoot + "Open Volume Fixture", false, 50)]
+        [MenuItem(MenuRoot + "Fixtures/Open/Volume", false, 50)]
         public static void OpenVolumeFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Volume.unity", "Validation_Volume.unity missing. Run Create Volume Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Volume.unity", "Validation_Volume.unity missing. Run " + MenuRoot + "Fixtures/Create/Volume first.");
         }
 
-        [MenuItem(MenuRoot + "Open Spazon", false, 51)]
+        [MenuItem(MenuRoot + "Fixtures/Open/Spazon", false, 51)]
         public static void OpenSpazon()
         {
             OpenSceneWhenEditMode("Assets/Scenes/Spazon/Scenes/Scene_Spazon.unity", "Scene_Spazon.unity missing.");
         }
 
-        [MenuItem(MenuRoot + "Open Decal Fixture", false, 53)]
+        [MenuItem(MenuRoot + "Fixtures/Open/Decal", false, 53)]
         public static void OpenDecalFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Decal.unity", "Validation_Decal.unity missing. Run Create Decal Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Decal.unity", "Validation_Decal.unity missing. Run " + MenuRoot + "Fixtures/Create/Decal first.");
         }
 
-        [MenuItem(MenuRoot + "Open Local Lights Fixture", false, 55)]
+        [MenuItem(MenuRoot + "Fixtures/Open/Local Lights", false, 55)]
         public static void OpenLocalLightsFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_LocalLights.unity", "Validation_LocalLights.unity missing. Run Create Local Lights Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_LocalLights.unity", "Validation_LocalLights.unity missing. Run " + MenuRoot + "Fixtures/Create/Local Lights first.");
         }
 
-        [MenuItem(MenuRoot + "Open Temporal Fixture", false, 56)]
+        [MenuItem(MenuRoot + "Fixtures/Open/Temporal", false, 56)]
         public static void OpenTemporalFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Temporal.unity", "Validation_Temporal.unity missing. Run Create Temporal Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Temporal.unity", "Validation_Temporal.unity missing. Run " + MenuRoot + "Fixtures/Create/Temporal first.");
         }
 
-        [MenuItem(MenuRoot + "Open Translucent Fixture", false, 58)]
+        [MenuItem(MenuRoot + "Fixtures/Open/Translucent", false, 58)]
         public static void OpenTranslucentFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Translucent.unity", "Validation_Translucent.unity missing. Run Create Translucent Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Translucent.unity", "Validation_Translucent.unity missing. Run " + MenuRoot + "Fixtures/Create/Translucent first.");
         }
 
-        [MenuItem(MenuRoot + "Open Output Fixture", false, 59)]
+        [MenuItem(MenuRoot + "Fixtures/Open/Output", false, 59)]
         public static void OpenOutputFixture()
         {
-            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Output.unity", "Validation_Output.unity missing. Run Create Output Fixture first.");
+            OpenSceneWhenEditMode("Assets/Scenes/Validation/Validation_Output.unity", "Validation_Output.unity missing. Run " + MenuRoot + "Fixtures/Create/Output first.");
         }
 
-        [MenuItem(MenuRoot + "Validate Default Volume Profile", false, 49)]
+        [MenuItem(MenuRoot + "Diagnostics/Validate Default Volume Profile", false, 49)]
         public static void ValidateDefaultVolumeProfile()
         {
             InfinityRenderPipelineGlobalSettings.Require();
@@ -105,7 +105,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             return names.ToString();
         }
 
-        [MenuItem(MenuRoot + "Dump Active Volume Stacks", false, 52)]
+        [MenuItem(MenuRoot + "Diagnostics/Dump Active Volume Stacks", false, 52)]
         public static void DumpActiveVolumeStacks()
         {
             if (!VolumeManager.instance.isInitialized)
@@ -262,7 +262,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] Volume stack dump written: {path} cameras={dumped}");
         }
 
-        [MenuItem(MenuRoot + "Write Log Mark", false, 10)]
+        [MenuItem(MenuRoot + "Diagnostics/Write Log Mark", false, 10)]
         public static void WriteLogMark()
         {
             string logs = EnsureLogsDirectory();
@@ -272,14 +272,14 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] LOG_MARK written: {path}");
         }
 
-        [MenuItem(MenuRoot + "Toggle Play", false, 20)]
+        [MenuItem(MenuRoot + "Play Mode/Toggle Play", false, 20)]
         public static void TogglePlay()
         {
             EditorApplication.isPlaying = !EditorApplication.isPlaying;
             Debug.Log($"[InfinityRP][Validation] Play={(EditorApplication.isPlaying ? "on" : "off")}");
         }
 
-        [MenuItem(MenuRoot + "Enter Play", false, 21)]
+        [MenuItem(MenuRoot + "Play Mode/Enter Play", false, 21)]
         public static void EnterPlay()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -292,7 +292,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log("[InfinityRP][Validation] Play=on");
         }
 
-        [MenuItem(MenuRoot + "Exit Play", false, 22)]
+        [MenuItem(MenuRoot + "Play Mode/Exit Play", false, 22)]
         public static void ExitPlay()
         {
             if (!EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode)
@@ -305,7 +305,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log("[InfinityRP][Validation] Play=off");
         }
 
-        [MenuItem(MenuRoot + "Dump Local Lights State", false, 56)]
+        [MenuItem(MenuRoot + "Diagnostics/Dump Local Lights State", false, 56)]
         public static void DumpLocalLightsState()
         {
             string logs = EnsureLogsDirectory();
@@ -355,7 +355,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] Local lights dump: {path}\n{builder}");
         }
 
-        [MenuItem(MenuRoot + "Dump Decal State", false, 54)]
+        [MenuItem(MenuRoot + "Diagnostics/Dump Decal State", false, 54)]
         public static void DumpDecalState()
         {
             string logs = EnsureLogsDirectory();
@@ -433,7 +433,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             Debug.Log($"[InfinityRP][Validation] Decal state dump: {path}\n{builder}");
         }
 
-        [MenuItem(MenuRoot + "Dump Frame Debugger", false, 40)]
+        [MenuItem(MenuRoot + "Diagnostics/Dump Frame Debugger", false, 40)]
         public static void DumpFrameDebugger() => FrameDebuggerCapture.Start();
 
         private static void OpenSceneWhenEditMode(string path, string missingMessage)

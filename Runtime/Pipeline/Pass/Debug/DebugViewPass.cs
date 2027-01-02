@@ -63,14 +63,14 @@ namespace InfinityTech.Rendering.Pipeline
 
             Set(EDebugView.SpecularVisibility, EDebugViewKernel.Optional, InfinityShaderIDs.OcclusionBuffer);
             Set(EDebugView.AO, EDebugViewKernel.Optional, InfinityShaderIDs.OcclusionBuffer);
-            Set(EDebugView.SSR, EDebugViewKernel.ScreenSpaceRadiance, InfinityShaderIDs.SSRBuffer);
+            Set(EDebugView.SSR, EDebugViewKernel.Optional, InfinityShaderIDs.SSRBuffer);
             Set(EDebugView.SSRTileClass, EDebugViewKernel.Optional, InfinityShaderIDs.SSRDebugBuffer);
             Set(EDebugView.SSRRayHit, EDebugViewKernel.Optional, InfinityShaderIDs.SSRDebugBuffer);
             Set(EDebugView.SSRConfidence, EDebugViewKernel.Optional, InfinityShaderIDs.SSRDebugBuffer);
             Set(EDebugView.SSGI, EDebugViewKernel.Optional, InfinityShaderIDs.SSGIBuffer);
             Set(EDebugView.TAAConfidence, EDebugViewKernel.Optional, InfinityShaderIDs.TAAConfidenceBuffer);
             Set(EDebugView.LightCookieAtlas, EDebugViewKernel.Optional, InfinityShaderIDs.LightCookieAtlas);
-            // The sideband exists only while one of its readers records; without it these views show Missing.
+            // The sideband exists only while one of its readers records; the reduced diffuse source cannot supply these channels.
             Set(EDebugView.RenderingLayers, EDebugViewKernel.Optional, InfinityShaderIDs.SidebandBuffer);
             Set(EDebugView.DiffuseRatio, EDebugViewKernel.Optional, InfinityShaderIDs.SidebandBuffer);
             Set(EDebugView.MixedLightVisibility, EDebugViewKernel.Optional, InfinityShaderIDs.SidebandBuffer);
@@ -97,15 +97,13 @@ namespace InfinityTech.Rendering.Pipeline
         Motion,
         SceneColor,
         Optional,
-        Missing,
         Shadow,
         LightLoop,
         ProbeAtlas,
-        ScreenSpaceRadiance,
         GlobalIllumination
     }
 
-    // The kernel a view uses when its inputs exist; a view with inputs falls back to Missing when none is registered.
+    // Optional inputs are alternatives in priority order.
     internal readonly struct DebugViewBinding
     {
         internal readonly EDebugViewKernel kernel;
@@ -147,51 +145,131 @@ namespace InfinityTech.Rendering.Pipeline
             public RGTextureHandle motionTextureHandle;
             public RGTextureHandle sceneColorTextureHandle;
             public RGTextureHandle optionalTextureHandle;
-            public RGTextureHandle ssrConfidenceHandle;
             public RGTextureHandle debugViewTextureHandle;
         }
 
-        internal void ComputeDebugView(in ViewContext context)
+        // Query the recorded producers, without importing or extending the lifetime of any resource.
+        // An on-demand producer is eligible before selection, but must supply its output once requested.
+        private string ResolveInput(in ViewContext context, EDebugView view, out RGTextureHandle handle)
+        {
+            handle = default;
+            bool selected = context.debugView == view;
+            switch (view)
+            {
+                case EDebugView.None:
+                    return null;
+                case EDebugView.MotionMagnitude:
+                    return !selected || m_RGBuilder.scoper.TryQueryTexture(InfinityShaderIDs.MotionBuffer, out handle)
+                        ? null : "Motion vectors are unavailable for this camera.";
+                case EDebugView.TAAConfidence:
+                    if (context.temporalRequirements.activeBackend != Temporal.ETemporalBackend.Native)
+                        return "Requires the Native temporal backend.";
+                    if (!selected)
+                        return null;
+                    break;
+                case EDebugView.SSRTileClass:
+                case EDebugView.SSRRayHit:
+                case EDebugView.SSRConfidence:
+                case EDebugView.SSR:
+                    if (!m_RGBuilder.scoper.TryQueryTexture(InfinityShaderIDs.SSRBuffer, out handle))
+                        return "SSR did not record. Check Frame Settings and the reflection Volume.";
+                    if (!selected || view == EDebugView.SSR)
+                        return null;
+                    break;
+                case EDebugView.RenderingLayers:
+                    if (!context.state.debug.rendering.lastConfiguration.enableRenderingLayers)
+                        return "Rendering Layers is disabled on the pipeline asset.";
+                    break;
+                case EDebugView.CascadeShadowAtlas:
+                    if (context.lights.ShadowAllocator.CascadeVisibleLightIndex < 0)
+                        return "No directional light casts cascaded shadows.";
+                    break;
+                case EDebugView.LightComplexity:
+                    if (context.lights.LocalLightCount == 0)
+                        return "No visible local lights.";
+                    break;
+                case EDebugView.DiffuseRatio:
+                case EDebugView.SubsurfaceProfile:
+                    if (!context.features.ShouldRecord(EFrameFeature.SubsurfaceScattering))
+                        return "No active subsurface scattering profile.";
+                    break;
+                case EDebugView.MixedLightVisibility:
+                    if (!context.lights.HasMixedLights)
+                        return "No visible mixed lights with baked visibility.";
+                    break;
+                case EDebugView.ReflectionProbeComplexity:
+                case EDebugView.ReflectionProbeAtlas:
+                    if (context.reflections.ProbeCount == 0)
+                        return "No visible reflection probe.";
+                    break;
+            }
+
+            DebugViewBinding binding = DebugViewPassUtilityData.BindingOf(view);
+            if (binding.kernel == EDebugViewKernel.GlobalIllumination)
+                return m_GlobalIllumination.enabled && m_GlobalIllumination.fieldPublished ? null : "No GI field has been published.";
+            if (binding.kernel == EDebugViewKernel.GBuffer
+                && (!m_RGBuilder.scoper.TryQueryTexture(InfinityShaderIDs.GBufferA, out _)
+                    || !m_RGBuilder.scoper.TryQueryTexture(InfinityShaderIDs.GBufferB, out _)))
+                return "No GBuffer was recorded.";
+            if (binding.inputs.Length == 0)
+                return null;
+            foreach (RGResourceKey input in binding.inputs)
+            {
+                if (input == InfinityShaderIDs.SidebandBuffer && context.diffuseSourceOnly)
+                    continue;
+                if (m_RGBuilder.scoper.TryQueryTexture(input, out handle))
+                    return null;
+            }
+            return view switch
+            {
+                EDebugView.AO or EDebugView.SpecularVisibility => "No occlusion buffer. Enable GTAO or RTAO.",
+                EDebugView.SSGI => "SSGI did not record. Check Frame Settings and the indirect diffuse Volume.",
+                EDebugView.ShadowMoments => "The current shadows do not produce moments.",
+                EDebugView.LightCookieAtlas => "No visible light uses a cookie or IES profile.",
+                EDebugView.ContactShadows => "No contact shadows. Check the light and Volume.",
+                EDebugView.LocalShadowAtlas => "No local shadow tiles for this camera.",
+                EDebugView.CascadeShadowAtlas => "No directional shadow cascades for this camera.",
+                EDebugView.CachedShadowAtlas => "No cached local shadow atlas for this camera.",
+                EDebugView.DiffuseRatio => "No full material sideband in this view.",
+                _ => "The required input was not recorded by this camera."
+            };
+        }
+
+        internal bool PrepareDisplay(in ViewContext context, out RGTextureHandle selectedInputHandle)
+        {
+            CameraDebugState state = context.state.debug;
+            if (state.availabilityRequested && !context.clock.replay)
+            {
+                foreach (EDebugView candidate in CameraDebugState.views)
+                {
+                    if (candidate != context.debugView)
+                        state.SetReason(candidate, ResolveInput(context, candidate, out _));
+                }
+                state.availabilityRequested = false;
+                state.published = true;
+            }
+            string reason = ResolveInput(context, context.debugView, out selectedInputHandle);
+            if (!context.clock.replay)
+            {
+                state.SetReason(context.debugView, reason);
+                if (reason != null)
+                {
+                    state.notice = reason;
+                    state.view = EDebugView.None;
+                }
+            }
+            return context.debugView != EDebugView.None && reason == null;
+        }
+
+        internal void ComputeDebugView(in ViewContext context, RGTextureHandle optionalTextureHandle)
         {
             EDebugView view = context.debugView;
-            if (view == EDebugView.None)
-            {
-                return;
-            }
-
             RGTextureHandle postProcessTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.PostProcessBuffer);
             RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DepthBuffer);
-
-            // A view whose optional input is not registered, or a probe atlas view with no probe, shows the Missing kernel.
-            DebugViewBinding binding = DebugViewPassUtilityData.BindingOf(view);
-            EDebugViewKernel kind = binding.kernel;
+            EDebugViewKernel kind = DebugViewPassUtilityData.BindingOf(view).kernel;
             int probeCount = context.reflections.ProbeCount;
-            RGTextureHandle optionalTextureHandle = default;
-            if (binding.inputs.Length > 0)
-            {
-                bool found = false;
-                if (kind != EDebugViewKernel.ProbeAtlas || probeCount > 0)
-                {
-                    foreach (RGResourceKey input in binding.inputs)
-                    {
-                        if (input == InfinityShaderIDs.SidebandBuffer && context.diffuseSourceOnly)
-                            continue;
-                        if (m_RGBuilder.scoper.TryQueryTexture(input, out optionalTextureHandle))
-                        {
-                            found = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (!found)
-                {
-                    kind = EDebugViewKernel.Missing;
-                }
-            }
-
             Vector4 parameters = Vector4.zero;
-            InfinityDebugDisplaySettingsLighting lightingDebug = InfinityDebugDisplaySettings.current.lighting;
+            InfinityDebugDisplaySettingsLighting lightingDebug = context.state.debug.lighting;
             RGTextureHandle gBufferAHandle = default;
             RGTextureHandle gBufferBHandle = default;
             RGTextureHandle motionTextureHandle = default;
@@ -199,10 +277,6 @@ namespace InfinityTech.Rendering.Pipeline
             // The field exists only once a committed frame published it.
             GlobalIlluminationInputs globalIllumination = kind == EDebugViewKernel.GlobalIllumination && m_GlobalIllumination.enabled
                 ? GlobalIlluminationInputs.Query(m_RGBuilder, m_GlobalIllumination) : default;
-            if (kind == EDebugViewKernel.GlobalIllumination && !globalIllumination.active)
-            {
-                kind = EDebugViewKernel.Missing;
-            }
             switch (kind)
             {
                 case EDebugViewKernel.GBuffer:
@@ -215,6 +289,11 @@ namespace InfinityTech.Rendering.Pipeline
                     break;
                 case EDebugViewKernel.SceneColor:
                     sceneColorTextureHandle = m_RGBuilder.scoper.QueryTexture(context.sceneColor.resolved);
+                    break;
+                case EDebugViewKernel.Optional:
+                    // A full capture packs the history weight in G. The live view stores only the weight.
+                    if (view == EDebugView.TAAConfidence && m_RGBuilder.scoper.TryQueryTexture(InfinityShaderIDs.TAAReprojectionBuffer, out _))
+                        parameters.z = 1;
                     break;
                 case EDebugViewKernel.LightLoop:
                     parameters.y = Mathf.Max(1, lightingDebug.complexityRange);
@@ -229,7 +308,7 @@ namespace InfinityTech.Rendering.Pipeline
             debugDescriptor.name = "DebugDisplayTexture";
             debugDescriptor.colorFormat = UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat;
             debugDescriptor.enableRandomWrite = true;
-            // The image under the debug view keeps its stage key; the view writes its own (SceneColorKeys.display).
+            // The image under the debug view keeps its stage key; the view writes its own (SceneColorKeys.Display).
             m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.PreDebugColorBuffer, postProcessTextureHandle);
             RGTextureHandle debugViewTextureHandle = m_RGBuilder.scoper.CreateAndRegisterTexture(InfinityShaderIDs.DebugViewBuffer, debugDescriptor);
 
@@ -265,10 +344,6 @@ namespace InfinityTech.Rendering.Pipeline
                     case EDebugViewKernel.Shadow:
                     case EDebugViewKernel.ProbeAtlas:
                         passData.optionalTextureHandle = passHandle.ReadTexture(optionalTextureHandle);
-                        break;
-                    case EDebugViewKernel.ScreenSpaceRadiance:
-                        passData.optionalTextureHandle = passHandle.ReadTexture(optionalTextureHandle);
-                        passData.ssrConfidenceHandle = passHandle.ReadTexture(m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.SSRConfidenceBuffer));
                         break;
                     case EDebugViewKernel.GlobalIllumination:
                         passData.gBufferAHandle = passHandle.ReadTexture(gBufferAHandle);
@@ -313,10 +388,6 @@ namespace InfinityTech.Rendering.Pipeline
                             break;
                         case EDebugViewKernel.Optional:
                             cmdEncoder.SetComputeTextureParam(shader, kernel, DebugViewPassUtilityData.SRV_OptionalTextureID, passData.optionalTextureHandle);
-                            break;
-                        case EDebugViewKernel.ScreenSpaceRadiance:
-                            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_SSRTexture, passData.optionalTextureHandle);
-                            cmdEncoder.SetComputeTextureParam(shader, kernel, PassShaderIDs.SRV_SSRConfidence, passData.ssrConfidenceHandle);
                             break;
                         case EDebugViewKernel.Shadow:
                             cmdEncoder.SetComputeTextureParam(shader, kernel, DebugViewPassUtilityData.SRV_ShadowAtlasTextureID, passData.optionalTextureHandle);

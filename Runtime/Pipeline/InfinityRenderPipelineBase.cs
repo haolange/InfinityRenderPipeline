@@ -400,7 +400,7 @@ namespace InfinityTech.Rendering.Pipeline
             // Unity keys native markers by name. Only a debugger-only replay may use local labels.
             renderContext.graph.profiles.localLabels = clock.replay && !UnityEngine.Profiling.Profiler.enabled
                 && !InfinityDebugDisplaySettings.current.timings.recordPassTimings;
-            renderContext.graph.asyncComputeOverride = InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride;
+            renderContext.graph.asyncComputeOverride = InfinityDebugDisplaySettings.current.asyncComputeOverride;
 #endif
             var frameContext = new FrameContext(scriptableRenderContext, clock);
             Exception firstCameraException = null;
@@ -501,7 +501,9 @@ namespace InfinityTech.Rendering.Pipeline
                             bool executeStarted = false;
                             try
                             {
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
                                 graph.debugLabel = RGDebugSession.captureEnabled ? "Frame" : null;
+#endif
                                 using (new ProfilingScope(ProfilingSampler.Get(EPipelineProfileId.CompileRG)))
                                 {
                                     graph.Compile();
@@ -734,6 +736,9 @@ namespace InfinityTech.Rendering.Pipeline
                 using (RGScopeHandle cameraScope = graph.BeginScope(cameraSampler, setup.dimensions.textureCapacity, ERGSchedulingBoundary.OrderedScope))
                 {
                     cameraScopeId = cameraScope.id;
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+                    graph.SetScopeDebugTarget(camera.GetEntityId());
+#endif
                     ActiveCameraEntry entry = m_ActiveCameras[activeIndex];
                     entry.scopeId = cameraScopeId;
                     m_ActiveCameras[activeIndex] = entry;
@@ -879,6 +884,9 @@ namespace InfinityTech.Rendering.Pipeline
                 state.lastSeenFrame = clock.frame;
             }
             state.camera = camera;
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            state.debug = InfinityDebugDisplaySettings.current.ForCamera(camera);
+#endif
             state.preparedThisRender = true;
             state.cameraType = camera.cameraType;
             state.executeSucceeded = false;
@@ -894,12 +902,20 @@ namespace InfinityTech.Rendering.Pipeline
             ResolvedFrameSettings frameSettings = FrameSettingsUtility.Resolve(m_Settings.defaultFrameSettings, m_Settings.reflectionFrameSettings,
                 policy.renderClass, cameraData != null && cameraData.customFrameSettings,
                 cameraData != null ? cameraData.frameSettings : default);
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            EDebugView debugView = DebugViewCatalog.AppliesTo(state.cameraType) ? state.debug.view : EDebugView.None;
+            state.stableProjection = debugView != EDebugView.None && state.debug.StabilizeProjection();
+#endif
             // The temporal backend is chosen first: the camera dimensions and every resource follow its requirements.
             ETemporalCameraOverride cameraOverride = cameraData != null ? cameraData.temporalOverride : ETemporalCameraOverride.FollowPipeline;
             int2 displaySize = new int2(math.max(1, camera.pixelWidth), math.max(1, camera.pixelHeight));
             TemporalFrameRequirements temporalRequirements = resources.temporalPlanner.PlanFrame(
                 policy.TemporalInput(displaySize, m_Capabilities.Records(EFrameFeature.TemporalReconstruction), cameraOverride, m_Settings.temporal, newlyCreated),
                 out _);
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
+            if (state.stableProjection)
+                temporalRequirements = temporalRequirements.WithoutJitter();
+#endif
             CameraDimensionDescriptor dimensions = new CameraDimensionDescriptor(in temporalRequirements, camera.pixelRect);
             TemporalCameraState temporalState = state.GetTemporalState();
             bool backendChanged = temporalState.RequiresBackendSwitchReset(in temporalRequirements);
@@ -939,7 +955,6 @@ namespace InfinityTech.Rendering.Pipeline
             state.vfxBuffers = VFXManager.IsCameraBufferNeeded(camera);
             bool requiresHiZ = policy.temporal || (state.vfxBuffers & VFXCameraBufferTypes.Depth) != 0;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-            EDebugView debugView = InfinityDebugDisplaySettings.current.ResolveDebugView(camera);
             if (debugView == EDebugView.MotionMagnitude)
             {
                 requiresMotion = true;
@@ -961,13 +976,13 @@ namespace InfinityTech.Rendering.Pipeline
                 });
             }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-            InfinityDebugDisplaySettings.current.rendering.lastFeatures = state.features;
-            InfinityDebugDisplaySettings.current.rendering.lastFrameSettings = frameSettings;
-            InfinityDebugDisplaySettings.current.rendering.hasFrameSettings = true;
-            InfinityDebugDisplaySettings.current.rendering.lastConfiguration = m_Settings.config;
-            InfinityDebugDisplaySettings.current.rendering.hasConfiguration = true;
-            InfinityDebugDisplaySettings.current.rendering.lastTemporalRequirements = temporalRequirements;
-            InfinityDebugDisplaySettings.current.rendering.hasTemporalRequirements = true;
+            state.debug.rendering.lastFeatures = state.features;
+            state.debug.rendering.lastFrameSettings = frameSettings;
+            state.debug.rendering.hasFrameSettings = true;
+            state.debug.rendering.lastConfiguration = m_Settings.config;
+            state.debug.rendering.hasConfiguration = true;
+            state.debug.rendering.lastTemporalRequirements = temporalRequirements;
+            state.debug.rendering.hasTemporalRequirements = true;
 #endif
             // Unity keeps previous object transforms only for a camera that declares motion vectors. Declare them once,
             // before camera setup and culling; the flag stays on the camera.
@@ -1137,7 +1152,7 @@ namespace InfinityTech.Rendering.Pipeline
                     }, setup.featureSupport);
                 }
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                InfinityDebugDisplaySettingsLighting lightingDebug = InfinityDebugDisplaySettings.current.lighting;
+                InfinityDebugDisplaySettingsLighting lightingDebug = setup.state.debug.lighting;
                 lightingDebug.lastDirectionalCount = lightContext.DirectionalLightCount;
                 lightingDebug.lastLocalCount = lightContext.LocalLightCount;
                 lightingDebug.lastReflectionProbeCount = viewContexts.reflections.ProbeCount;

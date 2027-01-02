@@ -51,7 +51,7 @@ Mesh components store no lightmap and no per-instance probe data. A material may
 - GPU indirect uploads CPU batch visibility once, runs Hi-Z occlusion refinement only on occluded views, precomputes occupied draw metadata on CPU and compacts occupied-only indirect draws via `WriteDrawList`, allocating 0-byte fade buffers when no fading instances exist. With temporal rendering and a valid Hi-Z history, opaque depth is drawn against the previous frame's Hi-Z first, then the remainder: the objects that test hid and the main view, culled against this frame's Hi-Z, sees.
 - Translucent color passes (T0/T1/T2) are sorted back to front and always use the CPU backend. The translucent depth pass batches by draw state on the selected backend.
 
-The Rendering Debugger's Infinity Mesh panel shows entity, element, pass-cache and command counts, the requested and actual backend, and the reason.
+The Mesh page in Infinity Rendering Debugger shows entity, element, pass-cache and command counts, the requested and actual backend, and the reason.
 
 ## Scripting
 

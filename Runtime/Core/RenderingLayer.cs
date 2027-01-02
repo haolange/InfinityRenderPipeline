@@ -23,7 +23,7 @@ namespace InfinityTech.Rendering
         public static uint Validate(uint mask)
         {
             if ((mask & ~ValidMask) != 0)
-                throw new ArgumentOutOfRangeException(nameof(mask), mask, "Infinity light channels are four bits. Run Window/Infinity/Lighting/Clamp Light Channels In Open Scenes, then correct the remaining masks.");
+                throw new ArgumentOutOfRangeException(nameof(mask), mask, "Infinity light channels are four bits. Run Window/Infinity/Lighting & Baking/Clamp Light Channels In Open Scenes, then correct the remaining masks.");
             return mask;
         }
     }

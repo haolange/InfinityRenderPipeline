@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     // (right) and a realtime sphere-influence probe around the middle sphere. Bake the left probe once.
     public static class CreateReflectionProbesValidationScene
     {
-        [MenuItem("Window/Infinity/Create Reflection Probes Fixture", false, 57)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/Reflection Probes", false, 57)]
         public static void Create() => CreateInDirectory("Assets/Scenes/Validation");
 
         internal static void CreateInDirectory(string sceneDirectory)

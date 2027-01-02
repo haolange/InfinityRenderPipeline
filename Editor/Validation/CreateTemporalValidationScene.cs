@@ -19,7 +19,7 @@ namespace InfinityTech.Rendering.Editor.Validation
         private const string MaterialDirectory = SceneDirectory + "/TemporalMaterials";
         private const string VolumeProfilePath = SceneDirectory + "/Validation_Temporal_Volume.asset";
 
-        [MenuItem("Window/Infinity/Create Temporal Fixture", false, 56)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/Temporal", false, 56)]
         public static void Create()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)

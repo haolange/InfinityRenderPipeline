@@ -287,9 +287,9 @@ namespace InfinityTech.Rendering.Editor
         {
             if (!string.IsNullOrEmpty(mode))
             {
-                InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride = ParseAsyncComputeOverride(mode);
+                InfinityDebugDisplaySettings.current.asyncComputeOverride = ParseAsyncComputeOverride(mode);
             }
-            bool? current = InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride;
+            bool? current = InfinityDebugDisplaySettings.current.asyncComputeOverride;
             return new
             {
                 asyncComputeOverride = FormatAsyncComputeOverride(current),

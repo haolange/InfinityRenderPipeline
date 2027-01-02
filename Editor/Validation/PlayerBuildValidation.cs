@@ -27,13 +27,13 @@ namespace InfinityTech.Rendering.Editor
             public string[] messages;
         }
 
-        [MenuItem("Window/Infinity/Build macOS Player")]
+        [MenuItem("Window/Infinity/Developer Tools/Player Builds/Build macOS Player")]
         public static void BuildMacOSPlayer() => BuildMacOSPlayer(new[] { "Assets/Scenes/Spazon/Scenes/Scene_Spazon.unity" }, true);
 
-        [MenuItem("Window/Infinity/Build macOS Release Player")]
+        [MenuItem("Window/Infinity/Developer Tools/Player Builds/Build macOS Release Player")]
         public static void BuildMacOSReleasePlayer() => BuildMacOSPlayer(new[] { "Assets/Scenes/Spazon/Scenes/Scene_Spazon.unity" }, false);
 
-        [MenuItem("Window/Infinity/Build macOS Fault Fixture Player")]
+        [MenuItem("Window/Infinity/Developer Tools/Player Builds/Build macOS Fault Fixture Player")]
         private static void BuildFaultFixturePlayer() => BuildMacOSPlayer(new[] {
             "Assets/Scenes/Validation/Validation_LocalLights.unity", "Assets/Scenes/Spazon/Scenes/Scene_Spazon.unity" }, true);
 

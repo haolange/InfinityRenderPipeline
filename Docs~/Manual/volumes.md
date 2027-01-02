@@ -4,7 +4,7 @@ Infinity Volume components declare `[SupportedOnRenderPipeline(typeof(InfinityRe
 
 Optional features implement `IsActive()`. Screen-space reflection, screen-space indirect diffuse, horizon ambient occlusion, ray-traced ambient occlusion, volumetric fog, volumetric clouds, contact shadows and subsurface scattering each have an enable flag. Bloom, vignette and grain are active when intensity is greater than zero. Film tonemap is active when the mode is ACES. The supported modes are None and ACES.
 
-`overrideState` marks a scene override. It does not turn a feature on, and it does not gate required exposure. The default profile contains every consumed component type. Window > Infinity > Validate Default Volume Profile checks that profile and does not rewrite a complete one. Window > Infinity > Append Missing Default Volume Components adds absent types and keeps existing components, identities and values. Reset to packaged defaults is a confirmed action on the Global Settings default-profile drawer. It preserves subasset identities and unrelated components.
+`overrideState` marks a scene override. It does not turn a feature on, and it does not gate required exposure. The default profile contains every consumed component type. Window > Infinity > Developer Tools > Diagnostics > Validate Default Volume Profile checks that profile and does not rewrite a complete one. Window > Infinity > Setup & Conversion > Append Missing Default Volume Components adds absent types and keeps existing components, identities and values. Reset to packaged defaults is a confirmed action on the Global Settings default-profile drawer. It preserves subasset identities and unrelated components.
 
 Atmosphere is not a Volume. It is an `AtmosphericalProfile` on the pipeline asset.
 
@@ -44,4 +44,4 @@ The gathered light carries physical multi-bounce feedback from the accepted prev
 
 ## Ambient and specular occlusion
 
-**Screen Space Ambient Occlusion** 与 **Ray Traced Ambient Occlusion** 共用降噪，分别用地平线与射线估计可见性。Intensity 控制 Sky 漫反射回退与镜面遮蔽，GTAO Power 只控制前者。Lightmap、GI Field、APV、LPPV 和 Light Probes 不再乘屏幕 AO。材质 AO 与解析遮蔽仍独立生效。通过 Rendering Debugger 的 AO 和 Specular Visibility 查看两项结果。白色表示可见，黑色表示遮挡。SO 统一衰减由天空、探针、Raster Reflection Volume 和 SSR 合成的间接镜面光。SSGI 命中的光照保持原值。
+**Screen Space Ambient Occlusion** 与 **Ray Traced Ambient Occlusion** 共用降噪，分别用地平线与射线估计可见性。Intensity 控制 Sky 漫反射回退与镜面遮蔽，GTAO Power 只控制前者。Lightmap、GI Field、APV、LPPV 和 Light Probes 不再乘屏幕 AO。材质 AO 与解析遮蔽仍独立生效。通过 Infinity Rendering Debugger 的 AO 和 Specular Visibility 查看两项结果。白色表示可见，黑色表示遮挡。SO 统一衰减由天空、探针、Raster Reflection Volume 和 SSR 合成的间接镜面光。SSGI 命中的光照保持原值。

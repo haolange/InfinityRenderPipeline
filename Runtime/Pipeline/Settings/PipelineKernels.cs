@@ -81,6 +81,7 @@ namespace InfinityTech.Rendering.Pipeline
         internal readonly ComputeKernel temporalAntiAliasing;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
         internal readonly ComputeKernel temporalAntiAliasingDebug;
+        internal readonly ComputeKernel temporalAntiAliasingWeight;
 #endif
         internal readonly ComputeKernel stpSetup;
         internal readonly ComputeKernel stpPreTaa;
@@ -238,6 +239,7 @@ namespace InfinityTech.Rendering.Pipeline
             temporalAntiAliasing = ComputeKernel.Resolve(shaders.taaShader, taa, "Main");
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
             temporalAntiAliasingDebug = ComputeKernel.Resolve(shaders.taaShader, taa, "MainDebug");
+            temporalAntiAliasingWeight = ComputeKernel.Resolve(shaders.taaShader, taa, "MainWeight");
 #endif
 
             const string temporalStp = Source + nameof(InfinityRenderPipelineRuntimeShaders.temporalStpShader);
@@ -301,11 +303,9 @@ namespace InfinityTech.Rendering.Pipeline
                 ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewMotion"),
                 ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewSceneColor"),
                 ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewOptional"),
-                ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewMissing"),
                 ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewShadow"),
                 ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewLightLoop"),
                 ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewProbeAtlas"),
-                ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewScreenSpaceRadiance"),
                 ComputeKernel.Resolve(shaders.debugViewShader, debugViewShader, "DebugViewGlobalIllumination")
             };
 #endif

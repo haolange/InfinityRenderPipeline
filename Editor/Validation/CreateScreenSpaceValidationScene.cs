@@ -12,7 +12,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     // Infinity Screen Space debug views (SSR Tile Class, SSR Ray Hit, SSR Confidence, SSGI).
     public static class CreateScreenSpaceValidationScene
     {
-        [MenuItem("Window/Infinity/Create Screen Space Fixture", false, 57)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/Screen Space", false, 57)]
         public static void Create() => CreateInDirectory("Assets/Scenes/Validation");
 
         internal static void CreateInDirectory(string sceneDirectory)

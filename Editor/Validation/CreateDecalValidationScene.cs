@@ -14,7 +14,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     public static class CreateDecalValidationScene
     {
 
-        [MenuItem("Window/Infinity/Create Decal Fixture", false, 53)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/Decal", false, 53)]
         public static void Create() => CreateInDirectory("Assets/Scenes/Validation");
 
         internal static void CreateInDirectory(string sceneDirectory)

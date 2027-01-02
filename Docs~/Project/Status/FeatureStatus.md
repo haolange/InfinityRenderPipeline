@@ -76,8 +76,9 @@
 | Present, HDR output and UI overlay | Image 2026-10-25, internal XDR | Tests, one failure | Photometric accuracy. HDR on any other display or swapchain |
 | Scene view upscaling | Image 2026-12-09 `49d1943a` | Image 2026-12-10 `0bbbf1e` | Gizmo occlusion and picking while upscaled, continuous resize, independent histories and previews, mip-bias appearance |
 | Scene view wireframe | Image 2026-12-10 `4337c4e` | Image 2026-12-10 `0bbbf1e` | |
-| Debug views and Rendering Debugger | Image 2026-11-26 | Image 2026-12-01, SSR and SSGI views only | |
-| Render Graph Viewer | Static; Image 2026-10-23 | Image 2027-01-02 `44c8db48` | Non-DX12 unified viewer |
+| Rendering Debugger | Image 2026-11-26 | Image 2027-01-02 Game + Scene | |
+| Render Graph Viewer | Image 2026-10-23 | Image 2027-01-02 Nodes + Matrix 108/388 | Metal |
+| Pipeline Settings + Inspector | — | Image 2027-01-02 | Metal |
 | Material conversion | Image 2026-10-23 | Tests | Only part of 17 converters run |
 | Image regression tool | Image 2026-10-23 | Tests | Run since capture shaders moved |
 | Render graph | Static (B1-5); Tests | Image 2027-01-02 `feb14bfc`; RenderDoc 2026-12-04 | Failed submit, Metal memoryless, Play cull, B1-5 open below |

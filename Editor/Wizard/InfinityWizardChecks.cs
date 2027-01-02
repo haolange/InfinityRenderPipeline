@@ -116,7 +116,7 @@ namespace InfinityTech.Rendering.Editor
             new InfinityWizardCheck
             {
                 title = "Baking sky",
-                description = "With Baked GI on, the lightmapper's environment is the pipeline atmosphere (Window/Infinity/Lighting/Use Atmosphere As Baking Sky).",
+                description = "With Baked GI on, the lightmapper's environment is the pipeline atmosphere (Window/Infinity/Lighting & Baking/Use Atmosphere As Baking Sky).",
                 scope = EWizardScope.Scene,
                 isSatisfied = () => !Lightmapping.TryGetLightingSettings(out LightingSettings settings) || !settings.bakedGI || InfinityBakingSky.SceneUsesBakingSky(),
                 fix = InfinityBakingSky.UseAtmosphereAsBakingSky,
@@ -315,7 +315,7 @@ namespace InfinityTech.Rendering.Editor
             return profile != null;
         }
 
-        [MenuItem("Window/Infinity/Append Missing Default Volume Components", false, 20)]
+        [MenuItem("Window/Infinity/Setup & Conversion/Append Missing Default Volume Components", false, 20)]
         internal static void AppendMissingDefaultVolumeComponents()
         {
             if (!TryDefaultProfile(out VolumeProfile profile))

@@ -8,6 +8,7 @@ using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using InfinityTech.Rendering.GPUResource;
 using InfinityTech.Rendering.RenderGraph;
+using InfinityTech.Rendering.Editor;
 
 namespace InfinityTech.Rendering.Pipeline.Tests
 {
@@ -87,7 +88,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var previousSnapshots = new List<RGGraphSnapshot>(RGDebugSession.latest.Values);
             Action onChanged = () =>
             {
-                if (RGDebugSession.latest.TryGetValue(label, out captured))
+                if (RGDebugSession.latest.TryGetValue(new RGGraphKey(label), out captured))
                     StopBeforeSubmit(); // The snapshot is published before any pass can queue GPU commands.
             };
             RGDebugSession.captureEnabled = true;
@@ -136,7 +137,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 Assert.AreEqual(2, resource.lastUse);
                 Assert.AreEqual(0, resource.createPass);
                 Assert.AreEqual(2, resource.releasePass);
-                StringAssert.Contains("8x8", resource.description);
+                StringAssert.Contains("8x8", resource.Describe());
                 Assert.AreEqual(-1, captured.resources[dropped].firstUse, "Resources of culled passes are never live.");
                 Assert.AreEqual(1, captured.scopes.Count);
                 Assert.AreEqual("Frame", captured.scopes[0].label);
@@ -182,6 +183,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void Snapshot_UnifiedFrame_CapturesScopesOrderingAndDependencies()
         {
+            var firstCamera = new GameObject("MainCamera").AddComponent<Camera>();
+            var secondCamera = new GameObject("MainCamera").AddComponent<Camera>();
             var graph = new RGBuilder("UnifiedViewerFrame", null, true) { debugLabel = "Frame" };
             try
             {
@@ -195,6 +198,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
                 using (RGScopeHandle cameraAScopeHandle = graph.BeginScope(new ProfilingSampler("CameraA"), ERGSchedulingBoundary.OrderedScope))
                 {
+                    graph.SetScopeDebugTarget(firstCamera.GetEntityId());
                     RGTextureHandle depthHandle = graph.CreateTexture(DepthDescriptor("DepthA", 4));
                     RGTextureHandle gBufferHandle = graph.CreateTexture(Descriptor("GBufferA", 4));
                     RGTextureHandle shadowHandle = graph.CreateTexture(DepthDescriptor("ShadowA", 4));
@@ -248,6 +252,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
                 using (RGScopeHandle cameraBScopeHandle = graph.BeginScope(new ProfilingSampler("CameraB"), ERGSchedulingBoundary.OrderedScope))
                 {
+                    graph.SetScopeDebugTarget(secondCamera.GetEntityId());
                     RGTextureHandle outputHandle = graph.CreateTexture(Descriptor("CameraBOut", 4));
                     {
                         RGTransferPassHandle<ViewerPassData> passHandle = graph.AddTransferPass<ViewerPassData>(new ProfilingSampler("CameraBPreamble"));
@@ -302,6 +307,37 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 }
 
                 int frameRes = snapshot.resources.FindIndex(r => r.name == "FrameData");
+                var model = new RGViewerModel(snapshot);
+                Assert.AreEqual(1, snapshot.FindScope(firstCamera.GetEntityId()));
+                Assert.AreEqual(2, snapshot.FindScope(secondCamera.GetEntityId()));
+                Assert.AreNotEqual(new RGGraphKey("Frame", snapshot.scopes[1].target), new RGGraphKey("Frame", snapshot.scopes[2].target));
+                Assert.IsTrue(model.access[frameRes].shared);
+                CollectionAssert.AreEqual(new[] { ssr, cameraBRead }, model.access[frameRes].readers);
+                Assert.IsTrue(model.flow.Exists(link => link.from == frameProducer && link.to == cameraBRead && link.resource == frameRes));
+                int output = snapshot.resources.FindIndex(resource => resource.name == "CameraBOut");
+                Assert.IsFalse(model.access[output].shared, "Identical descriptors cannot establish shared logical identity.");
+                Assert.AreEqual(model.descriptions[frameRes], model.descriptions[output]);
+                var copy = graph.CaptureDebugSnapshot();
+                Assert.IsTrue(model.Matches(copy));
+                var retained = copy.passes[ssr].reads;
+                graph.CaptureDebugSnapshot(copy);
+                Assert.AreSame(retained.Array, copy.passes[ssr].reads.Array);
+                Assert.IsTrue(model.Matches(copy));
+                foreach (ERGViewerScale scale in Enum.GetValues(typeof(ERGViewerScale)))
+                {
+                    var layout = new RGViewerLayout(model, 920, scale, new HashSet<int>(), -1, true);
+                    for (int i = 1; i < layout.positions.Length; ++i)
+                    {
+                        Rect previous = layout.positions[i - 1].bounds;
+                        Rect current = layout.positions[i].bounds;
+                        Assert.IsTrue(previous.y < current.y || previous.y == current.y && previous.x <= current.x);
+                    }
+                    foreach (var wait in model.waits)
+                        Assert.Less(layout.positions[wait.from].bounds.y, layout.positions[wait.to].bounds.y);
+                    var folded = new RGViewerLayout(model, 920, scale, new HashSet<int> { 1 }, -1, true);
+                    Assert.IsTrue(folded.positions[ssr].header);
+                    Assert.IsFalse(folded.positions[cameraBRead].header);
+                }
                 Assert.IsTrue(snapshot.edges.Exists(e => e.fromPass == frameProducer && e.toPass == ssr && e.kind == ERGDependencyKind.RAW && e.resource == frameRes));
                 Assert.IsTrue(snapshot.edges.Exists(e => e.fromPass == cameraAPreamble && e.toPass == ssr && e.kind == ERGDependencyKind.ScopeEntry));
                 Assert.IsTrue(snapshot.edges.Exists(e => e.fromPass == deferred && e.toPass == cameraBPreamble && e.kind == ERGDependencyKind.OrderedScope));
@@ -331,6 +367,8 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             }
             finally
             {
+                UnityEngine.Object.DestroyImmediate(firstCamera.gameObject);
+                UnityEngine.Object.DestroyImmediate(secondCamera.gameObject);
                 graph.Dispose();
             }
         }

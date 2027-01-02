@@ -175,6 +175,7 @@ float4 UAV_SurfelEmissive_InfinityView;
 float4 UAV_SurfelIncoming_InfinityView;
 float4 UAV_TAADiagnostics_InfinityView;
 float4 UAV_TAAReprojection_InfinityView;
+float4 UAV_TAAWeight_InfinityView;
 float4 UAV_Temporal_InfinityView;
 float4 UAV_TemporalColorMipOutput_InfinityView;
 float4 UAV_TemporalColorMipOutputConfidence_InfinityView;

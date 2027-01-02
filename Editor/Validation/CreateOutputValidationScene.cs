@@ -18,7 +18,7 @@ namespace InfinityTech.Rendering.Editor.Validation
         private const string MaterialDirectory = SceneDirectory + "/OutputMaterials";
         private const string VolumeProfilePath = SceneDirectory + "/Validation_Output_Volume.asset";
 
-        [MenuItem("Window/Infinity/Create Output Fixture", false, 59)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/Output", false, 59)]
         public static void Create()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)

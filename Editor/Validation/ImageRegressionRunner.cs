@@ -71,7 +71,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             public List<CaptureBuffer> buffers = new List<CaptureBuffer>();
         }
 
-        private const string MenuRoot = "Window/Infinity/Image Regression/";
+        private const string MenuRoot = "Window/Infinity/Developer Tools/Image Regression/";
         private const string Semantic = "DisplayColor";
         private const string StateKey = "InfinityRP.ImageRegression.StatePath";
         private const string RecoveryKey = "InfinityRP.ImageRegression.Recovery";
@@ -148,7 +148,7 @@ namespace InfinityTech.Rendering.Editor.Validation
                 throw new InvalidOperationException("Leave Play mode, compilation and Frame Debugger before starting.");
             if (RenderCaptureService.current != null && !RenderCaptureService.current.Finished)
                 throw new InvalidOperationException("The existing capture must retire before regression starts.");
-            if (InfinityDebugDisplaySettings.current.debugView != EDebugView.None)
+            if (Camera.allCameras.Any(camera => InfinityDebugDisplaySettings.current.ResolveDebugView(camera) != EDebugView.None))
                 throw new InvalidOperationException("Normal image regression requires Debug View None.");
             SceneSetup[] setup = EditorSceneManager.GetSceneManagerSetup();
             if (setup.Length == 0 || setup.Any(s => string.IsNullOrEmpty(s.path)) ||

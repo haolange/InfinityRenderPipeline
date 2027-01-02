@@ -181,6 +181,7 @@ namespace InfinityTech.Rendering.RenderGraph
             { Shader.PropertyToID("UAV_SurfelIncoming"), Shader.PropertyToID("UAV_SurfelIncoming_InfinityView") },
             { Shader.PropertyToID("UAV_TAADiagnostics"), Shader.PropertyToID("UAV_TAADiagnostics_InfinityView") },
             { Shader.PropertyToID("UAV_TAAReprojection"), Shader.PropertyToID("UAV_TAAReprojection_InfinityView") },
+            { Shader.PropertyToID("UAV_TAAWeight"), Shader.PropertyToID("UAV_TAAWeight_InfinityView") },
             { Shader.PropertyToID("UAV_Temporal"), Shader.PropertyToID("UAV_Temporal_InfinityView") },
             { Shader.PropertyToID("UAV_TemporalColorMipOutput"), Shader.PropertyToID("UAV_TemporalColorMipOutput_InfinityView") },
             { Shader.PropertyToID("UAV_TemporalColorMipOutputConfidence"), Shader.PropertyToID("UAV_TemporalColorMipOutputConfidence_InfinityView") },

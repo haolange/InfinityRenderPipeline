@@ -28,7 +28,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             TestContext.Progress.WriteLine(output);
         }
 
-        [MenuItem("Window/Infinity/Run Screen Space Numeric Contracts", false, 66)]
+        [MenuItem("Window/Infinity/Developer Tools/Tests/Run Screen Space Numeric Contracts", false, 66)]
         public static void RunScreenSpaceNumericFromMenu()
         {
             string output = InfinityTech.Rendering.Tests.ValidationTestRunner.CreateArtifactDirectory("screen-space-menu-" + DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffffffZ"));

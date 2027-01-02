@@ -1,5 +1,7 @@
 # Shadows
 
+在 Pipeline Asset 的 Lighting > Directional Shadows 调整级联。拖动彩条分界或输入数值，单位可在米与百分比间切换。两者编辑同一组累计边界。查看单位和折叠设置不会改写资产。减少级联数量时隐藏的分割值保留。
+
 ## Pipeline Asset
 
 | Setting | Meaning |
@@ -46,4 +48,4 @@ Forward surfaces use them; volumetrics do not. Quality presets set the step coun
 
 ## Debugging
 
-Rendering Debugger → Infinity Lighting: Cascade / Local / Cached Shadow Atlas, Shadow Moments, Contact Shadows views, local atlas occupancy, tile resolution tier counts, downgraded (packed below the desired tier, including a cooldown-held upgrade) and dropped (no tile) light counts, and cached shadow render/eviction/relocation counters. Fixtures: Window → Infinity → Create Shadows Fixture and Window → Infinity → Create Shape Shadows Fixture.
+Infinity Rendering Debugger → Shadows: Cascade / Local / Cached Shadow Atlas, Shadow Moments, Contact Shadows views, local atlas occupancy, tile resolution tier counts, downgraded (packed below the desired tier, including a cooldown-held upgrade) and dropped (no tile) light counts, and cached shadow render/eviction/relocation counters. Fixtures: Window → Infinity → Create Shadows Fixture and Window → Infinity → Create Shape Shadows Fixture.

@@ -1,0 +1,192 @@
+.infinity-debug {
+    --debug-focus: rgb(48, 84, 118);
+    --debug-title: rgb(172, 185, 203);
+    --debug-info: rgb(138, 195, 248);
+    --debug-good: rgb(106, 210, 187);
+    --debug-warn: rgb(251, 192, 108);
+    --debug-rail: rgba(8, 15, 22, 0.18);
+    --debug-rule: rgba(8, 15, 22, 0.32);
+    flex-grow: 1;
+    min-height: 0;
+}
+
+.infinity-debug.debug-light {
+    --debug-focus: rgb(59, 100, 146);
+    --debug-title: rgb(58, 72, 89);
+    --debug-info: rgb(27, 82, 133);
+    --debug-good: rgb(10, 91, 81);
+    --debug-warn: rgb(132, 67, 0);
+    --debug-rail: rgba(40, 51, 70, 0.06);
+    --debug-rule: rgba(40, 51, 70, 0.18);
+}
+
+.debug-popup-tools {
+    min-height: 34px;
+    padding-left: 4px;
+    padding-right: 6px;
+    align-items: center;
+}
+
+.debug-body {
+    flex-direction: row;
+    flex-grow: 1;
+    min-height: 0;
+}
+
+.debug-nav {
+    width: 162px;
+    flex-shrink: 0;
+    flex-grow: 0;
+    background-color: var(--debug-rail);
+    border-right-width: 1px;
+    border-right-color: var(--debug-rule);
+    padding: 6px;
+}
+
+.debug-page {
+    flex-grow: 1;
+    min-width: 0;
+    flex-basis: 0;
+    padding: 10px 14px 0 14px;
+}
+
+.debug-title {
+    font-size: 19px;
+    -unity-font-style: bold;
+    margin: 4px 0 2px 0;
+}
+
+.debug-source {
+    font-size: 11px;
+    color: var(--debug-title);
+    margin: 2px 0 14px 0;
+}
+
+.debug-link {
+    -unity-text-align: middle-left;
+    margin: 0;
+    background-image: none;
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0;
+    border-radius: 3px;
+    padding: 0 8px;
+    min-height: 26px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.debug-link:hover {
+    background-color: rgba(128, 161, 202, 0.22);
+}
+
+.debug-link:focus {
+    background-color: rgba(118, 164, 215, 0.25);
+}
+
+.infinity-debug .debug-selected {
+    background-color: var(--debug-focus);
+    color: white;
+}
+
+.debug-heading {
+    -unity-font-style: bold;
+    color: var(--debug-title);
+    -unity-text-align: middle-left;
+    font-size: 10px;
+    margin: 0;
+    height: 28px;
+    padding-left: 8px;
+}
+
+.debug-row {
+    flex-direction: row;
+    align-items: center;
+    min-height: 27px;
+    flex-shrink: 0;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--debug-rule);
+}
+
+.debug-option {
+    flex-grow: 1;
+    padding-right: 146px;
+}
+
+.debug-reason {
+    position: absolute;
+    width: 140px;
+    right: 8px;
+    color: var(--debug-title);
+    font-size: 11px;
+    -unity-text-align: middle-right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.debug-help, .debug-notice {
+    border-top-width: 1px;
+    border-top-color: var(--debug-rule);
+    background-color: var(--debug-rail);
+    padding: 4px 12px;
+    margin: 0;
+    min-height: 42px;
+    -unity-text-align: middle-left;
+    white-space: normal;
+}
+
+.debug-help {
+    height: 42px;
+    font-size: 11px;
+}
+
+.debug-notice, .debug-warning {
+    color: var(--debug-warn);
+}
+
+.debug-live {
+    color: var(--debug-good);
+}
+
+.stat-name, .stat-value, .feature-name, .feature-status, .feature-reason, .feature-inspect {
+    padding: 4px 6px;
+    margin: 0;
+    white-space: normal;
+    -unity-text-align: middle-left;
+}
+
+.feature-name {
+    width: 29%;
+}
+
+.feature-status {
+    width: 78px;
+}
+
+.feature-reason {
+    flex-grow: 1;
+    flex-basis: 0;
+    color: var(--debug-title);
+    font-size: 11px;
+}
+
+.feature-inspect {
+    width: 122px;
+    color: var(--debug-info);
+}
+
+.stat-name {
+    width: 43%;
+}
+
+.stat-value {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+}
+
+.stat-value Label {
+    white-space: normal;
+    margin: 0;
+}

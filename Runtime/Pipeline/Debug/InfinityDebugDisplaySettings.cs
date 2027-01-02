@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
-using InfinityTech.Core;
+using System.Runtime.CompilerServices;
 
 namespace InfinityTech.Rendering.Pipeline
 {
@@ -12,56 +12,38 @@ namespace InfinityTech.Rendering.Pipeline
     {
         public static readonly InfinityDebugDisplaySettings current = new InfinityDebugDisplaySettings();
 
-        public InfinityDebugDisplaySettingsRendering rendering { get; } = new InfinityDebugDisplaySettingsRendering();
-        public InfinityDebugDisplaySettingsLighting lighting { get; } = new InfinityDebugDisplaySettingsLighting();
+        public bool? asyncComputeOverride;
         public InfinityDebugDisplaySettingsMesh mesh { get; } = new InfinityDebugDisplaySettingsMesh();
         public InfinityDebugDisplaySettingsTimings timings { get; } = new InfinityDebugDisplaySettingsTimings();
 
-        // Scene view Draw Modes (Editor/Debug/InfinitySceneViewDrawModes.cs): per-camera views keyed by entity id.
-        private readonly Dictionary<ulong, EDebugView> m_CameraDebugViews = new Dictionary<ulong, EDebugView>();
+        private readonly ConditionalWeakTable<Camera, CameraDebugState> m_Cameras = new();
+        private DebugUI.Panel m_TimingsPanel;
+        private DebugUI.Panel m_MeshPanel;
 
-        public EDebugView debugView
-        {
-            get => rendering.debugView;
-            set => rendering.debugView = value;
-        }
+        public CameraDebugState ForCamera(Camera camera) => m_Cameras.GetOrCreateValue(camera);
 
         public void SetCameraDebugView(Camera camera, EDebugView view)
         {
-            if (camera == null)
-            {
+            if (camera == null || !DebugViewCatalog.AppliesTo(camera.cameraType))
                 return;
-            }
-            m_CameraDebugViews[UnityEntityId.ToUInt64(camera)] = view;
+            CameraDebugState state = ForCamera(camera);
+            state.view = view;
+            state.notice = null;
         }
 
-        public void ClearCameraDebugView(Camera camera)
-        {
-            if (camera == null)
-            {
-                return;
-            }
-            m_CameraDebugViews.Remove(UnityEntityId.ToUInt64(camera));
-        }
-
-        // The view a camera renders this frame: its Draw Mode when it has one, else the Rendering Debugger's view.
-        // Probe captures and previews never take a debug view (a probe would bake it).
         public EDebugView ResolveDebugView(Camera camera)
         {
-            if (camera == null || !DebugViewCatalog.AppliesTo(camera.cameraType))
-            {
-                return EDebugView.None;
-            }
-            return m_CameraDebugViews.TryGetValue(UnityEntityId.ToUInt64(camera), out EDebugView view) ? view : debugView;
+            return camera != null && DebugViewCatalog.AppliesTo(camera.cameraType)
+                && m_Cameras.TryGetValue(camera, out CameraDebugState state) ? state.view : EDebugView.None;
         }
 
         public void Reset()
         {
-            rendering.Reset();
-            lighting.Reset();
+            asyncComputeOverride = null;
             mesh.Reset();
             timings.Reset();
-            m_CameraDebugViews.Clear();
+            foreach (var pair in m_Cameras)
+                pair.Value.Reset();
         }
 
         private static bool s_Registered;
@@ -71,33 +53,29 @@ namespace InfinityTech.Rendering.Pipeline
         public static void EnsureRegistered()
         {
             if (s_Registered)
-            {
                 return;
-            }
 
             s_Registered = true;
-            InfinityDebugDisplaySettings state = current;
-            DebugUI.Panel rendering = DebugManager.instance.GetPanel("Infinity Rendering", true);
-            rendering.children.Add(new DebugUI.EnumField
-            {
-                displayName = "Debug View",
-                autoEnum = typeof(EDebugView),
-                getter = () => (int)state.debugView,
-                setter = value => state.debugView = (EDebugView)value,
-                getIndex = () => (int)state.debugView,
-                setIndex = value => state.debugView = (EDebugView)value
-            });
-            rendering.children.Add(CreatePanelViewField(state, EDebugViewPanel.Rendering));
+            // CoreRP's Volume panel: camera and component selectors, the interpolated stack values and each volume's
+            // contribution. It refreshes itself through its own panel name ("Volume").
+            s_VolumeSettings = new DebugDisplaySettingsVolume();
+            s_VolumePanel = s_VolumeSettings.CreatePanel();
+            DebugUI.Panel volume = DebugManager.instance.GetPanel(s_VolumePanel.PanelName, true);
+            volume.flags = s_VolumePanel.Flags;
+            volume.children.Add(s_VolumePanel.Widgets);
 
-            var featureList = new DebugUI.Foldout { displayName = "Frame Features (last camera)" };
-            foreach (EFrameFeature feature in System.Enum.GetValues(typeof(EFrameFeature)))
-            {
-                EFrameFeature captured = feature;
-                featureList.children.Add(new DebugUI.Value { displayName = captured.ToString(), getter = () => state.rendering.DescribeFeature(captured) });
-            }
-            rendering.children.Add(featureList);
+        }
 
-            var frameSettingList = new DebugUI.Foldout { displayName = "Frame Settings (last camera)" };
+        public IReadOnlyList<DebugUI.Panel> GetPanels(Camera camera)
+        {
+            CameraDebugState state = ForCamera(camera);
+            if (state.panels != null)
+                return state.panels;
+            if (m_TimingsPanel == null)
+                CreateSharedPanels();
+
+            var rendering = new DebugUI.Panel { displayName = "Infinity Rendering" };
+            var frameSettingList = new DebugUI.Foldout { displayName = "Frame Settings" };
             foreach (EFrameSetting setting in FrameSettingsUtility.All)
             {
                 EFrameSetting captured = setting;
@@ -105,7 +83,7 @@ namespace InfinityTech.Rendering.Pipeline
             }
             rendering.children.Add(frameSettingList);
 
-            var configList = new DebugUI.Foldout { displayName = "Configuration (last pipeline)" };
+            var configList = new DebugUI.Foldout { displayName = "Configuration" };
             configList.children.Add(new DebugUI.Value { displayName = "Summary", getter = () => state.rendering.DescribeConfigurationSummary() });
             configList.children.Add(new DebugUI.Value { displayName = "GBuffer A / B", getter = () => $"{EffectivePipelineConfiguration.GBufferAFormat} / {EffectivePipelineConfiguration.GBufferBFormat}" });
             configList.children.Add(new DebugUI.Value { displayName = "Scene Color / Sideband", getter = () => $"{EffectivePipelineConfiguration.SceneColorFormat} / {EffectivePipelineConfiguration.SidebandFormat}" });
@@ -116,20 +94,16 @@ namespace InfinityTech.Rendering.Pipeline
             configList.children.Add(new DebugUI.Value { displayName = "Temporal Scale / Reqs", getter = () => state.rendering.hasTemporalRequirements ? $"{state.rendering.lastTemporalRequirements.renderScale:0.00}x Phases:{state.rendering.lastTemporalRequirements.jitterPhaseCount} Motion:{state.rendering.lastTemporalRequirements.requiresMotionVectors} Reactive:{state.rendering.lastTemporalRequirements.requiresReactiveMask} MipBias:{state.rendering.lastTemporalRequirements.mipBias:0.00}" : "-" });
             rendering.children.Add(configList);
 
-            DebugUI.Panel material = DebugManager.instance.GetPanel("Infinity Material", true);
-            material.children.Add(CreatePanelViewField(state, EDebugViewPanel.Material));
-
-            DebugUI.Panel lighting = DebugManager.instance.GetPanel("Infinity Lighting", true);
-            lighting.children.Add(CreatePanelViewField(state, EDebugViewPanel.Lighting));
+            DebugUI.Panel lighting = new DebugUI.Panel { displayName = "Infinity Lighting" };
             lighting.children.Add(new DebugUI.IntField
             {
                 displayName = "Reflection Probe Index",
-                tooltip = "Probe (list order of the last camera) whose faces the Reflection Probe Atlas view shows.",
+                tooltip = "Probe (list order of this camera) whose faces the Reflection Probe Atlas view shows.",
                 getter = () => state.lighting.reflectionProbeAtlasIndex,
                 setter = value => state.lighting.reflectionProbeAtlasIndex = value,
                 min = () => 0,
                 max = () => Mathf.Max(0, state.lighting.lastReflectionProbeCount - 1),
-                isHiddenCallback = () => state.debugView != EDebugView.ReflectionProbeAtlas
+                isHiddenCallback = () => state.view != EDebugView.ReflectionProbeAtlas
             });
             lighting.children.Add(new DebugUI.IntField
             {
@@ -139,7 +113,7 @@ namespace InfinityTech.Rendering.Pipeline
                 setter = value => state.lighting.complexityRange = value,
                 min = () => 1,
                 max = () => 256,
-                isHiddenCallback = () => state.debugView != EDebugView.LightComplexity && state.debugView != EDebugView.ReflectionProbeComplexity
+                isHiddenCallback = () => state.view != EDebugView.LightComplexity && state.view != EDebugView.ReflectionProbeComplexity
             });
             lighting.children.Add(new DebugUI.Value { displayName = "Directional Lights", getter = () => (object)state.lighting.lastDirectionalCount });
             lighting.children.Add(new DebugUI.Value { displayName = "Local Lights", getter = () => (object)state.lighting.lastLocalCount });
@@ -165,18 +139,14 @@ namespace InfinityTech.Rendering.Pipeline
                 getter = () => (object)"Preview=defaults; SceneView=unique Game additional data or ~0"
             });
 
-            DebugUI.Panel screenSpace = DebugManager.instance.GetPanel("Infinity Screen Space", true);
-            screenSpace.children.Add(CreatePanelViewField(state, EDebugViewPanel.ScreenSpace));
+            state.panels = new[] { rendering, lighting, m_TimingsPanel, m_MeshPanel };
+            return state.panels;
+        }
 
-            // CoreRP's Volume panel: camera and component selectors, the interpolated stack values and each volume's
-            // contribution. It refreshes itself through its own panel name ("Volume").
-            s_VolumeSettings = new DebugDisplaySettingsVolume();
-            s_VolumePanel = s_VolumeSettings.CreatePanel();
-            DebugUI.Panel volume = DebugManager.instance.GetPanel(s_VolumePanel.PanelName, true);
-            volume.flags = s_VolumePanel.Flags;
-            volume.children.Add(s_VolumePanel.Widgets);
-
-            DebugUI.Panel timingPanel = DebugManager.instance.GetPanel("Infinity Timings", true);
+        private void CreateSharedPanels()
+        {
+            var state = this;
+            DebugUI.Panel timingPanel = new DebugUI.Panel { displayName = "Infinity Timings" };
             timingPanel.children.Add(new DebugUI.BoolField
             {
                 displayName = "Record Pass Timings",
@@ -186,13 +156,17 @@ namespace InfinityTech.Rendering.Pipeline
             });
             timingPanel.children.Add(new DebugUI.Value { displayName = "Pass Sum", getter = () => state.timings.DescribeTotal() });
             var passList = new DebugUI.Foldout { displayName = "Passes", isHiddenCallback = () => !state.timings.recordPassTimings };
+            foreach (ProfilingSampler sampler in state.timings.passes)
+            {
+                passList.children.Add(new DebugUI.Value { displayName = sampler.name, getter = () => state.timings.Describe(sampler) });
+            }
             state.timings.passAdded = sampler =>
             {
                 passList.children.Add(new DebugUI.Value { displayName = sampler.name, getter = () => state.timings.Describe(sampler) });
             };
             timingPanel.children.Add(passList);
 
-            DebugUI.Panel mesh = DebugManager.instance.GetPanel("Infinity Mesh", true);
+            DebugUI.Panel mesh = new DebugUI.Panel { displayName = "Infinity Mesh" };
             mesh.children.Add(new DebugUI.Value { displayName = "Entities", getter = () => (object)state.mesh.entityCount });
             mesh.children.Add(new DebugUI.Value { displayName = "Element Sets", getter = () => (object)state.mesh.elementSetCount });
             mesh.children.Add(new DebugUI.Value { displayName = "Set Elements", getter = () => (object)state.mesh.setElementCount });
@@ -208,40 +182,8 @@ namespace InfinityTech.Rendering.Pipeline
             mesh.children.Add(new DebugUI.Value { displayName = "Actual Backend", getter = () => state.mesh.actualBackend.ToString() });
             mesh.children.Add(new DebugUI.Value { displayName = "Backend Reason", getter = () => state.mesh.backendReason });
 
-        }
-
-        // A panel's subset of the debug views. It shows None while the active view belongs to another panel.
-        private static DebugUI.EnumField CreatePanelViewField(InfinityDebugDisplaySettings state, EDebugViewPanel panel)
-        {
-            EDebugView[] views = DebugViewCatalog.ViewsOf(panel);
-            var names = new GUIContent[views.Length];
-            var values = new int[views.Length];
-            for (int i = 0; i < views.Length; i++)
-            {
-                names[i] = new GUIContent(DebugViewCatalog.DisplayName(views[i]));
-                values[i] = (int)views[i];
-            }
-
-            return new DebugUI.EnumField
-            {
-                displayName = DebugViewCatalog.PanelName(panel) + " View",
-                enumNames = names,
-                enumValues = values,
-                getter = () => DebugViewCatalog.PanelOf(state.debugView) == panel ? (int)state.debugView : 0,
-                setter = value => SetPanelView(state, panel, (EDebugView)value),
-                getIndex = () => Math.Max(0, Array.IndexOf(values, DebugViewCatalog.PanelOf(state.debugView) == panel ? (int)state.debugView : 0)),
-                setIndex = index => SetPanelView(state, panel, views[Mathf.Clamp(index, 0, views.Length - 1)])
-            };
-        }
-
-        // Choosing None in a panel turns the debug view off only when that panel owns it.
-        private static void SetPanelView(InfinityDebugDisplaySettings state, EDebugViewPanel panel, EDebugView view)
-        {
-            if (view == EDebugView.None && DebugViewCatalog.PanelOf(state.debugView) != panel)
-            {
-                return;
-            }
-            state.debugView = view;
+            m_TimingsPanel = timingPanel;
+            m_MeshPanel = mesh;
         }
     }
 }

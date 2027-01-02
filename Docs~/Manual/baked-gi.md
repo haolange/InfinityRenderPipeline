@@ -32,7 +32,7 @@ lighting scenarios and scenario blending. Add Probe Volumes to the scene and bak
 
 ## Baking sky
 
-Save the scene, then use Window → Infinity → Lighting → Use Atmosphere As Baking Sky. The command reads the six
+Save the scene, then use Window → Infinity → Lighting & Baking → Use Atmosphere As Baking Sky. The command reads the six
 atmosphere faces into a Texture2DArray and assigns a skybox material, so baked ambient and reflection probes use that
 sky. Outputs under `Assets/InfinityBakingSky/` use the saved scene GUID; equal scene names do not share assets.
 Only those output assets are saved by the command. Refresh validates the GPU readback before updating the existing
@@ -48,6 +48,6 @@ Tube and line lights are realtime only.
 
 ## Debugging
 
-Rendering Debugger → Infinity Lighting: Diffuse Ratio (the forward diffuse share of Scene Color; a deferred pixel stays 0) and Mixed Light Visibility (red:
-first mixed directional light, green: second). Fixture: Window → Infinity → Create Baked Lighting Fixture, then Generate
+Infinity Rendering Debugger → Lighting: Diffuse Ratio (the forward diffuse share of Scene Color; a deferred pixel stays 0) and Mixed Light Visibility (red:
+first mixed directional light, green: second). Fixture: Window → Infinity → Developer Tools → Fixtures → Create → Baked Lighting, then Generate
 Lighting.

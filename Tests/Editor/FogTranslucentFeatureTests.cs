@@ -22,23 +22,23 @@ namespace InfinityTech.Rendering.Pipeline.Tests
         [Test]
         public void SceneColorKeys_WithoutOptionalStages_AreTheDeferredLighting()
         {
-            var keys = new SceneColorKeys(Recording(), false, false);
+            var keys = new SceneColorKeys(Recording(), false);
             Assert.AreEqual(InfinityShaderIDs.LightingBuffer, keys.opaque);
             Assert.AreEqual(InfinityShaderIDs.LightingBuffer, keys.fogged);
             Assert.AreEqual(InfinityShaderIDs.LightingBuffer, keys.resolved);
-            Assert.AreEqual(InfinityShaderIDs.PostProcessBuffer, keys.display);
+            Assert.AreEqual(InfinityShaderIDs.PostProcessBuffer, SceneColorKeys.Display(false));
         }
 
         [Test]
         public void SceneColorKeys_FollowTheRecordedProducers()
         {
-            var keys = new SceneColorKeys(Recording(EFrameFeature.SSGI, EFrameFeature.VolumetricCloud), true, true);
+            var keys = new SceneColorKeys(Recording(EFrameFeature.SSGI, EFrameFeature.VolumetricCloud), true);
             Assert.AreEqual(InfinityShaderIDs.LightingBuffer, keys.opaque);
             Assert.AreEqual(InfinityShaderIDs.FoggedSceneColorBuffer, keys.fogged);
             Assert.AreEqual(InfinityShaderIDs.TemporalOutputBuffer, keys.resolved);
-            Assert.AreEqual(InfinityShaderIDs.DebugViewBuffer, keys.display);
+            Assert.AreEqual(InfinityShaderIDs.DebugViewBuffer, SceneColorKeys.Display(true));
 
-            keys = new SceneColorKeys(Recording(EFrameFeature.SSR, EFrameFeature.VolumetricFog), true, false);
+            keys = new SceneColorKeys(Recording(EFrameFeature.SSR, EFrameFeature.VolumetricFog), true);
             Assert.AreEqual(InfinityShaderIDs.LightingBuffer, keys.opaque);
             Assert.AreEqual(InfinityShaderIDs.FoggedSceneColorBuffer, keys.fogged);
             Assert.AreEqual(InfinityShaderIDs.TemporalOutputBuffer, keys.resolved);
@@ -50,7 +50,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             var features = new FrameFeatureSet();
             features.Request(EFrameFeature.VolumetricFog);
             features.Request(EFrameFeature.SSR);
-            var keys = new SceneColorKeys(features, false, false);
+            var keys = new SceneColorKeys(features, false);
             Assert.AreEqual(InfinityShaderIDs.LightingBuffer, keys.opaque, "An unsupported request records no composite.");
             Assert.AreEqual(keys.opaque, keys.fogged, "An unsupported request records no fog composite.");
         }

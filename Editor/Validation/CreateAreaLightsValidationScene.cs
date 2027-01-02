@@ -15,7 +15,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     public static class CreateAreaLightsValidationScene
     {
 
-        [MenuItem("Window/Infinity/Create Area Lights Fixture", false, 56)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/Area Lights", false, 56)]
         public static void Create() => CreateInDirectory("Assets/Scenes/Validation");
 
         internal static void CreateInDirectory(string sceneDirectory)

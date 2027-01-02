@@ -41,7 +41,7 @@ namespace InfinityTech.Rendering.GlobalIllumination.Editor
         // A bake can be requested: none runs, and the Editor is in Edit mode.
         internal static bool canBake => s_Job == null && !EditorApplication.isPlayingOrWillChangePlaymode;
 
-        private const string MenuPath = "Window/Infinity/Lighting/Bake Global Illumination";
+        private const string MenuPath = "Window/Infinity/Lighting & Baking/Bake Global Illumination";
 
         [MenuItem(MenuPath, true)]
         private static bool ValidateBakeAllVolumes() => canBake;

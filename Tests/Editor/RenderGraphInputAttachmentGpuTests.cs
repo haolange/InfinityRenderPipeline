@@ -528,7 +528,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                         motionRTHandle, depthOutRTHandle, stencilOutRTHandle);
                     yield return ExecuteGraph(graph, pool);
 
-                    RGGraphSnapshot snapshot = RGDebugSession.latest["MotionDepthStencilGpu"];
+                    RGGraphSnapshot snapshot = RGDebugSession.latest[new RGGraphKey("MotionDepthStencilGpu")];
                     RGPassSnapshot depthInfo = FindSnapshotPass(snapshot, "RasterDepth");
                     RGPassSnapshot gbufferInfo = FindSnapshotPass(snapshot, "RasterGBuffer");
                     RGPassSnapshot objectInfo = FindSnapshotPass(snapshot, "RasterObjectMotion");
@@ -668,7 +668,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
                 RecordColorInputGraph(graph, contractMaterial, producePass, consumePass, outputRTHandle, out _, out _);
                 yield return ExecuteGraph(graph, pool);
 
-                RGGraphSnapshot snapshot = RGDebugSession.latest["ColorInputAttachmentGpu"];
+                RGGraphSnapshot snapshot = RGDebugSession.latest[new RGGraphKey("ColorInputAttachmentGpu")];
                 RGPassSnapshot produceInfo = FindSnapshotPass(snapshot, "ProduceColor");
                 RGPassSnapshot consumeInfo = FindSnapshotPass(snapshot, "ConsumeColor");
                 Assert.GreaterOrEqual(produceInfo.mergeGroup, 0);
@@ -738,7 +738,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             {
                 RecordColorInputGraph(fallbackGraph, contractMaterial, producePass, consumePass, fallbackRTHandle, out _, out _);
                 yield return ExecuteGraph(fallbackGraph, pool);
-                RGGraphSnapshot fallbackSnapshot = RGDebugSession.latest["ColorInputFallbackGpu"];
+                RGGraphSnapshot fallbackSnapshot = RGDebugSession.latest[new RGGraphKey("ColorInputFallbackGpu")];
                 RGPassSnapshot fbProduce = FindSnapshotPass(fallbackSnapshot, "ProduceColor");
                 RGPassSnapshot fbConsume = FindSnapshotPass(fallbackSnapshot, "ConsumeColor");
                 Assert.AreNotEqual(fbProduce.mergeGroup, fbConsume.mergeGroup);
@@ -746,7 +746,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
 
                 RecordColorInputGraph(nativeGraph, contractMaterial, producePass, consumePass, nativeRTHandle, out _, out _);
                 yield return ExecuteGraph(nativeGraph, pool);
-                RGGraphSnapshot nativeSnapshot = RGDebugSession.latest["ColorInputNativeGpu"];
+                RGGraphSnapshot nativeSnapshot = RGDebugSession.latest[new RGGraphKey("ColorInputNativeGpu")];
                 RGPassSnapshot natProduce = FindSnapshotPass(nativeSnapshot, "ProduceColor");
                 RGPassSnapshot natConsume = FindSnapshotPass(nativeSnapshot, "ConsumeColor");
                 Assert.AreEqual(natProduce.mergeGroup, natConsume.mergeGroup);

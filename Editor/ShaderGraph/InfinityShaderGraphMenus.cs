@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 namespace UnityEditor.Rendering.Infinity.ShaderGraph
 {
     // Assets/Create/Shader Graph/Infinity: new graphs with the Infinity target and the sub-target's blocks.
-    // Infinity/Shaders/Create Shader Graph Validation Graphs: the explicit validation command of the three sub-targets.
+    // Window/Infinity/Developer Tools/Shaders/Create Shader Graph Validation Graphs: the explicit validation command of the three sub-targets.
     internal static class InfinityShaderGraphMenus
     {
         private const int kPriority = CoreUtils.Sections.section1 + CoreUtils.Priorities.assetsCreateShaderMenuPriority;
@@ -45,7 +45,7 @@ namespace UnityEditor.Rendering.Infinity.ShaderGraph
         // One graph per sub-target with every block it offers, written into a new InfinityShaderGraphValidation folder under
         // the selected project folder (InfinityShaderGraphValidation.CreateGraphs never overwrites a graph), imported, and
         // reported with its shader compiler message count.
-        [MenuItem("Infinity/Shaders/Create Shader Graph Validation Graphs")]
+        [MenuItem("Window/Infinity/Developer Tools/Shaders/Create Shader Graph Validation Graphs")]
         private static void CreateValidationGraphs()
         {
             string selected = AssetDatabase.GetAssetPath(Selection.activeObject);

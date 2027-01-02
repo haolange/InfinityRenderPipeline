@@ -3,8 +3,6 @@
 #pragma kernel DebugViewMotion DV_KERNEL_MOTION
 #pragma kernel DebugViewSceneColor DV_KERNEL_SCENECOLOR
 #pragma kernel DebugViewOptional DV_KERNEL_OPTIONAL
-#pragma kernel DebugViewScreenSpaceRadiance DV_KERNEL_SCREEN_SPACE_RADIANCE
-#pragma kernel DebugViewMissing DV_KERNEL_MISSING
 #pragma kernel DebugViewShadow DV_KERNEL_SHADOW
 #pragma kernel DebugViewLightLoop DV_KERNEL_LIGHTLOOP
 #pragma kernel DebugViewProbeAtlas DV_KERNEL_PROBEATLAS
@@ -17,7 +15,6 @@
 #include "../../Library/DebugViewModes.hlsl"
 // Every kernel includes these: an include inside one kernel's branch left that view compiled from the file's old text after an edit.
 #include "../../Library/ViewUniform.hlsl"
-#include "../../Library/ScreenSpaceRadiance.hlsl"
 #include "../../Library/GlobalIllumination/GlobalIlluminationSampling.hlsl"
 #include "../../Library/Lighting/ReflectionProbes.hlsl"
 
@@ -52,10 +49,6 @@ Texture2D SRV_SceneColorTexture;
 Texture2D SRV_OptionalTexture;
 #endif
 
-#if defined(DV_KERNEL_SCREEN_SPACE_RADIANCE)
-Texture2D<float4> SRV_SSRTexture;
-Texture2D<float2> SRV_SSRConfidence;
-#endif
 
 #if defined(DV_KERNEL_SHADOW)
 // A depth atlas (.r = device depth) or a moment atlas (.x = first moment).
@@ -235,30 +228,13 @@ void DebugViewOptional(uint3 id : SV_DispatchThreadID)
     }
     else if (DV_Mode == DEBUGVIEW_TAACONFIDENCE)
     {
-        color = color.g.xxx;
-        // Final TAA history weight; R is geometric coverage.
+        color = DV_Params.z > 0.0 ? value.ggg : value.rrr;
     }
 
     UAV_PostProcessTexture[id.xy] = float4(color, 1.0);
 }
 #endif
 
-#if defined(DV_KERNEL_SCREEN_SPACE_RADIANCE)
-[numthreads(8, 8, 1)]
-void DebugViewScreenSpaceRadiance(uint3 id : SV_DispatchThreadID)
-{
-    if (any(id.xy >= (uint2)DV_Resolution.xy))
-        return;
-
-    uint width, height;
-    InfinityGetDimensions(SRV_SSRTexture, width, height);
-    uint2 inputPixel = min((uint2)(((id.xy + 0.5) * DV_Resolution.zw) * uint2(width, height)), uint2(width, height) - 1);
-    float3 ssrRgb;
-    float2 ssrConfOcc;
-    LoadScreenSpaceReflection(SRV_SSRTexture, SRV_SSRConfidence, inputPixel, 0, ssrRgb, ssrConfOcc);
-    UAV_PostProcessTexture[id.xy] = float4(ssrRgb, 1.0);
-}
-#endif
 
 #if defined(DV_KERNEL_SHADOW)
 [numthreads(8, 8, 1)]
@@ -376,18 +352,6 @@ void DebugViewProbeAtlas(uint3 id : SV_DispatchThreadID)
 }
 #endif
 
-#if defined(DV_KERNEL_MISSING)
-[numthreads(8, 8, 1)]
-void DebugViewMissing(uint3 id : SV_DispatchThreadID)
-{
-    if (any(id.xy >= (uint2)DV_Resolution.xy))
-    {
-        return;
-    }
-
-    UAV_PostProcessTexture[id.xy] = float4(1.0, 0.0, 1.0, 1.0);
-}
-#endif
 
 #if defined(DV_KERNEL_GLOBAL_ILLUMINATION)
 // The global illumination field at each pixel's surface, sampled as a receiver samples it: its irradiance (E / pi), the cell

@@ -7,7 +7,7 @@ namespace InfinityTech.Rendering.Editor.Validation
 {
     internal static class BurstLayoutValidation
     {
-        [MenuItem("Window/Infinity/Diagnostics/Recompile Burst Jobs")]
+        [MenuItem("Window/Infinity/Developer Tools/Diagnostics/Recompile Burst Jobs")]
         private static void Recompile()
         {
             foreach (Assembly assembly in UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies())

@@ -17,7 +17,7 @@ namespace InfinityTech.Rendering.Editor.Validation
         private const string GlobalProfilePath = SceneDirectory + "/Validation_Volume_Global.asset";
         private const string LocalProfilePath = SceneDirectory + "/Validation_Volume_Local.asset";
 
-        [MenuItem("Window/Infinity/Create Volume Fixture", false, 50)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/Volume", false, 50)]
         public static void Create()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)

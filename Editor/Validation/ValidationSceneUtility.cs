@@ -32,7 +32,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             return result != null ? result : throw new System.InvalidOperationException("An active Game camera is required.");
         }
 
-        [MenuItem("Window/Infinity/Add Liveness Marker", false, 62)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Add Liveness Marker", false, 62)]
         private static void AddLivenessMarker()
         {
             Camera camera = RequireActiveGameCamera();

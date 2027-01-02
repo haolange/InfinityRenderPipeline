@@ -172,11 +172,7 @@ namespace InfinityTech.Rendering.Pipeline
             atmosphere = setup.atmosphere;
             skyLight = setup.skyLight;
             features = setup.state.features;
-#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-            sceneColor = new SceneColorKeys(setup.state.features, setup.temporalActive, setup.debugView != EDebugView.None);
-#else
             sceneColor = new SceneColorKeys(setup.state.features, setup.temporalActive);
-#endif
             bool fullSideband = ResolveSideband(setup.state.features, setup.featureSupport.renderingLayers, scene.lights);
             diffuseSourceOnly = !fullSideband && (setup.state.features.ShouldRecord(EFrameFeature.GTAO)
                 || setup.state.features.ShouldRecord(EFrameFeature.RTAO));

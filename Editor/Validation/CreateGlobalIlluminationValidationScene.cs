@@ -19,7 +19,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     {
         private const float k_WallThickness = 0.2f;
 
-        [MenuItem("Window/Infinity/Create Global Illumination Fixtures", false, 59)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/Global Illumination", false, 59)]
         public static void Create() => CreateInDirectory("Assets/Scenes/Validation");
 
         internal static void CreateInDirectory(string sceneDirectory)

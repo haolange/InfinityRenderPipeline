@@ -204,7 +204,7 @@ namespace InfinityTech.Rendering.Editor
             Application.runInBackground = true;
             m_PreviousMeasurement = PipelineFrameMeasurement.enabled;
             m_PreviousBackend = InfinityDebugDisplaySettings.current.mesh.backendOverride;
-            m_PreviousAsyncComputeOverride = InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride;
+            m_PreviousAsyncComputeOverride = InfinityDebugDisplaySettings.current.asyncComputeOverride;
             m_PreviousProfiler = ProfilerDriver.enabled;
             m_PreviousProfilerEnabled = Profiler.enabled;
             m_PreviousProfilerMaxMem = Profiler.maxUsedMemory;
@@ -218,7 +218,7 @@ namespace InfinityTech.Rendering.Editor
                 }
                 if (!string.IsNullOrEmpty(request.asyncCompute))
                 {
-                    InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride = RenderingValidationCommands.ParseAsyncComputeOverride(request.asyncCompute);
+                    InfinityDebugDisplaySettings.current.asyncComputeOverride = RenderingValidationCommands.ParseAsyncComputeOverride(request.asyncCompute);
                 }
                 m_ShadowScope = new SceneShadowOverrideScope(request.enableSceneMeshShadows);
                 PipelineFrameMeasurement.enabled = true;
@@ -503,6 +503,10 @@ namespace InfinityTech.Rendering.Editor
                     m_AllocFrames++;
                     if (m_AllocFrames >= 3)
                     {
+                        // Freeze the completed frame before walking it. Never sample the allocation report itself.
+                        Profiler.enableAllocationCallstacks = false;
+                        Profiler.enabled = false;
+                        ProfilerDriver.enabled = false;
                         WriteMarkers();
                         WriteAllocations();
                         Stop("Completed");
@@ -569,7 +573,7 @@ namespace InfinityTech.Rendering.Editor
             Field("scene", m_Camera.gameObject.scene.path, text, true);
             Field("camera", m_Camera.name, text, true);
             Field("backend", string.IsNullOrEmpty(m_Request.meshBackend) ? "Asset" : m_Request.meshBackend, text, true);
-            Field("asyncCompute", RenderingValidationCommands.FormatAsyncComputeOverride(InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride), text, true);
+            Field("asyncCompute", RenderingValidationCommands.FormatAsyncComputeOverride(InfinityDebugDisplaySettings.current.asyncComputeOverride), text, true);
             text.Append("  \"sampleFrames\": ").Append(m_Sampled.ToString(CultureInfo.InvariantCulture)).Append(",\n");
             text.Append("  \"parents\": [\n");
             for (int i = 0; i < s_ParentNames.Length; ++i)
@@ -656,6 +660,7 @@ namespace InfinityTech.Rendering.Editor
             using (RawFrameDataView view = ProfilerDriver.GetRawFrameDataView(frame, 0))
             {
                 var addresses = new List<ulong>(64);
+                var symbols = new Dictionary<ulong, string>();
                 var path = new List<string>(32);
                 var totals = new Dictionary<string, double>();
                 // Each camera records under its own sampler, named after the camera, so a path names its camera.
@@ -669,9 +674,10 @@ namespace InfinityTech.Rendering.Editor
                 }
                 int allocation = view.GetMarkerId("GC.Alloc");
                 int sample = 0;
-                while (sample < view.sampleCount)
+                int sampleCount = view.sampleCount;
+                while (sample < sampleCount)
                 {
-                    Walk(view, ref sample, allocation, addresses, path, totals, sceneCameras);
+                    Walk(view, ref sample, allocation, addresses, symbols, path, totals, sceneCameras);
                 }
                 var rows = new List<KeyValuePair<string, double>>(totals);
                 rows.Sort((a, b) => b.Value.CompareTo(a.Value));
@@ -685,7 +691,7 @@ namespace InfinityTech.Rendering.Editor
 
         // Resolve each allocation's own stack before aggregation. A hierarchy item can merge unrelated allocations.
         private static void Walk(RawFrameDataView view, ref int cursor, int allocation, List<ulong> addresses,
-            List<string> path, Dictionary<string, double> totals, HashSet<string> sceneCameras)
+            Dictionary<ulong, string> symbols, List<string> path, Dictionary<string, double> totals, HashSet<string> sceneCameras)
         {
             int sample = cursor++;
             path.Add(view.GetSampleName(sample));
@@ -696,7 +702,12 @@ namespace InfinityTech.Rendering.Editor
                 var stack = new StringBuilder();
                 foreach (ulong address in addresses)
                 {
-                    stack.AppendLine(view.ResolveMethodInfo(address).methodName);
+                    if (!symbols.TryGetValue(address, out string symbol))
+                    {
+                        symbol = view.ResolveMethodInfo(address).methodName;
+                        symbols.Add(address, symbol);
+                    }
+                    stack.AppendLine(symbol);
                 }
                 string key = (Interests(path) ? "record-or-execute" : "other") + " " + CameraTypeOf(path, sceneCameras)
                     + "\n" + string.Join(" > ", path) + "\n" + stack;
@@ -706,7 +717,7 @@ namespace InfinityTech.Rendering.Editor
             int children = view.GetSampleChildrenCount(sample);
             for (int i = 0; i < children; ++i)
             {
-                Walk(view, ref cursor, allocation, addresses, path, totals, sceneCameras);
+                Walk(view, ref cursor, allocation, addresses, symbols, path, totals, sceneCameras);
             }
             path.RemoveAt(path.Count - 1);
         }
@@ -780,7 +791,7 @@ namespace InfinityTech.Rendering.Editor
             if (InfinityDebugDisplaySettings.current != null)
             {
                 InfinityDebugDisplaySettings.current.mesh.backendOverride = m_PreviousBackend;
-                InfinityDebugDisplaySettings.current.rendering.asyncComputeOverride = m_PreviousAsyncComputeOverride;
+                InfinityDebugDisplaySettings.current.asyncComputeOverride = m_PreviousAsyncComputeOverride;
             }
             PipelineFrameMeasurement.enabled = m_PreviousMeasurement;
             Profiler.enableAllocationCallstacks = m_PreviousAllocationCallstacks;

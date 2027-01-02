@@ -1,11 +1,15 @@
+#if UNITY_EDITOR || UNITY_ENABLE_CHECKS
 using System;
 using System.Collections.Generic;
 using System.Text;
+using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 
 namespace InfinityTech.Rendering.RenderGraph
 {
     internal struct RGScopeSnapshot
     {
+        public EntityId target;
         public int id;
         public int parentScopeId;
         public string label;
@@ -42,12 +46,16 @@ namespace InfinityTech.Rendering.RenderGraph
         public int mergeGroup;
         public int subpass;
         public string cullReason;
-        public int[] reads;
-        public int[] inputAttachments;
+        public ArraySegment<int> reads;
+        public ArraySegment<int> inputAttachments;
         public bool nativeInputAttachments;
-        public int[] writes;
-        public int[] creates;
-        public int[] releases;
+        public ArraySegment<int> writes;
+        public ArraySegment<int> creates;
+        public ArraySegment<int> releases;
+
+        public readonly bool Reads(int resource) => reads.AsSpan().IndexOf(resource) >= 0;
+        public readonly bool Writes(int resource) => writes.AsSpan().IndexOf(resource) >= 0;
+        public readonly bool UsesInputAttachment(int resource) => inputAttachments.AsSpan().IndexOf(resource) >= 0;
     }
 
     internal struct RGResourceSnapshot
@@ -56,7 +64,27 @@ namespace InfinityTech.Rendering.RenderGraph
         public int index;
         public string name;
         public bool imported;
-        public string description;
+        // Imported views sharing the same texture use its first graph-local index. No inference from descriptors.
+        public int physicalTextureIndex;
+        public int width;
+        public int height;
+        public int slices;
+        public int capacityWidth;
+        public int capacityHeight;
+        public GraphicsFormat format;
+        public string Describe()
+        {
+            if (type == ERGResourceType.Buffer)
+            {
+                return $"{width} × {height} B";
+            }
+            if (width == 0)
+            {
+                return "No descriptor";
+            }
+            string depth = slices > 1 ? $"x{slices}" : "";
+            return $"{width}x{height}{depth} capacity {capacityWidth}x{capacityHeight} {format}";
+        }
         // First and last live (not culled) pass that reads or writes it; -1 when unused.
         public int firstUse;
         public int lastUse;
@@ -70,6 +98,49 @@ namespace InfinityTech.Rendering.RenderGraph
     // A compiled graph: passes in compiled execution order, scope list, record order, dependency edges, then resources.
     internal sealed class RGGraphSnapshot
     {
+        public long revision;
+        public double capturedAt;
+        internal bool displayed;
+        internal readonly int[] offsets = new int[(int)ERGResourceType.Max];
+        private int[] m_Access = Array.Empty<int>();
+        private int m_AccessCount;
+
+        internal void Reset()
+        {
+            scopes.Clear();
+            passes.Clear();
+            edges.Clear();
+            resources.Clear();
+            recordOrder.Clear();
+            segmentCount = 0;
+            m_AccessCount = 0;
+        }
+
+        // Pass positions move when visibility changes. Size the snapshot by its total reference count.
+        internal void ReserveAccess(int count)
+        {
+            if (count > m_Access.Length)
+                m_Access = new int[Mathf.NextPowerOfTwo(count)];
+        }
+
+        internal ArraySegment<int> TakeAccess(int count)
+        {
+            var range = new ArraySegment<int>(m_Access, m_AccessCount, count);
+            m_AccessCount += count;
+            return range;
+        }
+
+        internal int FindScope(EntityId target)
+        {
+            for (int i = 1; i < scopes.Count; ++i)
+            {
+                if (scopes[i].target == target && !scopes[i].discarded)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
         public string label;
         public int frame;
         public int segmentCount;
@@ -123,7 +194,7 @@ namespace InfinityTech.Rendering.RenderGraph
         public string ToText()
         {
             var text = new StringBuilder();
-            text.Append("graph ").Append(label).Append(" frame ").Append(frame)
+            text.Append("graph ").Append(label).Append(" frame ").Append(frame).Append(" revision ").Append(revision)
                 .Append(" scopes ").Append(scopes.Count);
             if (compileMarkers != null && compileMarkers.Length > 0)
             {
@@ -134,6 +205,7 @@ namespace InfinityTech.Rendering.RenderGraph
             {
                 RGScopeSnapshot scope = scopes[s];
                 text.Append("scope ").Append(scope.id).Append(' ').Append(scope.label)
+                    .Append(" target ").Append(scope.target.ToString())
                     .Append(" [parent ").Append(scope.parentScopeId)
                     .Append(", ").Append(scope.boundary)
                     .Append(scope.discarded ? ", discarded" : "")
@@ -162,19 +234,27 @@ namespace InfinityTech.Rendering.RenderGraph
                 text.AppendLine();
                 AppendIncomingDependencies(text, i);
                 AppendResources(text, "  reads", pass.reads);
-                if (pass.inputAttachments != null && pass.inputAttachments.Length > 0)
+                if (pass.inputAttachments.Count > 0)
                 {
                     text.Append(pass.nativeInputAttachments ? "  inputs (native):" : "  inputs (fallback):");
-                    for (int slot = 0; slot < pass.inputAttachments.Length; ++slot)
+                    for (int slot = 0; slot < pass.inputAttachments.Count; ++slot)
                     {
                         int resource = pass.inputAttachments[slot];
-                        text.Append(" [").Append(slot).Append("] ").Append(resource >= 0 ? resources[resource].name : "<none>");
+                        text.Append(" [").Append(slot).Append("] ").Append(resource >= 0 ? resources[resource].name + "#" + resource : "<none>");
                     }
                     text.AppendLine();
                 }
                 AppendResources(text, "  writes", pass.writes);
                 AppendResources(text, "  creates", pass.creates);
                 AppendResources(text, "  releases", pass.releases);
+            }
+            for (int i = 0; i < resources.Count; ++i)
+            {
+                RGResourceSnapshot resource = resources[i];
+                text.Append("resource #").Append(i).Append(' ').Append(resource.name).Append(' ').Append(resource.Describe())
+                    .Append(resource.imported ? " imported" : " transient").Append(" access ").Append(resource.firstUse)
+                    .Append("..").Append(resource.lastUse).Append(" create ").Append(resource.createPass)
+                    .Append(" release ").Append(resource.releasePass).Append(" physicalTextureIndex ").Append(resource.physicalTextureIndex).AppendLine();
             }
             return text.ToString();
         }
@@ -197,7 +277,7 @@ namespace InfinityTech.Rendering.RenderGraph
                 text.Append(' ').Append(edge.fromPass).Append('(').Append(edge.kind);
                 if (edge.resource >= 0 && edge.resource < resources.Count)
                 {
-                    text.Append(':').Append(resources[edge.resource].name);
+                    text.Append(':').Append(resources[edge.resource].name).Append('#').Append(edge.resource);
                 }
                 text.Append(')');
             }
@@ -207,51 +287,125 @@ namespace InfinityTech.Rendering.RenderGraph
             }
         }
 
-        private void AppendResources(StringBuilder text, string label, int[] list)
+        private void AppendResources(StringBuilder text, string label, ArraySegment<int> list)
         {
-            if (list == null || list.Length == 0)
+            if (list.Count == 0)
             {
                 return;
             }
             text.Append(label).Append(':');
             foreach (int resource in list)
             {
-                text.Append(' ').Append(resources[resource].name);
+                text.Append(' ').Append(resources[resource].name).Append('#').Append(resource);
             }
             text.AppendLine();
         }
     }
 
-    /// <summary>
-    /// Hook of the RenderGraph Viewer (Editor/RenderGraph/InfinityRenderGraphViewer.cs). While a viewer is open every
-    /// executed graph publishes a snapshot right after compilation, keyed by its label (the camera); nothing is
-    /// recorded or allocated otherwise.
-    /// </summary>
+    internal readonly struct RGGraphKey : IEquatable<RGGraphKey>
+    {
+        internal readonly string label;
+        internal readonly EntityId firstTarget;
+
+        internal RGGraphKey(string label, EntityId firstTarget = default)
+        {
+            this.label = label;
+            this.firstTarget = firstTarget;
+        }
+
+        public bool Equals(RGGraphKey other) => firstTarget == other.firstTarget && label == other.label;
+        public override bool Equals(object other) => other is RGGraphKey key && Equals(key);
+        public override int GetHashCode() => (label?.GetHashCode() ?? 0) * 397 ^ firstTarget.GetHashCode();
+    }
+
+    // Publication and display run on the main thread. Never overwrite the published or displayed snapshot.
     internal static class RGDebugSession
     {
-        private static readonly Dictionary<string, RGGraphSnapshot> s_Latest = new Dictionary<string, RGGraphSnapshot>();
-
+        private const int MaxStreams = 32;
+        private static readonly Dictionary<RGGraphKey, RGGraphSnapshot> s_Latest = new Dictionary<RGGraphKey, RGGraphSnapshot>();
+        // One spare for publication, one for the reader if a second stream publishes before the UI runs.
+        private static readonly Stack<RGGraphSnapshot> s_Spare = new Stack<RGGraphSnapshot>(2);
+        private static long s_Revision;
+        public static long revision => s_Revision;
+        public static long streamRevision { get; private set; }
         public static bool captureEnabled;
-        // Keeps the current snapshots while the viewer inspects them.
         public static bool paused;
+        public static double interval;
         public static event Action changed;
+        public static IReadOnlyDictionary<RGGraphKey, RGGraphSnapshot> latest => s_Latest;
 
-        public static IReadOnlyDictionary<string, RGGraphSnapshot> latest => s_Latest;
-
-        internal static void Publish(RGGraphSnapshot snapshot)
+        internal static RGGraphSnapshot FindTarget(EntityId target)
         {
-            if (paused || snapshot == null)
+            RGGraphSnapshot found = null;
+            foreach (RGGraphSnapshot snapshot in s_Latest.Values)
+            {
+                if ((found == null || snapshot.revision > found.revision) && snapshot.FindScope(target) >= 0)
+                {
+                    found = snapshot;
+                }
+            }
+            return found;
+        }
+
+        internal static void Capture(RGBuilder graph)
+        {
+            string label = string.IsNullOrEmpty(graph.debugLabel) ? graph.name : graph.debugLabel;
+            var key = new RGGraphKey(label, graph.ScopeCount > 1 ? graph.GetScopeRecord(1).debugTarget : default);
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (s_Latest.TryGetValue(key, out RGGraphSnapshot previous) && now - previous.capturedAt < interval)
             {
                 return;
             }
-            s_Latest[snapshot.label ?? string.Empty] = snapshot;
+            RGGraphSnapshot snapshot = graph.CaptureDebugSnapshot(s_Spare.Count > 0 ? s_Spare.Pop() : null);
+            snapshot.capturedAt = now;
+            snapshot.revision = ++s_Revision;
+            Publish(snapshot);
+        }
+
+        internal static void Publish(RGGraphSnapshot snapshot)
+        {
+            var key = new RGGraphKey(snapshot.label, snapshot.scopes.Count > 1 ? snapshot.scopes[1].target : default);
+            bool inserted = !s_Latest.TryGetValue(key, out RGGraphSnapshot previous);
+            if (inserted || previous.scopes.Count != snapshot.scopes.Count ||
+                snapshot.scopes.Count > 1 && previous.scopes[1].label != snapshot.scopes[1].label)
+                ++streamRevision;
+            if (inserted && s_Latest.Count == MaxStreams)
+            {
+                RGGraphKey oldest = default;
+                foreach (KeyValuePair<RGGraphKey, RGGraphSnapshot> entry in s_Latest)
+                {
+                    if (previous == null || entry.Value.revision < previous.revision)
+                    {
+                        previous = entry.Value;
+                        oldest = entry.Key;
+                    }
+                }
+                s_Latest.Remove(oldest);
+            }
+            s_Latest[key] = snapshot;
+            if (previous != null && !previous.displayed && previous != snapshot)
+            {
+                s_Spare.Push(previous);
+            }
             changed?.Invoke();
+        }
+
+        internal static void ReleaseDisplay(RGGraphSnapshot snapshot)
+        {
+            snapshot.displayed = false;
+            if (!s_Latest.ContainsValue(snapshot))
+            {
+                s_Spare.Push(snapshot);
+            }
         }
 
         public static void Clear()
         {
             s_Latest.Clear();
+            s_Spare.Clear();
+            ++streamRevision;
             changed?.Invoke();
         }
     }
 }
+#endif

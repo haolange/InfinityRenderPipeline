@@ -9,7 +9,7 @@ namespace InfinityTech.Rendering.Editor
     {
         private Vector2 m_Scroll;
 
-        [MenuItem("Window/Infinity/Render Pipeline Wizard", false, 0)]
+        [MenuItem("Window/Infinity/Setup & Conversion/Render Pipeline Wizard", false, 0)]
         private static void Open() => GetWindow<InfinityRenderPipelineWizard>("Infinity Wizard");
 
         private void OnGUI()

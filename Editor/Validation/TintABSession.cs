@@ -18,7 +18,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     // Explicit Play-only diagnostic. This never saves assets or renders an extra camera frame.
     public static class TintABSession
     {
-        private const string k_Menu = "Window/Infinity/Tint A-B/Start or Next Phase";
+        private const string k_Menu = "Window/Infinity/Developer Tools/Tint A-B/Start or Next Phase";
         private const int k_WarmupFrames = 120;
         private static Session s_Session;
 
@@ -45,7 +45,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
         }
 
-        [MenuItem("Window/Infinity/Tint A-B/Observe Source Only", false, 72)]
+        [MenuItem("Window/Infinity/Developer Tools/Tint A-B/Observe Source Only", false, 72)]
         public static void ObserveSourceOnly()
         {
             if (s_Session != null)
@@ -66,7 +66,7 @@ namespace InfinityTech.Rendering.Editor.Validation
             }
         }
 
-        [MenuItem("Window/Infinity/Tint A-B/End and Restore", false, 71)]
+        [MenuItem("Window/Infinity/Developer Tools/Tint A-B/End and Restore", false, 71)]
         public static void EndAndRestore() => Stop("explicit end", false);
 
         private static void Stop(string reason, bool failed)

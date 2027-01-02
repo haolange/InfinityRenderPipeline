@@ -11,7 +11,7 @@ namespace InfinityTech.Rendering.Editor.Validation
     // from the sun and a local light.
     public static class CreateShadowsValidationScene
     {
-        [MenuItem("Window/Infinity/Create Shadows Fixture", false, 57)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/Shadows", false, 57)]
         public static void Create() => CreateInDirectory("Assets/Scenes/Validation");
 
         internal static void CreateInDirectory(string sceneDirectory)
@@ -84,7 +84,7 @@ namespace InfinityTech.Rendering.Editor.Validation
         }
 
         // Focused P3 shape-aware penumbra scene fitting within the 16-tile fixed budget (Rect 1 + Line 6 + Tube 6 + Disk 1 = 14 tiles).
-        [MenuItem("Window/Infinity/Create Shape Shadows Fixture", false, 58)]
+        [MenuItem("Window/Infinity/Developer Tools/Fixtures/Create/Shape Shadows", false, 58)]
         public static void CreateShapePenumbra() => CreateShapePenumbraInDirectory("Assets/Scenes/Validation");
 
         internal static void CreateShapePenumbraInDirectory(string sceneDirectory)

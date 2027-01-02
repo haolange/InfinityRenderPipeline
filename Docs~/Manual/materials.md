@@ -115,7 +115,7 @@ translucent stage. Untagged and `SRPDefaultUnlit` passes are also accepted in th
 
 ## Converting materials
 
-`Window > Infinity > Material Conversion Wizard` lists the project's (or the selection's) Built-in Standard / Legacy /
+`Window > Infinity > Setup & Conversion > Material Conversion Wizard` lists the project's (or the selection's) Built-in Standard / Legacy /
 Unlit, URP Lit / Complex Lit / Simple Lit / Unlit and HDRP Lit / Unlit materials and converts the checked ones in place
 (Undo-able; references stay valid). `Edit > Rendering > Materials > Convert ... to Current SRP` uses the same converters.
 

@@ -82,9 +82,8 @@ namespace InfinityTech.Rendering.Pipeline
 
         // The wire line depth composited onto the display color. Overlay tests the lines against the shaded display depth;
         // Only replaces the image with the background and the lines.
-        private void RasterSceneWire(in ViewContext context, ESceneWireMode mode, RGTextureHandle wireDepthHandle, int shaderPass)
+        private void RasterSceneWire(in ViewContext context, RGTextureHandle colorTextureHandle, ESceneWireMode mode, RGTextureHandle wireDepthHandle, int shaderPass)
         {
-            RGTextureHandle colorTextureHandle = m_RGBuilder.scoper.QueryTexture(context.sceneColor.display);
             RGRasterPassHandle<SceneWirePassData> passHandle = m_RGBuilder.AddRasterPass<SceneWirePassData>(PipelineProfiles.Get(CustomSamplerId.RasterSceneWireComposite));
             passHandle.SetColorAttachment(colorTextureHandle, 0, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
             ref SceneWirePassData passData = ref passHandle.GetPassData();
@@ -112,13 +111,11 @@ namespace InfinityTech.Rendering.Pipeline
             public Vector4 screenParams;
         }
 
-        private void RasterGizmos(in ViewContext context)
+        private void RasterGizmos(in ViewContext context, RGTextureHandle colorTextureHandle)
         {
             if (Handles.ShouldRenderGizmos())
             {
                 RGTextureHandle depthTextureHandle = m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DisplayDepthBuffer);
-                RGTextureHandle colorTextureHandle = m_RGBuilder.scoper.QueryTexture(context.sceneColor.display);
-
                 RendererList gizmosRendererList = context.scriptableRenderContext.CreateGizmoRendererList(context.camera, GizmoSubset.PostImageEffects);
 
                 {
@@ -171,7 +168,7 @@ namespace InfinityTech.Rendering.Pipeline
 #endif
             bool debugOutput = false, linearCapture = false;
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-            debugOutput = context.debugView != EDebugView.None;
+            debugOutput = m_DebugViewPass.PrepareDisplay(context, out RGTextureHandle debugInputHandle);
             var capture = RenderCaptureService.current;
             linearCapture = capture != null && !capture.Finished && capture.request.Matches(context.camera) &&
                 capture.Captures(ECaptureBuffer.DisplayColor | ECaptureBuffer.PostProcess);
@@ -186,8 +183,10 @@ namespace InfinityTech.Rendering.Pipeline
             if (plan.linearIntermediate)
             {
 #if UNITY_EDITOR || UNITY_ENABLE_CHECKS
-                m_DebugViewPass.ComputeDebugView(context);
+                if (debugOutput)
+                    m_DebugViewPass.ComputeDebugView(context, debugInputHandle);
 #endif
+                RGTextureHandle displayHandle = m_RGBuilder.scoper.QueryTexture(SceneColorKeys.Display(debugOutput));
 #if UNITY_EDITOR
                 if (plan.wire == ESceneWireMode.None)
                 {
@@ -208,14 +207,14 @@ namespace InfinityTech.Rendering.Pipeline
                         // The wireframe alone hides the shaded surfaces: gizmos are occluded by the lines only.
                         m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.DisplayDepthBuffer, wireDepthHandle);
                     }
-                    RasterSceneWire(context, plan.wire, wireDepthHandle, m_Resources.blitPasses.sceneWireComposite);
+                    RasterSceneWire(context, displayHandle, plan.wire, wireDepthHandle, m_Resources.blitPasses.sceneWireComposite);
                 }
                 if (plan.gizmos)
                 {
-                    RasterGizmos(context);
+                    RasterGizmos(context, displayHandle);
                 }
 #endif
-                m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.DisplayColorBuffer, m_RGBuilder.scoper.QueryTexture(context.sceneColor.display));
+                m_RGBuilder.scoper.RegisterTexture(InfinityShaderIDs.DisplayColorBuffer, displayHandle);
                 if (plan.uiOverlay)
                 {
                     m_UIOverlayPass.RasterUIOverlay(context, m_RGBuilder.scoper.QueryTexture(InfinityShaderIDs.DisplayColorBuffer), false);

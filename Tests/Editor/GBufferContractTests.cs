@@ -91,7 +91,7 @@ namespace InfinityTech.Rendering.Pipeline.Tests
             run.AssertSideband(hasDiscardedPixels: true);
         }
 
-        [MenuItem("Window/Infinity/Run GBuffer Contract Tests", false, 65)]
+        [MenuItem("Window/Infinity/Developer Tools/Tests/Run GBuffer Contract Tests", false, 65)]
         public static void RunFromMenu()
         {
             string directory = Path.Combine(InfinityTech.Rendering.Tests.ValidationTestRunner.ArtifactRoot,

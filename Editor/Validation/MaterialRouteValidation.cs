@@ -38,7 +38,7 @@ namespace InfinityTech.Rendering.Editor
             public List<MaterialEvidence> materials = new List<MaterialEvidence>();
         }
 
-        [MenuItem("Window/Infinity/Materials/Inspect Route States")]
+        [MenuItem("Window/Infinity/Developer Tools/Materials/Inspect Route States")]
         private static void Inspect()
         {
             string root = Path.GetFullPath(Path.Combine(Application.dataPath, "../../InfinityRP-Validation"));

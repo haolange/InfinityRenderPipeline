@@ -175,7 +175,7 @@ Sample material textures with `InfinitySampleSurface2D`, which applies the tempo
 ## Snapshots
 
 Every composition of the package has a reviewed copy of its generated ShaderLab in
-`Tests/Editor/ShaderComposition/Snapshots~/`. **Infinity > Shaders > Write Composition Snapshots** (or
+`Tests/Editor/ShaderComposition/Snapshots~/`. **Window > Infinity > Developer Tools > Shaders > Write Composition Snapshots** (or
 `dotnet run --project Tools/ShaderComposition~/Harness -- snapshot`) rewrites them; `Tools/StaticCheck/static_check.py`
 fails when a snapshot does not match its inputs or the compiler. A compiler change raises
 `ShaderCompositionCompiler.Version`, which reimports every composition.

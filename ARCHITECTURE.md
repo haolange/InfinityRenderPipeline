@@ -125,7 +125,6 @@ The Editor discovers Volume types by reflection. A Player builds its registry fr
 - A missing required resource fails at record or setup. `ResolveDefaultVolumeProfile` throws when the Global Settings slot is empty. There is no `Resources.Load`.
 - Capture diagnostics shaders live in the optional `InfinityRenderPipelineCaptureShaders` container (pipeline construction requires the shader, texture and material containers, not this one or the ray-tracing one; Unity does not add a container type to an existing asset, so the Wizard's Global settings Fix adds it explicitly, marked dirty and not saved); `CaptureShadersStripper` removes it from players built without Development, and a capture request then fails while the pipeline runs.
 - Player shader stripping lives in `Editor/Material/`.
-- Debug state is runtime and owned by `InfinityDebugDisplaySettings`; `debugView` is not serialized on the pipeline asset. A debugger control exists only with a consumer.
 - Apart from `qualityVolumeProfile`, the pipeline reads its asset only through `InfinityRenderPipelineAsset.Settings`, one snapshot taken at construction and normalized once (clamps, cascade ratios, resolved shadow filter, and `PipelineConfigurationResolver.Evaluate` producing `EffectivePipelineConfiguration` from `DeviceCapabilitySnapshot`, with per-field statuses surfaced in the Inspector and Rendering Debugger).
 - The opaque color formats are fixed (§8); the authored depth-stencil format falls back to the other stencil format with a platform-override status. A device without a required color format or any stencil depth format, or more than 15 diffusion profiles, is a blocking conflict: the pipeline constructor throws `NotSupportedException` with its reason and the shader stripper reports it.
 - An Inspector edit recreates the pipeline through `RenderPipelineAsset.OnValidate`. Runtime code never writes the asset; Editor tools edit it through `SerializedProperty`.
@@ -884,7 +883,8 @@ A shader import invalidates the resource revision. The next frame builds the ker
 
 - `PostCombine.hlsl` is the only implementation of exposure, bloom, grading, vignette and grain on both paths.
 - Overlay UI records for a Game camera without a target texture. Screen-space camera and world-space canvases are T2 content (§12).
-- A debug view replaces the linear image; it is not a second encoder. `DebugViewPassUtilityData` holds one table from `EDebugView` to its kernel and input keys, and a view without its input shows the Missing kernel. The pass and its kernels exist only in Editor and checked builds; `EDebugView` and the debug settings exist in every build.
+- 调试视图替换线性中间结果，沿用原输出编码。Overlay 和调试窗口共享选择器。CameraDebugState 保存相机的选择与统计，Mesh 与 Timings 按管线汇总。DebugViewCatalog 分类，DebugViewPassUtilityData 声明内核与输入。
+- 面板请求可用性，按实际生产条件发布原因。替换前解析当前图输入，缺失则保留正常画面并说明原因。空间诊断可去抖，切换投影策略重置历史。时域与屏幕空间保留源采样。Native TAA 预览写 R8 权重，抓帧时复用诊断记录。
 - `ImportBackbuffer` brings the camera target into the graph; the pool never creates or releases it. HDR reads the active swapchain's format, gamut and paper white. Linear Rec.2020, PQ Rec.2020 and linear Rec.709 (scRGB) are separate encodings; HLG has no Unity gamut and is rejected. While HDR output is active the pipeline owns Unity's automatic tonemapping switch and restores it on exit.
 
 ### Contracts
@@ -908,6 +908,13 @@ A shader import invalidates the resource revision. The next frame builds the ker
 
 Windows, inspectors and debugger panels are specified in the Manual: [Editor](Docs~/Manual/editor.md) and [Rendering Debugger](Docs~/Manual/rendering-debugger.md). Automated Editor commands go through the CLI adapter under `Editor/Cli`. Its safety rules and the capture rules are in AGENTS §5.
 
+### 编辑器数据与交互
+
+- 视口 Overlay、调试窗口、图查看器、Graphics 与 Quality 子页、管线资产和级联控件使用 UI Toolkit。Unity 保有默认管线及质量级引用，设置页与 Inspector 共享同一序列化对象的编辑逻辑。级联边界使用现有累计比例，显示单位和拖动状态只属于编辑器。
+- 回收相机历史时失效统计，保留视图选择。Volume 由 Unity Rendering Debugger 管理。
+- RGDebugSession 按帧流和目标限频发布快照，仅在 Editor 或检查构建中可用。暂停停止采集，待展示读者释放才复用。资源引用按总数连续存储。布局在 Editor 更新时构建。
+- Nodes 和 Matrix 共享逻辑资源 ID、Scope、执行序和依赖。队列等待表示同步，不能推算 GPU 时长。同规格不等于共享，导入纹理同一对象单独标识。
+
 ### Diagnostics
 
 Capture, the Rendering Debugger integration, the per-camera debug view, pass timings, the mesh backend override and the debug kernels of SSR, SSGI and TAA compile only under `UNITY_EDITOR || UNITY_ENABLE_CHECKS`. The static check `diagnostics` rejects their symbols anywhere else. A release build keeps only this:
@@ -915,7 +922,6 @@ Capture, the Rendering Debugger integration, the per-camera debug view, pass tim
 | Kept | Why |
 |---|---|
 | `OutputPlan.debugOutput` (always false) and the `SSRParameters.debugMode` field (always 0) | the plan and the GPU record have one shape in every build |
-| `RGDebugSession.captureEnabled` and the graph snapshot code | the hook of the Render Graph Viewer has no compile guard; only the viewer sets the flag |
 | the classes and serialized fields of `LivenessMarker`, `TemporalValidationCamera` and `CameraMovement` | a scene keeps its script references; the behavior does not compile |
 
 The frame loop reaches the rest only through `PipelineDiagnostics`. Its `BeginFrame` and `EndFrame` run outside the measured frame scope, its per-camera calls inside. A pass reads the active capture session itself where it has something to record.

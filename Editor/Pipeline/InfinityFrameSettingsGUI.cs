@@ -1,5 +1,7 @@
 using UnityEditor;
+using UnityEditor.UIElements;
 using UnityEngine;
+using UnityEngine.UIElements;
 using InfinityTech.Rendering.Pipeline;
 
 namespace InfinityTech.Rendering.Editor
@@ -26,19 +28,56 @@ namespace InfinityTech.Rendering.Editor
 
         private static GUIContent Label(EFrameSetting setting) => (int)setting < s_Labels.Length ? s_Labels[(int)setting] : new GUIContent(setting.ToString());
 
-        public static void DrawSettings(SerializedProperty frameSettings)
+        internal static VisualElement CreateSettings(SerializedProperty frameSettings)
         {
             SerializedProperty disabled = frameSettings.FindPropertyRelative("m_Disabled");
+            var root = new VisualElement();
             foreach (EFrameSetting setting in FrameSettingsUtility.All)
             {
+                GUIContent label = Label(setting);
                 uint bit = 1u << (int)setting;
-                EditorGUI.showMixedValue = disabled.hasMultipleDifferentValues;
-                EditorGUI.BeginChangeCheck();
-                bool enabled = EditorGUILayout.Toggle(Label(setting), (disabled.uintValue & bit) == 0);
-                if (EditorGUI.EndChangeCheck())
-                    disabled.uintValue = enabled ? disabled.uintValue & ~bit : disabled.uintValue | bit;
-                EditorGUI.showMixedValue = false;
+                var toggle = new Toggle(label.text) { tooltip = label.tooltip, name = setting.ToString() };
+                toggle.AddToClassList(BaseField<bool>.alignedFieldUssClassName);
+                toggle.RegisterValueChangedCallback(change => SetBit(disabled, bit, change.newValue));
+                root.Add(toggle);
             }
+            void Refresh(SerializedProperty mask)
+            {
+                uint differing = 0;
+                if (mask.hasMultipleDifferentValues)
+                {
+                    foreach (Object asset in mask.serializedObject.targetObjects)
+                    {
+                        using var current = new SerializedObject(asset);
+                        differing |= current.FindProperty(mask.propertyPath).uintValue ^ mask.uintValue;
+                    }
+                }
+                int index = 0;
+                foreach (EFrameSetting setting in FrameSettingsUtility.All)
+                {
+                    var toggle = (Toggle)root[index++];
+                    uint bit = 1u << (int)setting;
+                    toggle.SetValueWithoutNotify((mask.uintValue & bit) == 0);
+                    toggle.showMixedValue = (differing & bit) != 0;
+                }
+            }
+            root.TrackPropertyValue(disabled, Refresh);
+            Refresh(disabled);
+            return root;
+        }
+
+        internal static void SetBit(SerializedProperty mask, uint bit, bool enabled)
+        {
+            // A mask assignment to the combined property would overwrite the other assets' unrelated bits.
+            foreach (Object asset in mask.serializedObject.targetObjects)
+            {
+                using var current = new SerializedObject(asset);
+                SerializedProperty value = current.FindProperty(mask.propertyPath);
+                value.uintValue = enabled ? value.uintValue & ~bit : value.uintValue | bit;
+                current.ApplyModifiedProperties();
+            }
+            mask.serializedObject.SetIsDifferentCacheDirty();
+            mask.serializedObject.Update();
         }
 
         // One row per setting: an override check box, then the value (editable only when overridden).
